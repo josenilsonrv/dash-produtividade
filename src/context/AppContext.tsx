@@ -147,16 +147,22 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
   const resolvedTheme: 'light' | 'dark' = theme === 'light' ? 'light' : 'dark';
 
   /**
-   * Recarrega nas TELAS o que a sincronização do Open Finance alterou.
+   * Recarrega nas TELAS o que uma sincronização externa alterou (Open Finance, Mercado Pago).
    *
-   * `refreshAfterOpenFinanceSync` (services/db.ts) atualiza o **cache** das coleções; as
-   * páginas leem o **estado** dos hooks `useCollection`. Sem este passo, a sincronização
-   * gravava 41 lançamentos no banco, o modal dizia "41 novos lançamentos" — e a lista na
-   * tela continuava vazia até recarregar a página.
+   * `refreshAfterSync` (services/db.ts) atualiza o **cache** das coleções; as páginas leem o
+   * **estado** dos hooks `useCollection`. Sem este passo, a sincronização gravava 41
+   * lançamentos no banco, o modal dizia "41 novos lançamentos" — e a lista na tela continuava
+   * vazia até recarregar a página. O `importJobs` entra aqui porque o lote também aparece no
+   * Histórico de Importações.
    */
-  const refreshAfterOpenFinanceSync = useCallback(async () => {
-    await Promise.all([accounts.refresh(), cards.refresh(), transactions.refresh()]);
-  }, [accounts.refresh, cards.refresh, transactions.refresh]);
+  const refreshAfterSync = useCallback(async () => {
+    await Promise.all([
+      accounts.refresh(),
+      cards.refresh(),
+      transactions.refresh(),
+      importJobs.refresh(),
+    ]);
+  }, [accounts.refresh, cards.refresh, transactions.refresh, importJobs.refresh]);
 
   /*
    * Adota um workspace REAL vindo do servidor.
@@ -737,7 +743,7 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
     confirmPossibleItem,
     dismissPossibleItem,
     setTransactionReconciliation,
-    refreshAfterOpenFinanceSync,
+    refreshAfterSync,
 
     pushToast,
     formatCurrency,
@@ -752,7 +758,7 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
     notifications.items, clients.items, receivables.items,
     addTransaction, updateTransaction, deleteTransaction, pushToast,
     importJobs, addImportJob, deleteImportJob, undoImport, importTransactions,
-    confirmPossibleItem, dismissPossibleItem, setTransactionReconciliation, refreshAfterOpenFinanceSync,
+    confirmPossibleItem, dismissPossibleItem, setTransactionReconciliation, refreshAfterSync,
     adjustAccount, accounts, cards, cardStatementPayments, payCardStatement, categories, costCenters, budgets, goals, investments, clients, receivables, notifications,
     recurrenceRules, runRecurrences, patrimonyItems, goalMovements, addGoalMovement, deleteGoalMovement,
     employees, proLaboreList, inventoryProducts, inventoryMovements, addInventoryMovement, deleteInventoryMovement, profitDistributions,

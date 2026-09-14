@@ -10,7 +10,7 @@
  * para quem não é o dono ele responde `isOwner: false`.
  */
 import { api } from './api.ts';
-import { refreshAfterOpenFinanceSync } from './db.ts';
+import { refreshAfterSync } from './db.ts';
 
 export interface MercadoPagoStatus {
   enabled: boolean;
@@ -38,7 +38,7 @@ export function status(): Promise<MercadoPagoStatus> {
 /** Traz o saldo e as movimentações da conta do Mercado Pago para o workspace (idempotente). */
 export async function sync(workspaceId: string): Promise<MercadoPagoSyncSummary> {
   const resumo = await api.post<MercadoPagoSyncSummary>('/mercadopago/sync', { workspaceId });
-  await refreshAfterOpenFinanceSync();
+  await refreshAfterSync();
   return resumo;
 }
 

@@ -19,7 +19,7 @@ export interface MercadoPagoModalProps {
  * importados **não** ajustam o saldo da conta.
  */
 export const MercadoPagoModal: React.FC<MercadoPagoModalProps> = ({ isOpen, onClose }) => {
-  const { currentWorkspace, pushToast } = useApp();
+  const { currentWorkspace, pushToast, refreshAfterSync } = useApp();
   const [ocupado, setOcupado] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
   const [resumo, setResumo] = useState<MercadoPagoSyncSummary | null>(null);
@@ -42,6 +42,10 @@ export const MercadoPagoModal: React.FC<MercadoPagoModalProps> = ({ isOpen, onCl
     setOcupado(true);
     try {
       const dados = await sync(workspaceId);
+      // Atualiza as TELAS (contas, lançamentos e o Histórico de Importações). O `sync` do
+      // serviço só recarrega o cache das coleções; sem isto, o resumo diz "218 novos" e a
+      // lista continua vazia até recarregar a página.
+      await refreshAfterSync();
       setResumo(dados);
       pushToast('Conta do Mercado Pago sincronizada.', 'success');
     } catch (falha) {

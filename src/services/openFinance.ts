@@ -10,7 +10,7 @@
  * que aparecia na tela vinha de um banco de verdade.
  */
 import { api } from './api.ts';
-import { db, refreshAfterOpenFinanceSync } from './db.ts';
+import { db, refreshAfterSync } from './db.ts';
 import type { OpenFinanceConnection } from '../types/index.ts';
 
 export interface ConnectToken {
@@ -70,7 +70,7 @@ export async function syncConnection(
     `/openfinance/connections/${encodeURIComponent(connectionId)}/sync`,
     { workspaceId },
   );
-  await refreshAfterOpenFinanceSync();
+  await refreshAfterSync();
   return resumo;
 }
 

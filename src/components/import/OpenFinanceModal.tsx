@@ -101,7 +101,7 @@ const STATUS: Record<OpenFinanceConnection['status'], { rotulo: string; classe: 
  * o `itemId` no fim e pede ao backend para sincronizar.
  */
 export const OpenFinanceModal: React.FC<OpenFinanceModalProps> = ({ isOpen, onClose }) => {
-  const { currentWorkspace, pushToast, refreshAfterOpenFinanceSync } = useApp();
+  const { currentWorkspace, pushToast, refreshAfterSync } = useApp();
   const [connections, setConnections] = useState<OpenFinanceConnection[]>([]);
   const [widget, setWidget] = useState<PluggyConnectComponent | null>(null);
   const [token, setToken] = useState<string | null>(null);
@@ -178,7 +178,7 @@ export const OpenFinanceModal: React.FC<OpenFinanceModalProps> = ({ isOpen, onCl
       // Atualiza as TELAS (contas, cartões, lançamentos). O `syncConnection` só recarrega o
       // cache das coleções; sem isto o resumo dizia "41 novos lançamentos" e a lista na tela
       // seguia vazia até um reload.
-      await refreshAfterOpenFinanceSync();
+      await refreshAfterSync();
       setResumo(dados);
       setConnections(listConnections());
       pushToast('Dados sincronizados com a instituição.', 'success');
@@ -197,7 +197,7 @@ export const OpenFinanceModal: React.FC<OpenFinanceModalProps> = ({ isOpen, onCl
     try {
       const conexao = await registerConnection(itemId, workspaceId);
       const dados = await syncConnection(conexao.id, workspaceId);
-      await refreshAfterOpenFinanceSync();
+      await refreshAfterSync();
       setResumo(dados);
       setConnections(listConnections());
       pushToast('Conta conectada e sincronizada.', 'success');

@@ -600,14 +600,14 @@ export interface AppContextType {
   setTransactionReconciliation: (id: string, reconciled: boolean) => void;
 
   /**
-   * Recarrega nas TELAS as coleções que a sincronização do Open Finance altera (contas,
-   * cartões e lançamentos).
+   * Recarrega nas TELAS as coleções que uma sincronização externa altera (Open Finance,
+   * Mercado Pago): contas, cartões, lançamentos e o Histórico de Importações.
    *
    * `collection.sync()` atualiza o cache das coleções, não o estado do React: sem esta
    * recarga, os lançamentos chegam ao banco (e o resumo diz "41 novos"), mas a lista na
    * tela continua vazia até recarregar a página.
    */
-  refreshAfterOpenFinanceSync: () => Promise<void>;
+  refreshAfterSync: () => Promise<void>;
 
   pushToast: (message: string, type?: ToastType) => void;
 

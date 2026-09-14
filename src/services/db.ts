@@ -127,12 +127,17 @@ export async function prepareAccount(): Promise<void> {
   await api.post('/bootstrap');
 }
 
-/** Re-hidrata só o que a sincronização do Open Finance pode ter alterado. */
-export async function refreshAfterOpenFinanceSync(): Promise<void> {
+/**
+ * Re-hidrata o CACHE das coleções que uma sincronização externa pode ter alterado
+ * (Open Finance, Mercado Pago). Quem atualiza o ESTADO das telas é o
+ * `refreshAfterSync` do `AppContext`.
+ */
+export async function refreshAfterSync(): Promise<void> {
   await Promise.all([
     collections.accounts.sync(),
     collections.cards.sync(),
     collections.transactions.sync(),
+    collections.importJobs.sync(),
     collections.openFinanceConnections.sync(),
   ]);
 }

@@ -7,10 +7,15 @@ Cobrem as duas armadilhas reais ao colar a string do painel do Supabase:
    derrubava a conexao da app (a das migracoes, sem esse parametro, funcionava).
 2. O esquema vem como `postgresql://` (ou `postgres://`, nos projetos antigos) e o
    backend precisa do driver explicito `postgresql+psycopg://`.
+
+E, pela mesma familia de problemas, a leitura de `CORS_ORIGINS`: a barra no fim de uma
+origem no painel nunca casa com o `Origin` que o navegador envia.
 """
 from __future__ import annotations
 
-from backend.app.config import _normalize_db_url, _strip_libpq_only_params
+import pytest
+
+from backend.app.config import _normalize_db_url, _strip_libpq_only_params, settings
 
 BASE = "postgresql://postgres.ref:S3nh4%40f0rte@aws-0-sa-east-1.pooler.supabase.com"
 
@@ -56,3 +61,32 @@ def test_remove_pgbouncer_entre_outros_parametros() -> None:
 
     assert "pgbouncer" not in url
     assert "sslmode=require" in url
+
+
+def test_cors_descarta_a_barra_final(monkeypatch: pytest.MonkeyPatch) -> None:
+    """O `Origin` do navegador nunca traz caminho, entao uma barra no fim nunca casaria.
+
+    Foi o que deixou o primeiro deploy do site sem falar com a API: o valor salvo no painel
+    era `https://site.com/` e o navegador envia `https://site.com`.
+    """
+    monkeypatch.setattr(settings, "cors_origins", "https://site.com/, http://localhost:5173")
+
+    assert settings.cors_origin_list == ["https://site.com", "http://localhost:5173"]
+
+
+def test_cors_aceita_lista_com_espacos(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(settings, "cors_origins", " https://a.com ,https://b.com ")
+
+    assert settings.cors_origin_list == ["https://a.com", "https://b.com"]
+
+
+def test_cors_ignora_entradas_vazias(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(settings, "cors_origins", "https://a.com,,")
+
+    assert settings.cors_origin_list == ["https://a.com"]
+
+
+def test_cors_mantem_porta_e_esquema(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(settings, "cors_origins", "http://127.0.0.1:5173/")
+
+    assert settings.cors_origin_list == ["http://127.0.0.1:5173"]

@@ -51,6 +51,12 @@ navegador ──HTTPS──> Cloudflare Pages (dist/)  ──/api──> Render 
 | `PLUGGY_CLIENT_ID` / `PLUGGY_CLIENT_SECRET` | as credenciais da Pluggy |
 | `PLUGGY_WEBHOOK_URL` / `PLUGGY_WEBHOOK_SECRET` | `https://<sua-api>.onrender.com/api/openfinance/webhook?secret=<SEGREDO>` e o mesmo segredo |
 
+> **`CORS_ORIGINS` não leva barra no fim.** O `Origin` que o navegador envia é sempre
+> `esquema://host[:port]`, **sem** caminho — então `https://site.com/` no painel nunca casa
+> com o `https://site.com` que chega, e o navegador bloqueia as respostas da API (o sintoma é
+> o app carregar e não mostrar dado nenhum). O backend descarta a barra automaticamente
+> (`cors_origin_list`), mas vale salvar já correto no painel.
+
 > **Guarda automática:** com `APP_ENV=production`, a API **se recusa a subir** se
 > `AUTH_ENABLED=false` ou se `ADMIN_API_KEY` estiver vazia. Se o deploy falhar no startup,
 > o log dirá exatamente qual variável falta — é de propósito.

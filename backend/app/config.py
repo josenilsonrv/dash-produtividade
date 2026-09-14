@@ -106,7 +106,23 @@ class Settings(BaseSettings):
 
     @property
     def cors_origin_list(self) -> list[str]:
-        return [origin.strip() for origin in self.cors_origins.split(",") if origin.strip()]
+        """Origens liberadas para o navegador (separadas por virgula).
+
+        A barra no fim e descartada: o cabecalho `Origin` que o navegador envia tem sempre
+        a forma `esquema://host[:port]`, **sem** caminho. Ou seja, `https://site.com/`
+        configurado no painel nunca casaria com o `https://site.com` que chega — foi o que
+        deixou o primeiro deploy do site sem conseguir falar com a API.
+        """
+        origens: list[str] = []
+        for bruto in self.cors_origins.split(","):
+            origem = bruto.strip()
+            if "://" in origem:
+                esquema, _, resto = origem.partition("://")
+                if resto:
+                    origem = f"{esquema}://{resto.rstrip('/')}"
+            if origem:
+                origens.append(origem)
+        return origens
 
     @property
     def allowed_hosts_list(self) -> list[str]:

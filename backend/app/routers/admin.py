@@ -334,6 +334,34 @@ def mercadopago_check(
         resultado["erro"] = "O Mercado Pago nao devolveu o id do usuario."
         return resultado
 
+    # Sonda os endpoints CANDIDATOS: a permissao varia por aplicacao/conta e, sem isto, so
+    # saberiamos "recusou" sem descobrir qual alternativa funciona. Reporta so ok/erro e os
+    # NOMES dos campos — nunca valores de dado financeiro.
+    hoje_probe = date.today()
+    janela_probe = min(30, max(1, int(settings.mercadopago_begin_days)))
+    resultado["probes"] = {
+        "users_me": cliente.probe("/users/me"),
+        "saldo_conta": cliente.probe(
+            f"/users/{provedor_user_id}/mercadopago_account/balance"
+        ),
+        "movimentos_conta": cliente.probe(
+            f"/users/{provedor_user_id}/mercadopago_account/movements/search",
+            {"offset": 0, "limit": 1},
+        ),
+        "payments_search": cliente.probe(
+            "/v1/payments/search",
+            {
+                "sort": "date_created",
+                "criteria": "desc",
+                "range": "date_created",
+                "begin_date": (hoje_probe - timedelta(days=janela_probe)).isoformat(),
+                "end_date": hoje_probe.isoformat(),
+                "offset": 0,
+                "limit": 1,
+            },
+        ),
+    }
+
     try:
         saldo = cliente.get_balance(provedor_user_id)
         resultado["saldo"] = "ok" if saldo else "vazio"

@@ -214,6 +214,28 @@ class MercadoPagoClient:
             offset += TAMANHO_DA_PAGINA
         return todos
 
+    def probe(self, caminho: str, params: dict[str, Any] | None = None) -> dict[str, Any]:
+        """Chamada GET crua, **so para diagnostico**: diz o que a API aceitou e os campos.
+
+        Existe porque os endpoints de conta do Mercado Pago variam de permissao: sem isto,
+        so saberiamos "recusou", sem saber qual alternativa funciona. Nunca devolve valor de
+        dado financeiro — apenas contagem e nomes de campos.
+        """
+        try:
+            dados = self._pedir("GET", caminho, token=self.access_token(), params=params)
+        except MercadoPagoError as erro:
+            return {"ok": False, "erro": str(erro)}
+
+        if isinstance(dados, dict):
+            resultados = dados.get("results")
+            if isinstance(resultados, list):
+                campos = sorted(resultados[0].keys()) if resultados else []
+                return {"ok": True, "itens": len(resultados), "campos": campos}
+            return {"ok": True, "campos": sorted(dados.keys())}
+        if isinstance(dados, list):
+            return {"ok": True, "itens": len(dados), "campos": sorted(dados[0].keys()) if dados else []}
+        return {"ok": True}
+
 
 def mercadopago_client() -> MercadoPagoClient:
     """Cliente configurado pelo ambiente. Levanta se nao houver como autenticar."""

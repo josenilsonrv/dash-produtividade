@@ -405,6 +405,32 @@ def mercadopago_check(
     }
     resultado["userType"] = str(perfil.get("user_type") or "")
 
+    # Formato dos pagamentos SEM identificacao (nem pagador, nem recebedor sao o nosso id).
+    # Sem valores financeiros: so tipo/forma para descobrir de quem e o pagamento.
+    amostra_sem_id: list[dict[str, Any]] = []
+    for pagamento in pagamentos:
+        coletor = id_do_coletor(pagamento)
+        pagador = str(pagamento.get("payer_id") or "")
+        if coletor == provedor_user_id or pagador == provedor_user_id:
+            continue
+        coletor_bruto = pagamento.get("collector")
+        amostra_sem_id.append(
+            {
+                "payerId": "presente" if pagador else "vazio",
+                "collectorTipo": type(coletor_bruto).__name__,
+                "collectorPresente": bool(coletor_bruto),
+                "temObjetoPayer": bool(pagamento.get("payer")),
+                "operationType": str(pagamento.get("operation_type") or ""),
+                "paymentTypeId": str(pagamento.get("payment_type_id") or ""),
+                "paymentMethodId": str(pagamento.get("payment_method_id") or ""),
+                "status": str(pagamento.get("status") or ""),
+                "temPointOfInteraction": bool(pagamento.get("point_of_interaction")),
+            }
+        )
+        if len(amostra_sem_id) >= 3:
+            break
+    resultado["amostraSemIdentificacao"] = amostra_sem_id
+
     return resultado
 
 

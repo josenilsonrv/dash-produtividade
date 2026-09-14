@@ -102,8 +102,9 @@ class Settings(BaseSettings):
     pluggy_include_sandbox: bool | None = None
     # Forca o popup do OAuth a abrir no NAVEGADOR do sistema, em vez de dentro do iframe do
     # widget. Alguns provedores (ex.: Mercado Pago) recusam ser emoldurados, e o fluxo morre
-    # com "There was a connection error". Ligavel por ambiente para testar sem novo deploy.
-    pluggy_force_oauth_in_browser: bool = False
+    # com "There was a connection error". Ligado por padrao porque so afeta conectores OAuth
+    # (nos demais nada muda); `PLUGGY_FORCE_OAUTH_BROWSER=false` volta ao comportamento antigo.
+    pluggy_force_oauth_in_browser: bool = True
 
     # App
     cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173"

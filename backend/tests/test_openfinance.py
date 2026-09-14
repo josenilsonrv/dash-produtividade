@@ -340,6 +340,8 @@ def test_connect_token_fica_vinculado_ao_usuario(
 
     assert corpo["connectToken"] == "token-de-local"
     assert corpo["includeSandbox"] is True  # ambiente de desenvolvimento
+    # O OAuth abre no navegador do sistema por padrao (provedores que recusam iframe).
+    assert corpo["forceOauthInBrowser"] is True
 
 
 def test_registrar_conexao_guarda_item_provider_e_status(

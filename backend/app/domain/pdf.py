@@ -28,10 +28,12 @@ from typing import Any
 
 from pypdf import PdfReader
 
-# Linha que nao e lancamento (saldo, cabecalho, rodape). Deliberadamente SEM "banco"/"cnpj":
-# aparecem no meio de descricoes legitimas ("PAGAMENTO BANCO XYZ", "PIX 12.345.678/0001-90").
+# Linha que nao e lancamento (saldo, cabecalho, rodape). A ancora `^` e proposital: a palavra
+# so indica resumo/cabecalho quando ABRE a descricao — assim "POSTO TOTAL" (um posto de
+# combustivel) continua sendo lancamento, enquanto "SALDO DO DIA" nao. Deliberadamente SEM
+# "banco"/"cnpj": aparecem no meio de descricoes legitimas ("PAGAMENTO BANCO XYZ").
 NAO_E_LANCAMENTO = re.compile(
-    r"\b(saldo|total|resumo|extrato|agencia|periodo|pagina|limite|disponivel|bloqueado|"
+    r"^(saldo|total|resumo|extrato|agencia|periodo|pagina|limite|disponivel|bloqueado|"
     r"ouvidoria|sac|gerado em)\b",
     re.IGNORECASE,
 )

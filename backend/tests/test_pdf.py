@@ -72,6 +72,19 @@ def test_parse_linhas_ignora_saldo_e_cabecalho() -> None:
     assert ignoradas == 2
 
 
+def test_parse_linhas_ignora_saldo_com_data_mas_nao_o_comercio() -> None:
+    """`SALDO DO DIA` (resumo) sai; `POSTO TOTAL` (comercio) fica — a ancora e no inicio."""
+    lancamentos, ignoradas = pdf.parse_linhas(
+        "04/09  SALDO DO DIA           3.100,00\n"
+        "10/09  POSTO TOTAL 100,00\n"
+        "11/09  TOTAL DE ENTRADAS      500,00\n",
+        ano_padrao=2026,
+    )
+
+    assert [item["description"] for item in lancamentos] == ["POSTO TOTAL"]
+    assert ignoradas == 2
+
+
 def test_parse_linhas_sem_ano_usa_o_ano_de_hoje() -> None:
     lancamentos, _ = pdf.parse_linhas("10/09  PADARIA 25,00")
 

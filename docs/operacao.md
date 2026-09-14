@@ -82,6 +82,13 @@ lista `ALLOWED_EMAILS` enquanto ela estiver vazia, e nada é liberado por engano
 3. "Esqueci minha senha" usa o envio de e-mail padrão do Supabase (limite baixo). Para uso
    contínuo, configure SMTP próprio em *Authentication → Emails*.
 
+> **Estado atual do dono: o acesso por e-mail/senha está removido de propósito.** A senha da
+> conta foi trocada por um valor aleatório que ninguém conhece, então o login do dono acontece
+> **só pelo Google** — a identidade `google` está vinculada à mesma conta (mesmo `id`), então
+> os dados e o histórico são exatamente os mesmos. O formulário de e-mail continua na tela e
+> todo esse caminho continua implementado; ele é o plano B para quando um provedor externo
+> falhar. Para reativá-lo, defina uma nova senha — veja §4.
+
 ### Cadastro de novas contas
 
 Mantenha **"Allow new users to sign up" ligado** enquanto não tiver conta: é o que permite o seu
@@ -113,8 +120,9 @@ disso o acervo é seu. A chamada é idempotente e nunca toca em dado de outro us
 
 | Situação | O que fazer |
 |---|---|
-| Esqueceu a senha | "Esqueci minha senha" na tela de login |
-| Perdeu o acesso ao Google | Entre com **e-mail/senha** — os dois canais são independentes |
+| **Perdeu o acesso ao Google** — o caso mais provável, porque o dono entra **só** por ele | Reabra o acesso por senha: *Authentication → Users* → sua conta → defina uma nova senha. Pela API: `PUT /auth/v1/admin/users/<id>` com `{"password":"..."}`, mandando a `sb_secret_...` no header `apikey`. Depois entre com e-mail/senha |
+| Quer o caminho de senha de volta em definitivo (o "outro momento") | Faça o mesmo da linha acima. A implementação nunca saiu do lugar: `signInWithPassword`/`sendPasswordReset` (`AuthContext`) e o formulário da `LoginScreen` estão intactos |
+| "Esqueci minha senha" não resolve | Ele envia um link que **define** uma senha nova — funciona se o SMTP estiver configurado. Sem SMTP próprio, o limite de e-mail do Supabase (plano grátis) pode barrar: use o painel/API da linha acima |
 | Perdeu os dois | **Painel do Supabase** → *Authentication → Users* → selecione seu usuário → redefina a senha (ou troque o e-mail para um que você acesse) |
 | Quer uma conta nova | *Auth → Users → Add user*; depois religue os dados: `UPDATE workspaces SET "userId" = '<uuid-novo>' WHERE "userId" = '<uuid-antigo>';` (as colunas `userId` são texto **sem chave estrangeira**, de propósito: é o que permite religar sem perder nada) |
 | Projeto pausado (plano grátis para após 1 semana sem uso) | Restaurar no painel — **não é perda de dados** |

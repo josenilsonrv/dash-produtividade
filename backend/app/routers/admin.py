@@ -453,6 +453,26 @@ def mercadopago_check(
             break
     resultado["detalhesSemId"] = detalhes
 
+    # Resumo das SAIDAS: quantos recebedores distintos e por qual meio. Responde a pergunta
+    # "os pagamentos vao para muitos destinos (lojas) ou para um so (a propria carteira)?" —
+    # sem expor ids de terceiros, apenas contagens.
+    recebedores: dict[str, int] = {}
+    tipos_saida: dict[str, int] = {}
+    tipos_entrada: dict[str, int] = {}
+    for pagamento in pagamentos:
+        chave_tipo = f"{pagamento.get('payment_type_id')}/{pagamento.get('payment_method_id')}"
+        if direcao_do_pagamento(pagamento, provedor_user_id) == "expense":
+            recebedores[id_do_coletor(pagamento)] = recebedores.get(id_do_coletor(pagamento), 0) + 1
+            tipos_saida[chave_tipo] = tipos_saida.get(chave_tipo, 0) + 1
+        else:
+            tipos_entrada[chave_tipo] = tipos_entrada.get(chave_tipo, 0) + 1
+    resultado["saidas"] = {
+        "recebedoresDistintos": len(recebedores),
+        "maioresRecebedores": sorted(recebedores.values(), reverse=True)[:3],
+        "porTipo": tipos_saida,
+    }
+    resultado["entradas"] = {"porTipo": tipos_entrada}
+
     return resultado
 
 

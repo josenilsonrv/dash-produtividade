@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 
 from ..config import env_summary, settings
 from ..db import engine, get_db
+from ..domain.mercadopago import id_do_coletor
 from ..domain.seed import categorias_padrao, insert_rows, seed_database
 from ..models import Account, Category, Transaction, Workspace
 from ..registry import RESOURCES
@@ -378,8 +379,31 @@ def mercadopago_check(
         )
         resultado["pagamentos"] = f"ok ({len(pagamentos)})"
     except MercadoPagoError as erro:
+        pagamentos = []
         resultado["pagamentos"] = "erro"
         resultado["erroPagamentos"] = str(erro)
+
+    # Distribuicao por DIRECAO (sem expor valores). Responde a pergunta "a conta so paga, ou
+    # tambem recebe?" e expoe o caso perigoso: se NDENHUM id bater com o `/users/me`, a direcao
+    # cai no fallback e tudo viraria despesa.
+    recebidas = 0
+    pagas = 0
+    sem_identificacao = 0
+    for pagamento in pagamentos:
+        coletor = id_do_coletor(pagamento)
+        pagador = str(pagamento.get("payer_id") or "")
+        if coletor == provedor_user_id and pagador != provedor_user_id:
+            recebidas += 1
+        elif pagador == provedor_user_id and coletor != provedor_user_id:
+            pagas += 1
+        else:
+            sem_identificacao += 1
+    resultado["direcao"] = {
+        "recebidas": recebidas,
+        "pagas": pagas,
+        "semIdentificacao": sem_identificacao,
+    }
+    resultado["userType"] = str(perfil.get("user_type") or "")
 
     return resultado
 

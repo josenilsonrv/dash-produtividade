@@ -112,13 +112,25 @@ def descricao_do_pagamento(pagamento: dict[str, Any]) -> str:
     return tipo or metodo or "Mercado Pago"
 
 
+def id_do_coletor(pagamento: dict[str, Any]) -> str:
+    """Id de quem RECEBEU o pagamento.
+
+    O Mercado Pago ora devolve `collector` como objeto (`{"id": ...}`), ora como id simples —
+    aceitamos os dois para a direcao nao depender do formato.
+    """
+    coletor = pagamento.get("collector")
+    if isinstance(coletor, dict):
+        return str(coletor.get("id") or "")
+    return str(coletor or "")
+
+
 def direcao_do_pagamento(pagamento: dict[str, Any], user_id: str) -> str:
     """Receita ou despesa: compara o pagador e o recebedor com o NOSSO usuario.
 
     No Mercado Pago o valor vem sempre positivo; quem diz a direcao e o papel do usuario:
-    recebedor (`collector`) = entrada; pagador (`payer_id`) = saida.
+    recebedor = entrada; pagador = saida.
     """
-    coletor = str((pagamento.get("collector") or {}).get("id") or "")
+    coletor = id_do_coletor(pagamento)
     pagador = str(pagamento.get("payer_id") or "")
     if coletor and coletor == user_id and pagador != user_id:
         return "income"

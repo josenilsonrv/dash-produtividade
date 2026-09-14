@@ -11,6 +11,7 @@ import { ImportTemplateModal } from '../components/import/ImportTemplateModal.ts
 import { OpenFinanceModal } from '../components/import/OpenFinanceModal.tsx';
 import { MercadoPagoModal } from '../components/import/MercadoPagoModal.tsx';
 import { status as mercadoPagoStatus } from '../services/mercadoPago.ts';
+import { tentarAteAcordar } from '../services/collection.ts';
 import type { ImportJob } from '../types/index.ts';
 
 type FormatKind = 'file' | 'openfinance' | 'templates' | 'pdf' | 'mercadopago';
@@ -48,16 +49,17 @@ export const ImportPage: React.FC = () => {
   const [mpDisponivel, setMpDisponivel] = useState(false);
   const [toUndo, setToUndo] = useState<ImportJob | null>(null);
 
-  // O card do Mercado Pago só aparece para o dono configurado no backend. Qualquer falha
-  // conta como "indisponível": a integração é privada, não um recurso geral.
+  // O card do Mercado Pago só aparece para o dono configurado no backend. A chamada passa
+  // pelo mesmo retry das coleções: no plano gratuito o Render hiberna e a primeira requisição
+  // pode falhar — sem isso o card "sumia" e só voltava num novo carregamento da página.
   useEffect(() => {
     let ativo = true;
-    mercadoPagoStatus()
+    tentarAteAcordar(() => mercadoPagoStatus())
       .then((estado) => {
         if (ativo) setMpDisponivel(Boolean(estado.isOwner));
       })
       .catch(() => {
-        /* sem resposta do backend: não mostra o card */
+        /* integração privada: sem resposta do backend, não mostra o card */
       });
     return () => {
       ativo = false;

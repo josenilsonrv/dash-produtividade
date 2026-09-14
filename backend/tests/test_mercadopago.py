@@ -107,6 +107,14 @@ def test_direcao_do_pagamento_pelo_papel_do_usuario() -> None:
     assert mercadopago.direcao_do_pagamento(pago, "123") == "expense"
 
 
+def test_id_do_coletor_aceita_objeto_e_id_simples() -> None:
+    """O Mercado Pago varia o formato de `collector`; a direcao nao pode depender disso."""
+    assert mercadopago.id_do_coletor({"collector": {"id": 123}}) == "123"
+    assert mercadopago.id_do_coletor({"collector": 123}) == "123"
+    assert mercadopago.id_do_coletor({}) == ""
+    assert mercadopago.direcao_do_pagamento({"collector": 123, "payer_id": 999}, "123") == "income"
+
+
 def test_mapear_pagamento_sem_decidir_o_id() -> None:
     campos = mercadopago.mapear_pagamento(
         {

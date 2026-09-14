@@ -119,8 +119,11 @@ function pendingWrites(): Promise<unknown> {
  * Em vez de mostrar erro e tela vazia na primeira requisição depois da hibernação, insistimos
  * com pausas crescentes e avisamos a UI (`waking`) de que estamos esperando. Erros que não
  * passam com repetição (401, 403, 422...) sobem na hora.
+ *
+ * Exportada porque chamadas pontuais fora das coleções (ex.: o `/status` do Mercado Pago, que
+ * decide se o card aparece) sofrem o mesmo problema do cold start.
  */
-async function tentarAteAcordar<T>(tarefa: () => Promise<T>): Promise<T> {
+export async function tentarAteAcordar<T>(tarefa: () => Promise<T>): Promise<T> {
   let ultimoErro: unknown;
 
   for (let tentativa = 0; tentativa <= ESPERAS_DE_RETENTATIVA.length; tentativa += 1) {

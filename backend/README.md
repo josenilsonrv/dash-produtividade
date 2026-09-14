@@ -343,7 +343,10 @@ recarrega pela API. O canal é um **gatilho**, não uma fonte de dados:
 
 | Decisão | Por quê |
 |---|---|
-| **Nenhum dado financeiro no WebSocket** | O canal manda só `{"type": "transactions.changed"}`. A leitura continua nas rotas HTTP, que já têm dono/workspace — assim o WebSocket não vira uma segunda superfície para auditar, nem exige reimplementar autorização |
+| **Nenhum dado financeiro no WebSocket** | O canal manda só `{"type": "data.changed", "resources": [...]}`. A leitura continua nas rotas HTTP, que já têm dono/workspace — assim o WebSocket não vira uma segunda superfície para auditar, nem exige reimplementar autorização |
+| **Um único ponto publica** | Um middleware avisa em **qualquer escrita bem-sucedida** em `/api` (`POST`/`PUT`/`PATCH`/`DELETE`). Ninguém precisa lembrar de chamar `publicar` num router novo: o mapa `RECURSOS_POR_PREFIXO` diz o que cada caminho afeta e, sem entrada específica, vale o próprio nome do recurso — é o que cobre todo o CRUD genérico de uma vez |
+| **Aviso por recurso (não "recarregue tudo")** | O evento diz QUAIS coleções mudaram e, no frontend, cada coleção se inscreve pelo próprio nome (`Collection.resource`). Criar uma categoria não recarrega as 27 coleções. `["*"]` fica para reset/restauração e remoção de workspace |
+| **Endpoint público publica por conta própria** | O webhook do Mercado Pago não tem usuário logado: ele avisa o dono da conta sincronizada, e esse caminho é excluído do aviso automático (senão cairia no canal anônimo) |
 | **Token na query string** | O navegador não permite definir `Authorization` em `new WebSocket`. A validação é a MESMA do HTTP (`security.user_from_token`: assinatura, emissor e `ALLOWED_EMAILS`) |
 | **Canal isolado por usuário** | Cada conexão entra no canal do próprio `sub`; publicar para um usuário não alcança o outro |
 | **Publicação a partir de rota síncrona** | Webhook e syncs são `def` (rodam na threadpool do FastAPI). O `publicar` usa `loop.call_soon_threadsafe`, senão seria uma corrida com o loop |

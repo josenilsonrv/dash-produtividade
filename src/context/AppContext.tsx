@@ -10,7 +10,7 @@ import { formatCurrency, formatDate, todayISO } from '../lib/format.ts';
 import { referenceMonthForDate } from '../lib/creditCardStatements.ts';
 import { classifyCandidates, summarizeLevels } from '../lib/importDedup.ts';
 import type { DedupCandidate } from '../lib/importDedup.ts';
-import { conectarTempoReal } from '../services/realtime.ts';
+import { assinarMudanca, conectarTempoReal } from '../services/realtime.ts';
 import { Toast } from '../components/ui/Toast.tsx';
 import { Spinner } from '../components/ui/Spinner.tsx';
 import type {
@@ -47,6 +47,17 @@ function useCollection<T extends Identifiable>(collection: Collection<T>) {
   const create = useCallback((item: T) => { const created = collection.create(item); void refresh(); return created; }, [collection, refresh]);
   const update = useCallback((id: string, changes: Partial<T>) => { collection.update(id, changes); void refresh(); }, [collection, refresh]);
   const remove = useCallback((id: string) => { collection.remove(id); void refresh(); }, [collection, refresh]);
+
+  /**
+   * TEMPO REAL: esta coleção se inscreve pelo próprio nome de recurso e recarrega quando o
+   * backend avisa que ele mudou — escrita em outra aba, webhook do Mercado Pago, sincronização
+   * do Open Finance. A inscrição é por coleção, então o aviso não recarrega o app inteiro.
+   */
+  useEffect(
+    () => assinarMudanca(collection.resource, () => { void refresh(); }),
+    [collection.resource, refresh],
+  );
+
   return { items, create, update, remove, refresh };
 }
 
@@ -166,16 +177,11 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
   }, [accounts.refresh, cards.refresh, transactions.refresh, importJobs.refresh]);
 
   /**
-   * Canal de TEMPO REAL (WebSocket): o backend avisa "isto mudou" — webhook do Mercado Pago e
-   * sincronização do Open Finance — e as telas recarregam pela API. Nenhum dado financeiro vem
-   * pelo WebSocket; ele é só um gatilho, então a leitura continua autorizada por rota.
+   * Canal de TEMPO REAL (WebSocket): o backend avisa QUAIS recursos mudaram e cada coleção
+   * inscrita recarrega pela API (veja `useCollection`). Nenhum dado financeiro vem pelo
+   * WebSocket; ele é só um gatilho, então a leitura continua autorizada por rota.
    */
-  useEffect(() => {
-    const fechar = conectarTempoReal((evento) => {
-      if (evento.type === 'transactions.changed') void refreshAfterSync();
-    });
-    return fechar;
-  }, [refreshAfterSync]);
+  useEffect(() => conectarTempoReal(), []);
 
   /*
    * Adota um workspace REAL vindo do servidor.

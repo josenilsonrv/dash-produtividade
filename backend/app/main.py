@@ -35,7 +35,7 @@ from .routers import (
     transactions,
     workspaces,
 )
-from .services.realtime import gerenciador
+from .services.realtime import gerenciador, recursos_do_caminho
 
 
 logger = logging.getLogger(__name__)
@@ -102,6 +102,36 @@ async def cabecalhos_de_seguranca(request: Request, call_next):
     resposta.headers["Permissions-Policy"] = "geolocation=(), microphone=(), camera=()"
     if settings.is_production:
         resposta.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
+    return resposta
+
+
+# Metodos que mudam dados (os que valem um aviso de tempo real).
+METODOS_DE_ESCRITA = {"POST", "PUT", "PATCH", "DELETE"}
+
+
+@app.middleware("http")
+async def avisar_tempo_real(request: Request, call_next):
+    """Avisa as telas abertas quando uma escrita muda dados (tempo real).
+
+    Um **unico ponto** cobre o sistema inteiro: qualquer escrita bem-sucedida em `/api` avisa os
+    recursos afetados (mapa em `services/realtime.RECURSOS_POR_PREFIXO`; recursos do CRUD
+    generico se identificam pelo proprio caminho). Assim nenhum endpoint novo fica esquecido —
+    e nao ha uma chamada de `publicar` para lembrar em cada router.
+
+    O canal NAO carrega dado financeiro: o frontend recebe "isto mudou" e recarrega pela API,
+    que continua sendo o unico lugar que autoriza (dono/workspace).
+    """
+    resposta = await call_next(request)
+
+    if request.method in METODOS_DE_ESCRITA and resposta.status_code < 300:
+        recursos = recursos_do_caminho(request.url.path)
+        if recursos:
+            gerenciador.publicar(
+                getattr(request.state, "user_id", None),
+                recursos,
+                source=f"{request.method} {request.url.path}",
+            )
+
     return resposta
 
 

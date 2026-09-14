@@ -15,7 +15,7 @@ from functools import lru_cache
 from typing import Annotated
 
 import jwt
-from fastapi import Depends, Header, HTTPException, status
+from fastapi import Depends, Header, HTTPException, Request, status
 from jwt import PyJWKClient, PyJWKClientConnectionError
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -137,6 +137,7 @@ def user_from_token(token: str) -> CurrentUser:
 
 
 def get_current_user(
+    request: Request,
     authorization: Annotated[str | None, Header()] = None,
     x_user_id: Annotated[str | None, Header()] = None,
     x_user_name: Annotated[str | None, Header()] = None,
@@ -146,15 +147,22 @@ def get_current_user(
     E a fonte unica da validacao: `get_current_user_id` deriva daqui, entao o JWT e validado
     UMA vez por requisicao (o FastAPI cacheia a dependencia por requisicao).
     """
+    usuario: CurrentUser | None
     if not settings.auth_enabled:
-        if not x_user_id:
-            return None
-        return CurrentUser(id=x_user_id, email="", name=(x_user_name or "").strip())
+        usuario = (
+            CurrentUser(id=x_user_id, email="", name=(x_user_name or "").strip())
+            if x_user_id
+            else None
+        )
+    else:
+        if not authorization or not authorization.lower().startswith("bearer "):
+            raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Header Authorization ausente.")
+        usuario = _identidade(decode_token(authorization.split(" ", 1)[1].strip()))
 
-    if not authorization or not authorization.lower().startswith("bearer "):
-        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Header Authorization ausente.")
-
-    return _identidade(decode_token(authorization.split(" ", 1)[1].strip()))
+    # Deixa a identidade no `request.state`: o middleware de tempo real roda FORA das
+    # dependencias e precisa saber para QUEM avisar quando uma escrita acontece.
+    request.state.user_id = usuario.id if usuario else None
+    return usuario
 
 
 def get_current_user_id(

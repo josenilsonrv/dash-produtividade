@@ -17,6 +17,11 @@ export interface EventoTempoReal {
   source?: string;
   /** Detalhe do erro — presente em `auth.error` (sessão recusada pelo backend). */
   detail?: string;
+  /**
+   * Coleções afetadas (`data.changed`). `["*"]` = recarregue tudo. Ausente/vazio também conta
+   * como "tudo" (um evento antigo que ficou em cache não pode virar "nada mudou").
+   */
+  resources?: string[];
 }
 
 /** Espera entre tentativas, em ms (crescente, com teto). */
@@ -24,6 +29,43 @@ const ESPERAS = [1000, 2000, 5000, 10000, 20000, 30000];
 
 /** Intervalo do "ping" que mantém a conexão viva (proxies derrubam conexão ociosa). */
 const INTERVALO_DO_PING = 25000;
+
+/**
+ * Assinaturas por recurso.
+ *
+ * Cada coleção do app se inscreve com o PRÓPRIO nome (`Collection.resource`), então o aviso
+ * chega só em quem precisa recarregar — e uma coleção nova já participa, sem tocar no canal.
+ */
+type Ouvinte = () => void;
+const ouvintes = new Map<string, Set<Ouvinte>>();
+
+/** Assina as mudanças de um recurso. Devolve a função para cancelar. */
+export function assinarMudanca(recurso: string, ouvinte: Ouvinte): () => void {
+  const conjunto = ouvintes.get(recurso) ?? new Set<Ouvinte>();
+  conjunto.add(ouvinte);
+  ouvintes.set(recurso, conjunto);
+
+  return () => {
+    conjunto.delete(ouvinte);
+    if (conjunto.size === 0) ouvintes.delete(recurso);
+  };
+}
+
+/** Entrega o aviso aos inscritos dos recursos afetados (`["*"]` = todos). */
+function notificar(resources: string[] | undefined): void {
+  const tudo = !resources || resources.length === 0 || resources.includes('*');
+  const alvos = new Set<Ouvinte>();
+
+  if (tudo) {
+    ouvintes.forEach((conjunto) => conjunto.forEach((ouvinte) => alvos.add(ouvinte)));
+  } else {
+    resources.forEach((recurso) =>
+      ouvintes.get(recurso)?.forEach((ouvinte) => alvos.add(ouvinte)),
+    );
+  }
+
+  alvos.forEach((ouvinte) => ouvinte());
+}
 
 /**
  * URL do canal, derivada da mesma base da API.
@@ -43,7 +85,7 @@ export function urlDoTempoReal(): string {
 }
 
 /** Abre o canal e devolve a função que o fecha. Reconecta sozinho até ser fechado. */
-export function conectarTempoReal(aoReceber: (evento: EventoTempoReal) => void): () => void {
+export function conectarTempoReal(): () => void {
   let socket: WebSocket | null = null;
   let tentativa = 0;
   let encerrado = false;
@@ -73,7 +115,7 @@ export function conectarTempoReal(aoReceber: (evento: EventoTempoReal) => void):
           console.warn('[FinControl] canal de tempo real recusado:', evento.detail);
           return;
         }
-        if (evento?.type) aoReceber(evento);
+        if (evento?.type === 'data.changed') notificar(evento.resources);
       } catch {
         /* mensagem inesperada: ignora, o canal é só um aviso */
       }

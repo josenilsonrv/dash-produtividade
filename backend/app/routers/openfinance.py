@@ -45,7 +45,6 @@ from ..models import (
 )
 from ..security import get_current_user_id, owned_workspace_ids
 from ..services.pluggy import PluggyError, PluggyClient, pluggy_client
-from ..services.realtime import gerenciador
 
 router = APIRouter(prefix="/api/openfinance", tags=["openfinance"])
 
@@ -377,8 +376,6 @@ def sync_connection(
     conexao.lastSyncAt = date.today().isoformat()
     db.commit()
     db.refresh(conexao)
-    # Avisa as telas abertas (elas recarregam pela API).
-    gerenciador.publicar(user_id, "transactions.changed", source="openfinance")
     return {"connection": conexao.to_dict(), **resumo}
 
 

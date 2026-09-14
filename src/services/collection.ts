@@ -15,6 +15,13 @@ export interface Identifiable {
  * para o backend; `sync()` espera as escritas pendentes e re-hidrata.
  */
 export interface Collection<T extends Identifiable> {
+  /**
+   * Nome do recurso na API (`/api/<recurso>`).
+   *
+   * Exposto para o canal de tempo real: é por este nome que a coleção se inscreve para ser
+   * recarregada quando o backend avisa que ela mudou.
+   */
+  resource: string;
   all(): T[];
   find(id: string): T | undefined;
   create(item: T): T;
@@ -166,6 +173,7 @@ export function createRemoteCollection<T extends Identifiable>(
   };
 
   return {
+    resource,
     all: () => items.map(clone),
 
     find: (id) => {

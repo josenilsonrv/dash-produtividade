@@ -323,8 +323,6 @@ def sync(
         )
 
     db.commit()
-    # Avisa as telas abertas: elas recarregam pela API (o canal nao carrega dado financeiro).
-    gerenciador.publicar(user_id, "transactions.changed", source="mercadopago")
     return {
         "accountId": conta.id,
         "accountsCreated": 1 if conta_criada else 0,
@@ -393,6 +391,11 @@ def webhook(
     db.flush()
     conta.balance = _saldo_das_movimentacoes(db, conta.id)
     db.commit()
-    # Atualizacao em TEMPO REAL: quem estiver com o app aberto recarrega na hora.
-    gerenciador.publicar(dono_id, "transactions.changed", source="mercadopago")
+    # O endpoint publico nao tem usuario logado, entao avisa POR CONTA PROPRIA para o dono da
+    # conta sincronizada (o middleware pula este caminho: veja CAMINHOS_QUE_PUBLICAM_SOZINHOS).
+    gerenciador.publicar(
+        dono_id,
+        ["accounts", "cards", "transactions", "importJobs"],
+        source="mercadopago webhook",
+    )
     return {"ok": True, "imported": len(criados), "skipped": pulados}

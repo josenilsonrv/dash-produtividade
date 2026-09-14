@@ -11,11 +11,54 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from typing import Any
+from typing import Any, Sequence
 
 from fastapi import WebSocket
 
 logger = logging.getLogger(__name__)
+
+# ============ o que cada escrita afeta ============
+
+# A chave e o primeiro segmento depois de `/api/`; o valor sao as colecoes que o frontend deve
+# recarregar. Escritas que mexem em mais de uma colecao aparecem aqui explicitamente (ex.:
+# lancamento ajusta saldo de conta) e `*` significa "recarregue tudo".
+RECURSOS_POR_PREFIXO: dict[str, tuple[str, ...]] = {
+    "transactions": ("transactions", "accounts"),
+    "cardStatementPayments": ("cardStatementPayments", "transactions", "cards"),
+    "statements": ("cardStatementPayments", "transactions", "cards"),
+    "imports": ("transactions", "accounts", "importJobs"),
+    "goals": ("goals", "goalMovements", "accounts"),
+    "recurrences": ("recurrenceRules", "transactions"),
+    "inventory": ("inventoryProducts", "inventoryMovements"),
+    "openfinance": ("accounts", "cards", "transactions", "openFinanceConnections"),
+    "mercadopago": ("accounts", "cards", "transactions", "importJobs"),
+    "workspaces": ("*",),  # remover a empresa apaga dados de varios recursos
+    "admin": ("*",),  # reset/restauracao mexem em tudo
+    "bootstrap": ("*",),  # primeiro acesso adota o acervo sem dono
+}
+
+# Endpoints publicos que publicam POR CONTA PROPRIA (sabem o dono e nao tem usuario logado).
+# Sem esta excecao, o aviso do webhook cairia no canal anonimo e ninguem veria.
+CAMINHOS_QUE_PUBLICAM_SOZINHOS = {"/api/mercadopago/webhook"}
+
+
+def recursos_do_caminho(caminho: str) -> tuple[str, ...]:
+    """Recursos afetados por uma escrita, a partir do caminho da API.
+
+    Sem correspondencia especifica, assume que o recurso e o proprio nome do caminho — e o que
+    cobre, de uma vez, todos os recursos do CRUD generico (categorias, contas, cartoes, metas
+    de gasto, patrimonio, etc.). Assim, um recurso novo ja nasce com tempo real.
+    """
+    if caminho in CAMINHOS_QUE_PUBLICAM_SOZINHOS:
+        return ()
+
+    partes = [parte for parte in caminho.split("/") if parte]
+    if len(partes) < 2 or partes[0] != "api" or partes[1] == "ws":
+        return ()
+
+    primeiro = partes[1]
+    return RECURSOS_POR_PREFIXO.get(primeiro, (primeiro,))
+
 
 
 class GerenciadorDeConexoes:
@@ -68,8 +111,17 @@ class GerenciadorDeConexoes:
                 logger.debug("Tempo real: descartando conexao que falhou ao enviar.")
                 self.desconectar(chave, websocket)
 
-    def publicar(self, user_id: str | None, tipo: str, **dados: Any) -> None:
-        """Avisa as telas daquele usuario. Seguro chamar de rota SINCRONA.
+    def publicar(
+        self,
+        user_id: str | None,
+        recursos: Sequence[str] | None = None,
+        *,
+        source: str = "",
+    ) -> None:
+        """Avisa as telas daquele usuario que os RECURSOS mudaram. Seguro de rota SINCRONA.
+
+        `recursos=None` (ou uma lista com `"*"`) significa "recarregue tudo". O evento NAO leva
+        dado financeiro: o frontend reage buscando pela API.
 
         `call_soon_threadsafe` e proposital: os routers de importacao/webhook sao `def` e o
         FastAPI os executa numa threadpool, fora do loop — mexer no loop de outra thread sem
@@ -79,7 +131,13 @@ class GerenciadorDeConexoes:
         if loop is None or loop.is_closed():
             return
 
-        evento: dict[str, Any] = {"type": tipo, **dados}
+        evento: dict[str, Any] = {
+            "type": "data.changed",
+            "resources": list(recursos) if recursos else ["*"],
+        }
+        if source:
+            evento["source"] = source
+
         loop.call_soon_threadsafe(
             lambda: loop.create_task(self._enviar(self.chave(user_id), evento))
         )

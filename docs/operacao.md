@@ -43,6 +43,37 @@ Team ID, Key ID e a chave) e incluir o domínio nos *Redirect URLs*. O botão j�
 chama o provedor de verdade — até configurar, ele responde
 *"não está habilitado no Supabase"* em vez de falhar em silêncio.
 
+### Restringir a quem pode entrar (dono único)
+
+Três travas **independentes** — a recomendação é usar as três, porque cada uma cobre uma
+falha diferente da outra:
+
+| Camada | O que ela garante | Onde se configura |
+|---|---|---|
+| **`ALLOWED_EMAILS`** | Um token **válido** de conta fora da lista recebe **403** em toda a API (é a dependência por onde todas as rotas passam, inclusive `/api/bootstrap`) | variável de ambiente do backend |
+| **Google/Apple em *Testing*** | Só as contas em *Usuários de teste* conseguem autorizar no provedor | Tela de consentimento OAuth |
+| **Cadastro desligado** | Ninguém cria conta nova; o login social apenas **vincula** a identidade a uma conta existente | *Authentication → Sign In / Providers* |
+
+A `ALLOWED_EMAILS` é a mais importante: é a única que **não depende de configuração de
+terceiro** e sobrevive a um erro no painel. Mesmo que o cadastro esteja aberto e alguém crie
+uma conta, a API recusa — sem ela, essa conta chamaria `POST /api/bootstrap` e levaria para si
+o acervo sem dono (os dados antigos e os de demonstração).
+
+```
+ALLOWED_EMAILS=seu-email@gmail.com
+```
+
+Vazia = qualquer conta do projeto (padrão de desenvolvimento). Em produção o `/api/health`
+lista `ALLOWED_EMAILS` enquanto ela estiver vazia, e nada é liberado por engano.
+
+> **Ordem segura para desligar o cadastro:** crie sua conta primeiro (*Users → Add user* com
+> **Auto Confirm**), confirme que o login por **e-mail/senha** entra, e só então desligue o
+> cadastro. Com ele desligado o login social continua funcionando, porque o Supabase
+> **vincula** a identidade Google/Apple ao usuário que já existe com o mesmo e-mail
+> verificado — ele apenas deixa de criar conta nova. Se o Google passar a recusar depois
+> disso, religue o cadastro: a `ALLOWED_EMAILS` já garante a restrição sozinha, então você
+> nunca fica sem trava por causa dessa ordem.
+
 ### E-mail e senha
 
 1. *Authentication → Providers → Email*: habilitado.
@@ -53,9 +84,12 @@ chama o provedor de verdade — até configurar, ele responde
 
 ### Cadastro de novas contas
 
-Mantenha **"Allow new users to sign up" ligado**: é o que permite o seu primeiro login com
-Google/Apple **criar** a conta. O sistema continua fechado por construção — não há tela de
-cadastro, o Google está em *Testing* e a chave pública não dá acesso a dado nenhum (RLS).
+Mantenha **"Allow new users to sign up" ligado** enquanto não tiver conta: é o que permite o seu
+primeiro login com Google/Apple **criar** a conta. Depois que a sua conta existir, desligá-lo é
+opcional e não é o que segura o sistema — quem segura é a `ALLOWED_EMAILS` (seção acima), o
+Google em *Testing* e o RLS. Não há tela de cadastro no app, e a chave pública não dá acesso a
+dado nenhum: o que ela permite é no máximo criar uma conta a partir de uma sessão autenticada —
+e essa conta não vê nada, porque a API a recusa com 403.
 
 ## 2. Ligar a trava no backend
 

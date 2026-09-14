@@ -15,6 +15,7 @@ from __future__ import annotations
 import pytest
 from fastapi.testclient import TestClient
 
+from backend.app import security
 from backend.app.config import env_summary, settings, validate_runtime_settings
 from backend.app.main import app as fastapi_app
 from backend.app.security import ALGORITHMS
@@ -323,3 +324,82 @@ def test_algoritmos_de_token_nao_aceitam_hmac() -> None:
     assert "HS256" not in ALGORITHMS
     assert ALGORITHMS == ["RS256", "ES256"]
 
+
+
+# ============ Restricao por e-mail: o app e de dono unico ============
+
+
+def _autenticar_como(
+    monkeypatch: pytest.MonkeyPatch, claims: dict[str, str], emails_permitidos: str
+) -> None:
+    """Forja um token VALIDO com os `claims` dados (a assinatura e testada na `decode_token`)."""
+    monkeypatch.setattr(settings, "auth_enabled", True)
+    monkeypatch.setattr(settings, "allowed_emails", emails_permitidos)
+    monkeypatch.setattr(security, "decode_token", lambda _token: claims)
+
+
+def test_email_fora_da_lista_e_recusado(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Token valido nao e o mesmo que conta autorizada: qualquer conta do projeto emite token."""
+    _autenticar_como(monkeypatch, {"sub": "u-estranho", "email": "estranho@exemplo.com"}, "eu@exemplo.com")
+
+    resposta = client.get("/api/workspaces", headers={"Authorization": "Bearer forjado"})
+
+    assert resposta.status_code == 403
+
+
+def test_email_da_lista_passa(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    _autenticar_como(monkeypatch, {"sub": "u-eu", "email": "eu@exemplo.com"}, "eu@exemplo.com")
+
+    resposta = client.get("/api/workspaces", headers={"Authorization": "Bearer forjado"})
+
+    assert resposta.status_code == 200
+
+
+def test_lista_vazia_nao_restringe(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Sem lista o comportamento e o de antes: desenvolvimento e testes seguem livres."""
+    _autenticar_como(monkeypatch, {"sub": "u-x", "email": "qualquer@exemplo.com"}, "")
+
+    assert client.get("/api/workspaces", headers={"Authorization": "Bearer x"}).status_code == 200
+
+
+def test_comparacao_de_email_ignora_maiusculas(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """O dominio do e-mail nao diferencia maiusculas, e o provedor devolve como quer."""
+    _autenticar_como(monkeypatch, {"sub": "u-eu", "email": "EU@exemplo.COM"}, " eu@Exemplo.com ")
+
+    assert client.get("/api/workspaces", headers={"Authorization": "Bearer x"}).status_code == 200
+
+
+def test_token_sem_email_e_recusado_quando_ha_lista(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Negar por padrao: sem `email` no token nao ha como saber se e o dono."""
+    _autenticar_como(monkeypatch, {"sub": "u-sem-email"}, "eu@exemplo.com")
+
+    assert client.get("/api/workspaces", headers={"Authorization": "Bearer x"}).status_code == 403
+
+
+def test_conta_nao_autorizada_nao_reivindica_o_acervo_sem_dono(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """O cenario que a lista existe para impedir.
+
+    Sem a checagem, alguem que criasse uma conta no projeto chamaria `/api/bootstrap` e o
+    acervo sem dono (dados antigos e de demonstracao) passaria a ser dele.
+    """
+    client.post("/api/workspaces", json={"id": "wSemDono", "name": "Sem dono", "type": "personal"})
+    _autenticar_como(monkeypatch, {"sub": "u-estranho", "email": "estranho@exemplo.com"}, "eu@exemplo.com")
+
+    resposta = client.post("/api/bootstrap", headers={"Authorization": "Bearer forjado"})
+
+    assert resposta.status_code == 403
+
+    # Com a autenticacao desligada (caminho de desenvolvimento) a lista nao filtra por dono:
+    # o registro continua sem dono, ou seja, o bootstrap nao o transferiu para ninguem.
+    monkeypatch.setattr(settings, "auth_enabled", False)
+    restantes = client.get("/api/workspaces").json()
+    assert [w["id"] for w in restantes] == ["wSemDono"]
+    assert restantes[0]["userId"] is None

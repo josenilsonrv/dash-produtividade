@@ -90,3 +90,36 @@ def test_cors_mantem_porta_e_esquema(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(settings, "cors_origins", "http://127.0.0.1:5173/")
 
     assert settings.cors_origin_list == ["http://127.0.0.1:5173"]
+
+
+def test_allowed_emails_normaliza_espacos_e_maiusculas(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(settings, "allowed_emails", " Eu@Exemplo.com , outro@exemplo.com ")
+
+    assert settings.allowed_email_list == ["eu@exemplo.com", "outro@exemplo.com"]
+    assert settings.is_email_allowed("EU@exemplo.COM")
+
+
+def test_lista_de_emails_vazia_libera_qualquer_conta(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(settings, "allowed_emails", "")
+
+    assert settings.is_email_allowed("qualquer@exemplo.com")
+    assert settings.is_email_allowed(None)
+
+
+def test_producao_sem_lista_de_emails_avisa_no_diagnostico(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A lista e recomendada em producao; o `/api/health` a aponta enquanto estiver vazia."""
+    monkeypatch.setattr(settings, "app_env", "production")
+    monkeypatch.setattr(settings, "allowed_emails", "")
+    assert "ALLOWED_EMAILS" in settings.missing_required_settings()
+
+    monkeypatch.setattr(settings, "allowed_emails", "eu@exemplo.com")
+    assert "ALLOWED_EMAILS" not in settings.missing_required_settings()
+
+
+def test_desenvolvimento_nao_cobra_a_lista_de_emails(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(settings, "app_env", "development")
+    monkeypatch.setattr(settings, "allowed_emails", "")
+
+    assert "ALLOWED_EMAILS" not in settings.missing_required_settings()

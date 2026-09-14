@@ -71,6 +71,17 @@ def get_current_user_id(
     subject = claims.get("sub")
     if not subject:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Token sem `sub`.")
+
+    # Ultima linha de defesa do app de dono unico. O token acima e VALIDO (assinatura e
+    # emissor conferidos), mas valido nao e o mesmo que autorizado: qualquer conta do
+    # projeto emite token. Sem esta checagem, alguem que criasse uma conta pela API do
+    # Supabase chamaria `/api/bootstrap` e levaria para si o acervo sem dono.
+    if not settings.is_email_allowed(claims.get("email")):
+        raise HTTPException(
+            status.HTTP_403_FORBIDDEN,
+            "Conta nao autorizada neste servidor.",
+        )
+
     return str(subject)
 
 

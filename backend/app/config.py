@@ -103,6 +103,11 @@ class Settings(BaseSettings):
     seed_demo_data: bool = False
     # Chave de operador das rotas de infraestrutura (`X-Admin-Key`). Obrigatoria em producao.
     admin_api_key: str = ""
+    # E-mails autorizados a usar a API (separados por virgula). Vazio = qualquer conta do
+    # projeto. O app e de dono unico: preencher isto e a ultima linha de defesa, e vale
+    # mesmo que o cadastro do Supabase esteja aberto e alguem consiga criar uma conta —
+    # sem a lista, essa conta chamaria `/api/bootstrap` e levaria para si o acervo sem dono.
+    allowed_emails: str = ""
 
     @property
     def cors_origin_list(self) -> list[str]:
@@ -134,6 +139,25 @@ class Settings(BaseSettings):
         return self.app_env.strip().lower() in {"production", "prod"}
 
     @property
+    def allowed_email_list(self) -> list[str]:
+        """E-mails autorizados, em minusculas (a parte do dominio nao diferencia maiusculas)."""
+        return [email.strip().lower() for email in self.allowed_emails.split(",") if email.strip()]
+
+    def is_email_allowed(self, email: str | None) -> bool:
+        """`True` se a conta pode usar a API.
+
+        Lista vazia = sem restricao (desenvolvimento). Com a lista preenchida, um token sem
+        `email` tambem e recusado: negar por padrao e o comportamento seguro, e a app so
+        oferece login por e-mail/senha, Google e Apple — todos com e-mail verificado.
+        """
+        permitidos = self.allowed_email_list
+        if not permitidos:
+            return True
+        if not email:
+            return False
+        return email.strip().lower() in permitidos
+
+    @property
     def pluggy_configured(self) -> bool:
         """`True` quando as duas chaves da Pluggy estao preenchidas."""
         return bool(self.pluggy_client_id.strip() and self.pluggy_client_secret.strip())
@@ -152,6 +176,8 @@ class Settings(BaseSettings):
             faltando.append("SUPABASE_URL")
         if not self.admin_api_key.strip():
             faltando.append("ADMIN_API_KEY")
+        if self.is_production and not self.allowed_email_list:
+            faltando.append("ALLOWED_EMAILS")
         if not self.pluggy_configured:
             faltando.append("PLUGGY_CLIENT_ID/PLUGGY_CLIENT_SECRET")
         return faltando

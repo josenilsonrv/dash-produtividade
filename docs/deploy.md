@@ -47,6 +47,7 @@ navegador ──HTTPS──> Cloudflare Pages (dist/)  ──/api──> Render 
 | `SUPABASE_ANON_KEY` | a chave pública |
 | `SUPABASE_SERVICE_ROLE_KEY` | a chave secreta (só aqui, nunca no frontend) |
 | `CORS_ORIGINS` | `https://<seu-site>.pages.dev` |
+| `ALLOWED_EMAILS` | o(s) seu(s) e-mail(s) — um token válido de conta fora da lista recebe **403** (veja [`operacao.md`](operacao.md) §1) |
 | `ALLOWED_HOSTS` | `<sua-api>.onrender.com` |
 | `PLUGGY_CLIENT_ID` / `PLUGGY_CLIENT_SECRET` | as credenciais da Pluggy |
 | `PLUGGY_WEBHOOK_URL` / `PLUGGY_WEBHOOK_SECRET` | `https://<sua-api>.onrender.com/api/openfinance/webhook?secret=<SEGREDO>` e o mesmo segredo |

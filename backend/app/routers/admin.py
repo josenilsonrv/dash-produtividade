@@ -516,6 +516,45 @@ def mercadopago_check(
     return resultado
 
 
+@router.get("/admin/counts", tags=["infra"])
+def counts(
+    _: None = Depends(require_operator_key),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Quantos registros existem por recurso (e quantos **sem dono**). Nunca devolve conteudo.
+
+    Existe para responder "o dado esta ai?" sem abrir o banco. Um caso real: o recurso aparece
+    vazio no app mesmo com linhas no banco — porque o filtro de posse so mostra `userId` do
+    usuario, e as linhas ficaram com dono nulo (dados anteriores ao login / semeados).
+    """
+    resultado: dict[str, Any] = {}
+
+    for nome, model in RESOURCES.items():
+        colunas = {coluna.name for coluna in model.__table__.columns}
+        total = db.execute(select(func.count()).select_from(model)).scalar() or 0
+
+        item: dict[str, Any] = {"total": total}
+        if "userId" in colunas:
+            item["semDono"] = (
+                db.execute(
+                    select(func.count()).select_from(model).where(model.userId.is_(None))
+                ).scalar()
+                or 0
+            )
+        if "workspaceId" in colunas:
+            item["semWorkspace"] = (
+                db.execute(
+                    select(func.count())
+                    .select_from(model)
+                    .where((model.workspaceId.is_(None)) | (model.workspaceId == ""))
+                ).scalar()
+                or 0
+            )
+        resultado[nome] = item
+
+    return resultado
+
+
 @router.post("/admin/seed")
 def run_seed(
     payload: dict[str, Any] | None = Body(default=None),

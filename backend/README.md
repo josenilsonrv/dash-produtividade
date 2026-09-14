@@ -95,10 +95,13 @@ A referência completa e interativa fica em **`/docs`** (Swagger UI), com o back
 ```powershell
 npm run test:backend
 # ou: backend\.venv\Scripts\python.exe -m pytest backend/tests
+
+# inclui os 5 testes de integração contra o Postgres real (RLS + migrações):
+$env:RUN_DB_TESTS='1'; npm run test:backend
 ```
 
-Os testes usam **SQLite em memória** (as colunas JSON viram `JSON` em vez de `JSONB`),
-então rodam sem nenhum Supabase configurado. Cobrem:
+Por padrão os testes usam **SQLite em memória** (as colunas JSON viram `JSON` em vez de
+`JSONB`), então rodam sem nenhum Supabase configurado. Cobrem:
 
 - **Paridade com o TypeScript**: hash djb2 da deduplicação (vetores gerados no Node),
   motor de recorrência e motor de faturas.
@@ -109,6 +112,14 @@ então rodam sem nenhum Supabase configurado. Cobrem:
 - **Regressões da auditoria** (`test_regressions.py`): efeito no saldo quando o `status` não
   vem no payload, `null` em campo obrigatório, `id: null`, dedup entre workspaces e
   `tags: null` no contrato.
+- **Travas de segurança** (`test_security.py`): chave de operador no `/admin/seed`, chamada
+  anônima recusada em produção, guarda de config insegura no startup, escopo de posse no
+  `import-all` e rejeição de HS256.
+- **Normalização da URL do banco** (`test_config.py`): driver psycopg3 e remoção do
+  `?pgbouncer=true` que o painel do Supabase entrega.
+- **RLS de verdade** (`test_rls_integration.py`, gated por `RUN_DB_TESTS=1`): falha se uma
+  tabela nova nascer sem RLS ou sem policy, e prova que `authenticated`/`anon` sem JWT
+  não enxergam linha nenhuma enquanto o backend enxerga.
 
 ## Autenticação (estado atual)
 
@@ -162,18 +173,55 @@ que os recursos filhos passem no filtro de posse.
 
 ## Migrações de schema
 
-Hoje o schema é aplicado por `Base.metadata.create_all` no startup: ele **cria as tabelas
-que faltam, mas não altera tabelas existentes**. Para evoluir o schema em produção é
-preciso introduzir migrações (Alembic, ou `supabase/migrations/*.sql` + `supabase db push`).
-O `alembic` já está em `requirements.txt`, porém nenhuma migração foi gerada ainda.
+O schema é versionado por **Alembic** e as migrações são a fonte da verdade. Já aplicadas:
+
+| Revisão | O que faz |
+|---|---|
+| `f581b49181ba` | **Baseline**: as 27 tabelas e 33 índices (gerada por `--autogenerate` contra o Postgres) |
+| `25ca75bea7cd` | **RLS por dono**: liga RLS nas 28 tabelas e cria as 27 policies |
+
+```powershell
+# aplicar as migrações (usa SUPABASE_MIGRATION_DB_URL, conexão direta 5432)
+backend\.venv\Scripts\python.exe -m alembic -c backend/alembic.ini upgrade head
+
+# criar uma migração nova a partir dos modelos
+backend\.venv\Scripts\python.exe -m alembic -c backend/alembic.ini revision --autogenerate -m "descricao"
+
+# ver a revisão aplicada no banco
+backend\.venv\Scripts\python.exe -m alembic -c backend/alembic.ini current
+```
+
+**Regra:** mudou um modelo em `app/models.py`? Gere a migração. O `create_all` do startup
+segue existindo apenas como conveniência de desenvolvimento — em produção quem manda é o
+Alembic. As migrações rodam na **conexão direta (5432)**, porque DDL no transaction pooler
+(6543) não é confiável.
+
+### RLS (Row Level Security)
+
+`25ca75bea7cd` liga RLS em **todas** as tabelas e cria as policies para o papel
+`authenticated`, com a lógica "nega por padrão":
+
+| Categoria | Tabelas | Policy |
+|---|---|---|
+| Dono direto | `workspaces`, `categories`, `notifications`, `importTemplates`, `userProfile`, `openFinanceConnections` | `"userId" = (SELECT auth.uid())::text` |
+| Herda do workspace | as outras 20 (contas, transações, cartões, metas…) | `EXISTS (SELECT 1 FROM workspaces w WHERE w.id = "workspaceId" AND w."userId" = (SELECT auth.uid())::text)` |
+| Referência compartilhada | `institutions` | somente `SELECT` para `authenticated` |
+| Auxiliar | `alembic_version` | RLS ligado e **nenhuma** policy |
+
+O papel `anon` (chave pública do projeto) não recebe policy nenhuma — então a chave
+pública do Supabase, que é pública por natureza, **não lê nem escreve nada**. E o backend
+não é afetado: ele conecta como dono das tabelas, e dono de tabela ignora RLS (por isso
+não usamos `FORCE ROW LEVEL SECURITY`).
+
+Verificação funcional (comprovada no banco real): com uma linha existente, o dono enxerga
+1 linha, e `SET ROLE authenticated` / `SET ROLE anon` enxergam **0**. Isso é guardado por
+`tests/test_rls_integration.py`.
 
 ## Pendências conhecidas
 
-- **Nunca executado contra o Postgres do Supabase**: os 76 testes rodam em SQLite. O DDL
-  para o dialeto PostgreSQL foi validado (identificadores citados, `JSONB`, `NUMERIC(14,2)`),
-  mas a primeira conexão real ainda não aconteceu.
-- **RLS**: o backend usa `service_role` (que ignora RLS) e nenhuma policy foi criada — o
-  frontend não deve falar direto com o Supabase.
+- **RLS e migrações ✅ resolvidos**: o banco real está com as 27 tabelas + `alembic_version`,
+  RLS ligado em 28/28 e 27 policies (ver a seção *Migrações de schema*). O que falta é
+  **ligar o frontend no Auth** (Fase F) para as policies passarem a ser exercitadas de ponta a ponta.
 - **Autenticação desligada no dia a dia**: `AUTH_ENABLED=false` e o frontend não envia token
   (não há login). O modo anônimo é bloqueado em produção pela guarda de ambiente. Ao ligar o
   Auth, ainda é preciso **dar dono às workspaces semeadas** (ver a seção *Autenticação*).

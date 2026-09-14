@@ -47,7 +47,7 @@ Detalhes de configuração, arquitetura do backend e pendências: **[`backend/RE
 | `npm run smoke` | Renderiza as 32 telas em Node (SSR) + guardas de decisão de produto |
 | `npm run test:frontend` | Roda os 26 testes unitários de `src/lib/` (Vitest) |
 | `npm run start:backend` | Sobe a API FastAPI com `--reload` |
-| `npm run test:backend` | Roda os 76 testes do backend (não precisam de Supabase) |
+| `npm run test:backend` | Roda os 83 testes do backend (não precisam de Supabase) |
 
 ## Estrutura
 
@@ -63,7 +63,7 @@ backend/                 # API FastAPI + Supabase (veja backend/README.md)
   app/models.py          # 27 tabelas (colunas em camelCase, JSONB, numeric)
   app/routers/           # CRUD genérico + routers de domínio
   app/domain/            # portes Python de src/lib (dedup, recorrência, faturas)
-  tests/                 # 76 testes, incluindo paridade com o TypeScript
+  tests/                 # 83 testes, incluindo paridade com o TypeScript
 docs/
   frontend.md            # arquitetura, inventário de telas, PWA e pendências do frontend
 public/                  # assets estáticos: manifest.webmanifest, sw.js, ícones do app
@@ -79,7 +79,8 @@ scripts/                 # smoke-render.tsx (teste de render) e generate-icons.p
 
 ## Estado atual
 
-Backend funcional e testado (76 testes); frontend integrado via `src/services/collection.ts`
+Backend funcional e testado (83 testes), rodando contra o Supabase real (schema versionado
+por Alembic e RLS ligado em todas as tabelas); frontend integrado via `src/services/collection.ts`
 (cache hidratado + *write-through*, mantendo a API síncrona que as páginas já usavam).
 
 Os pontos em aberto estão documentados **por área**:

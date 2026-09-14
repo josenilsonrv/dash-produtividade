@@ -431,7 +431,7 @@ de estoque com quantidade negativa é rejeitado (422); as 4 guardas de produto c
 | Tipos | `npx tsc --noEmit` | Todo o `src/`, incluindo os arquivos de teste |
 | Render (SSR) | `npm run smoke` | **32 telas** + **4 guardas** de decisão de produto |
 | Build | `npm run build` | `tsc` + bundle de produção |
-| Backend | `npm run test:backend` | 76 testes: paridade com `src/lib/`, regressões da auditoria e travas de segurança (`test_security.py`) |
+| Backend | `npm run test:backend` | 83 testes: paridade com `src/lib/`, regressões da auditoria, travas de segurança (`test_security.py`) e normalização de URL (`test_config.py`). Com `RUN_DB_TESTS=1`, soma 5 de integração (RLS no Postgres real) |
 
 ### Guardas de decisão de produto (no smoke)
 

@@ -2,20 +2,46 @@
 from __future__ import annotations
 
 from pathlib import Path
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
+# Parametros que so valem para drivers libpq/psycopg2. O painel do Supabase entrega a
+# string do pooler com `?pgbouncer=true`, mas o psycopg3 NAO conhece essa opcao e a
+# conexao falha com "invalid connection option". No psycopg3 o equivalente e
+# `prepare_threshold=None`, ja configurado em `db.py`.
+LIBPQ_ONLY_PARAMS = {"pgbouncer"}
+
+
+def _strip_libpq_only_params(url: str) -> str:
+    """Remove da URL os parametros que apenas o libpq entende."""
+    partes = urlsplit(url)
+    if not partes.query:
+        return url
+
+    original = parse_qsl(partes.query, keep_blank_values=True)
+    filtrados = [(k, v) for k, v in original if k.lower() not in LIBPQ_ONLY_PARAMS]
+    if len(filtrados) == len(original):
+        return url
+
+    return urlunsplit(partes._replace(query=urlencode(filtrados)))
+
 
 def _normalize_db_url(url: str) -> str:
-    """Garante o driver psycopg3 no esquema da URL (aceita `postgres://` do painel)."""
+    """Ajusta a URL do painel do Supabase para o driver usado pelo backend.
+
+    - Aceita `postgres://` (formato antigo) e `postgresql://` (atual).
+    - Garante o driver `postgresql+psycopg://` (psycopg3).
+    - Descarta parametros que so o libpq entende (veja `LIBPQ_ONLY_PARAMS`).
+    """
     url = url.strip()
     if url.startswith("postgres://"):
         url = url.replace("postgres://", "postgresql://", 1)
     if url.startswith("postgresql://"):
         url = url.replace("postgresql://", "postgresql+psycopg://", 1)
-    return url
+    return _strip_libpq_only_params(url)
 
 
 class Settings(BaseSettings):

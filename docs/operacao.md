@@ -277,7 +277,7 @@ sai **desligada** — os demais usuários não veem o card nem conseguem chamar 
 | Outro usuário logado chama `/api/mercadopago/sync` | **403** (as credenciais são globais, então a trava é no servidor) |
 | Sincronizar de novo | Atualiza o saldo e **não duplica** o extrato (idempotência por `externalId`) |
 | O saldo da conta | E calculado pela soma das movimentacoes importadas (a API publica do Mercado Pago nao expoe o saldo da carteira) |
-| O que a sincronizacao traz | Em conta pessoal, a API devolve **apenas os pagamentos enviados** (saidas). Entradas (Pix/transferencias recebidas) e o saldo da carteira ficam no extrato da carteira, que o Mercado Pago **bloqueia** para aplicacoes. Para o extrato completo, use o **Open Finance (Pluggy)** |
+| O que a sincronizacao traz | Os **pagamentos** em que voce aparece como pagador (saida) ou recebedor (entrada) — Pix, boleto, cartao e saldo. O **saldo da carteira** e movimentacoes que nao sao pagamento (retirada para banco, transferencia interna) nao sao expostos pela API; para isso use o **Open Finance (Pluggy)** |
 
 Para conferir o acesso da aplicação aos endpoints de conta **de dentro do servidor**:
 

@@ -267,18 +267,18 @@ GET /v1/payments/search?sort=date_created&criteria=desc&range=date_created
 > produção, então é ele que alimenta o extrato. A data precisa ser ISO completo com fuso
 > (`YYYY-MM-DDTHH:MM:SS.SSS-03:00`): só a data dá `Params Error: Invalid date parameter`.
 >
-> **Limite real dessa fonte (medido, não suposto).** Numa conta pessoal (`userType=normal`) o
-> `/v1/payments/search` devolve **apenas pagamentos — e todos com você como pagador**: em 50
-> resultados, 0 tinham você como recebedor. Entradas (Pix/transferências recebidas) são
-> *movimentações da carteira*, e é justamente o endpoint que o Mercado Pago bloqueia. Ou seja:
-> por API própria, o extrato do Mercado Pago cobre **saídas**. Para o extrato completo, o
-> caminho é o **Open Finance (Pluggy)**, que existe para agregar esse dado.
+> **Direção do lançamento (a parte que era bug).** O valor nunca vem com sinal: quem decide
+> receita/despesa é o papel do usuário no pagamento, e os campos mudam de forma entre
+> endpoints. No `payments/search` o **recebedor vem em `collector_id`** (o objeto `collector`
+> chega nulo) e o pagador pode vir em `payer_id` ou só dentro do objeto `payer`. Ler apenas
+> `collector`/`payer_id` fazia os Pix **recebidos** caírem no fallback como despesa. Por isso
+> `id_do_coletor`/`id_do_pagador` aceitam as duas formas — depois disso, o diagnóstico passou a
+> contar 4 recebidos onde antes contava 0.
 >
-> **Direção do lançamento.** O valor nunca vem com sinal: quem decide receita/despesa é o
-> papel do usuário. Atenção a um detalhe do `payments/search`: o pagador nem sempre vem em
-> `payer_id` — em `partition_transfer` ele vem só dentro do objeto `payer`, e os ids de
-> pagador/recebedor às vezes são omitidos. Por isso `id_do_pagador`/`id_do_coletor` leem as
-> duas formas; sem isso 32 de 36 repasses eram classificados como despesa no lugar certo.
+> **O que a API cobre.** Os **pagamentos** em que você aparece como pagador (saída) ou
+> recebedor (entrada) — Pix, boleto, cartão e saldo. O **saldo da carteira** e movimentações que
+> não são pagamento (retirada para banco, transferência interna) não são expostos; para isso, o
+> caminho é o **Open Finance (Pluggy)**.
 
 **As credenciais nunca saem do servidor.** O fluxo `client_credentials` acessa os próprios
 recursos sem interação do usuário — é o que dispensa OAuth, callback e consentimento. Como

@@ -61,6 +61,18 @@ class Settings(BaseSettings):
     supabase_anon_key: str = ""
     supabase_service_role_key: str = ""
 
+    # Pluggy (Open Finance). A documentacao chama estas chaves de "extremely sensitive":
+    # ficam SOMENTE no servidor. O navegador recebe apenas o connect token, que tem escopo
+    # minimo (GET /items/:id e /accounts?itemId) e expira em 30 minutos.
+    pluggy_client_id: str = ""
+    pluggy_client_secret: str = ""
+    pluggy_api_url: str = "https://api.pluggy.ai"
+    # Webhook (opcional): a Pluggy chama de volta quando um item muda. A URL e montada por
+    # nos no connect token, com o segredo na query — porque o endpoint e PUBLICO e a Pluggy
+    # nao assina o corpo por padrao.
+    pluggy_webhook_url: str = ""
+    pluggy_webhook_secret: str = ""
+
     # App
     cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
     app_env: str = "development"
@@ -76,6 +88,11 @@ class Settings(BaseSettings):
     @property
     def is_production(self) -> bool:
         return self.app_env.strip().lower() in {"production", "prod"}
+
+    @property
+    def pluggy_configured(self) -> bool:
+        """`True` quando as duas chaves da Pluggy estao preenchidas."""
+        return bool(self.pluggy_client_id.strip() and self.pluggy_client_secret.strip())
 
     @property
     def database_url(self) -> str:

@@ -47,7 +47,7 @@ Detalhes de configuração, arquitetura do backend e pendências: **[`backend/RE
 | `npm run smoke` | Renderiza as 32 telas em Node (SSR) + guardas de decisão de produto |
 | `npm run test:frontend` | Roda os 26 testes unitários de `src/lib/` (Vitest) |
 | `npm run start:backend` | Sobe a API FastAPI com `--reload` |
-| `npm run test:backend` | Roda os 88 testes do backend (não precisam de Supabase) |
+| `npm run test:backend` | Roda os 113 testes do backend (não precisam de Supabase) |
 
 ## Estrutura
 
@@ -63,7 +63,7 @@ backend/                 # API FastAPI + Supabase (veja backend/README.md)
   app/models.py          # 27 tabelas (colunas em camelCase, JSONB, numeric)
   app/routers/           # CRUD genérico + routers de domínio
   app/domain/            # portes Python de src/lib (dedup, recorrência, faturas)
-  tests/                 # 88 testes, incluindo paridade com o TypeScript
+  tests/                 # 113 testes, incluindo paridade com o TypeScript
 docs/
   frontend.md            # arquitetura, inventário de telas, PWA e pendências do frontend
 public/                  # assets estáticos: manifest.webmanifest, sw.js, ícones do app
@@ -80,17 +80,18 @@ scripts/                 # smoke-render.tsx (teste de render) e generate-icons.p
 
 ## Estado atual
 
-Backend funcional e testado (88 testes), rodando contra o Supabase real (schema versionado
+Backend funcional e testado (113 testes), rodando contra o Supabase real (schema versionado
 por Alembic e RLS ligado em todas as tabelas); frontend integrado via `src/services/collection.ts`
-(cache hidratado + *write-through*, mantendo a API síncrona que as páginas já usavam) e
-**login de verdade** com Supabase Auth (Google, Apple e e-mail/senha).
+(cache hidratado + *write-through*, mantendo a API síncrona que as páginas já usavam),
+**login de verdade** com Supabase Auth (Google, Apple e e-mail/senha) e **Open Finance** com a
+Pluggy (widget oficial + sincronização de contas, cartões e lançamentos no servidor).
 
 Os pontos em aberto estão documentados **por área**:
 
 - **Operação** → [`docs/operacao.md`](docs/operacao.md): configurar os provedores de login no
   painel, recuperação de acesso e backup.
 - **Backend** → [`backend/README.md` § Pendências conhecidas](backend/README.md#pendências-conhecidas):
-  Open Finance (Pluggy) e a Fase 5 de parsing server-side.
+  a Fase 5 de parsing server-side (OFX/CSV/Excel/PDF+OCR).
 - **Frontend** → [`docs/frontend.md` § Pendências e dívidas técnicas](docs/frontend.md#pendências-e-dívidas-técnicas):
   extração das telas do `App.tsx` (item 11), offline "de verdade" no PWA e relatórios
   detalhados por tipo. Backend e frontend já têm suíte de testes (88 + 35, mais 5 de

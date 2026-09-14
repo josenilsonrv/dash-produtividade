@@ -45,6 +45,9 @@ class Account(Base):
     color: Mapped[str] = mapped_column(String(32), nullable=False, default="#6366f1")
     icon: Mapped[str] = mapped_column(String(64), nullable=False, default="wallet")
     currency: Mapped[str] = mapped_column(String(8), nullable=False, default="BRL")
+    # Id na instituicao de origem (Open Finance). E o que torna a sincronizacao
+    # idempotente: a conta da Pluggy e criada uma vez e depois apenas atualizada.
+    externalId: Mapped[str | None] = mapped_column("externalId", String(128), nullable=True, index=True)
 
 
 class CreditCard(Base):
@@ -61,6 +64,8 @@ class CreditCard(Base):
     last4: Mapped[str] = mapped_column("last4", String(8), nullable=False, default="")
     color: Mapped[str] = mapped_column(String(32), nullable=False, default="#6366f1")
     accountId: Mapped[str] = mapped_column("accountId", String(64), nullable=False, default="")
+    # Id na instituicao de origem (Open Finance) — idempotencia da sincronizacao.
+    externalId: Mapped[str | None] = mapped_column("externalId", String(128), nullable=True, index=True)
 
 
 class CardStatementPayment(Base):
@@ -368,6 +373,9 @@ class OpenFinanceConnection(Base):
     consentExpiresAt: Mapped[str] = mapped_column("consentExpiresAt", String(10), nullable=False, default="")
     lastSyncAt: Mapped[str | None] = mapped_column("lastSyncAt", String(10), nullable=True)
     accountIds: Mapped[list[str]] = mapped_column("accountIds", JsonType, nullable=False, default=list)
+    # Id do item na Pluggy: e por ele que a sincronizacao busca contas e transacoes.
+    itemId: Mapped[str | None] = mapped_column("itemId", String(64), nullable=True, index=True)
+    provider: Mapped[str] = mapped_column(String(16), nullable=False, default="pluggy")
 
 
 class ImportTemplate(Base):

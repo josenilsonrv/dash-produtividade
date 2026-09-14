@@ -1,0 +1,189 @@
+"""Cliente HTTP da Pluggy (Open Finance).
+
+Fluxo de autenticacao (https://docs.pluggy.ai/docs/authentication):
+
+    POST /auth          {clientId, clientSecret} -> {apiKey}      (vale 2 horas)
+    POST /connect_token (com a apiKey)           -> {accessToken} (vale 30 minutos)
+    GET  /items, /accounts, /transactions        (com a apiKey)
+
+As credenciais (clientId/clientSecret) sao "extremely sensitive" segundo a propria
+documentacao e ficam SOMENTE aqui, no servidor. O navegador recebe apenas o connect token,
+que tem escopo minimo — a Pluggy rejeita com 403 quem tentar ler produtos com ele.
+
+A apiKey fica em memoria e e renovada antes de expirar: gerar uma nova a cada chamada seria
+desperdicio (e a Pluggy tem limites de uso por cliente).
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
+from typing import Any
+
+import httpx
+
+from ..config import settings
+
+VALIDADE_API_KEY = timedelta(hours=2)
+MARGEM_DE_RENOVACAO = timedelta(minutes=5)
+
+
+class PluggyError(RuntimeError):
+    """Erro da Pluggy com mensagem ja pronta para mostrar ao usuario."""
+
+
+@dataclass
+class _ApiKey:
+    valor: str
+    expira_em: datetime
+
+
+class PluggyClient:
+    def __init__(
+        self,
+        client_id: str,
+        client_secret: str,
+        base_url: str,
+        timeout: float = 30.0,
+    ) -> None:
+        self._client_id = client_id
+        self._client_secret = client_secret
+        self._base_url = base_url.rstrip("/")
+        self._timeout = timeout
+        self._api_key: _ApiKey | None = None
+
+    # ============ infraestrutura ============
+
+    def _mensagem_de_erro(self, resposta: httpx.Response) -> str:
+        try:
+            corpo = resposta.json()
+        except ValueError:
+            corpo = {}
+        if resposta.status_code in (401, 403):
+            return "Credenciais da Pluggy invalidas, expiradas ou sem permissao."
+        if resposta.status_code == 404:
+            return "Item nao encontrado na Pluggy."
+        detalhe = corpo.get("message") or corpo.get("codeDescription") or ""
+        return str(detalhe) or f"Erro {resposta.status_code} na Pluggy."
+
+    def _pedir(
+        self,
+        metodo: str,
+        caminho: str,
+        *,
+        token: str,
+        json: dict[str, Any] | None = None,
+        params: dict[str, Any] | None = None,
+    ) -> Any:
+        try:
+            with httpx.Client(timeout=self._timeout) as cliente:
+                resposta = cliente.request(
+                    metodo,
+                    f"{self._base_url}{caminho}",
+                    headers={"X-API-KEY": token, "Content-Type": "application/json"},
+                    json=json,
+                    params=params,
+                )
+        except httpx.HTTPError as erro:
+            raise PluggyError(f"Nao foi possivel falar com a Pluggy: {erro}") from erro
+
+        if resposta.status_code >= 400:
+            raise PluggyError(self._mensagem_de_erro(resposta))
+        if not resposta.content:
+            return None
+        return resposta.json()
+
+    # ============ autenticacao ============
+
+    def api_key(self) -> str:
+        """Chave de API, reaproveitada enquanto valida (a Pluggy a emite por 2 horas)."""
+        agora = datetime.now(timezone.utc)
+        if self._api_key and self._api_key.expira_em > agora:
+            return self._api_key.valor
+
+        try:
+            with httpx.Client(timeout=self._timeout) as cliente:
+                resposta = cliente.post(
+                    f"{self._base_url}/auth",
+                    json={"clientId": self._client_id, "clientSecret": self._client_secret},
+                )
+        except httpx.HTTPError as erro:
+            raise PluggyError(f"Nao foi possivel falar com a Pluggy: {erro}") from erro
+
+        if resposta.status_code >= 400:
+            raise PluggyError(self._mensagem_de_erro(resposta))
+
+        chave = str(resposta.json().get("apiKey") or "")
+        if not chave:
+            raise PluggyError("A Pluggy nao devolveu a chave de API.")
+
+        self._api_key = _ApiKey(chave, agora + VALIDADE_API_KEY - MARGEM_DE_RENOVACAO)
+        return chave
+
+    def create_connect_token(
+        self,
+        client_user_id: str,
+        webhook_url: str | None = None,
+        item_id: str | None = None,
+    ) -> str:
+        """Token do widget (vale 30 min, um por conexao), vinculado ao NOSSO usuario.
+
+        `clientUserId` e o que liga o item da Pluggy ao usuario daqui, e `avoidDuplicates`
+        evita criar um item repetido se a mesma conta for conectada duas vezes.
+        """
+        opcoes: dict[str, Any] = {"clientUserId": client_user_id, "avoidDuplicates": True}
+        if webhook_url:
+            opcoes["webhookUrl"] = webhook_url
+
+        corpo: dict[str, Any] = {"options": opcoes}
+        if item_id:
+            corpo["itemId"] = item_id
+
+        dados = self._pedir("POST", "/connect_token", token=self.api_key(), json=corpo)
+        token = str((dados or {}).get("accessToken") or "")
+        if not token:
+            raise PluggyError("A Pluggy nao devolveu o connect token.")
+        return token
+
+    # ============ dados ============
+
+    def get_item(self, item_id: str) -> dict[str, Any]:
+        return self._pedir("GET", f"/items/{item_id}", token=self.api_key()) or {}
+
+    def list_accounts(self, item_id: str) -> list[dict[str, Any]]:
+        dados = self._pedir("GET", "/accounts", token=self.api_key(), params={"itemId": item_id})
+        return list((dados or {}).get("results") or [])
+
+    def list_transactions(
+        self, account_id: str, limite_paginas: int = 10
+    ) -> list[dict[str, Any]]:
+        """Todas as transacoes da conta, paginando (a Pluggy devolve ate 500 por pagina)."""
+        todas: list[dict[str, Any]] = []
+        pagina = 1
+        while pagina <= limite_paginas:
+            dados = self._pedir(
+                "GET",
+                "/transactions",
+                token=self.api_key(),
+                params={"accountId": account_id, "page": pagina, "pageSize": 500},
+            ) or {}
+            todas.extend(dados.get("results") or [])
+            if pagina >= int(dados.get("totalPages") or 1):
+                break
+            pagina += 1
+        return todas
+
+    def delete_item(self, item_id: str) -> None:
+        self._pedir("DELETE", f"/items/{item_id}", token=self.api_key())
+
+
+def pluggy_client() -> PluggyClient:
+    """Cliente configurado pelo ambiente. Levanta se as chaves faltarem."""
+    if not settings.pluggy_configured:
+        raise PluggyError(
+            "PLUGGY_CLIENT_ID e PLUGGY_CLIENT_SECRET nao configurados no backend/.env."
+        )
+    return PluggyClient(
+        settings.pluggy_client_id.strip(),
+        settings.pluggy_client_secret.strip(),
+        settings.pluggy_api_url,
+    )

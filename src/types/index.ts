@@ -396,6 +396,10 @@ export interface OpenFinanceConnection {
   consentExpiresAt: string;
   lastSyncAt?: string;
   accountIds: string[];
+  /** Id do item no provedor (Pluggy): é por ele que a sincronização busca os dados. */
+  itemId?: string;
+  /** De onde vieram os dados. `sandbox` é o conector de teste da Pluggy. */
+  provider?: 'pluggy' | 'belvo' | 'sandbox';
 }
 
 // ============ CONFIGURAÇÕES DO USUÁRIO ============

@@ -23,6 +23,7 @@ from .routers import (
     goals,
     imports,
     inventory,
+    openfinance,
     recurrences,
     statements,
     transactions,
@@ -64,8 +65,18 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# 1) Dominio (transacoes, faturas, recorrencias, importacoes, estoque, metas, workspaces)
-for _module in (transactions, statements, recurrences, imports, inventory, goals, workspaces):
+# 1) Dominio (transacoes, faturas, recorrencias, importacoes, estoque, metas, workspaces,
+#    Open Finance)
+for _module in (
+    transactions,
+    statements,
+    recurrences,
+    imports,
+    inventory,
+    goals,
+    workspaces,
+    openfinance,
+):
     app.include_router(_module.router)
 
 # 2) Administracao (health, seed, import-all, dashboard)

@@ -86,9 +86,40 @@ O app avisa quando o último backup está antigo.
 |---|---|---|
 | `SUPABASE_SERVICE_ROLE_KEY` / `sb_secret_...` | `backend/.env` e variáveis do host | o frontend, o git, o chat |
 | `ADMIN_API_KEY` | `backend/.env` e variáveis do host | o frontend (é do operador) |
+| `PLUGGY_CLIENT_ID` / `PLUGGY_CLIENT_SECRET` | `backend/.env` e variáveis do host | o frontend (a doc da Pluggy chama estas chaves de "extremely sensitive") |
 | `SUPABASE_ANON_KEY` / `sb_publishable_...` | `backend/.env` **e** `.env` do frontend | — (é pública por natureza) |
 | Senha do banco | dentro das URLs `SUPABASE_DB_URL` | o git |
 
 O `.gitignore` cobre `.env`, `.env.*` (exceto os `.example` e o `.env.smoke`, que não têm
 segredo), `*.pem`, `*.key`. A proteção dos dados **não** depende do sigilo da chave
 pública: depende do RLS ligado nas tabelas (migration `25ca75bea7cd`).
+
+## 7. Configurar o Open Finance (Pluggy)
+
+1. Crie uma **Application** em <https://dashboard.pluggy.ai> e copie **Client ID** e
+   **Client Secret**. (A Pluggy tem ambiente de Sandbox e de produção; as mesmas chaves
+   acessam os dois.)
+2. Cole em `backend/.env`:
+   ```
+   PLUGGY_CLIENT_ID=...
+   PLUGGY_CLIENT_SECRET=...
+   ```
+   e reinicie a API.
+3. No app: **Importar → Open Finance → Conectar conta**. O widget da Pluggy abre com os
+   conectores de **teste** liberados (fora de produção) — nele a senha é `password-ok` e o
+   MFA é `123456`, e os dados vêm sintéticos, com a mesma estrutura de produção.
+4. Depois de conectar, a sincronização traz contas, cartões e lançamentos para o workspace.
+   Rodar de novo **não duplica**: cada registro guarda o id do provedor.
+
+**Ao publicar**, para desligar o Sandbox basta `APP_ENV=production` (o widget deixa de
+exibir os conectores de teste). Para receber a mudança de status dos itens — inclusive nos
+fluxos de autorização em que o widget não chama `onSuccess` —, configure:
+
+```
+PLUGGY_WEBHOOK_URL=https://sua-api.exemplo.com/api/openfinance/webhook?secret=<SEGREDO>
+PLUGGY_WEBHOOK_SECRET=<SEGREDO>
+```
+
+O endpoint do webhook é público, por isso o segredo vai na URL: sem ele, qualquer um poderia
+mexer no status das suas conexões. Ele nunca cria nada a partir do corpo da requisição —
+apenas localiza uma conexão que já é sua.

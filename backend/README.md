@@ -87,6 +87,11 @@ usado pelo `Collection.replace()` do frontend). Para os recursos com regra de ne
 | POST | `/api/admin/import-all` | Restaura backup / migra o `localStorage` — **escopado ao dono**; em produção exige autenticação |
 | POST | `/api/admin/reset` | Apaga todos os dados do usuário — em produção exige autenticação |
 | POST | `/api/bootstrap` | Primeiro acesso: reivindica os registros sem dono (`userId IS NULL`) |
+| POST | `/api/openfinance/connect-token` | Emite o token do widget Pluggy Connect (escopo mínimo, vale 30 min e serve para uma conexão) |
+| POST | `/api/openfinance/connections` | Registra a conexão a partir do `itemId` — **verificado na Pluggy** antes de aceitar |
+| POST | `/api/openfinance/connections/{id}/sync` | Traz contas, cartões e lançamentos da instituição (idempotente) |
+| DELETE | `/api/openfinance/connections/{id}` | Revoga a conexão (apaga o item na Pluggy; os lançamentos ficam) |
+| POST | `/api/openfinance/webhook` | Eventos de item (opcional; exige `?secret=` quando configurado) |
 | GET | `/api/dashboard/summary` | Totais de receita/despesa/resultado/saldo |
 
 A referência completa e interativa fica em **`/docs`** (Swagger UI), com o backend no ar.
@@ -160,6 +165,36 @@ Antes de ligar `AUTH_ENABLED=true` é preciso:
    `GET /api/workspaces` filtra por `userId` e devolveria lista vazia, e qualquer escrita
    com esses `workspaceId` responderia 403. Solução: criar as workspaces por usuário no
    primeiro login, ou um endpoint de bootstrap que reivindica as sem dono.
+
+## Open Finance (Pluggy)
+
+O fluxo real, conforme a [documentação da Pluggy](https://docs.pluggy.ai/docs/authentication):
+
+```
+POST /auth          {clientId, clientSecret} -> {apiKey}      (vale 2 h)   [backend]
+POST /connect_token                          -> {accessToken} (vale 30 min) [backend]
+Widget "Pluggy Connect" no navegador         -> onSuccess({item})          [frontend]
+GET /items, /accounts, /transactions         (com a apiKey)                [backend]
+```
+
+**As credenciais (`PLUGGY_CLIENT_ID`/`SECRET`) nunca saem do servidor.** O navegador recebe
+apenas o connect token, que tem escopo mínimo (a própria Pluggy rejeita com 403 tentativas de
+ler produtos com ele). A apiKey fica em memória e é renovada antes de expirar
+(`services/pluggy.py`).
+
+Decisões que valem registro:
+
+| Decisão | Por quê |
+|---|---|
+| **O saldo vem da instituição** | A sincronização grava o `balance` que o banco informa e os lançamentos importados **não** ajustam saldo. Diferente do lançamento criado à mão (que ajusta): se os dois ajustassem, o saldo contaria duas vezes |
+| **`externalId` em conta, cartão e lançamento** | É o id do provedor. Torna o sync idempotente: rodar de novo atualiza saldo/ciclo e não duplica extrato (a API devolve `transactionsSkipped`) |
+| **O widget cuida da instituição** | Escolher banco, validar credenciais e pedir MFA é responsabilidade da Pluggy. O app nunca vê senha de banco — por isso a etapa "selecionar instituição" saiu da UI |
+| **Webhook opcional, com segredo na URL** | A Pluggy avisa quando um item muda — inclusive em fluxos de autorização em que o `onSuccess` não é chamado. Como o endpoint é público, ele só **localiza** uma conexão que já é nossa (nunca cria a partir do corpo) e exige `?secret=` quando `PLUGGY_WEBHOOK_SECRET` está definido |
+| **Sandbox ligado fora de produção** | O widget recebe `includeSandbox` do backend. O conector Sandbox aceita `password-ok` + MFA `123456` e devolve dados sintéticos com a mesma estrutura de produção — é assim que se testa sem banco real |
+
+Testes: `tests/test_openfinance.py` (25 casos) cobre o mapeamento puro e o fluxo inteiro
+(conectar, sincronizar, não duplicar, revogar, webhook, posse) com uma **Pluggy simulada** —
+sem gastar chamada real.
 
 ## Escopo por usuário
 

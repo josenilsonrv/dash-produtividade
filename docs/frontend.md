@@ -131,7 +131,7 @@ Onde cada coisa é persistida hoje — é aqui que se vê o que ainda **não** p
 | `src/services/supabase.ts` | Cliente do Supabase — **só para autenticação** (login/sessão/logout). Os dados continuam passando pelo backend | Supabase Auth |
 | `src/services/settings.ts` | Perfil do usuário (registro único de id `profile`) | `/api` (`userProfile`) |
 | `src/services/importTemplates.ts` | Modelos de mapeamento de planilha | `/api` (`importTemplates`) |
-| `src/services/openFinance.ts` | Conexões de Open Finance (consentimento, escopos, sync) | `/api` (`openFinanceConnections`) |
+| `src/services/openFinance.ts` | Open Finance (Pluggy): token do widget, registro/sincronização/revogação da conexão | `/api` (`openfinance/*`) |
 
 Cada dado tem **uma única fonte de verdade**: o servidor. O `localStorage` é apenas
 espelho do cache (fallback offline) — nenhum serviço mantém cópia paralela.
@@ -162,7 +162,7 @@ produto, e reativar não exige nenhuma outra alteração.
 
 | Item | Situação | Onde |
 |---|---|---|
-| **Open Finance — coleta de dados** | Sandbox: `mockAccount`/`mockTransactions` geram dados fictícios com `delay` de 1,2 s (as **conexões** já são persistidas na API). A UI avisa "Ambiente de demonstração (sandbox): os dados são simulados." | `src/services/openFinance.ts`, `src/components/import/OpenFinanceModal.tsx` |
+| **Open Finance** | **Implementado de verdade** (Pluggy): o widget oficial cuida de escolher a instituição, validar credenciais e pedir MFA; o app só registra o `itemId` e pede a sincronização ao backend. Nada de dado fictício — `mockAccount`/`mockTransactions`/`delay` foram removidos | Configurar `PLUGGY_CLIENT_ID`/`SECRET` no `backend/.env` (ver `docs/operacao.md`) |
 | **Import de PDF** | Não implementado (exige OCR). A UI diz que "será habilitada pela integração com o backend Python" | `src/pages/ImportPage.tsx` |
 | **Parsing de extrato** | Roda no **navegador**: `read-excel-file` (Excel), `src/lib/csv.ts` (CSV), `src/lib/ofx.ts` (OFX). O backend tem o pipeline equivalente em `POST /api/imports` | `src/components/import/ImportFileModal.tsx` |
 | **Dedup de importação** | Roda no cliente (`src/lib/importDedup.ts`) porque os modais usam o retorno **síncrono** de `importTransactions()`. O backend repete a mesma lógica, testada | `src/context/AppContext.tsx` |
@@ -454,7 +454,7 @@ smoke roda com `--mode smoke` lendo `.env.smoke` (valores vazios): ele não pode
 | Tipos | `npx tsc --noEmit` | Todo o `src/`, incluindo os arquivos de teste |
 | Render (SSR) | `npm run smoke` | **33 telas** + **6 guardas**, rodando em modo `smoke` determinístico (não depende do `.env` de quem roda) |
 | Build | `npm run build` | `tsc` + bundle de produção |
-| Backend | `npm run test:backend` | 88 testes: paridade com `src/lib/`, regressões da auditoria, travas de segurança (`test_security.py`), normalização de URL (`test_config.py`) e bootstrap (`test_bootstrap.py`). Com `RUN_DB_TESTS=1`, soma 5 de integração (RLS no Postgres real) |
+| Backend | `npm run test:backend` | 113 testes: paridade com `src/lib/`, regressões da auditoria, travas de segurança (`test_security.py`), normalização de URL (`test_config.py`), bootstrap (`test_bootstrap.py`) e Open Finance (`test_openfinance.py`, com a Pluggy simulada). Com `RUN_DB_TESTS=1`, soma 5 de integração (RLS no Postgres real) |
 
 ### Guardas de decisão de produto (no smoke)
 

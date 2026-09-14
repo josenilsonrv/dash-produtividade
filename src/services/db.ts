@@ -127,6 +127,16 @@ export async function prepareAccount(): Promise<void> {
   await api.post('/bootstrap');
 }
 
+/** Re-hidrata só o que a sincronização do Open Finance pode ter alterado. */
+export async function refreshAfterOpenFinanceSync(): Promise<void> {
+  await Promise.all([
+    collections.accounts.sync(),
+    collections.cards.sync(),
+    collections.transactions.sync(),
+    collections.openFinanceConnections.sync(),
+  ]);
+}
+
 /**
  * Limpa **apenas** o cache local (memória + espelho no `localStorage`), sem tocar no
  * servidor. É o que o logout precisa: sem isso, quem entrasse em seguida neste

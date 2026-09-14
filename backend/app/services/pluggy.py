@@ -4,7 +4,7 @@ Fluxo de autenticacao (https://docs.pluggy.ai/docs/authentication):
 
     POST /auth          {clientId, clientSecret} -> {apiKey}      (vale 2 horas)
     POST /connect_token (com a apiKey)           -> {accessToken} (vale 30 minutos)
-    GET  /items, /accounts, /transactions        (com a apiKey)
+    GET  /items, /accounts, /v2/transactions     (com a apiKey)
 
 As credenciais (clientId/clientSecret) sao "extremely sensitive" segundo a propria
 documentacao e ficam SOMENTE aqui, no servidor. O navegador recebe apenas o connect token,
@@ -173,20 +173,26 @@ class PluggyClient:
     def list_transactions(
         self, account_id: str, limite_paginas: int = 10
     ) -> list[dict[str, Any]]:
-        """Todas as transacoes da conta, paginando (a Pluggy devolve ate 500 por pagina)."""
+        """Todas as transacoes da conta, paginando por CURSOR (endpoint `v2`).
+
+        O antigo `GET /transactions` (com `page`/`pageSize`) foi **descontinuado** pela Pluggy
+        e responde `410 ENDPOINT_DEPRECATED` ("Use GET /v2/transactions with cursor pagination
+        instead."). O `v2` nao aceita `pageSize`/`limit`: a pagina seguinte vem no campo
+        `next` da resposta, que e o cursor a enviar de volta.
+        """
         todas: list[dict[str, Any]] = []
-        pagina = 1
-        while pagina <= limite_paginas:
+        cursor: str | None = None
+        for _ in range(limite_paginas):
+            params: dict[str, Any] = {"accountId": account_id}
+            if cursor:
+                params["cursor"] = cursor
             dados = self._pedir(
-                "GET",
-                "/transactions",
-                token=self.api_key(),
-                params={"accountId": account_id, "page": pagina, "pageSize": 500},
+                "GET", "/v2/transactions", token=self.api_key(), params=params
             ) or {}
             todas.extend(dados.get("results") or [])
-            if pagina >= int(dados.get("totalPages") or 1):
+            cursor = str(dados.get("next") or "") or None
+            if not cursor:
                 break
-            pagina += 1
         return todas
 
     def delete_item(self, item_id: str) -> None:

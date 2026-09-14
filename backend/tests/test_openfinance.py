@@ -75,6 +75,42 @@ def test_connect_token_sem_oauth_redirect_uri_nao_manda_o_campo(
     assert "oauthRedirectUri" not in _opcoes_enviadas(capturado)
 
 
+def test_transacoes_usam_v2_com_paginacao_por_cursor(monkeypatch: pytest.MonkeyPatch) -> None:
+    """O endpoint antigo (`/transactions`) foi descontinuado pela Pluggy (410).
+
+    O `v2` nao aceita `pageSize`/`limit`: a proxima pagina vem em `next`, que e o cursor.
+    """
+    cliente = PluggyClient("client-id", "client-secret", "https://api.pluggy.ai")
+    monkeypatch.setattr(cliente, "api_key", lambda: "chave-de-teste")
+    chamadas: list[dict[str, object]] = []
+    paginas = [
+        {"results": [{"id": "t1"}, {"id": "t2"}], "next": "cursor-2"},
+        {"results": [{"id": "t3"}], "next": None},
+    ]
+
+    def falso_pedir(
+        metodo: str,
+        caminho: str,
+        *,
+        token: str,
+        json: dict[str, object] | None = None,
+        params: dict[str, object] | None = None,
+    ) -> dict[str, object]:
+        chamadas.append({"metodo": metodo, "caminho": caminho, "params": params or {}})
+        return paginas[len(chamadas) - 1]
+
+    monkeypatch.setattr(cliente, "_pedir", falso_pedir)
+
+    transacoes = cliente.list_transactions("conta-1")
+
+    assert [t["id"] for t in transacoes] == ["t1", "t2", "t3"]
+    assert chamadas[0]["caminho"] == "/v2/transactions"
+    assert chamadas[0]["params"] == {"accountId": "conta-1"}
+    # A segunda pagina leva o cursor devolvido em `next`.
+    assert chamadas[1]["params"] == {"accountId": "conta-1", "cursor": "cursor-2"}
+    assert len(chamadas) == 2  # parou porque `next` veio vazio
+
+
 # ============ mapeamento (puro) ============
 
 

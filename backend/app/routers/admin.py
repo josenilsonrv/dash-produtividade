@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 
 from ..config import env_summary, settings
 from ..db import engine, get_db
-from ..domain.mercadopago import id_do_coletor, id_do_pagador
+from ..domain.mercadopago import direcao_do_pagamento, id_do_coletor, id_do_pagador
 from ..domain.seed import categorias_padrao, insert_rows, seed_database
 from ..models import Account, Category, Transaction, Workspace
 from ..registry import RESOURCES
@@ -388,20 +388,18 @@ def mercadopago_check(
     # cai no fallback e tudo viraria despesa.
     recebidas = 0
     pagas = 0
-    sem_identificacao = 0
+    sem_nenhum_id = 0
     for pagamento in pagamentos:
-        coletor = id_do_coletor(pagamento)
-        pagador = id_do_pagador(pagamento)
-        if coletor == provedor_user_id and pagador != provedor_user_id:
+        if direcao_do_pagamento(pagamento, provedor_user_id) == "income":
             recebidas += 1
-        elif pagador == provedor_user_id and coletor != provedor_user_id:
-            pagas += 1
         else:
-            sem_identificacao += 1
+            pagas += 1
+        if not id_do_coletor(pagamento) and not id_do_pagador(pagamento):
+            sem_nenhum_id += 1
     resultado["direcao"] = {
         "recebidas": recebidas,
         "pagas": pagas,
-        "semIdentificacao": sem_identificacao,
+        "semNenhumId": sem_nenhum_id,
     }
     resultado["userType"] = str(perfil.get("user_type") or "")
 

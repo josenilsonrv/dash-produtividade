@@ -9,6 +9,7 @@ import pytest
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
+from backend.app.config import settings
 from backend.app.security import user_from_token
 from backend.app.services.realtime import GerenciadorDeConexoes, gerenciador
 
@@ -53,3 +54,19 @@ def test_user_from_token_exige_token() -> None:
         user_from_token("")
     with pytest.raises(HTTPException):
         user_from_token("   ")
+
+
+def test_ws_com_auth_avisa_antes_de_fechar(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Sem token valido o canal AVISA (`auth.error`) em vez de um handshake mudo.
+
+    Isso importa para o cliente: um 403 seco nao diz se a sessao expirou ou se o canal nem
+    existe — e o frontend entraria num ciclo de reconexao.
+    """
+    monkeypatch.setattr(settings, "auth_enabled", True)
+
+    with client.websocket_connect("/api/ws") as websocket:
+        evento = websocket.receive_json()
+
+    assert evento["type"] == "auth.error"

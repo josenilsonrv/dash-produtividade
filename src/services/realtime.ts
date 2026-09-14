@@ -15,6 +15,8 @@ export interface EventoTempoReal {
   type: string;
   /** De onde veio a mudança (`mercadopago`, `openfinance`, ...). Útil para log/telemetria. */
   source?: string;
+  /** Detalhe do erro — presente em `auth.error` (sessão recusada pelo backend). */
+  detail?: string;
 }
 
 /** Espera entre tentativas, em ms (crescente, com teto). */
@@ -64,6 +66,13 @@ export function conectarTempoReal(aoReceber: (evento: EventoTempoReal) => void):
     socket.onmessage = (mensagem) => {
       try {
         const evento = JSON.parse(mensagem.data as string) as EventoTempoReal;
+        // Sessão inválida: o backend recusa DEPOIS do accept. Não adianta reconectar — quem
+        // resolve é o login (o portão de sessão remonta o app com o token novo).
+        if (evento?.type === 'auth.error') {
+          encerrado = true;
+          console.warn('[FinControl] canal de tempo real recusado:', evento.detail);
+          return;
+        }
         if (evento?.type) aoReceber(evento);
       } catch {
         /* mensagem inesperada: ignora, o canal é só um aviso */

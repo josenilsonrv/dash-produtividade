@@ -31,8 +31,12 @@ async def tempo_real(websocket: WebSocket, token: str = Query(default="")) -> No
         try:
             user_id = user_from_token(token).id
         except HTTPException as erro:
-            # 1008 = policy violation: o cliente entende que nao deve insistir sem novo login.
+            # Recusamos DEPOIS do accept, enviando um evento: assim o cliente sabe que a sessao
+            # nao vale (em vez de um handshake mudo) e nao entra em ciclo de reconexao. O detalhe
+            # nao revela nada — e a mesma mensagem que as rotas HTTP devolvem.
             logger.info("Tempo real: conexao recusada (%s).", erro.detail)
+            await websocket.accept()
+            await websocket.send_json({"type": "auth.error", "detail": erro.detail})
             await websocket.close(code=1008)
             return
 

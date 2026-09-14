@@ -107,6 +107,19 @@ def test_direcao_do_pagamento_pelo_papel_do_usuario() -> None:
     assert mercadopago.direcao_do_pagamento(pago, "123") == "expense"
 
 
+def test_id_do_pagador_le_o_objeto_payer() -> None:
+    """Em `partition_transfer` o pagador vem só no objeto `payer` — sem isso virava despesa."""
+    assert mercadopago.id_do_pagador({"payer_id": 123}) == "123"
+    assert mercadopago.id_do_pagador({"payer": {"id": 999}}) == "999"
+    assert mercadopago.id_do_pagador({}) == ""
+
+
+def test_repasse_de_terceiro_vira_receita() -> None:
+    """O recebedor nao vem no resultado; se o pagador NAO somos nos, o dinheiro entrou."""
+    repasse = {"payer": {"id": 999}, "operation_type": "partition_transfer"}
+    assert mercadopago.direcao_do_pagamento(repasse, "123") == "income"
+
+
 def test_id_do_coletor_aceita_objeto_e_id_simples() -> None:
     """O Mercado Pago varia o formato de `collector`; a direcao nao pode depender disso."""
     assert mercadopago.id_do_coletor({"collector": {"id": 123}}) == "123"
@@ -302,6 +315,17 @@ class MercadoPagoFalsa:
                 "payer_id": 12345,
                 "collector": {"id": 999},
             },
+            {
+                # Repasse recebido: o pagador vem so no objeto `payer` (sem `collector`).
+                "id": 4,
+                "transaction_amount": 1000,
+                "date_created": "2026-07-08T00:00:00.000-03:00",
+                "status": "approved",
+                "payer": {"id": 999},
+                "operation_type": "partition_transfer",
+                "payment_type_id": "account_money",
+                "payment_method_id": "account_money",
+            },
         ]
         self.erro: Exception | None = None
 
@@ -382,27 +406,29 @@ def test_sync_traz_pagamentos_e_calcula_o_saldo(
     resumo = client.post("/api/mercadopago/sync", json={"workspaceId": "wMP"}).json()
 
     assert resumo["accountsCreated"] == 1
-    # O pagamento recusado NAO entra (nao aconteceu).
-    assert resumo["transactionsCreated"] == 2
+    # O pagamento recusado NAO entra (nao aconteceu). Entram o recebido, o pago e o repasse.
+    assert resumo["transactionsCreated"] == 3
 
     contas = [a for a in client.get("/api/accounts").json() if a["workspaceId"] == "wMP"]
     assert contas[0]["externalId"] == "mp:12345"
-    # O saldo e a soma das movimentacoes (8500 recebido - 320.5 pago).
-    assert contas[0]["balance"] == 8179.5
+    # O saldo e a soma das movimentacoes (8500 + 1000 recebidos - 320.5 pago).
+    assert contas[0]["balance"] == 9179.5
 
     lancamentos = {str(t["externalId"]): t for t in client.get("/api/transactions").json()}
-    assert set(lancamentos) == {"mp-1", "mp-2"}
+    assert set(lancamentos) == {"mp-1", "mp-2", "mp-4"}
     assert lancamentos["mp-1"]["type"] == "income"
     assert lancamentos["mp-1"]["amount"] == 8500
     assert lancamentos["mp-1"]["categoryId"] == "cSal"
     assert lancamentos["mp-2"]["type"] == "expense"
     assert lancamentos["mp-2"]["amount"] == 320.5
     assert lancamentos["mp-2"]["categoryId"] == "cAli"
+    assert lancamentos["mp-4"]["type"] == "income"
+    assert lancamentos["mp-4"]["description"] == "Saldo Mercado Pago (account_money)"
     assert lancamentos["mp-1"]["accountId"] == contas[0]["id"]
 
     jobs = [j for j in client.get("/api/importJobs").json() if j["workspaceId"] == "wMP"]
     assert jobs[0]["format"] == "Mercado Pago"
-    assert jobs[0]["imported"] == 2
+    assert jobs[0]["imported"] == 3
 
 
 def test_sync_de_novo_nao_duplica(
@@ -415,10 +441,10 @@ def test_sync_de_novo_nao_duplica(
     segunda = client.post("/api/mercadopago/sync", json={"workspaceId": "wMP"}).json()
 
     assert segunda["transactionsCreated"] == 0
-    assert segunda["transactionsSkipped"] == 2
+    assert segunda["transactionsSkipped"] == 3
     assert segunda["accountsUpdated"] == 1
     assert segunda["accountsCreated"] == 0
-    assert len(client.get("/api/transactions").json()) == 2
+    assert len(client.get("/api/transactions").json()) == 3
 
 
 def test_sync_negado_para_quem_nao_e_dono(
@@ -454,7 +480,7 @@ def test_sync_permitido_para_o_dono_configurado(
     )
 
     assert resposta.status_code == 200, resposta.text
-    assert resposta.json()["transactionsCreated"] == 2
+    assert resposta.json()["transactionsCreated"] == 3
 
 
 def test_erro_do_provedor_vira_502(

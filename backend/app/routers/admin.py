@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 
 from ..config import env_summary, settings
 from ..db import engine, get_db
-from ..domain.mercadopago import id_do_coletor
+from ..domain.mercadopago import id_do_coletor, id_do_pagador
 from ..domain.seed import categorias_padrao, insert_rows, seed_database
 from ..models import Account, Category, Transaction, Workspace
 from ..registry import RESOURCES
@@ -391,7 +391,7 @@ def mercadopago_check(
     sem_identificacao = 0
     for pagamento in pagamentos:
         coletor = id_do_coletor(pagamento)
-        pagador = str(pagamento.get("payer_id") or "")
+        pagador = id_do_pagador(pagamento)
         if coletor == provedor_user_id and pagador != provedor_user_id:
             recebidas += 1
         elif pagador == provedor_user_id and coletor != provedor_user_id:
@@ -410,21 +410,19 @@ def mercadopago_check(
     amostra_sem_id: list[dict[str, Any]] = []
     for pagamento in pagamentos:
         coletor = id_do_coletor(pagamento)
-        pagador = str(pagamento.get("payer_id") or "")
+        pagador = id_do_pagador(pagamento)
         if coletor == provedor_user_id or pagador == provedor_user_id:
             continue
         coletor_bruto = pagamento.get("collector")
         amostra_sem_id.append(
             {
-                "payerId": "presente" if pagador else "vazio",
-                "collectorTipo": type(coletor_bruto).__name__,
-                "collectorPresente": bool(coletor_bruto),
+                "payerId": "presente" if pagamento.get("payer_id") else "vazio",
                 "temObjetoPayer": bool(pagamento.get("payer")),
+                "collectorTipo": type(coletor_bruto).__name__,
                 "operationType": str(pagamento.get("operation_type") or ""),
                 "paymentTypeId": str(pagamento.get("payment_type_id") or ""),
                 "paymentMethodId": str(pagamento.get("payment_method_id") or ""),
                 "status": str(pagamento.get("status") or ""),
-                "temPointOfInteraction": bool(pagamento.get("point_of_interaction")),
             }
         )
         if len(amostra_sem_id) >= 3:

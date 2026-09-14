@@ -124,19 +124,42 @@ def id_do_coletor(pagamento: dict[str, Any]) -> str:
     return str(coletor or "")
 
 
+def id_do_pagador(pagamento: dict[str, Any]) -> str:
+    """Id de quem PAGOU.
+
+    Atencao: no `payments/search` o pagador nem sempre vem no campo plano `payer_id` — em
+    `partition_transfer` (repasse de pagamento) ele vem só dentro do objeto `payer`. Ler os
+    dois evita classificar entrada de dinheiro como despesa.
+    """
+    direto = pagamento.get("payer_id")
+    if direto not in (None, ""):
+        return str(direto)
+    pagador = pagamento.get("payer")
+    if isinstance(pagador, dict):
+        return str(pagador.get("id") or "")
+    return str(pagador or "")
+
+
 def direcao_do_pagamento(pagamento: dict[str, Any], user_id: str) -> str:
     """Receita ou despesa: compara o pagador e o recebedor com o NOSSO usuario.
 
     No Mercado Pago o valor vem sempre positivo; quem diz a direcao e o papel do usuario:
-    recebedor = entrada; pagador = saida.
+
+    - somos o **recebedor** (`collector`) e nao o pagador -> entrada;
+    - somos o **pagador** -> saida;
+    - existe pagador e NAO somos nos (caso dos `partition_transfer`, em que o recebedor nao
+      vem no resultado) -> entrada.
     """
     coletor = id_do_coletor(pagamento)
-    pagador = str(pagamento.get("payer_id") or "")
+    pagador = id_do_pagador(pagamento)
+
     if coletor and coletor == user_id and pagador != user_id:
         return "income"
     if pagador and pagador == user_id and coletor != user_id:
         return "expense"
-    return "income" if coletor == user_id else "expense"
+    if pagador and pagador != user_id:
+        return "income"
+    return "expense"
 
 
 def cor_para(chave: str) -> str:

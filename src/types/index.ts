@@ -599,6 +599,16 @@ export interface AppContextType {
   /** Marca/desmarca um lançamento como conciliado (§44). */
   setTransactionReconciliation: (id: string, reconciled: boolean) => void;
 
+  /**
+   * Recarrega nas TELAS as coleções que a sincronização do Open Finance altera (contas,
+   * cartões e lançamentos).
+   *
+   * `collection.sync()` atualiza o cache das coleções, não o estado do React: sem esta
+   * recarga, os lançamentos chegam ao banco (e o resumo diz "41 novos"), mas a lista na
+   * tela continua vazia até recarregar a página.
+   */
+  refreshAfterOpenFinanceSync: () => Promise<void>;
+
   pushToast: (message: string, type?: ToastType) => void;
 
   formatCurrency: (value: number) => string;

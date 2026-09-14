@@ -146,6 +146,18 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
 
   const resolvedTheme: 'light' | 'dark' = theme === 'light' ? 'light' : 'dark';
 
+  /**
+   * Recarrega nas TELAS o que a sincronização do Open Finance alterou.
+   *
+   * `refreshAfterOpenFinanceSync` (services/db.ts) atualiza o **cache** das coleções; as
+   * páginas leem o **estado** dos hooks `useCollection`. Sem este passo, a sincronização
+   * gravava 41 lançamentos no banco, o modal dizia "41 novos lançamentos" — e a lista na
+   * tela continuava vazia até recarregar a página.
+   */
+  const refreshAfterOpenFinanceSync = useCallback(async () => {
+    await Promise.all([accounts.refresh(), cards.refresh(), transactions.refresh()]);
+  }, [accounts.refresh, cards.refresh, transactions.refresh]);
+
   /*
    * Adota um workspace REAL vindo do servidor.
    *
@@ -722,6 +734,7 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
     confirmPossibleItem,
     dismissPossibleItem,
     setTransactionReconciliation,
+    refreshAfterOpenFinanceSync,
 
     pushToast,
     formatCurrency,
@@ -736,7 +749,7 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
     notifications.items, clients.items, receivables.items,
     addTransaction, updateTransaction, deleteTransaction, pushToast,
     importJobs, addImportJob, deleteImportJob, undoImport, importTransactions,
-    confirmPossibleItem, dismissPossibleItem, setTransactionReconciliation,
+    confirmPossibleItem, dismissPossibleItem, setTransactionReconciliation, refreshAfterOpenFinanceSync,
     adjustAccount, accounts, cards, cardStatementPayments, payCardStatement, categories, costCenters, budgets, goals, investments, clients, receivables, notifications,
     recurrenceRules, runRecurrences, patrimonyItems, goalMovements, addGoalMovement, deleteGoalMovement,
     employees, proLaboreList, inventoryProducts, inventoryMovements, addInventoryMovement, deleteInventoryMovement, profitDistributions,

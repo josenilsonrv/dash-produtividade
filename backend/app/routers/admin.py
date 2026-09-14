@@ -296,8 +296,10 @@ def mercadopago_check(
             if settings.mercadopago_access_token.strip()
             else "client_credentials"
         ),
-        "ownerUserIds": len(settings.mercadopago_owner_user_id_list),
-        "ownerEmails": len(settings.mercadopago_owner_email_list),
+        # Listas completas: o endpoint exige `X-Admin-Key` (operador = dono) e o objetivo e
+        # justamente CONFERIR se o dono configurado bate com o e-mail logado no app.
+        "ownerUserIds": settings.mercadopago_owner_user_id_list,
+        "ownerEmails": settings.mercadopago_owner_email_list,
         "clientId": {
             "prefixo": settings.mercadopago_client_id.strip()[:6],
             **_impressao_do_segredo(settings.mercadopago_client_id.strip()),

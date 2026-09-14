@@ -29,6 +29,14 @@ export const setAuthToken = (token: string | null): void => {
   authToken = token;
 };
 
+/**
+ * Token atual do Supabase Auth.
+ *
+ * Existe para o canal de tempo real: o navegador nao permite definir o header `Authorization`
+ * em `new WebSocket`, entao o token vai na query string (a validacao no backend e a mesma).
+ */
+export const getAuthToken = (): string | null => authToken;
+
 async function request<T>(
   method: string,
   path: string,

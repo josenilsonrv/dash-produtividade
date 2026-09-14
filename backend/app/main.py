@@ -8,6 +8,7 @@ que regras como o ajuste de saldo tenham prioridade sobre a escrita generica.
 """
 from __future__ import annotations
 
+import asyncio
 import logging
 from contextlib import asynccontextmanager
 from typing import AsyncIterator
@@ -28,11 +29,13 @@ from .routers import (
     inventory,
     mercadopago,
     openfinance,
+    realtime,
     recurrences,
     statements,
     transactions,
     workspaces,
 )
+from .services.realtime import gerenciador
 
 
 logger = logging.getLogger(__name__)
@@ -48,6 +51,9 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
     """
     validate_runtime_settings()
     init_db()
+    # O canal de tempo real precisa do loop do servidor para publicar a partir de rotas
+    # SINCRONAS (webhook e syncs rodam na threadpool do FastAPI).
+    gerenciador.definir_loop(asyncio.get_running_loop())
     if SessionLocal is not None and settings.seed_demo_data:
         session = SessionLocal()
         try:
@@ -138,6 +144,10 @@ app.include_router(admin.router)
 
 # 3) CRUD generico para todos os recursos (leitura + escrita onde nao ha regra propria)
 app.include_router(generic.router)
+
+# 4) Tempo real (WebSocket) — fora do CRUD e dos routers de dominio de proposito: e um canal
+#    de avisos, nao um recurso REST.
+app.include_router(realtime.router)
 
 
 @app.get("/", tags=["infra"])

@@ -10,6 +10,7 @@ import { formatCurrency, formatDate, todayISO } from '../lib/format.ts';
 import { referenceMonthForDate } from '../lib/creditCardStatements.ts';
 import { classifyCandidates, summarizeLevels } from '../lib/importDedup.ts';
 import type { DedupCandidate } from '../lib/importDedup.ts';
+import { conectarTempoReal } from '../services/realtime.ts';
 import { Toast } from '../components/ui/Toast.tsx';
 import { Spinner } from '../components/ui/Spinner.tsx';
 import type {
@@ -163,6 +164,18 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
       importJobs.refresh(),
     ]);
   }, [accounts.refresh, cards.refresh, transactions.refresh, importJobs.refresh]);
+
+  /**
+   * Canal de TEMPO REAL (WebSocket): o backend avisa "isto mudou" — webhook do Mercado Pago e
+   * sincronização do Open Finance — e as telas recarregam pela API. Nenhum dado financeiro vem
+   * pelo WebSocket; ele é só um gatilho, então a leitura continua autorizada por rota.
+   */
+  useEffect(() => {
+    const fechar = conectarTempoReal((evento) => {
+      if (evento.type === 'transactions.changed') void refreshAfterSync();
+    });
+    return fechar;
+  }, [refreshAfterSync]);
 
   /*
    * Adota um workspace REAL vindo do servidor.

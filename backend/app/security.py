@@ -101,25 +101,8 @@ def _nome_do_usuario(claims: dict) -> str:
     return ""
 
 
-def get_current_user(
-    authorization: Annotated[str | None, Header()] = None,
-    x_user_id: Annotated[str | None, Header()] = None,
-    x_user_name: Annotated[str | None, Header()] = None,
-) -> CurrentUser | None:
-    """Dependencia do FastAPI: devolve a identidade do usuario autenticado (ou None).
-
-    E a fonte unica da validacao: `get_current_user_id` deriva daqui, entao o JWT e validado
-    UMA vez por requisicao (o FastAPI cacheia a dependencia por requisicao).
-    """
-    if not settings.auth_enabled:
-        if not x_user_id:
-            return None
-        return CurrentUser(id=x_user_id, email="", name=(x_user_name or "").strip())
-
-    if not authorization or not authorization.lower().startswith("bearer "):
-        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Header Authorization ausente.")
-
-    claims = decode_token(authorization.split(" ", 1)[1].strip())
+def _identidade(claims: dict) -> CurrentUser:
+    """Identidade a partir dos claims JA validados (mesmas regras em HTTP e WebSocket)."""
     subject = claims.get("sub")
     if not subject:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Token sem `sub`.")
@@ -139,6 +122,39 @@ def get_current_user(
         email=str(claims.get("email") or ""),
         name=_nome_do_usuario(claims),
     )
+
+
+def user_from_token(token: str) -> CurrentUser:
+    """Identidade a partir do JWT cru — usado pelo WebSocket.
+
+    O navegador NAO consegue definir o header `Authorization` em `new WebSocket`, entao o
+    token chega pela query string. As regras sao exatamente as mesmas do HTTP: assinatura,
+    emissor e a lista de e-mails autorizados (`ALLOWED_EMAILS`).
+    """
+    if not token.strip():
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Token ausente.")
+    return _identidade(decode_token(token.strip()))
+
+
+def get_current_user(
+    authorization: Annotated[str | None, Header()] = None,
+    x_user_id: Annotated[str | None, Header()] = None,
+    x_user_name: Annotated[str | None, Header()] = None,
+) -> CurrentUser | None:
+    """Dependencia do FastAPI: devolve a identidade do usuario autenticado (ou None).
+
+    E a fonte unica da validacao: `get_current_user_id` deriva daqui, entao o JWT e validado
+    UMA vez por requisicao (o FastAPI cacheia a dependencia por requisicao).
+    """
+    if not settings.auth_enabled:
+        if not x_user_id:
+            return None
+        return CurrentUser(id=x_user_id, email="", name=(x_user_name or "").strip())
+
+    if not authorization or not authorization.lower().startswith("bearer "):
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Header Authorization ausente.")
+
+    return _identidade(decode_token(authorization.split(" ", 1)[1].strip()))
 
 
 def get_current_user_id(

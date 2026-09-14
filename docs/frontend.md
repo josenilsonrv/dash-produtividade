@@ -154,6 +154,7 @@ Onde cada coisa é persistida hoje — é aqui que se vê o que ainda **não** p
 | `src/services/importTemplates.ts` | Modelos de mapeamento de planilha | `/api` (`importTemplates`) |
 | `src/services/openFinance.ts` | Open Finance (Pluggy): token do widget, registro/sincronização/revogação da conexão | `/api` (`openfinance/*`) |
 | `src/services/mercadoPago.ts` | **Mercado Pago** (integração pessoal do dono): estado e sincronização da conta | `/api` (`mercadopago/*`) |
+| `src/services/realtime.ts` | Canal de **tempo real** (WebSocket): recebe o aviso "isto mudou" e a tela recarrega pela API | `/api/ws` |
 | `src/services/importPdf.ts` | Leitura de extrato em **PDF**: manda o arquivo e recebe os lançamentos já interpretados pelo servidor | `/api` (`imports/pdf`) |
 
 Cada dado tem **uma única fonte de verdade**: o servidor. O `localStorage` é apenas

@@ -99,6 +99,7 @@ usado pelo `Collection.replace()` do frontend). Para os recursos com regra de ne
 | POST | `/api/mercadopago/webhook` | Notificação do Mercado Pago (pagamento criado/atualizado) para atualização em tempo real — público, com `?secret=` opcional |
 | GET | `/api/admin/mercadopago-check` | Diagnóstico do Mercado Pago feito **de dentro do servidor** (credenciais, `/users/me`, saldo e movimentações) — **exige `X-Admin-Key`** |
 | GET | `/api/dashboard/summary` | Totais de receita/despesa/resultado/saldo |
+| WS | `/api/ws` | Canal de **tempo real**: avisa as telas abertas que algo mudou (token na query, porque o navegador não define header em WebSocket) |
 
 A referência completa e interativa fica em **`/docs`** (Swagger UI), com o backend no ar.
 
@@ -311,7 +312,6 @@ Decisões que valem registro:
 | **Transferência interna vira categoria, não tipo** | Movimentação entre contas do próprio usuário (`money_transfer`, ou Pix **recebido** de banco, que é como a carteira é carregada) ganha a categoria **"Transferências"** — criada na primeira vez e **normal**: o usuário renomeia, reclassifica ou exclui depois. Não usamos `type: "transfer"` porque o app exige duas contas cadastradas para uma transferência, e a conta de origem (o banco) não está no app |
 
 ### Atualização em tempo real (webhook)
-
 O painel do Mercado Pago (sua aplicação → **Webhooks → Pagamentos**) permite registrar uma URL
 HTTPS. Configure:
 
@@ -335,6 +335,25 @@ o acesso da aplicação aos endpoints de conta sem expor segredo nenhum.
 Testes: `tests/test_mercadopago.py` (27 casos) cobre o mapeamento puro, o cliente
 (token/`offset`), o **gate do dono** (inclusive "não dono recebe 403") e o fluxo de sync
 idempotente com um **Mercado Pago simulado**.
+
+## Tempo real (WebSocket)
+
+O webhook e as sincronizações **avisam as telas abertas** pelo WebSocket `/api/ws`, e o frontend
+recarrega pela API. O canal é um **gatilho**, não uma fonte de dados:
+
+| Decisão | Por quê |
+|---|---|
+| **Nenhum dado financeiro no WebSocket** | O canal manda só `{"type": "transactions.changed"}`. A leitura continua nas rotas HTTP, que já têm dono/workspace — assim o WebSocket não vira uma segunda superfície para auditar, nem exige reimplementar autorização |
+| **Token na query string** | O navegador não permite definir `Authorization` em `new WebSocket`. A validação é a MESMA do HTTP (`security.user_from_token`: assinatura, emissor e `ALLOWED_EMAILS`) |
+| **Canal isolado por usuário** | Cada conexão entra no canal do próprio `sub`; publicar para um usuário não alcança o outro |
+| **Publicação a partir de rota síncrona** | Webhook e syncs são `def` (rodam na threadpool do FastAPI). O `publicar` usa `loop.call_soon_threadsafe`, senão seria uma corrida com o loop |
+| **Reconexão no cliente** | O plano gratuito hiberna e a conexão cai; o frontend reconecta com espera crescente e manda `ping` a cada 25 s para não ser derrubado por proxy ocioso (`src/services/realtime.ts`) |
+
+Escala: as conexões vivem **em memória**, o que serve para um processo único. Com mais de uma
+instância, o `publicar` passaria a ir por um Redis pub/sub sem mudar quem chama.
+
+Testes: `tests/test_realtime.py` cobre entrega, isolamento por usuário, limpeza no disconnect e o
+caso "publicar sem loop não quebra".
 
 ## Escopo por usuário
 

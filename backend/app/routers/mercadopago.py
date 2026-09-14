@@ -43,6 +43,7 @@ from ..domain.mercadopago import (
 from ..models import Account, Category, ImportJob, Transaction, Workspace
 from ..security import CurrentUser, get_current_user, owned_workspace_ids
 from ..services.mercadopago import MercadoPagoClient, MercadoPagoError, mercadopago_client
+from ..services.realtime import gerenciador
 
 router = APIRouter(prefix="/api/mercadopago", tags=["mercadopago"])
 
@@ -322,6 +323,8 @@ def sync(
         )
 
     db.commit()
+    # Avisa as telas abertas: elas recarregam pela API (o canal nao carrega dado financeiro).
+    gerenciador.publicar(user_id, "transactions.changed", source="mercadopago")
     return {
         "accountId": conta.id,
         "accountsCreated": 1 if conta_criada else 0,
@@ -390,4 +393,6 @@ def webhook(
     db.flush()
     conta.balance = _saldo_das_movimentacoes(db, conta.id)
     db.commit()
+    # Atualizacao em TEMPO REAL: quem estiver com o app aberto recarrega na hora.
+    gerenciador.publicar(dono_id, "transactions.changed", source="mercadopago")
     return {"ok": True, "imported": len(criados), "skipped": pulados}

@@ -1,0 +1,2 @@
+# As revisoes sao geradas aqui:
+#   backend\.venv\Scripts\python.exe -m alembic -c backend/alembic.ini revision --autogenerate -m "descricao"

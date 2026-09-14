@@ -96,6 +96,10 @@ class Settings(BaseSettings):
     # do banco (sem ele, o widget trava com erro apos a aprovacao). Precisa ser HTTPS ou um
     # deep link — a Pluggy recusa http e localhost.
     pluggy_oauth_redirect_uri: str = ""
+    # Liga os conectores de TESTE (Sandbox) mesmo em producao, para validar a integracao
+    # ponta a ponta sem abrir mao do `APP_ENV=production` (que e quem protege o resto).
+    # `None` (padrao) = comportamento historico: ligado fora de producao, desligado em producao.
+    pluggy_include_sandbox: bool | None = None
 
     # App
     cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
@@ -183,6 +187,19 @@ class Settings(BaseSettings):
             if origem.startswith("https://"):
                 return origem
         return ""
+
+    @property
+    def include_sandbox(self) -> bool:
+        """Os conectores de TESTE (Sandbox) aparecem no widget?
+
+        Padrao historico: ligados fora de producao (a Pluggy diz que o Sandbox "nao e para uso
+        em producao") e desligados em producao. `PLUGGY_INCLUDE_SANDBOX` permite abrir a
+        excecao explicitamente — util para validar a integracao ponta a ponta em producao
+        sem mexer no `APP_ENV`.
+        """
+        if self.pluggy_include_sandbox is not None:
+            return self.pluggy_include_sandbox
+        return not self.is_production
 
     def missing_required_settings(self) -> list[str]:
         """Nomes das configuracoes obrigatorias que estao VAZIAS (nunca os valores).

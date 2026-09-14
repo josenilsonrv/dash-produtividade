@@ -155,3 +155,31 @@ def test_oauth_redirect_uri_fica_vazio_sem_https(monkeypatch: pytest.MonkeyPatch
     monkeypatch.setattr(settings, "cors_origins", "http://localhost:5173,http://127.0.0.1:5173")
 
     assert settings.oauth_redirect_uri == ""
+
+
+# ============ Conectores de teste (Sandbox) ============
+
+
+def test_sandbox_ligado_fora_de_producao(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(settings, "app_env", "development")
+    monkeypatch.setattr(settings, "pluggy_include_sandbox", None)
+
+    assert settings.include_sandbox is True
+
+
+def test_sandbox_desligado_em_producao(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A Pluggy diz que o Sandbox nao e para uso em producao: fora de desenvolvimento, fora."""
+    monkeypatch.setattr(settings, "app_env", "production")
+    monkeypatch.setattr(settings, "pluggy_include_sandbox", None)
+
+    assert settings.include_sandbox is False
+
+
+def test_sandbox_pode_ser_ligado_em_producao_explicitamente(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Validar a integracao ponta a ponta em producao sem rebaixar o `APP_ENV`."""
+    monkeypatch.setattr(settings, "app_env", "production")
+    monkeypatch.setattr(settings, "pluggy_include_sandbox", True)
+
+    assert settings.include_sandbox is True

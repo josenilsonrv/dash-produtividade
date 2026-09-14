@@ -15,7 +15,7 @@
   Permissions-Policy: geolocation=(), microphone=(), camera=()
   Strict-Transport-Security: max-age=31536000; includeSubDomains
   X-Robots-Tag: noindex, nofollow
-  Content-Security-Policy-Report-Only: default-src 'self'; connect-src 'self' https://dash-produtividade-i20t.onrender.com https://gjdmnycjdhgaacplegtf.supabase.co wss://gjdmnycjdhgaacplegtf.supabase.co https://api.pluggy.ai; script-src 'self' https://cdn.pluggy.ai; frame-src https://cdn.pluggy.ai; img-src 'self' data: blob: https:; style-src 'self' 'unsafe-inline'; font-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'
+  Content-Security-Policy-Report-Only: default-src 'self'; connect-src 'self' https://dash-produtividade-i20t.onrender.com https://gjdmnycjdhgaacplegtf.supabase.co wss://gjdmnycjdhgaacplegtf.supabase.co https://api.pluggy.ai; script-src 'self' https://cdn.pluggy.ai; frame-src https://cdn.pluggy.ai https://connect.pluggy.ai; img-src 'self' data: blob: https:; style-src 'self' 'unsafe-inline'; font-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'
 
 # O documento e o service worker mudam a cada deploy: sem cache, o navegador pega o novo.
 /

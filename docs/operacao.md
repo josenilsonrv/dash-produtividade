@@ -211,3 +211,21 @@ GET https://<sua-api>.onrender.com/api/admin/pluggy-check
 
 Ele devolve `oauthRedirectUri`, além de testar credenciais, autenticação e a criação do
 connect token — com e sem o webhook — sem nunca expor segredo ou token.
+
+### Erro do tipo `Authentication failed: 'There was a connection error'`
+
+Essa mensagem vem do **conector (a instituição)** através da Pluggy, no fim do login OAuth
+(`api.pluggy.ai/oauthCallback.html?source=connector-oauth-login`). Ela **não** é do nosso app:
+o widget nem chega a usar o `oauthRedirectUri`. O que fazer:
+
+1. **Validar a sua integração** com o conector de teste: no Render, defina
+   `PLUGGY_INCLUDE_SANDBOX=true` e reinicie. No widget aparecem os conectores **Sandbox**
+   (senha `password-ok`, MFA `123456`). Se o Sandbox completa o fluxo, o seu lado está certo e
+   o problema é daquele banco/consentimento. **Remova a variável depois de testar.**
+2. **Testar outra instituição** — confirma se é específico do conector.
+3. **Falar com a Pluggy** (suporte) informando: o nome da instituição, o horário e a mensagem
+   acima. É a Pluggy quem tem o log do lado do banco.
+
+O mesmo vale para o `ErrorCode:` genérico do widget: o erro real aparece no console e, quando
+o item chega a ser criado, em `GET /api/admin/pluggy-check?itemId=<id>` (`status`,
+`executionStatus` e `error`).

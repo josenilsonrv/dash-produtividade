@@ -123,7 +123,7 @@ def create_connect_token(
         webhook_url=settings.pluggy_webhook_url or None,
         oauth_redirect_uri=settings.oauth_redirect_uri or None,
     )
-    return {"connectToken": token, "includeSandbox": not settings.is_production}
+    return {"connectToken": token, "includeSandbox": settings.include_sandbox}
 
 
 @router.post("/connections", status_code=201)

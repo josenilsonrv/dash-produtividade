@@ -159,7 +159,10 @@ def _chamada_de_auth(api_url: str, client_id: str, client_secret: str) -> dict[s
 
 
 @router.get("/admin/pluggy-check", tags=["infra"])
-def pluggy_check(_: None = Depends(require_operator_key)) -> dict[str, Any]:
+def pluggy_check(
+    itemId: str | None = None,
+    _: None = Depends(require_operator_key),
+) -> dict[str, Any]:
     """Diagnostico do Open Finance, executado **de dentro do servidor**.
 
     Existe porque um erro da Pluggy chegava ao navegador apenas como "Failed to fetch" (o
@@ -226,6 +229,24 @@ def pluggy_check(_: None = Depends(require_operator_key)) -> dict[str, Any]:
         except PluggyError as erro:
             resultado["connectTokenComWebhook"] = "erro"
             resultado["erroComWebhook"] = str(erro)
+
+    # `?itemId=<uuid>`: inspeciona um item criado pelo widget. E aqui que aparece o motivo
+    # real de uma conexao que falhou no fim do fluxo (o widget mostra apenas "ErrorCode:").
+    if itemId:
+        try:
+            item = cliente.get_item(itemId)
+            conector = item.get("connector") or {}
+            resultado["item"] = {
+                "id": item.get("id"),
+                "status": item.get("status"),
+                "executionStatus": item.get("executionStatus"),
+                "clientUserId": item.get("clientUserId"),
+                "connectorName": conector.get("name") if isinstance(conector, dict) else "",
+                "consentExpiresAt": item.get("consentExpiresAt"),
+                "error": item.get("error"),
+            }
+        except PluggyError as erro:
+            resultado["item"] = {"erro": str(erro)}
 
     return resultado
 

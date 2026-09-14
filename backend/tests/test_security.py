@@ -478,6 +478,15 @@ def test_pluggy_check_exige_chave_e_nao_vaza_token(
         ) -> str:
             return "token-secreto-nao-pode-vazar"
 
+        def get_item(self, item_id: str) -> dict[str, object]:
+            return {
+                "id": item_id,
+                "status": "LOGIN_ERROR",
+                "executionStatus": "ERROR",
+                "connector": {"name": "Banco Teste"},
+                "error": {"code": "OAuthError", "message": "callback falhou"},
+            }
+
     monkeypatch.setattr(admin, "pluggy_client", lambda: ClienteFalso())
     monkeypatch.setattr(
         admin,
@@ -486,7 +495,8 @@ def test_pluggy_check_exige_chave_e_nao_vaza_token(
     )
 
     resposta = client.get(
-        "/api/admin/pluggy-check", headers={"X-Admin-Key": "segredo-operador"}
+        "/api/admin/pluggy-check?itemId=item-que-falhou",
+        headers={"X-Admin-Key": "segredo-operador"},
     )
 
     assert resposta.status_code == 200, resposta.text
@@ -494,6 +504,10 @@ def test_pluggy_check_exige_chave_e_nao_vaza_token(
     assert corpo["autenticacao"] == "ok"
     assert corpo["connectToken"] == "ok"
     assert corpo["authCall"]["status"] == 401  # o cru, para o operador ver o motivo
+    # O item inspecionado mostra o motivo real de uma conexão que falhou no fim do fluxo.
+    assert corpo["item"]["status"] == "LOGIN_ERROR"
+    assert corpo["item"]["connectorName"] == "Banco Teste"
+    assert corpo["item"]["error"]["code"] == "OAuthError"
     serializado = json.dumps(corpo)
     assert "token-secreto" not in serializado
     assert "chave-interna" not in serializado

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { ComponentType } from 'react';
 import { Modal } from '../ui/Modal.tsx';
 import { Button } from '../ui/Button.tsx';
@@ -54,12 +54,27 @@ function limparMarcaDeRecarga(): void {
  * dinâmico** (só é baixado quando alguém vai conectar, e não roda no SSR do smoke), então o
  * tipo precisa estar disponível sem carregar o módulo.
  */
+/** Item do Pluggy como o widget o devolve (só o que usamos). */
+interface PluggyItem {
+  id: string;
+  status?: string;
+  executionStatus?: string;
+  error?: unknown;
+  connector?: { name?: string } | null;
+}
+
 interface PluggyConnectProps {
   connectToken: string;
   includeSandbox?: boolean;
   onSuccess: (dados: { item: { id: string } }) => void;
-  onError: (falha: { message?: string }) => void;
+  onError: (falha: { message?: string; data?: { item?: PluggyItem } }) => void;
   onClose: () => void;
+  /**
+   * Eventos do widget. Usamos `ITEM_RESPONSE` como rede de segurança do `onSuccess`: nos
+   * fluxos OAuth com redirecionamento (celular) o `onSuccess` pode não disparar, mas o item
+   * continua sendo reportado a cada consulta de status.
+   */
+  onEvent?: (payload: { event?: string; item?: PluggyItem }) => void;
 }
 
 type PluggyConnectComponent = ComponentType<PluggyConnectProps>;
@@ -89,6 +104,9 @@ export const OpenFinanceModal: React.FC<OpenFinanceModalProps> = ({ isOpen, onCl
   const [erro, setErro] = useState<string | null>(null);
   const [resumo, setResumo] = useState<SyncSummary | null>(null);
   const [aRevogar, setARevogar] = useState<OpenFinanceConnection | null>(null);
+  // Evita registrar a MESMA conexão duas vezes (o widget pode mandar `onSuccess` e
+  // `ITEM_RESPONSE` para o mesmo item).
+  const conexaoEmAndamento = useRef<string | null>(null);
 
   const workspaceId = currentWorkspace?.id ?? '';
 
@@ -288,11 +306,37 @@ export const OpenFinanceModal: React.FC<OpenFinanceModalProps> = ({ isOpen, onCl
         <Widget
           connectToken={token}
           includeSandbox={sandbox}
-          onSuccess={({ item }) => { void aoConectar(item.id); }}
+          onSuccess={({ item }) => {
+            if (conexaoEmAndamento.current === item.id) return;
+            conexaoEmAndamento.current = item.id;
+            void aoConectar(item.id);
+          }}
+          onEvent={(evento) => {
+            // Rede de segurança do `onSuccess`: no fluxo OAuth com redirecionamento (celular)
+            // ele pode não disparar, mas o widget continua reportando o item no `ITEM_RESPONSE`.
+            console.log('[FinControl] Open Finance (widget):', evento?.event, evento?.item?.id, evento?.item?.status);
+            const item = evento?.item;
+            if (evento?.event !== 'ITEM_RESPONSE' || !item?.id) return;
+            if (conexaoEmAndamento.current === item.id) return;
+            conexaoEmAndamento.current = item.id;
+            void aoConectar(item.id);
+          }}
           onError={(falha) => {
             setToken(null);
             setWidget(null);
-            setErro(falha?.message ? `Pluggy: ${falha.message}` : 'A conexão foi interrompida.');
+            // O erro do widget vem da Pluggy (ex.: falha no retorno do OAuth). Guardamos o
+            // payload inteiro no console e mostramos o item/status quando existirem — é o que
+            // permite descobrir a causa depois.
+            console.error('[FinControl] Open Finance: erro do widget', falha);
+            const item = falha?.data?.item;
+            const detalhe = item?.id
+              ? ` (item ${item.id}${item.status ? `, status ${item.status}` : ''})`
+              : '';
+            setErro(
+              falha?.message
+                ? `Pluggy: ${falha.message}${detalhe}`
+                : 'A conexão foi interrompida.',
+            );
           }}
           onClose={() => {
             setToken(null);

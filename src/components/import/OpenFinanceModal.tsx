@@ -60,7 +60,7 @@ interface PluggyItem {
   status?: string;
   executionStatus?: string;
   error?: unknown;
-  connector?: { name?: string } | null;
+  connector?: { id?: number; name?: string } | null;
 }
 
 interface PluggyConnectProps {
@@ -76,7 +76,11 @@ interface PluggyConnectProps {
    * fluxos OAuth com redirecionamento (celular) o `onSuccess` pode não disparar, mas o item
    * continua sendo reportado a cada consulta de status.
    */
-  onEvent?: (payload: { event?: string; item?: PluggyItem }) => void;
+  onEvent?: (payload: {
+    event?: string;
+    item?: PluggyItem;
+    connector?: { id?: number; name?: string } | null;
+  }) => void;
 }
 
 type PluggyConnectComponent = ComponentType<PluggyConnectProps>;
@@ -152,6 +156,12 @@ export const OpenFinanceModal: React.FC<OpenFinanceModalProps> = ({ isOpen, onCl
       setSandbox(dados.includeSandbox);
       setForcarOauthNoNavegador(Boolean(dados.forceOauthInBrowser));
       setToken(dados.connectToken);
+      // Registro do que o SERVIDOR mandou para o widget — separa "flag não chegou" de
+      // "fluxo falhou no banco".
+      console.log('[FinControl] Open Finance: token pronto', {
+        includeSandbox: dados.includeSandbox,
+        forceOauthInBrowser: dados.forceOauthInBrowser,
+      });
     } catch (falha) {
       setErro(describeOpenFinanceError(falha));
     } finally {
@@ -319,8 +329,20 @@ export const OpenFinanceModal: React.FC<OpenFinanceModalProps> = ({ isOpen, onCl
           onEvent={(evento) => {
             // Rede de segurança do `onSuccess`: no fluxo OAuth com redirecionamento (celular)
             // ele pode não disparar, mas o widget continua reportando o item no `ITEM_RESPONSE`.
-            console.log('[FinControl] Open Finance (widget):', evento?.event, evento?.item?.id, evento?.item?.status);
             const item = evento?.item;
+            // O conector vem em `connector` (SELECTED_INSTITUTION) ou dentro do item
+            // (ITEM_RESPONSE) — é o dado que diz QUAL instituição está sendo testada.
+            const conector = evento?.connector ?? item?.connector ?? null;
+            const rotuloConector = conector?.name
+              ? `${conector.name}${conector.id ? ` (#${conector.id})` : ''}`
+              : '-';
+            console.log(
+              '[FinControl] Open Finance (widget):',
+              evento?.event,
+              '| conector:', rotuloConector,
+              '| item:', item?.id ?? '-',
+              '| status:', item?.status ?? '-',
+            );
             if (evento?.event !== 'ITEM_RESPONSE' || !item?.id) return;
             if (conexaoEmAndamento.current === item.id) return;
             conexaoEmAndamento.current = item.id;

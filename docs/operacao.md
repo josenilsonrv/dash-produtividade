@@ -123,7 +123,7 @@ escrita carrega `workspaceId` e a API recusa workspace que não seja seu (era o
 `Workspace nao pertence ao usuario.` ao conectar no Open Finance).
 
 Na mesma chamada, **se você ainda não tiver nenhuma categoria**, o bootstrap cria o conjunto
-padrão de receitas e despesas (12 categorias com ícone e subcategorias — moradia,
+padrão de receitas e despesas (13 categorias com ícone e subcategorias — moradia,
 alimentação, transporte, saúde, educação, salário...). Sem elas toda importação entraria sem
 classificação. Elas são um **ponto de partida**, não um dado fixo: renomeie, exclua ou crie
 outras à vontade — o bootstrap só age no primeiro acesso, então categoria apagada **não
@@ -277,7 +277,18 @@ sai **desligada** — os demais usuários não veem o card nem conseguem chamar 
 | Outro usuário logado chama `/api/mercadopago/sync` | **403** (as credenciais são globais, então a trava é no servidor) |
 | Sincronizar de novo | Atualiza o saldo e **não duplica** o extrato (idempotência por `externalId`) |
 | O saldo da conta | E calculado pela soma das movimentacoes importadas (a API publica do Mercado Pago nao expoe o saldo da carteira) |
-| O que a sincronizacao traz | Os **pagamentos** em que voce aparece como pagador (saida) ou recebedor (entrada) — Pix, boleto, cartao e saldo. O **saldo da carteira** e movimentacoes que nao sao pagamento (retirada para banco, transferencia interna) nao sao expostos pela API; para isso use o **Open Finance (Pluggy)** |
+| O que a sincronizacao traz | Os **pagamentos** em que voce aparece como pagador (saida) ou recebedor (entrada) — Pix, boleto, cartao e saldo. O **saldo da carteira** e movimentacoes que nao sao pagamento (retirada para banco) nao sao expostos pela API; para isso use o **Open Finance (Pluggy)** |
+| Transferencia entre contas proprias | Entra com a categoria **"Transferências"** (criada na primeira vez, e uma categoria normal: renomeie ou troque no lançamento quando quiser). Aplica-se a `money_transfer` e a **Pix recebido de banco** (carga da carteira) |
+| Atualizacao em tempo real | Registre em *sua aplicacao → Webhooks → Pagamentos* a URL `https://<sua-api>/api/mercadopago/webhook?secret=<SEGREDO>` e defina `MERCADOPAGO_WEBHOOK_SECRET` no backend. Sem ele o webhook aceita qualquer chamada (mas nunca cria nada a partir do corpo) |
+
+### Atualização em tempo real (webhook)
+
+O webhook faz o lançamento aparecer **no momento da transação**, sem esperar o próximo sync. O
+endpoint é público e trata o corpo como não confiável: usa o id apenas para **buscar** o
+pagamento na API e, se ele for de uma conta já sincronizada, importa na hora.
+
+> No plano gratuito o Render hiberna e a primeira notificação pode falhar (o Mercado Pago
+> reenvia por um tempo). Um *cron job* acordando o serviço a cada 15 minutos resolve.
 
 Para conferir o acesso da aplicação aos endpoints de conta **de dentro do servidor**:
 

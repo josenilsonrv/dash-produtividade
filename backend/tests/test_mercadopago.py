@@ -120,6 +120,24 @@ def test_repasse_de_terceiro_vira_receita() -> None:
     assert mercadopago.direcao_do_pagamento(repasse, "123") == "income"
 
 
+def test_transferencia_interna_e_reconhecida_pelos_dois_sinais() -> None:
+    """`money_transfer` (entre contas MP) e Pix recebido de banco (carga da carteira)."""
+    assert mercadopago.eh_transferencia_interna(
+        {"operation_type": "money_transfer"}, "123"
+    )
+    assert mercadopago.eh_transferencia_interna(
+        {"payment_type_id": "bank_transfer", "collector_id": 123, "payer": {"id": 999}}, "123"
+    )
+    # Pagamento comum nao e transferencia.
+    assert not mercadopago.eh_transferencia_interna(
+        {"payment_type_id": "credit_card", "payer_id": 123}, "123"
+    )
+    # Pix ENVIADO (saida) tambem nao: so a entrada carrega a carteira.
+    assert not mercadopago.eh_transferencia_interna(
+        {"payment_type_id": "bank_transfer", "payer_id": 123, "collector_id": 999}, "123"
+    )
+
+
 def test_id_do_coletor_aceita_objeto_id_simples_e_collector_id() -> None:
     """O Mercado Pago varia o formato de `collector`; a direcao nao pode depender disso."""
     assert mercadopago.id_do_coletor({"collector": {"id": 123}}) == "123"
@@ -329,6 +347,13 @@ class MercadoPagoFalsa:
             },
         ]
         self.erro: Exception | None = None
+        # Detalhe por id, usado pelo webhook (`/v1/payments/{id}`).
+        self.detalhes: dict[str, dict[str, object]] = {}
+
+    def get_payment(self, payment_id: str) -> dict[str, object]:
+        if self.erro:
+            raise self.erro
+        return dict(self.detalhes.get(str(payment_id), {}))
 
     def get_user(self) -> dict[str, object]:
         if self.erro:
@@ -516,3 +541,141 @@ def test_workspace_de_outro_usuario_e_recusado(
     )
 
     assert resposta.status_code == 403, resposta.text
+
+
+# ============ transferencia interna ============
+
+
+def _carga_de_carteira(pagamento_id: int) -> dict[str, object]:
+    """Pix RECEBIDO de banco — e assim que a carteira e carregada a partir de outra conta."""
+    return {
+        "id": pagamento_id,
+        "transaction_amount": 500,
+        "date_created": "2026-07-10T00:00:00.000-03:00",
+        "status": "approved",
+        "collector_id": 12345,
+        "payer": {"id": 888},
+        "operation_type": "regular_payment",
+        "payment_type_id": "bank_transfer",
+        "payment_method_id": "pix",
+    }
+
+
+def test_carga_de_carteira_entra_como_transferencia(
+    client: TestClient, mercadopago_ligado: None, mercadopago_falsa: MercadoPagoFalsa
+) -> None:
+    """A transferencia ganha a categoria propria — criada na hora e editavel pelo usuario."""
+    _base(client)
+    mercadopago_falsa.pagamentos = [_carga_de_carteira(77)]
+
+    resumo = client.post("/api/mercadopago/sync", json={"workspaceId": "wMP"}).json()
+
+    assert resumo["transactionsCreated"] == 1
+
+    categorias = client.get("/api/categories").json()
+    transferencia = [c for c in categorias if c["name"] == "Transferências"]
+    assert len(transferencia) == 1, categorias
+
+    lancamento = client.get("/api/transactions").json()[0]
+    assert lancamento["type"] == "income"  # o dinheiro ENTROU na conta
+    assert lancamento["categoryId"] == transferencia[0]["id"]
+
+
+def test_money_transfer_tambem_vira_transferencia(
+    client: TestClient, mercadopago_ligado: None, mercadopago_falsa: MercadoPagoFalsa
+) -> None:
+    _base(client)
+    mercadopago_falsa.pagamentos = [
+        {
+            "id": 78,
+            "transaction_amount": 300,
+            "date_created": "2026-07-11T00:00:00.000-03:00",
+            "status": "approved",
+            "payer_id": 12345,
+            "collector_id": 999,
+            "operation_type": "money_transfer",
+            "payment_type_id": "account_money",
+            "payment_method_id": "account_money",
+        }
+    ]
+
+    client.post("/api/mercadopago/sync", json={"workspaceId": "wMP"})
+
+    categorias = client.get("/api/categories").json()
+    transferencia = [c for c in categorias if c["name"] == "Transferências"]
+    lancamento = client.get("/api/transactions").json()[0]
+    assert lancamento["categoryId"] == transferencia[0]["id"]
+
+
+# ============ webhook (tempo real) ============
+
+
+def test_webhook_importa_o_pagamento(
+    client: TestClient, mercadopago_ligado: None, mercadopago_falsa: MercadoPagoFalsa
+) -> None:
+    """A notificacao traz o pagamento novo para o workspace sem esperar o proximo sync."""
+    _base(client)
+    # O primeiro sync cria a conta (o webhook so atualiza conta ja sincronizada).
+    mercadopago_falsa.pagamentos = []
+    client.post("/api/mercadopago/sync", json={"workspaceId": "wMP"})
+
+    mercadopago_falsa.detalhes["99"] = {
+        "id": 99,
+        "description": "Compra nova",
+        "transaction_amount": 42,
+        "date_created": "2026-07-12T00:00:00.000-03:00",
+        "status": "approved",
+        "payer_id": 12345,
+        "collector_id": 999,
+        "payment_type_id": "credit_card",
+    }
+
+    resposta = client.post(
+        "/api/mercadopago/webhook",
+        json={"action": "payment.created", "type": "payment", "data": {"id": 99}},
+    )
+
+    assert resposta.status_code == 200, resposta.text
+    assert resposta.json()["imported"] == 1
+    lancamentos = {t["externalId"] for t in client.get("/api/transactions").json()}
+    assert "mp-99" in lancamentos
+
+
+def test_webhook_desligado_responde_404(client: TestClient) -> None:
+    resposta = client.post("/api/mercadopago/webhook", json={"data": {"id": 1}})
+    assert resposta.status_code == 404
+
+
+def test_webhook_exige_segredo_quando_configurado(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+    mercadopago_ligado: None,
+    mercadopago_falsa: MercadoPagoFalsa,
+) -> None:
+    monkeypatch.setattr(settings, "mercadopago_webhook_secret", "segredo-123")
+
+    sem_segredo = client.post("/api/mercadopago/webhook", json={"data": {"id": 1}})
+    assert sem_segredo.status_code == 401
+
+    com_segredo = client.post(
+        "/api/mercadopago/webhook?secret=segredo-123", json={"data": {"id": 1}}
+    )
+    # Sem conta sincronizada o corpo e ignorado — mas o segredo foi aceito.
+    assert com_segredo.status_code == 200
+    assert com_segredo.json() == {"ignored": True}
+
+
+def test_webhook_ignora_quando_nao_ha_conta_sincronizada(
+    client: TestClient, mercadopago_ligado: None, mercadopago_falsa: MercadoPagoFalsa
+) -> None:
+    """Endpoint publico: nada e criado a partir do corpo sem uma conta que ja seja nossa."""
+    _base(client)
+
+    resposta = client.post(
+        "/api/mercadopago/webhook",
+        json={"action": "payment.created", "data": {"id": 123456}},
+    )
+
+    assert resposta.status_code == 200
+    assert resposta.json() == {"ignored": True}
+

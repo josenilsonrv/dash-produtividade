@@ -96,6 +96,7 @@ usado pelo `Collection.replace()` do frontend). Para os recursos com regra de ne
 | POST | `/api/openfinance/webhook` | Eventos de item (opcional; exige `?secret=` quando configurado) |
 | GET | `/api/mercadopago/status` | Estado da integração **pessoal** do Mercado Pago para o usuário atual (decide se o card aparece) |
 | POST | `/api/mercadopago/sync` | Sincroniza saldo e movimentações da conta do Mercado Pago — **restrito ao dono** (`MERCADOPAGO_OWNER_*`) |
+| POST | `/api/mercadopago/webhook` | Notificação do Mercado Pago (pagamento criado/atualizado) para atualização em tempo real — público, com `?secret=` opcional |
 | GET | `/api/admin/mercadopago-check` | Diagnóstico do Mercado Pago feito **de dentro do servidor** (credenciais, `/users/me`, saldo e movimentações) — **exige `X-Admin-Key`** |
 | GET | `/api/dashboard/summary` | Totais de receita/despesa/resultado/saldo |
 
@@ -181,7 +182,7 @@ chegue a produção (`APP_ENV=production` + `AUTH_ENABLED=false` = a API não so
 ### Categorias padrão no primeiro acesso
 
 Na mesma chamada que cria o workspace, o bootstrap cria o conjunto **padrão** de categorias
-de receita e despesa (12, com ícone e subcategorias — `categorias_padrao()` em
+de receita e despesa (13, com ícone e subcategorias — `categorias_padrao()` em
 `domain/seed.py`) **somente se o usuário não tiver nenhuma**. Sem isso, uma conta nova abria
 com o cadastro de categorias vazio e toda importação entrava sem classificação.
 
@@ -258,6 +259,8 @@ GET /users/me                          -> {id}                                  
 GET /v1/payments/search?sort=date_created&criteria=desc&range=date_created
                        &begin_date=2026-08-15T00:00:00.000-03:00
                        &end_date=2026-09-14T23:59:59.999-03:00   -> pagamentos   [backend]
+GET /v1/payments/{id}                  -> detalhe do pagamento (pelo webhook)       [backend]
+POST /api/mercadopago/webhook          <- MP avisa de pagamento criado/atualizado   [MP -> nos]
 ```
 
 > **Por que `/v1/payments/search` e não os endpoints de conta.** Os caminhos
@@ -305,6 +308,25 @@ Decisões que valem registro:
 | **`externalId` do movimento** | Torna o sync idempotente: rodar de novo atualiza o saldo e não duplica extrato |
 | **Histórico de importação** | Cada sync vira um `ImportJob` com `format: "Mercado Pago"`, então dá para ver e **desfazer** o lote na mesma tela do extrato. O `undo` reconhece esse formato e não mexe no saldo |
 | **Conta `mp:<id>`** | O `externalId` da conta leva o prefixo `mp:` para não colidir com ids de outros provedores |
+| **Transferência interna vira categoria, não tipo** | Movimentação entre contas do próprio usuário (`money_transfer`, ou Pix **recebido** de banco, que é como a carteira é carregada) ganha a categoria **"Transferências"** — criada na primeira vez e **normal**: o usuário renomeia, reclassifica ou exclui depois. Não usamos `type: "transfer"` porque o app exige duas contas cadastradas para uma transferência, e a conta de origem (o banco) não está no app |
+
+### Atualização em tempo real (webhook)
+
+O painel do Mercado Pago (sua aplicação → **Webhooks → Pagamentos**) permite registrar uma URL
+HTTPS. Configure:
+
+```
+https://<sua-api>/api/mercadopago/webhook?secret=<SEGREDO>   # e MERCADOPAGO_WEBHOOK_SECRET=<SEGREDO>
+```
+
+O endpoint é **público**, então trata o corpo como não confiável: nada é criado a partir dele —
+o id recebido só serve para **buscar o pagamento na API** (com as nossas credenciais) e, se ele
+pertencer a uma conta que já sincronizamos, o lançamento entra na hora. Sem conta sincronizada,
+a notificação é ignorada (o sync inicial é que cria a conta).
+
+> No plano gratuito do Render o serviço hiberna e a primeira notificação pode falhar — o Mercado
+> Pago reenvia por um período. Um *cron job* externo acordando o serviço a cada 15 minutos elimina
+> o problema (é o que o dono desta implantação faz).
 
 Para diagnosticar **de dentro do servidor**, `GET /api/admin/mercadopago-check` com
 `X-Admin-Key` testa credenciais, `/users/me`, saldo e movimentações — é assim que se confirma

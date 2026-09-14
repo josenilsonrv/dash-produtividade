@@ -54,6 +54,7 @@ navegador ──HTTPS──> Cloudflare Pages (dist/)  ──/api──> Render 
 | `PLUGGY_WEBHOOK_URL` / `PLUGGY_WEBHOOK_SECRET` | `https://<sua-api>.onrender.com/api/openfinance/webhook?secret=<SEGREDO>` e o mesmo segredo |
 | `MERCADOPAGO_ENABLED` | `false` (padrão) — **deixe desligado em qualquer implantação que não seja a sua**: é um recurso pessoal e a versão comercializada não o expõe (veja [`operacao.md`](operacao.md) §8) |
 | `MERCADOPAGO_OWNER_EMAILS` / `MERCADOPAGO_OWNER_USER_IDS` | só na sua implantação, ao ligar a função acima — quem pode usá-la (vazio em produção = ninguém) |
+| `MERCADOPAGO_WEBHOOK_SECRET` | (opcional) o mesmo segredo colocado na URL registrada em *Webhooks* no painel do Mercado Pago |
 
 > **`CORS_ORIGINS` não leva barra no fim.** O `Origin` que o navegador envia é sempre
 > `esquema://host[:port]`, **sem** caminho — então `https://site.com/` no painel nunca casa

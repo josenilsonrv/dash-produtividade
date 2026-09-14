@@ -103,7 +103,7 @@ def test_bootstrap_cria_workspace_com_o_nome_do_usuario(client: TestClient) -> N
     ).json()
 
     assert reivindicados["workspaces"] == 1
-    assert reivindicados["categories"] == 12  # conjunto padrao de receitas e despesas
+    assert reivindicados["categories"] == 13  # conjunto padrao de receitas e despesas
     workspaces = client.get("/api/workspaces", headers={"X-User-Id": "user-a"}).json()
     assert len(workspaces) == 1
     assert workspaces[0]["name"] == "Maria Silva"
@@ -144,7 +144,7 @@ def test_bootstrap_cria_categorias_padrao(client: TestClient) -> None:
     """
     reivindicados = client.post("/api/bootstrap", headers={"X-User-Id": "user-a"}).json()
 
-    assert reivindicados["categories"] == 12
+    assert reivindicados["categories"] == 13
     categorias = client.get("/api/categories", headers={"X-User-Id": "user-a"}).json()
     nomes = [categoria["name"] for categoria in categorias]
     assert "Moradia" in nomes
@@ -161,7 +161,7 @@ def test_bootstrap_nao_duplica_categorias(client: TestClient) -> None:
     client.post("/api/bootstrap", headers={"X-User-Id": "user-a"})
 
     categorias = client.get("/api/categories", headers={"X-User-Id": "user-a"}).json()
-    assert len(categorias) == 12
+    assert len(categorias) == 13
 
 
 def test_categoria_padrao_excluida_nao_volta(client: TestClient) -> None:
@@ -181,7 +181,7 @@ def test_categoria_padrao_excluida_nao_volta(client: TestClient) -> None:
     client.post("/api/bootstrap", headers={"X-User-Id": "user-a"})
 
     restantes = client.get("/api/categories", headers={"X-User-Id": "user-a"}).json()
-    assert len(restantes) == 11
+    assert len(restantes) == 12
     assert categoria["id"] not in [item["id"] for item in restantes]
 
 

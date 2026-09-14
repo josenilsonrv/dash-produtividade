@@ -68,9 +68,9 @@ export const MercadoPagoModal: React.FC<MercadoPagoModalProps> = ({ isOpen, onCl
           <Icon name="info" size={16} className="mt-0.5 shrink-0" />
           <span>
             Traz os <strong>pagamentos</strong> em que você aparece como pagador (despesas)
-            <strong> ou recebedor</strong> (receitas, como um Pix recebido). O
-            <strong> saldo da carteira</strong> e transferências internas não são expostos pela
-            API — para esses, use o <strong>Open Finance</strong>.
+            <strong> ou recebedor</strong> (receitas). Transferências entre as suas contas —
+            inclusive Pix para carregar a carteira — entram com a categoria
+            <strong> Transferências</strong>, que você pode trocar depois.
           </span>
         </div>
 

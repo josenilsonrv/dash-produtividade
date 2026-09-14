@@ -317,7 +317,7 @@ def test_seed_de_demonstracao_e_idempotente(client: TestClient) -> None:
     assert inserted["accounts"] == 7
 
     assert len(client.get("/api/transactions?workspaceId=w1").json()) == 30
-    assert len(client.get("/api/categories").json()) == 12
+    assert len(client.get("/api/categories").json()) == 13
 
     # Segunda chamada não insere nada (tabelas já têm dados).
     assert client.post("/api/admin/seed", json={"demo": True}).json() == {}

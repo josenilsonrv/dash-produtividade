@@ -30,6 +30,7 @@ SEED_CATEGORIES = [
     {"id": "cat10", "name": "Investimentos", "icon": "trendingUp", "color": "#10b981", "type": "both", "subcategories": [{"id": "sub23", "name": "Renda fixa"}, {"id": "sub24", "name": "Renda variável"}]},
     {"id": "cat11", "name": "Compras", "icon": "shoppingBag", "color": "#f97316", "type": "expense", "subcategories": [{"id": "sub25", "name": "Roupas"}, {"id": "sub26", "name": "Eletrônicos"}]},
     {"id": "cat12", "name": "Impostos", "icon": "receipt", "color": "#64748b", "type": "expense", "subcategories": [{"id": "sub27", "name": "IR"}, {"id": "sub28", "name": "IPTU"}]},
+    {"id": "cat13", "name": "Transferências", "icon": "switch", "color": "#64748b", "type": "both", "subcategories": [{"id": "sub29", "name": "Entre contas próprias"}, {"id": "sub30", "name": "Carteira"}]},
 ]
 
 SEED_ACCOUNTS = [

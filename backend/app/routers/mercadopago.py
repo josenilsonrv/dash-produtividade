@@ -29,8 +29,10 @@ from sqlalchemy.orm import Session
 from ..config import settings
 from ..db import get_db
 from ..domain.mercadopago import (
+    CATEGORIA_TRANSFERENCIA,
     categoria_por_nome,
     direcao_do_pagamento,
+    eh_transferencia_interna,
     external_id_do_pagamento,
     external_id_do_usuario,
     mapear_conta,
@@ -38,7 +40,7 @@ from ..domain.mercadopago import (
     status_do_pagamento,
     valor_do_pagamento,
 )
-from ..models import Account, Category, ImportJob, Transaction
+from ..models import Account, Category, ImportJob, Transaction, Workspace
 from ..security import CurrentUser, get_current_user, owned_workspace_ids
 from ..services.mercadopago import MercadoPagoClient, MercadoPagoError, mercadopago_client
 
@@ -116,6 +118,38 @@ def _categorias(db: Session, user_id: str | None) -> list[dict[str, Any]]:
     return [linha.to_dict() for linha in db.execute(consulta).scalars().all()]
 
 
+def _categoria_de_transferencia(
+    db: Session, categorias: list[dict[str, Any]], dono_id: str | None
+) -> str:
+    """Id da categoria de transferencia, **criando-a na primeira vez** que for necessaria.
+
+    E uma categoria NORMAL: o usuario pode renomea-la, reclassifica-la ou exclui-la depois. A
+    ideia e marcar "isso e movimentacao entre contas minhas" sem inventar um tipo novo —
+    se nao for transferencia de verdade, basta trocar a categoria no lancamento.
+
+    `dono_id` e o id do usuario NO APP (nao o do Mercado Pago): a categoria precisa aparecer na
+    lista dele, e o CRUD filtra por `userId`.
+    """
+    for item in categorias:
+        if str(item.get("name")) == CATEGORIA_TRANSFERENCIA:
+            return str(item.get("id") or "")
+
+    nova = Category(
+        id=_novo_id("cat"),
+        userId=dono_id,
+        name=CATEGORIA_TRANSFERENCIA,
+        icon="switch",
+        color="#64748b",
+        type="both",
+        subcategories=[],
+    )
+    db.add(nova)
+    db.flush()
+    registro = nova.to_dict()
+    categorias.append(registro)
+    return str(registro["id"])
+
+
 def _importar_pagamentos(
     db: Session,
     pagamentos: list[dict[str, Any]],
@@ -124,6 +158,7 @@ def _importar_pagamentos(
     account_id: str,
     user_id: str,
     categorias: list[dict[str, Any]],
+    dono_id: str | None,
 ) -> tuple[list[str], int]:
     """Insere so o que ainda nao existe (casando por `externalId`).
 
@@ -157,16 +192,23 @@ def _importar_pagamentos(
         if valor_do_pagamento(pagamento) <= 0:
             continue
 
+        # Transferencia entre contas do usuario ganha a categoria propria (criada na hora); o
+        # resto cai no mapeamento por palavra-chave.
+        if eh_transferencia_interna(pagamento, user_id):
+            category_id = _categoria_de_transferencia(db, categorias, dono_id)
+        else:
+            category_id = categoria_por_nome(
+                pagamento.get("description"),
+                direcao_do_pagamento(pagamento, user_id),
+                categorias,
+            )
+
         campos = mapear_pagamento(
             pagamento,
             workspace_id=workspace_id,
             account_id=account_id,
             user_id=user_id,
-            category_id=categoria_por_nome(
-                pagamento.get("description"),
-                direcao_do_pagamento(pagamento, user_id),
-                categorias,
-            ),
+            category_id=category_id,
         )
         identificador = _novo_id("t")
         db.add(Transaction(id=identificador, **campos))
@@ -251,6 +293,7 @@ def sync(
         account_id=conta.id,
         user_id=provedor_user_id,
         categorias=_categorias(db, user_id),
+        dono_id=user_id,
     )
 
     # O saldo da conta e a soma das movimentacoes importadas (a API nao devolve o saldo da
@@ -288,3 +331,63 @@ def sync(
         "transactionsCreated": len(criados),
         "transactionsSkipped": pulados,
     }
+
+
+@router.post("/webhook")
+def webhook(
+    payload: dict[str, Any] = Body(...),
+    secret: str = "",
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Notificacao do Mercado Pago (pagamento criado/atualizado) — atualizacao em tempo real.
+
+    Endpoint **publico**, entao o corpo e tratado como NAO confiavel: nada e criado a partir
+    dele. O id recebido serve apenas para BUSCAR o pagamento na API (com as nossas
+    credenciais) e, se ele pertencer a uma conta que ja sincronizamos, o lancamento entra (ou
+    e ignorado, se ja existe) na hora.
+
+    Com `MERCADOPAGO_WEBHOOK_SECRET` configurado, exige o mesmo valor em `?secret=` — a URL e
+    registrada por nos no painel do Mercado Pago (*Webhooks > Pagamentos*):
+
+        https://<sua-api>/api/mercadopago/webhook?secret=<SEGREDO>
+    """
+    if not settings.mercadopago_enabled:
+        raise HTTPException(404, "Nao encontrado.")
+    if settings.mercadopago_webhook_secret and secret != settings.mercadopago_webhook_secret:
+        raise HTTPException(401, "Webhook sem segredo valido.")
+
+    raw_id = (payload.get("data") or {}).get("id") if isinstance(payload.get("data"), dict) else None
+    payment_id = str(raw_id or payload.get("id") or "").strip()
+    if not payment_id:
+        return {"ignored": True}
+
+    cliente = _cliente()
+    perfil = _mp(cliente.get_user)
+    provedor_user_id = str(perfil.get("id") or "").strip()
+    if not provedor_user_id:
+        return {"ignored": True}
+
+    conta = db.execute(
+        select(Account).where(Account.externalId == external_id_do_usuario(provedor_user_id))
+    ).scalars().first()
+    if conta is None:
+        return {"ignored": True}  # nunca sincronizou: o sync inicial cria a conta
+
+    workspace = db.get(Workspace, conta.workspaceId) if conta.workspaceId else None
+    dono_id = workspace.userId if workspace else None
+
+    pagamento = _mp(cliente.get_payment, payment_id)
+    criados, pulados = _importar_pagamentos(
+        db,
+        [pagamento],
+        workspace_id=conta.workspaceId or "",
+        account_id=conta.id,
+        user_id=provedor_user_id,
+        categorias=_categorias(db, dono_id),
+        dono_id=dono_id,
+    )
+
+    db.flush()
+    conta.balance = _saldo_das_movimentacoes(db, conta.id)
+    db.commit()
+    return {"ok": True, "imported": len(criados), "skipped": pulados}

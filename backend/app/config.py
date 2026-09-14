@@ -139,6 +139,9 @@ class Settings(BaseSettings):
     mercadopago_api_url: str = "https://api.mercadopago.com"
     # Janela (em dias, a partir de hoje) da busca de movimentacoes.
     mercadopago_begin_days: int = 90
+    # Segredo do webhook (opcional). A URL e montada por nos e registrada no painel do MP:
+    #   https://<api>/api/mercadopago/webhook?secret=<SEGREDO>
+    mercadopago_webhook_secret: str = ""
     # Dono(s) da funcao. `OWNER_USER_IDS` casa o `sub` do Supabase (estavel, recomendado em
     # producao); `OWNER_EMAILS` e a conveniencia. Vazio em producao = NINGUEM usa (negar por
     # padrao), para a versao comercializada nunca expor a funcao por esquecimento.

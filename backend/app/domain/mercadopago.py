@@ -198,6 +198,29 @@ def categoria_por_nome(
     return ""
 
 
+# Nome da categoria usada para movimentacao entre contas do proprio usuario. E uma categoria
+# NORMAL (pode ser renomeada/reclassificada/excluida) — existe para marcar a transferencia sem
+# inventar um tipo novo, deixando o usuario reclassificar depois.
+CATEGORIA_TRANSFERENCIA = "Transferências"
+
+
+def eh_transferencia_interna(pagamento: dict[str, Any], user_id: str) -> bool:
+    """Movimentacao entre contas do proprio usuario (nao e receita nem despesa).
+
+    Dois sinais que a API oferece:
+
+    - `operation_type == "money_transfer"`: transferencia entre contas Mercado Pago;
+    - Pix **recebido** de banco (`bank_transfer`): e assim que a carteira e carregada a partir
+      de outra conta. Como o app nao tem a conta de origem para montar uma transferencia de
+      verdade, o lancamento entra com a categoria "Transferencias", que o usuario pode trocar.
+    """
+    operacao = str(pagamento.get("operation_type") or "").strip().lower()
+    if operacao == "money_transfer":
+        return True
+    tipo = str(pagamento.get("payment_type_id") or "").strip().lower()
+    return tipo == "bank_transfer" and direcao_do_pagamento(pagamento, user_id) == "income"
+
+
 def mapear_conta(user_id: str, workspace_id: str) -> dict[str, Any]:
     """Conta do Mercado Pago -> campos do nosso `Account` (sem `id` e **sem saldo**).
 

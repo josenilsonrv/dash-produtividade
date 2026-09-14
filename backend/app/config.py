@@ -103,6 +103,24 @@ class Settings(BaseSettings):
         """`True` quando as duas chaves da Pluggy estao preenchidas."""
         return bool(self.pluggy_client_id.strip() and self.pluggy_client_secret.strip())
 
+    def missing_required_settings(self) -> list[str]:
+        """Nomes das configuracoes obrigatorias que estao VAZIAS (nunca os valores).
+
+        Existe para o `/api/health` responder algo acionavel: "degradado" sozinho nao diz
+        se falta a URL do banco, a do projeto ou as chaves da Pluggy. Nomes de variavel nao
+        sao segredo (estao documentados), e o valor nunca aparece.
+        """
+        faltando: list[str] = []
+        if not self.supabase_db_url.strip():
+            faltando.append("SUPABASE_DB_URL")
+        if not self.supabase_url.strip():
+            faltando.append("SUPABASE_URL")
+        if not self.admin_api_key.strip():
+            faltando.append("ADMIN_API_KEY")
+        if not self.pluggy_configured:
+            faltando.append("PLUGGY_CLIENT_ID/PLUGGY_CLIENT_SECRET")
+        return faltando
+
     @property
     def database_url(self) -> str:
         """URL da app (pooler 6543) com o driver psycopg3 garantido."""

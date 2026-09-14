@@ -211,14 +211,48 @@ def test_import_all_aceita_filhos_de_workspace_recem_adotado(client: TestClient)
 # ============ Infraestrutura exposta ============
 
 
-def test_health_omite_configuracao_em_producao(
+def test_health_omite_detalhe_de_infraestrutura_em_producao(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """Em producao nao vaza banco/contagem de recursos — mas diz o NOME do que falta."""
     monkeypatch.setattr(settings, "app_env", "production")
 
     body = client.get("/api/health").json()
 
-    assert set(body) == {"status"}
+    assert "database" not in body
+    assert "authEnabled" not in body
+    assert "resources" not in body
+    assert body["status"] in {"ok", "degradado"}
+
+
+def test_health_diz_quais_configuracoes_faltam(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Diagnostico acionavel: nomes das variaveis vazias, nunca os valores."""
+    monkeypatch.setattr(settings, "app_env", "production")
+    monkeypatch.setattr(settings, "supabase_db_url", "")
+    monkeypatch.setattr(settings, "supabase_url", "")
+    monkeypatch.setattr(settings, "pluggy_client_id", "")
+    monkeypatch.setattr(settings, "pluggy_client_secret", "")
+
+    faltando = client.get("/api/health").json()["missing"]
+
+    assert "SUPABASE_DB_URL" in faltando
+    assert "SUPABASE_URL" in faltando
+    assert "PLUGGY_CLIENT_ID/PLUGGY_CLIENT_SECRET" in faltando
+    assert all(isinstance(item, str) and ":" not in item for item in faltando)
+
+
+def test_health_nao_lista_o_que_esta_configurado(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(settings, "supabase_db_url", "postgresql://usuario:senha@host:6543/postgres")
+    monkeypatch.setattr(settings, "supabase_url", "https://exemplo.supabase.co")
+
+    faltando = settings.missing_required_settings()
+
+    assert "SUPABASE_DB_URL" not in faltando
+    assert "SUPABASE_URL" not in faltando
 
 
 def test_health_detalha_fora_de_producao(client: TestClient) -> None:

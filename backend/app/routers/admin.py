@@ -76,8 +76,9 @@ def _tem_dono_direto(model: Any) -> bool:
 def health() -> dict[str, Any]:
     """Estado do backend e da conexao com o Supabase.
 
-    Em producao responde o minimo (sem contagem de recursos nem mensagem de erro do
-    banco): detalhe de infraestrutura nao e informacao publica.
+    Em producao responde o minimo (sem contagem de recursos nem mensagem de erro do banco),
+    **exceto** pelos NOMES das configuracoes que estao faltando: isso transforma um
+    "degradado" opaco num diagnostico acionavel, sem revelar valor nenhum.
     """
     database = "nao configurado"
     if engine is not None:
@@ -89,14 +90,20 @@ def health() -> dict[str, Any]:
             database = f"erro: {exc}"
 
     status_text = "ok" if database == "ok" else "degradado"
+    faltando = settings.missing_required_settings()
+
     if settings.is_production:
-        return {"status": status_text}
+        resposta: dict[str, Any] = {"status": status_text}
+        if faltando:
+            resposta["missing"] = faltando
+        return resposta
 
     return {
         "status": status_text,
         "database": database,
         "authEnabled": settings.auth_enabled,
         "resources": len(RESOURCES),
+        "missing": faltando,
     }
 
 

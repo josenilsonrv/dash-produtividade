@@ -55,6 +55,23 @@ navegador ──HTTPS──> Cloudflare Pages (dist/)  ──/api──> Render 
 > `AUTH_ENABLED=false` ou se `ADMIN_API_KEY` estiver vazia. Se o deploy falhar no startup,
 > o log dirá exatamente qual variável falta — é de propósito.
 
+> **Diagnóstico pelo `/api/health`.** Se alguma variável obrigatória estiver vazia, a resposta
+> não é só `{"status":"degradado"}`: ela diz **o nome** do que falta e **quantas** variáveis de
+> cada grupo o processo enxerga. Nada de valor é exposto. Os três campos:
+>
+> | Campo | Para que serve |
+> |---|---|
+> | `missing` | lista os **nomes** das variáveis vazias — acaba com o "qual delas falta?" |
+> | `envSeen` | quantas variáveis com prefixo `SUPABASE_`/`PLUGGY_` o processo vê |
+> | `boot` | quando este processo subiu (UTC) |
+>
+> Os dois últimos separam as duas causas possíveis de um problema de configuração:
+> **valor errado** (a variável chegou, mas está vazia/errada) de **vínculo quebrado**
+> (o painel não injetou nada neste serviço — `envSeen` vem `0`, o conteúdo é irrelevante).
+> Comparar `boot` com a hora do último deploy na aba *Events* diz se o processo no ar é um
+> container antigo. O bloco de diagnóstico só aparece quando há algo faltando: no estado
+> saudável a resposta continua mínima.
+
 > **Se o build falhar no `psycopg`**: o pacote é instalado como *wheel* binário
 > (`psycopg[binary]`). Caso não exista wheel para a versão do Python escolhida, o `pip` tenta
 > compilar e falha por falta do `libpq-dev`. Nesse caso, troque `PYTHON_VERSION` para a
@@ -79,6 +96,19 @@ navegador ──HTTPS──> Cloudflare Pages (dist/)  ──/api──> Render 
 | `VITE_SUPABASE_URL` | `https://<ref>.supabase.co` |
 | `VITE_SUPABASE_ANON_KEY` | a chave pública |
 
+As variáveis acima são embutidas no bundle em tempo de **build**: depois de alterá-las é preciso
+disparar um deploy novo (não basta salvar).
+
+4. **Headers do site** (arquivo `public/_headers`, copiado para a raiz do build): traz
+   `X-Frame-Options`, `nosniff`, `Referrer-Policy`, HSTS, `X-Robots-Tag: noindex` e o cache
+   correto para o `sw.js`/`index.html` (sem cache, para o app atualizar) e para `/assets/*`
+   (imutável, porque o nome tem hash).
+
+   O CSP entra em modo **`Content-Security-Policy-Report-Only`**: ele não bloqueia, apenas
+   registra no console do navegador o que *seria* bloqueado. Depois de navegar pelo app
+   (inclusive abrindo o widget do Open Finance) e ver o console limpo, troque o nome do
+   cabeçalho para `Content-Security-Policy` para ele passar a valer.
+
 ## 3. Supabase: liberar o domínio do site
 
 Em **Authentication → URL Configuration**:
@@ -96,9 +126,10 @@ está em modo *Testing*, então só as contas que você autorizar entram
 
 | # | O que checar | Como |
 |---|---|---|
-| 1 | A API subiu com a configuração de produção | `GET https://<api>/api/health` deve responder **apenas** `{"status":"ok"}` |
+| 1 | A API subiu com a configuração de produção | `GET https://<api>/api/health` deve responder `{"status":"ok","boot":"..."}` — sem `missing` nem `envSeen`, que só aparecem quando há algo errado |
 | 2 | A documentação está fora do ar | `GET https://<api>/docs` deve dar **404** |
 | 3 | Sem sessão o app não mostra dados | abrir o site e conferir que aparece a tela de login |
+| 3b | Headers do site no ar | `curl -I https://<site>.pages.dev` deve mostrar `x-frame-options`, `nosniff` e o CSP em *Report-Only* |
 | 4 | Login funciona | entrar com Google (ou e-mail/senha) |
 | 5 | Os dados aparecem | o primeiro login reivindica o acervo sem dono (`POST /api/bootstrap`) |
 | 6 | Rotas destrutivas protegidas | em produção, `/api/admin/reset` e `/admin/import-all` exigem sessão |

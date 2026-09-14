@@ -1,0 +1,33 @@
+# Cabecalhos HTTP do site, lidos pelo Cloudflare Pages a partir da raiz do build.
+#
+# O backend ja manda os cabecalhos dele (veja `app/main.py`), mas quem guarda a sessao do
+# Supabase no navegador e este SPA — entao o endurecimento de navegador mora aqui.
+#
+# O CSP fica em **Report-Only** de proposito: ele nao bloqueia nada, apenas registra no
+# console do navegador o que *seria* bloqueado. Depois de navegar pelo app (incluindo
+# abrir o widget do Open Finance) e ver o console limpo, troque o nome do cabecalho para
+# `Content-Security-Policy` para passar a valer de verdade.
+
+/*
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  Referrer-Policy: no-referrer
+  Permissions-Policy: geolocation=(), microphone=(), camera=()
+  Strict-Transport-Security: max-age=31536000; includeSubDomains
+  X-Robots-Tag: noindex, nofollow
+  Content-Security-Policy-Report-Only: default-src 'self'; connect-src 'self' https://dash-produtividade-i20t.onrender.com https://gjdmnycjdhgaacplegtf.supabase.co wss://gjdmnycjdhgaacplegtf.supabase.co https://api.pluggy.ai; script-src 'self' https://cdn.pluggy.ai; frame-src https://cdn.pluggy.ai; img-src 'self' data: blob: https:; style-src 'self' 'unsafe-inline'; font-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'
+
+# O documento e o service worker mudam a cada deploy: sem cache, o navegador pega o novo.
+/
+  Cache-Control: no-cache
+
+/index.html
+  Cache-Control: no-cache
+
+/sw.js
+  Cache-Control: no-cache
+  Service-Worker-Allowed: /
+
+# Arquivos com hash no nome tem conteudo imutavel: podem ser cacheados para sempre.
+/assets/*
+  Cache-Control: public, max-age=31536000, immutable

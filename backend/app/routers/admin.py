@@ -1,10 +1,12 @@
 """Administracao: saude, seed, migracao do localStorage e resumo do dashboard."""
 from __future__ import annotations
 
+import hashlib
 import uuid
 from datetime import datetime, timezone
 from typing import Any
 
+import httpx
 from fastapi import APIRouter, Body, Depends, HTTPException
 from sqlalchemy import delete, func, select, update
 from sqlalchemy.orm import Session
@@ -122,6 +124,40 @@ def health() -> dict[str, Any]:
     }
 
 
+def _impressao_do_segredo(valor: str) -> dict[str, Any]:
+    """Impressao digital de uma credencial: permite COMPARAR sem revelar o valor."""
+    texto = valor or ""
+    return {
+        "tamanho": len(texto),
+        "hash": hashlib.sha256(texto.encode("utf-8")).hexdigest()[:12],
+    }
+
+
+def _chamada_de_auth(api_url: str, client_id: str, client_secret: str) -> dict[str, Any]:
+    """`POST /auth` cru — só para diagnóstico: devolve status e corpo, **nunca** a apiKey.
+
+    Distingue "credencial errada" (JSON de erro da Pluggy) de bloqueio de rede/WAF (HTML,
+    403 do Cloudflare), que viram a mesma mensagem genérica no fluxo normal.
+    """
+    try:
+        with httpx.Client(timeout=20) as http:
+            resposta = http.post(
+                f"{api_url}/auth",
+                json={"clientId": client_id, "clientSecret": client_secret},
+            )
+    except httpx.HTTPError as erro:
+        return {"erro": f"{type(erro).__name__}: {erro}"}
+
+    if resposta.status_code == 200:
+        return {"status": 200, "ok": True}
+    return {
+        "status": resposta.status_code,
+        "server": resposta.headers.get("server", ""),
+        "contentType": resposta.headers.get("content-type", ""),
+        "corpo": resposta.text[:300],
+    }
+
+
 @router.get("/admin/pluggy-check", tags=["infra"])
 def pluggy_check(_: None = Depends(require_operator_key)) -> dict[str, Any]:
     """Diagnostico do Open Finance, executado **de dentro do servidor**.
@@ -134,15 +170,25 @@ def pluggy_check(_: None = Depends(require_operator_key)) -> dict[str, Any]:
     Protegido por `X-Admin-Key`. **Nunca** devolve segredo nem token: apenas se o passo deu
     certo e, em caso de erro, a mensagem da Pluggy.
     """
+    cliente_id = settings.pluggy_client_id.strip()
+    cliente_secreto = settings.pluggy_client_secret.strip()
+    api_url = settings.pluggy_api_url.rstrip("/")
+
     resultado: dict[str, Any] = {
-        "apiUrl": settings.pluggy_api_url,
-        "clientIdDefinido": bool(settings.pluggy_client_id.strip()),
-        "clientSecretDefinido": bool(settings.pluggy_client_secret.strip()),
+        "apiUrl": api_url,
+        # Impressao digital (tamanho + hash curto) para comparar com o ambiente local sem
+        # expor o valor. O `prefixo` so vai para o clientId, que e um identificador publico.
+        "clientId": {"prefixo": cliente_id[:6], **_impressao_do_segredo(cliente_id)},
+        "clientSecret": _impressao_do_segredo(cliente_secreto),
         "webhookUrl": settings.pluggy_webhook_url or "",
         "webhookSecretDefinido": bool(settings.pluggy_webhook_secret.strip()),
         "autenticacao": "nao testada",
         "connectToken": "nao testado",
     }
+
+    # Chamada CRUA ao /auth: devolve status e corpo para distinguir "credencial errada" de
+    # bloqueio de rede/WAF — um 403 com HTML virava a mensagem generica de credenciais.
+    resultado["authCall"] = _chamada_de_auth(api_url, cliente_id, cliente_secreto)
 
     try:
         cliente = pluggy_client()

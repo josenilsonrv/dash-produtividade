@@ -475,6 +475,11 @@ def test_pluggy_check_exige_chave_e_nao_vaza_token(
             return "token-secreto-nao-pode-vazar"
 
     monkeypatch.setattr(admin, "pluggy_client", lambda: ClienteFalso())
+    monkeypatch.setattr(
+        admin,
+        "_chamada_de_auth",
+        lambda *_args: {"status": 401, "corpo": "credencial recusada"},
+    )
 
     resposta = client.get(
         "/api/admin/pluggy-check", headers={"X-Admin-Key": "segredo-operador"}
@@ -484,6 +489,12 @@ def test_pluggy_check_exige_chave_e_nao_vaza_token(
     corpo = resposta.json()
     assert corpo["autenticacao"] == "ok"
     assert corpo["connectToken"] == "ok"
+    assert corpo["authCall"]["status"] == 401  # o cru, para o operador ver o motivo
     serializado = json.dumps(corpo)
     assert "token-secreto" not in serializado
     assert "chave-interna" not in serializado
+    # A impressao digital permite comparar com o ambiente local sem expor o valor.
+    assert corpo["clientSecret"]["tamanho"] >= 0
+    assert "hash" in corpo["clientSecret"]
+    if settings.pluggy_client_secret:
+        assert settings.pluggy_client_secret not in serializado

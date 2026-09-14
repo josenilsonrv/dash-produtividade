@@ -23,6 +23,18 @@ acesso falhar e como não perder dados.
    `http://localhost:5173/**` (dev) e, no deploy, `https://<seu-dominio>/**`.
    Sem isso o retorno do Google é recusado.
 
+> **Enquanto o provedor não estiver habilitado** (passo 4 pendente), clicar em "Continuar com
+> Google" **sai do app** e mostra uma página JSON com `"Unsupported provider: provider is not
+> enabled"`. Isso é a resposta do próprio Supabase: o navegador é levado ao provedor **antes**
+> de o app poder traduzir qualquer erro, então a mensagem amigável de
+> `src/lib/authMessages.ts` não chega a aparecer. Não é defeito do app — é o passo 4 faltando.
+> Enquanto isso, o caminho rápido para entrar é **e-mail e senha** (abaixo), que já vem
+> habilitado no projeto.
+>
+> Para conferir o que está ligado sem abrir o painel: `GET
+> https://<ref>.supabase.co/auth/v1/settings` com o header `apikey: <chave pública>` devolve
+> `external` com `google`, `apple`, `email`… em `true`/`false`.
+
 ### Apple (exige o programa pago da Apple)
 
 Exige **Apple Developer Program (~US$99/ano)** para criar o *Service ID* e a chave `.p8`;

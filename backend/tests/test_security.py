@@ -15,7 +15,7 @@ from __future__ import annotations
 import pytest
 from fastapi.testclient import TestClient
 
-from backend.app.config import settings, validate_runtime_settings
+from backend.app.config import env_summary, settings, validate_runtime_settings
 from backend.app.main import app as fastapi_app
 from backend.app.security import ALGORITHMS
 
@@ -241,6 +241,36 @@ def test_health_diz_quais_configuracoes_faltam(
     assert "SUPABASE_URL" in faltando
     assert "PLUGGY_CLIENT_ID/PLUGGY_CLIENT_SECRET" in faltando
     assert all(isinstance(item, str) and ":" not in item for item in faltando)
+
+
+def test_health_explica_o_vinculo_com_o_painel(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Quando algo falta, o corpo diz desde quando o processo subiu e quantas variaveis ve.
+
+    E isso que separa "valor errado" de "variavel nao vinculada a este servico".
+    """
+    monkeypatch.setattr(settings, "app_env", "production")
+    monkeypatch.setattr(settings, "supabase_db_url", "")
+
+    corpo = client.get("/api/health").json()
+
+    assert "boot" in corpo
+    assert set(corpo["envSeen"]) == {"SUPABASE_", "PLUGGY_"}
+    assert all(isinstance(quantidade, int) for quantidade in corpo["envSeen"].values())
+
+
+def test_env_summary_conta_por_prefixo_sem_revelar_valores(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("SUPABASE_ALGO_DO_TESTE", "valor-secreto")
+    monkeypatch.setenv("PLUGGY_OUTRO_DO_TESTE", "valor-secreto")
+
+    resumo = env_summary()
+
+    assert resumo["SUPABASE_"] >= 1
+    assert resumo["PLUGGY_"] >= 1
+    assert "valor-secreto" not in str(resumo)
 
 
 def test_health_nao_lista_o_que_esta_configurado(

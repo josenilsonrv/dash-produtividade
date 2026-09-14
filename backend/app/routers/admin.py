@@ -1,13 +1,14 @@
 """Administracao: saude, seed, migracao do localStorage e resumo do dashboard."""
 from __future__ import annotations
 
+from datetime import datetime, timezone
 from typing import Any
 
 from fastapi import APIRouter, Body, Depends, HTTPException
 from sqlalchemy import delete, func, select, update
 from sqlalchemy.orm import Session
 
-from ..config import settings
+from ..config import env_summary, settings
 from ..db import engine, get_db
 from ..domain.seed import insert_rows, seed_database
 from ..models import Account, Transaction, Workspace
@@ -20,6 +21,11 @@ from ..security import (
 )
 
 router = APIRouter(prefix="/api", tags=["admin"])
+
+# Momento em que o processo subiu. No plano gratuito o servico hiberna e acorda com o
+# ambiente ATUAL do painel: comparar esta hora com a hora do ultimo deploy distingue
+# "processo antigo ainda no ar" de "variavel nao esta vinculada a este servico".
+BOOT_TIME = datetime.now(timezone.utc)
 
 
 def _scoped_insert(db: Session, name: str, rows: list[Any], user_id: str) -> int:
@@ -91,19 +97,24 @@ def health() -> dict[str, Any]:
 
     status_text = "ok" if database == "ok" else "degradado"
     faltando = settings.missing_required_settings()
+    boot = BOOT_TIME.isoformat(timespec="seconds")
 
     if settings.is_production:
-        resposta: dict[str, Any] = {"status": status_text}
+        resposta: dict[str, Any] = {"status": status_text, "boot": boot}
         if faltando:
+            # Diagnostico so quando ha algo errado: o estado saudavel continua minimo.
             resposta["missing"] = faltando
+            resposta["envSeen"] = env_summary()
         return resposta
 
     return {
         "status": status_text,
+        "boot": boot,
         "database": database,
         "authEnabled": settings.auth_enabled,
         "resources": len(RESOURCES),
         "missing": faltando,
+        "envSeen": env_summary(),
     }
 
 

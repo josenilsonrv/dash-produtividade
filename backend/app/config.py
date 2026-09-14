@@ -1,6 +1,7 @@
 """Configuracao do backend, lida de `backend/.env` (veja `.env.example`)."""
 from __future__ import annotations
 
+import os
 from pathlib import Path
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
@@ -42,6 +43,24 @@ def _normalize_db_url(url: str) -> str:
     if url.startswith("postgresql://"):
         url = url.replace("postgresql://", "postgresql+psycopg://", 1)
     return _strip_libpq_only_params(url)
+
+
+def env_summary() -> dict[str, int]:
+    """Quantas variaveis de cada grupo o processo enxerga (contagens, nunca valores).
+
+    Serve para separar "valor errado" de "variavel nao chegou": se o processo ve
+    `SUPABASE_`: 0, o painel nao injetou nada nesse servico — o problema esta no vinculo
+    entre o painel e o processo, nao no conteudo. Se ve 3, as variaveis chegaram e o que
+    falta e valor. Nomes e valores nunca aparecem, apenas a contagem por prefixo.
+    """
+    grupos = ("SUPABASE_", "PLUGGY_")
+    contagem = {prefixo: 0 for prefixo in grupos}
+    for nome in os.environ:
+        maiusculo = nome.upper()
+        for prefixo in grupos:
+            if maiusculo.startswith(prefixo):
+                contagem[prefixo] += 1
+    return contagem
 
 
 class Settings(BaseSettings):

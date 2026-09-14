@@ -63,6 +63,16 @@ navegador ──HTTPS──> Cloudflare Pages (dist/)  ──/api──> Render 
 > `AUTH_ENABLED=false` ou se `ADMIN_API_KEY` estiver vazia. Se o deploy falhar no startup,
 > o log dirá exatamente qual variável falta — é de propósito.
 
+> **Variável criada sem valor não derruba o deploy.** Um campo em branco no painel equivale a
+> "não definida": o backend usa o default em vez de falhar na validação de tipo. Sem isso, um
+> `PLUGGY_INCLUDE_SANDBOX=` (ou qualquer booleano vazio) deixava a API em ciclo de reinício —
+> o build passava e o serviço nunca ficava saudável. Ainda assim, default não é o que você
+> quer na maioria das vezes: preencha as chaves com valor real.
+
+> **Dependência nova entra sozinha.** O build roda `pip install -r backend/requirements.txt`,
+> então a leitura de PDF (`pypdf`) chegou ao Render junto com o deploy — nenhum passo manual
+> no painel.
+
 > **Diagnóstico pelo `/api/health`.** Se alguma variável obrigatória estiver vazia, a resposta
 > não é só `{"status":"degradado"}`: ela diz **o nome** do que falta e **quantas** variáveis de
 > cada grupo o processo enxerga. Nada de valor é exposto. Os três campos:

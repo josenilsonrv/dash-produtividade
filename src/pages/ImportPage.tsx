@@ -1,7 +1,6 @@
 import { useState } from 'react';
 import { useApp } from '../context/AppContext.tsx';
 import { Card } from '../components/ui/Card.tsx';
-import { Modal } from '../components/ui/Modal.tsx';
 import { EmptyState } from '../components/ui/EmptyState.tsx';
 import { ConfirmDialog } from '../components/ui/ConfirmDialog.tsx';
 import { Icon } from '../lib/icons.tsx';
@@ -18,7 +17,7 @@ const FORMATS: { title: string; desc: string; icon: IconName; color: string; kin
   { title: 'OFX', desc: 'Extrato bancário padrão', icon: 'landmark', color: '#3b82f6', kind: 'file' },
   { title: 'CSV', desc: 'Arquivo texto separado por vírgulas', icon: 'file', color: '#22c55e', kind: 'file' },
   { title: 'Excel', desc: 'Planilhas .xlsx', icon: 'spreadsheet', color: '#3b82f6', kind: 'file' },
-  { title: 'PDF', desc: 'Extratos e faturas em PDF', icon: 'list', color: '#ef4444', kind: 'pdf' },
+  { title: 'PDF', desc: 'Extrato em PDF com texto selecionável', icon: 'fileCheck', color: '#ef4444', kind: 'pdf' },
   { title: 'Open Finance', desc: 'Conectar via APIs autorizadas', icon: 'plug', color: '#0ea5e9', kind: 'openfinance' },
   { title: 'Modelos', desc: 'Gerenciar modelos de importação', icon: 'settings', color: '#f59e0b', kind: 'templates' },
 ];
@@ -26,7 +25,6 @@ const FORMATS: { title: string; desc: string; icon: IconName; color: string; kin
 export const ImportPage: React.FC = () => {
   const { importJobs, undoImport, formatDate } = useApp();
   const [fileFormat, setFileFormat] = useState<ImportFormat | null>(null);
-  const [pdfOpen, setPdfOpen] = useState(false);
   const [ofOpen, setOfOpen] = useState(false);
   const [tplOpen, setTplOpen] = useState(false);
   const [toUndo, setToUndo] = useState<ImportJob | null>(null);
@@ -34,7 +32,8 @@ export const ImportPage: React.FC = () => {
   const handleCard = (kind: FormatKind, title: string) => {
     if (kind === 'openfinance') setOfOpen(true);
     else if (kind === 'templates') setTplOpen(true);
-    else if (kind === 'pdf') setPdfOpen(true);
+    // PDF entra no mesmo fluxo de arquivo (a leitura acontece no servidor).
+    else if (kind === 'pdf') setFileFormat('PDF');
     else setFileFormat(title as ImportFormat);
   };
 
@@ -115,23 +114,6 @@ export const ImportPage: React.FC = () => {
 
       <OpenFinanceModal isOpen={ofOpen} onClose={() => setOfOpen(false)} />
       <ImportTemplateModal isOpen={tplOpen} onClose={() => setTplOpen(false)} />
-
-      <Modal isOpen={pdfOpen} onClose={() => setPdfOpen(false)} title="Importar PDF" size="sm">
-        <div className="flex items-start gap-3">
-          <div className="w-10 h-10 rounded-xl bg-amber-100 dark:bg-amber-900/30 text-amber-600 flex items-center justify-center flex-shrink-0">
-            <Icon name="info" size={20} />
-          </div>
-          <p className="text-sm text-gray-600 dark:text-gray-300 pt-2">
-            A leitura de PDF exige OCR e será habilitada pela integração com o backend Python.
-            Por enquanto, exporte o extrato em OFX, CSV ou Excel.
-          </p>
-        </div>
-        <div className="flex justify-end pt-6">
-          <button onClick={() => setPdfOpen(false)} className="px-4 py-2.5 rounded-xl bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-200 text-sm font-medium hover:bg-gray-200 dark:hover:bg-gray-600 transition-colors">
-            Entendi
-          </button>
-        </div>
-      </Modal>
 
       <ConfirmDialog
         isOpen={!!toUndo}

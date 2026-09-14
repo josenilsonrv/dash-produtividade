@@ -122,6 +122,13 @@ você pode renomear quando quiser. Sem workspace nenhum não haveria onde gravar
 escrita carrega `workspaceId` e a API recusa workspace que não seja seu (era o
 `Workspace nao pertence ao usuario.` ao conectar no Open Finance).
 
+Na mesma chamada, **se você ainda não tiver nenhuma categoria**, o bootstrap cria o conjunto
+padrão de receitas e despesas (12 categorias com ícone e subcategorias — moradia,
+alimentação, transporte, saúde, educação, salário...). Sem elas toda importação entraria sem
+classificação. Elas são um **ponto de partida**, não um dado fixo: renomeie, exclua ou crie
+outras à vontade — o bootstrap só age no primeiro acesso, então categoria apagada **não
+volta**. Quem já adotou categorias do seed (ou criou as suas) mantém exatamente o que tem.
+
 ## 4. Recuperação de acesso (na ordem em que você deve tentar)
 
 | Situação | O que fazer |

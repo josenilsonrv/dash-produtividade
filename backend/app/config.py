@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
+from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -69,11 +70,25 @@ class Settings(BaseSettings):
         env_file_encoding="utf-8",
         extra="ignore",
         case_sensitive=False,
-        # Uma variavel DEFINIDA mas VAZIA (ex.: `PLUGGY_INCLUDE_SANDBOX=` ao criar no painel)
-        # e tratada como "nao definida". Sem isto, o valor vazio quebra a validacao do booleano
-        # e a API nao sobe — o deploy fica reiniciando sem nunca ficar saudavel.
-        env_ignore_empty=True,
     )
+
+    @model_validator(mode="before")
+    @classmethod
+    def _valor_vazio_e_nao_definido(cls, dados: Any) -> Any:
+        """Trata valor VAZIO como "nao definido" (volta ao default).
+
+        Uma variavel criada sem valor no painel do host (ex.: `PLUGGY_INCLUDE_SANDBOX=`)
+        quebraria a validacao do booleano e a API **nao subiria** — o deploy ficaria
+        reiniciando sem nunca ficar saudavel. Aqui o campo cai no default em vez de derrubar
+        o boot.
+
+        Nao usamos `env_ignore_empty` porque ele descarta o valor vazio ANTES do merge com o
+        arquivo `.env`, e a suite de testes depende justamente de uma variavel vazia
+        sobrescrever o `.env` de quem roda (isolamento).
+        """
+        if isinstance(dados, dict):
+            return {chave: valor for chave, valor in dados.items() if valor != ""}
+        return dados
 
     # Supabase
     supabase_db_url: str = ""

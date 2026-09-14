@@ -10,11 +10,13 @@ import { parseOfx } from '../../lib/ofx.ts';
 import { classifyCandidates } from '../../lib/importDedup.ts';
 import { bestCategoryId } from '../../lib/categorizer.ts';
 import { listTemplates } from '../../services/importTemplates.ts';
+import { previewPdf } from '../../services/importPdf.ts';
+import { Spinner } from '../ui/Spinner.tsx';
 import type { ImportTemplate } from '../../types/index.ts';
 import { todayISO } from '../../lib/format.ts';
 import type { ImportJob, Transaction } from '../../types/index.ts';
 
-export type ImportFormat = 'OFX' | 'CSV' | 'Excel';
+export type ImportFormat = 'OFX' | 'CSV' | 'Excel' | 'PDF';
 
 export interface ImportFileModalProps {
   isOpen: boolean;
@@ -44,12 +46,13 @@ const guess = (headers: string[], names: string[]): number => {
 };
 
 export const ImportFileModal: React.FC<ImportFileModalProps> = ({ isOpen, onClose, format }) => {
-  const { accounts, categories, transactions, importTransactions, formatCurrency } = useApp();
+  const { accounts, categories, transactions, importTransactions, currentWorkspace, formatCurrency } = useApp();
   const [step, setStep] = useState<Step>('file');
   const [fileName, setFileName] = useState('');
   const [headers, setHeaders] = useState<string[]>([]);
   const [rows, setRows] = useState<string[][]>([]);
-  const [ofxRows, setOfxRows] = useState<ParsedRow[]>([]);
+  // Linhas que já chegam prontas (OFX e PDF): não passam pelo mapeamento de colunas.
+  const [linhasProntas, setLinhasProntas] = useState<ParsedRow[]>([]);
   const [dateCol, setDateCol] = useState(-1);
   const [amountCol, setAmountCol] = useState(-1);
   const [descCol, setDescCol] = useState(-1);
@@ -58,6 +61,8 @@ export const ImportFileModal: React.FC<ImportFileModalProps> = ({ isOpen, onClos
   const [templates, setTemplates] = useState<ImportTemplate[]>([]);
   const [templateId, setTemplateId] = useState('');
   const [categoryOverrides, setCategoryOverrides] = useState<Record<number, string>>({});
+  const [lendo, setLendo] = useState(false);
+  const [erroLeitura, setErroLeitura] = useState<string | null>(null);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -65,7 +70,7 @@ export const ImportFileModal: React.FC<ImportFileModalProps> = ({ isOpen, onClos
     setFileName('');
     setHeaders([]);
     setRows([]);
-    setOfxRows([]);
+    setLinhasProntas([]);
     setDateCol(-1);
     setAmountCol(-1);
     setDescCol(-1);
@@ -73,10 +78,13 @@ export const ImportFileModal: React.FC<ImportFileModalProps> = ({ isOpen, onClos
     setTemplates([]);
     setTemplateId('');
     setCategoryOverrides({});
+    setErroLeitura(null);
+    setLendo(false);
     setAccountId(accounts[0]?.id ?? '');
   }, [isOpen, accounts]);
 
-  const accept = format === 'OFX' ? '.ofx,.txt' : format === 'CSV' ? '.csv,.txt' : '.xlsx';
+  const accept =
+    format === 'OFX' ? '.ofx,.txt' : format === 'CSV' ? '.csv,.txt' : format === 'PDF' ? '.pdf' : '.xlsx';
 
   const findColumn = (hdrs: string[], name: string): number =>
     hdrs.findIndex((h) => norm(h) === norm(name));
@@ -97,10 +105,29 @@ export const ImportFileModal: React.FC<ImportFileModalProps> = ({ isOpen, onClos
 
   const handleFile = async (file: File) => {
     setFileName(file.name);
+    setErroLeitura(null);
+
     if (format === 'OFX') {
       const entries = parseOfx(await file.text());
-      setOfxRows(entries.map((e) => ({ ...e, date: e.date || todayISO() })));
+      setLinhasProntas(entries.map((e) => ({ ...e, date: e.date || todayISO() })));
       setStep('preview');
+      return;
+    }
+
+    if (format === 'PDF') {
+      // A leitura do PDF acontece no SERVIDOR (pypdf + parser de extrato): o navegador não
+      // interpreta o arquivo, e o resultado entra no mesmo preview/confirmação/dedup.
+      setLendo(true);
+      try {
+        const previa = await previewPdf(file, currentWorkspace?.id ?? '');
+        if (previa.fileName) setFileName(previa.fileName);
+        setLinhasProntas(previa.rows.map((row) => ({ ...row, date: row.date || todayISO() })));
+        setStep('preview');
+      } catch (falha) {
+        setErroLeitura(falha instanceof Error ? falha.message : String(falha));
+      } finally {
+        setLendo(false);
+      }
       return;
     }
 
@@ -136,7 +163,8 @@ export const ImportFileModal: React.FC<ImportFileModalProps> = ({ isOpen, onClos
   };
 
   const parsedRows: ParsedRow[] = useMemo(() => {
-    if (format === 'OFX') return ofxRows;
+    // OFX e PDF já chegam prontos do parser/servidor.
+    if (format === 'OFX' || format === 'PDF') return linhasProntas;
     if (dateCol < 0 || amountCol < 0 || descCol < 0) return [];
     return rows
       .map((row) => {
@@ -150,7 +178,7 @@ export const ImportFileModal: React.FC<ImportFileModalProps> = ({ isOpen, onClos
         };
       })
       .filter((row) => row.date && row.amount > 0);
-  }, [format, ofxRows, rows, dateCol, amountCol, descCol]);
+  }, [format, linhasProntas, rows, dateCol, amountCol, descCol]);
 
   // Pré-visualização usa o MESMO motor de deduplicação da importação (§43).
   const duplicates = useMemo(() => {
@@ -205,14 +233,32 @@ export const ImportFileModal: React.FC<ImportFileModalProps> = ({ isOpen, onClos
             <p className="text-sm text-gray-500 dark:text-gray-400">
               Selecione o arquivo <span className="font-medium">{format}</span> com as transações.
             </p>
+            {format === 'PDF' && (
+              <p className="text-xs text-gray-400">
+                A leitura do PDF é feita no servidor. O arquivo precisa ter <span className="font-medium">texto
+                selecionável</span> — PDF digitalizado (imagem) exigiria OCR.
+              </p>
+            )}
             <Field label="Arquivo">
               <input
                 type="file"
                 accept={accept}
+                disabled={lendo}
                 onChange={(e) => { const f = e.target.files?.[0]; if (f) void handleFile(f); }}
-                className="w-full text-sm text-gray-600 dark:text-gray-300 file:mr-3 file:px-4 file:py-2 file:rounded-xl file:border-0 file:bg-indigo-600 file:text-white file:text-sm file:font-medium hover:file:bg-indigo-700 file:cursor-pointer"
+                className="w-full text-sm text-gray-600 dark:text-gray-300 file:mr-3 file:px-4 file:py-2 file:rounded-xl file:border-0 file:bg-indigo-600 file:text-white file:text-sm file:font-medium hover:file:bg-indigo-700 file:cursor-pointer disabled:opacity-60"
               />
             </Field>
+            {lendo && (
+              <p className="text-sm text-indigo-600 dark:text-indigo-300 flex items-center gap-2">
+                <Spinner size={14} /> Lendo o PDF…
+              </p>
+            )}
+            {erroLeitura && (
+              <div className="flex items-start gap-2 p-3 rounded-xl bg-amber-50 dark:bg-amber-900/20 text-amber-700 dark:text-amber-300 text-sm">
+                <Icon name="alert" size={16} className="mt-0.5 shrink-0" />
+                <span>{erroLeitura}</span>
+              </div>
+            )}
             <Field label="Conta de destino">
               <Select value={accountId} onChange={(e) => setAccountId(e.target.value)}>
                 <option value="">Selecione...</option>
@@ -342,7 +388,7 @@ export const ImportFileModal: React.FC<ImportFileModalProps> = ({ isOpen, onClos
                 </Field>
 
                 <div className="flex justify-between gap-3">
-                  <Button variant="ghost" onClick={() => setStep(format === 'OFX' ? 'file' : 'map')}>Voltar</Button>
+                  <Button variant="ghost" onClick={() => setStep(format === 'OFX' || format === 'PDF' ? 'file' : 'map')}>Voltar</Button>
                   <Button disabled={parsedRows.length === 0} onClick={handleImport}>
                     <Icon name="download" size={16} /> Importar {parsedRows.length - duplicates} transações
                   </Button>

@@ -78,6 +78,7 @@ usado pelo `Collection.replace()` do frontend). Para os recursos com regra de ne
 | POST | `/api/recurrences/run` | Gera ocorrências vencidas (**idempotente**) |
 | GET | `/api/recurrences/pending` | Pré-visualiza as ocorrências pendentes |
 | POST | `/api/imports` | Importa lote com **deduplicação** externalId→FITID→hash→similaridade |
+| POST | `/api/imports/pdf` | Le um extrato em **PDF de texto** (`pypdf`) e devolve os lancamentos para a tela confirmar (nao grava) |
 | POST | `/api/imports/{id}/confirm/{i}` · `/dismiss/{i}` · `/undo` | Conciliação e desfazer |
 | POST | `/api/inventory/movements` | Movimento com recálculo do saldo do produto |
 | POST | `/api/goals/movements` | Depósito/retirada sem gerar receita ou despesa |
@@ -123,7 +124,12 @@ Por padrão os testes usam **SQLite em memória** (as colunas JSON viram `JSON` 
   anônima recusada em produção, guarda de config insegura no startup, escopo de posse no
   `import-all` e rejeição de HS256.
 - **Normalização da URL do banco** (`test_config.py`): driver psycopg3 e remoção do
-  `?pgbouncer=true` que o painel do Supabase entrega.
+  `?pgbouncer=true` que o painel do Supabase entrega. Cobre também **variável vazia**
+  (`PLUGGY_INCLUDE_SANDBOX=`): cai no default em vez de derrubar o boot.
+- **Leitura de extrato em PDF** (`test_pdf.py`): o parser dos extratos brasileiros (data no
+  início, valor no fim, `1.234,56`, marcador `D`/`C`, saldo/cabeçalho ignorados) e o endpoint
+  `POST /api/imports/pdf` — lançamentos na resposta, 422 explicando o PDF sem texto e escopo
+  de posse do workspace.
 - **RLS de verdade** (`test_rls_integration.py`, gated por `RUN_DB_TESTS=1`): falha se uma
   tabela nova nascer sem RLS ou sem policy, e prova que `authenticated`/`anon` sem JWT
   não enxergam linha nenhuma enquanto o backend enxerga.
@@ -168,6 +174,18 @@ Esse modo (`false`) é **de desenvolvimento**: quando ele está desligado, o hea
 `X-User-Id` informa o usuário sem verificação — o que serve para testar multiusuário
 localmente, mas seria impersonação em produção. A guarda de ambiente impede que esse modo
 chegue a produção (`APP_ENV=production` + `AUTH_ENABLED=false` = a API não sobe).
+
+### Categorias padrão no primeiro acesso
+
+Na mesma chamada que cria o workspace, o bootstrap cria o conjunto **padrão** de categorias
+de receita e despesa (12, com ícone e subcategorias — `categorias_padrao()` em
+`domain/seed.py`) **somente se o usuário não tiver nenhuma**. Sem isso, uma conta nova abria
+com o cadastro de categorias vazio e toda importação entrava sem classificação.
+
+São um ponto de partida, não um dado fixo: podem ser renomeadas, receber outro ícone ou ser
+excluídas — e **não voltam**, porque o bootstrap só age no primeiro acesso (quando o usuário
+ainda não tem workspace). Quem já tem categorias (adotadas do seed ou criadas à mão) não
+recebe nada por cima (`tests/test_bootstrap.py`).
 
 Antes de ligar `AUTH_ENABLED=true` duas coisas precisam estar no lugar (as duas já estão):
 
@@ -315,6 +333,10 @@ Verificação funcional (comprovada no banco real): com uma linha existente, o d
 - **Open Finance** segue em modo sandbox (Pluggy real é o próximo passo).
 - **Sem paginação**: as listagens devolvem o conjunto inteiro.
 - **Produção**: CORS restrito a localhost, sem rate limiting nem limite de tamanho de payload.
-- **Fase 5 não iniciada**: OFX/CSV/Excel/PDF+OCR no servidor, relatórios/DRE server-side.
+- **PDF com OCR não está implementado**: `POST /api/imports/pdf` lê PDF **com camada de
+  texto** (o caso dos extratos baixados no app do banco). PDF digitalizado (imagem) responde
+  422 explicando isso. Os demais formatos (OFX/CSV/Excel) já rodam no servidor via
+  `POST /api/imports`; falta a UI deixar de parsear no navegador. Relatórios/DRE server-side
+  também pendentes (Fase 5).
 
 

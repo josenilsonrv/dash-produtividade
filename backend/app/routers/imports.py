@@ -1,10 +1,11 @@
 """Importacao de extratos: deduplicacao, conciliacao e desfazer (port de `AppContext`)."""
 from __future__ import annotations
 
+import logging
 import uuid
 from typing import Any
 
-from fastapi import APIRouter, Body, Depends, HTTPException
+from fastapi import APIRouter, Body, Depends, File, Form, HTTPException, UploadFile
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -12,11 +13,14 @@ from ..db import get_db
 from ..domain.balances import apply_effect
 from ..domain.dates import today_iso
 from ..domain.dedup import classify_candidates, summarize_levels
+from ..domain.pdf import extrair_texto, parse_linhas
 from ..models import ImportJob, Transaction
 from ..security import get_current_user_id, owned_workspace_ids
 from .generic import validate_payload
 
 router = APIRouter(prefix="/api/imports", tags=["importacoes"])
+
+logger = logging.getLogger(__name__)
 
 
 def _workspace_of(payload: dict[str, Any], user_id: str | None, db: Session) -> str | None:
@@ -107,6 +111,54 @@ def import_transactions(
     db.commit()
     db.refresh(job)
     return job.to_dict()
+
+
+@router.post("/pdf")
+async def preview_pdf(
+    file: UploadFile = File(...),
+    workspaceId: str = Form(default=""),
+    db: Session = Depends(get_db),
+    user_id: str | None = Depends(get_current_user_id),
+) -> dict[str, Any]:
+    """Le um extrato em **PDF de texto** e devolve os lancamentos para a tela confirmar.
+
+    Nao grava nada: a confirmacao continua no `POST /api/imports`, com a mesma deduplicacao
+    (externalId -> FITID -> hash) e o registro no historico com `format: "PDF"`.
+
+    PDF de scanner (imagem) nao tem camada de texto — nesse caso a resposta explica que o
+    caminho seria OCR, em vez de devolver uma lista vazia sem motivo.
+    """
+    if workspaceId:
+        _workspace_of({"workspaceId": workspaceId}, user_id, db)
+
+    conteudo = await file.read()
+    if not conteudo:
+        raise HTTPException(422, "Arquivo vazio.")
+
+    try:
+        texto = extrair_texto(conteudo)
+    except Exception as erro:  # noqa: BLE001 - PDF corrompido/protegido vira 422 legivel
+        logger.warning("PDF ilegivel (%s): %s", file.filename, erro)
+        raise HTTPException(
+            422,
+            "Nao foi possivel ler este PDF. Se ele for digitalizado (imagem), a importacao "
+            "precisaria de OCR.",
+        ) from erro
+
+    lancamentos, ignoradas = parse_linhas(texto)
+    if not lancamentos:
+        raise HTTPException(
+            422,
+            "Nenhum lancamento reconhecido no PDF. Extratos digitalizados (imagem) precisam de "
+            "OCR; nos demais, confira se o texto e selecionavel.",
+        )
+
+    return {
+        "fileName": file.filename or "extrato.pdf",
+        "rows": lancamentos,
+        "ignored": ignoradas,
+        "chars": len(texto),
+    }
 
 
 @router.post("/{job_id}/confirm/{index}")

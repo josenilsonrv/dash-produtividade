@@ -29,15 +29,22 @@ export const setAuthToken = (token: string | null): void => {
   authToken = token;
 };
 
-async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
+async function request<T>(
+  method: string,
+  path: string,
+  body?: unknown,
+  isForm = false,
+): Promise<T> {
   const headers: Record<string, string> = {};
-  if (body !== undefined) headers['Content-Type'] = 'application/json';
+  // Em `multipart/form-data` o `Content-Type` fica por conta do navegador, que inclui o
+  // boundary — definir à mão quebraria o upload.
+  if (body !== undefined && !isForm) headers['Content-Type'] = 'application/json';
   if (authToken) headers.Authorization = `Bearer ${authToken}`;
 
   const response = await fetch(`${BASE_URL}${path}`, {
     method,
     headers,
-    body: body === undefined ? undefined : JSON.stringify(body),
+    body: body === undefined ? undefined : isForm ? (body as FormData) : JSON.stringify(body),
   });
 
   const text = await response.text();
@@ -57,6 +64,12 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
 export const api = {
   get: <T>(path: string): Promise<T> => request<T>('GET', path),
   post: <T>(path: string, body?: unknown): Promise<T> => request<T>('POST', path, body),
+  /**
+   * Envia `multipart/form-data` (upload de arquivo — ex.: extrato em PDF). O `Content-Type`
+   * é definido pelo navegador, que inclui o *boundary*.
+   */
+  postForm: <T>(path: string, form: FormData): Promise<T> =>
+    request<T>('POST', path, form, true),
   put: <T>(path: string, body?: unknown): Promise<T> => request<T>('PUT', path, body),
   patch: <T>(path: string, body?: unknown): Promise<T> => request<T>('PATCH', path, body),
   delete: <T>(path: string): Promise<T> => request<T>('DELETE', path),

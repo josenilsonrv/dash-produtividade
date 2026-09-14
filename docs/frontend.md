@@ -153,12 +153,24 @@ Onde cada coisa é persistida hoje — é aqui que se vê o que ainda **não** p
 | `src/services/settings.ts` | Perfil do usuário (registro único de id `profile`) | `/api` (`userProfile`) |
 | `src/services/importTemplates.ts` | Modelos de mapeamento de planilha | `/api` (`importTemplates`) |
 | `src/services/openFinance.ts` | Open Finance (Pluggy): token do widget, registro/sincronização/revogação da conexão | `/api` (`openfinance/*`) |
+| `src/services/importPdf.ts` | Leitura de extrato em **PDF**: manda o arquivo e recebe os lançamentos já interpretados pelo servidor | `/api` (`imports/pdf`) |
 
 Cada dado tem **uma única fonte de verdade**: o servidor. O `localStorage` é apenas
 espelho do cache (fallback offline) — nenhum serviço mantém cópia paralela.
 
 A lista de recursos usada por backup/restauração/reset é **derivada** das coleções
 (`RESOURCE_NAMES` em `db.ts`), e não mais uma lista escrita à mão.
+
+### Ícones (`src/lib/icons.tsx` + `src/components/ui/IconPicker.tsx`)
+
+`icons.tsx` mapeia o nome técnico de cada ícone para o componente do `lucide-react` e expõe
+`iconOptions`: ~120 opções **rotuladas em pt-BR** e agrupadas por tema (moradia, alimentação,
+transporte, saúde, estudo, lazer, compras, dinheiro, pessoas/pets, outros). Ícone puramente
+de interface (lixeira, engrenagem, fechar...) fica **fora** de `iconOptions` de propósito.
+
+Os três formulários que escolhem ícone (categoria, conta e meta) usam o mesmo componente,
+`IconPicker`, com **busca** (ignora acento e casa também com o nome técnico) e **rolagem**:
+com o catálogo grande, uma grade fixa empurraria o resto do modal para fora da tela.
 
 ## Funcionalidades desativadas por decisão
 
@@ -183,9 +195,9 @@ produto, e reativar não exige nenhuma outra alteração.
 
 | Item | Situação | Onde |
 |---|---|---|
-| **Open Finance** | **Implementado de verdade** (Pluggy): o widget oficial cuida de escolher a instituição, validar credenciais e pedir MFA; o app só registra o `itemId` e pede a sincronização ao backend. Nada de dado fictício — `mockAccount`/`mockTransactions`/`delay` foram removidos | Configurar `PLUGGY_CLIENT_ID`/`SECRET` no `backend/.env` (ver `docs/operacao.md`) |
-| **Import de PDF** | Não implementado (exige OCR). A UI diz que "será habilitada pela integração com o backend Python" | `src/pages/ImportPage.tsx` |
-| **Parsing de extrato** | Roda no **navegador**: `read-excel-file` (Excel), `src/lib/csv.ts` (CSV), `src/lib/ofx.ts` (OFX). O backend tem o pipeline equivalente em `POST /api/imports` | `src/components/import/ImportFileModal.tsx` |
+| **Open Finance** | **Implementado de verdade** (Pluggy): o widget oficial cuida de escolher a instituição, validar credenciais e pedir MFA; o app só registra o `itemId` e pede a sincronização ao backend. Nada de dado fictício — `mockAccount`/`mockTransactions`/`delay` foram removidos. Cada sincronização entra no **Histórico de importações** (formato `Open Finance`): dá para ver o que veio, o que já existia e desfazer o lote — sem mexer no saldo, que é da instituição | Configurar `PLUGGY_CLIENT_ID`/`SECRET` no `backend/.env` (ver `docs/operacao.md`) |
+| **Import de PDF** | **Implementado**: o PDF é lido no **servidor** (`pypdf` + `backend/app/domain/pdf.py`) e volta como lançamentos prontos, que seguem o mesmo preview/confirmação/deduplicação do OFX. PDF digitalizado (imagem) não tem texto — a API responde 422 explicando que aquele caso exigiria OCR | `src/components/import/ImportFileModal.tsx` + `backend/app/routers/imports.py` |
+| **Parsing de extrato** | OFX/CSV/Excel rodam no **navegador** (`read-excel-file`, `src/lib/csv.ts`, `src/lib/ofx.ts`); o **PDF** roda no servidor. O backend tem o pipeline equivalente em `POST /api/imports` | `src/components/import/ImportFileModal.tsx` |
 | **Dedup de importação** | Roda no cliente (`src/lib/importDedup.ts`) porque os modais usam o retorno **síncrono** de `importTransactions()`. O backend repete a mesma lógica, testada | `src/context/AppContext.tsx` |
 | **Login** | Não existe. `setAuthToken()` está pronto em `api.ts`, mas ninguém o chama | — |
 
@@ -471,11 +483,11 @@ smoke roda com `--mode smoke` lendo `.env.smoke` (valores vazios): ele não pode
 
 | Verificação | Comando | Cobre |
 |---|---|---|
-| Unitários | `npm run test:frontend` | **35 testes** de `src/lib/` (dedup, recorrência, faturas e mensagens de login) — mesmos vetores do Python |
+| Unitários | `npm run test:frontend` | **54 testes** (9 arquivos): `src/lib/` (dedup, recorrência, faturas e mensagens de login) com os mesmos vetores do Python, além do serviço de leitura de PDF |
 | Tipos | `npx tsc --noEmit` | Todo o `src/`, incluindo os arquivos de teste |
 | Render (SSR) | `npm run smoke` | **33 telas** + **6 guardas**, rodando em modo `smoke` determinístico (não depende do `.env` de quem roda) |
 | Build | `npm run build` | `tsc` + bundle de produção |
-| Backend | `npm run test:backend` | 113 testes: paridade com `src/lib/`, regressões da auditoria, travas de segurança (`test_security.py`), normalização de URL (`test_config.py`), bootstrap (`test_bootstrap.py`) e Open Finance (`test_openfinance.py`, com a Pluggy simulada). Com `RUN_DB_TESTS=1`, soma 5 de integração (RLS no Postgres real) |
+| Backend | `npm run test:backend` | 169 testes: paridade com `src/lib/`, regressões da auditoria, travas de segurança (`test_security.py`), normalização de URL e variáveis vazias (`test_config.py`), bootstrap com categorias padrão (`test_bootstrap.py`), Open Finance com histórico de importação (`test_openfinance.py`, com a Pluggy simulada) e leitura de PDF (`test_pdf.py`). Com `RUN_DB_TESTS=1`, soma 5 de integração (RLS no Postgres real) — 174 no total |
 
 ### Guardas de decisão de produto (no smoke)
 

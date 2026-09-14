@@ -1,0 +1,78 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { previewPdf } from './importPdf.ts';
+
+const PREVIA = {
+  fileName: 'extrato.pdf',
+  rows: [
+    { date: '2026-09-04', description: 'MERCADO SAO JOSE', amount: 123.45, type: 'expense' },
+    { date: '2026-09-05', description: 'SALARIO', amount: 8500, type: 'income' },
+  ],
+  ignored: 2,
+  chars: 180,
+};
+
+describe('previewPdf', () => {
+  beforeEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('envia o arquivo como multipart e devolve o que o servidor leu', async () => {
+    const chamadas: { url: string; init: RequestInit }[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string, init: RequestInit) => {
+        chamadas.push({ url, init });
+        return new Response(JSON.stringify(PREVIA), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }),
+    );
+
+    const arquivo = new File(['conteudo do extrato'], 'extrato.pdf', { type: 'application/pdf' });
+    const previa = await previewPdf(arquivo, 'wPDF');
+
+    expect(previa.rows).toHaveLength(2);
+    expect(previa.rows[0].description).toBe('MERCADO SAO JOSE');
+    expect(chamadas).toHaveLength(1);
+    expect(chamadas[0].url).toContain('/imports/pdf');
+    expect(chamadas[0].init.method).toBe('POST');
+
+    const corpo = chamadas[0].init.body as FormData;
+    expect(corpo).toBeInstanceOf(FormData);
+    expect(corpo.get('workspaceId')).toBe('wPDF');
+    expect(corpo.get('file')).toBeInstanceOf(File);
+  });
+
+  it('não define Content-Type à mão (o boundary é do navegador)', async () => {
+    let cabecalhos: Record<string, string> = {};
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (_url: string, init: RequestInit) => {
+        cabecalhos = (init.headers ?? {}) as Record<string, string>;
+        return new Response(JSON.stringify(PREVIA), { status: 200 });
+      }),
+    );
+
+    await previewPdf(new File(['x'], 'x.pdf', { type: 'application/pdf' }), '');
+
+    expect(cabecalhos['Content-Type']).toBeUndefined();
+    expect(cabecalhos.Authorization).toBeUndefined(); // sem sessão: nenhum token injetado
+  });
+
+  it('propaga a mensagem do servidor quando o PDF não tem lancamento (OCR)', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        new Response(JSON.stringify({ detail: 'Nenhum lancamento reconhecido no PDF.' }), {
+          status: 422,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+      ),
+    );
+
+    await expect(
+      previewPdf(new File(['x'], 'scan.pdf', { type: 'application/pdf' }), 'wPDF'),
+    ).rejects.toThrow(/PDF/);
+  });
+});

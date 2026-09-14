@@ -77,6 +77,7 @@ scripts/                 # smoke-render.tsx (teste de render) e generate-icons.p
 | [`backend/README.md`](backend/README.md) | API, banco, setup, endpoints, autenticação e pendências do backend |
 | [`docs/frontend.md`](docs/frontend.md) | Arquitetura de dados, estrutura e convenções, inventário de telas, PWA e pendências do frontend |
 | [`docs/operacao.md`](docs/operacao.md) | **Como ligar o login** (Google/Apple/e-mail), **recuperação de acesso** e backup — leia antes de publicar |
+| [`docs/deploy.md`](docs/deploy.md) | **Como publicar**: Render (backend) + Cloudflare Pages (frontend) + Supabase, com checklist de verificação |
 
 ## Estado atual
 

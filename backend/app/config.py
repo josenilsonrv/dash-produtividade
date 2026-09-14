@@ -75,6 +75,10 @@ class Settings(BaseSettings):
 
     # App
     cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
+    # Dominios que a API aceita no header Host (separados por virgula). Vazio = aceita
+    # qualquer um (comodo em desenvolvimento). Em producao, aponte para o dominio real:
+    # sem isso, um Host forjado poderia enganar quem monta links absolutos.
+    allowed_hosts: str = ""
     app_env: str = "development"
     auth_enabled: bool = False
     seed_demo_data: bool = False
@@ -84,6 +88,11 @@ class Settings(BaseSettings):
     @property
     def cors_origin_list(self) -> list[str]:
         return [origin.strip() for origin in self.cors_origins.split(",") if origin.strip()]
+
+    @property
+    def allowed_hosts_list(self) -> list[str]:
+        """Dominios aceitos no header Host (vazio = sem restricao)."""
+        return [host.strip() for host in self.allowed_hosts.split(",") if host.strip()]
 
     @property
     def is_production(self) -> bool:

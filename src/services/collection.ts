@@ -1,5 +1,6 @@
 import { load, remove, save } from './storage.ts';
 import { api } from './api.ts';
+import { ESPERAS_DE_RETENTATIVA, valeTentarDeNovo } from '../lib/retry.ts';
 
 export interface Identifiable {
   id: string;
@@ -41,9 +42,16 @@ export interface SyncStatus {
   pending: number;
   /** Mensagem do último erro de rede (`null` quando está tudo certo). */
   error: string | null;
+  /**
+   * `true` enquanto estamos insistindo porque o backend parece estar acordando.
+   *
+   * O plano gratuito do Render hiberna por inatividade: a primeira requisição depois disso
+   * demora. A UI mostra "acordando o servidor" em vez de erro — é espera, não falha.
+   */
+  waking: boolean;
 }
 
-let syncStatus: SyncStatus = { pending: 0, error: null };
+let syncStatus: SyncStatus = { pending: 0, error: null, waking: false };
 let syncListeners: ((status: SyncStatus) => void)[] = [];
 
 function publish(patch: Partial<SyncStatus>): void {
@@ -103,6 +111,33 @@ function enqueue(task: () => Promise<unknown>): void {
 
 function pendingWrites(): Promise<unknown> {
   return writeChain;
+}
+
+/**
+ * Repete a operação algumas vezes quando a falha tem cara de "servidor acordando".
+ *
+ * Em vez de mostrar erro e tela vazia na primeira requisição depois da hibernação, insistimos
+ * com pausas crescentes e avisamos a UI (`waking`) de que estamos esperando. Erros que não
+ * passam com repetição (401, 403, 422...) sobem na hora.
+ */
+async function tentarAteAcordar<T>(tarefa: () => Promise<T>): Promise<T> {
+  let ultimoErro: unknown;
+
+  for (let tentativa = 0; tentativa <= ESPERAS_DE_RETENTATIVA.length; tentativa += 1) {
+    try {
+      const resultado = await tarefa();
+      if (tentativa > 0) publish({ waking: false });
+      return resultado;
+    } catch (erro) {
+      ultimoErro = erro;
+      if (!valeTentarDeNovo(erro) || tentativa === ESPERAS_DE_RETENTATIVA.length) break;
+      publish({ waking: true });
+      await new Promise((resolver) => setTimeout(resolver, ESPERAS_DE_RETENTATIVA[tentativa]));
+    }
+  }
+
+  publish({ waking: false });
+  throw ultimoErro;
 }
 
 /**
@@ -173,7 +208,7 @@ export function createRemoteCollection<T extends Identifiable>(
     sync: async () => {
       try {
         await pendingWrites();
-        const fresh = await track(() => api.get<T[]>(path));
+        const fresh = await track(() => tentarAteAcordar(() => api.get<T[]>(path)));
         commit(fresh);
       } catch (error) {
         console.error(`[FinControl] ${path} indisponivel; mantendo o cache local.`, error);

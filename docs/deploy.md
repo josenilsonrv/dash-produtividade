@@ -1,0 +1,141 @@
+# Deploy
+
+Arquitetura: **Cloudflare Pages** (frontend estático/PWA) + **Render** (backend FastAPI) +
+**Supabase** (Postgres + Auth + RLS). Tudo no plano gratuito.
+
+```
+navegador ──HTTPS──> Cloudflare Pages (dist/)  ──/api──> Render (uvicorn) ──psycopg3──> Supabase
+                                     │                                            ▲
+                                     └── Supabase Auth (login) ───────────────────┘
+```
+
+## Antes de começar
+
+- [ ] Login e Open Finance funcionando **localmente** (com o Sandbox da Pluggy, se quiser).
+- [ ] Migrações aplicadas: `backend\.venv\Scripts\python.exe -m alembic -c backend/alembic.ini upgrade head`
+- [ ] `pytest` e `vitest` verdes, `npm run build` sem erro.
+
+> **As migrações NÃO rodam no deploy.** Elas são aplicadas da sua máquina, pela conexão
+> direta (`SUPABASE_MIGRATION_DB_URL`). O Render nunca toca no schema — isso é de propósito.
+
+## 1. Backend no Render
+
+1. Crie a conta em <https://render.com> e conecte o repositório do projeto.
+2. **New → Web Service**, apontando para este repositório, e configure:
+
+| Campo | Valor |
+|---|---|
+| Language | Python 3 |
+| Root Directory | *(vazio — a raiz do repositório)* |
+| Build Command | `pip install -r backend/requirements.txt` |
+| Start Command | `uvicorn backend.app.main:app --host 0.0.0.0 --port $PORT --proxy-headers` |
+| Health Check Path | `/api/health` |
+| Instance Type | Free |
+
+3. **Environment** (as mesmas chaves do `backend/.env`, com os valores de produção):
+
+| Variável | Valor |
+|---|---|
+| `PYTHON_VERSION` | `3.14.5` (a mesma do venv local — evita surpresa de versão) |
+| `APP_ENV` | `production` |
+| `AUTH_ENABLED` | `true` |
+| `ADMIN_API_KEY` | uma chave aleatória (gere com `python -c "import secrets; print(secrets.token_urlsafe(32))"`) |
+| `SEED_DEMO_DATA` | `false` |
+| `SUPABASE_DB_URL` | a URL do **transaction pooler** (6543) |
+| `SUPABASE_MIGRATION_DB_URL` | a URL **direta** (5432) — não é usada no deploy, mas deixe documentada |
+| `SUPABASE_URL` | `https://<ref>.supabase.co` |
+| `SUPABASE_ANON_KEY` | a chave pública |
+| `SUPABASE_SERVICE_ROLE_KEY` | a chave secreta (só aqui, nunca no frontend) |
+| `CORS_ORIGINS` | `https://<seu-site>.pages.dev` |
+| `ALLOWED_HOSTS` | `<sua-api>.onrender.com` |
+| `PLUGGY_CLIENT_ID` / `PLUGGY_CLIENT_SECRET` | as credenciais da Pluggy |
+| `PLUGGY_WEBHOOK_URL` / `PLUGGY_WEBHOOK_SECRET` | `https://<sua-api>.onrender.com/api/openfinance/webhook?secret=<SEGREDO>` e o mesmo segredo |
+
+> **Guarda automática:** com `APP_ENV=production`, a API **se recusa a subir** se
+> `AUTH_ENABLED=false` ou se `ADMIN_API_KEY` estiver vazia. Se o deploy falhar no startup,
+> o log dirá exatamente qual variável falta — é de propósito.
+
+> **Se o build falhar no `psycopg`**: o pacote é instalado como *wheel* binário
+> (`psycopg[binary]`). Caso não exista wheel para a versão do Python escolhida, o `pip` tenta
+> compilar e falha por falta do `libpq-dev`. Nesse caso, troque `PYTHON_VERSION` para a
+> versão anterior estável (ex.: `3.13`) — o código roda em ambas.
+
+## 2. Frontend no Cloudflare Pages
+
+1. Crie a conta em <https://dash.cloudflare.com> → **Workers & Pages → Pages → Connect to Git**.
+2. Configuração do build:
+
+| Campo | Valor |
+|---|---|
+| Framework preset | None (é Vite puro) |
+| Build command | `npm run build` |
+| Build output directory | `dist` |
+
+3. **Variáveis de ambiente** (são de *build*: o Vite as embute no bundle — mude e re-deploy):
+
+| Variável | Valor |
+|---|---|
+| `VITE_API_URL` | `https://<sua-api>.onrender.com/api` |
+| `VITE_SUPABASE_URL` | `https://<ref>.supabase.co` |
+| `VITE_SUPABASE_ANON_KEY` | a chave pública |
+
+## 3. Supabase: liberar o domínio do site
+
+Em **Authentication → URL Configuration**:
+
+- **Site URL**: `https://<seu-site>.pages.dev`
+- **Redirect URLs**: adicione `https://<seu-site>.pages.dev/**` (o retorno do login
+  Google/Apple e o link de recuperação de senha voltam por aqui).
+
+Mantenha **"Allow new users to sign up" ligado**: é o que permite o seu primeiro login social
+criar a conta. O sistema continua fechado por construção — não há tela de cadastro e o Google
+está em modo *Testing*, então só as contas que você autorizar entram
+(ver [`operacao.md`](operacao.md)).
+
+## 4. Verificação (depois do deploy)
+
+| # | O que checar | Como |
+|---|---|---|
+| 1 | A API subiu com a configuração de produção | `GET https://<api>/api/health` deve responder **apenas** `{"status":"ok"}` |
+| 2 | A documentação está fora do ar | `GET https://<api>/docs` deve dar **404** |
+| 3 | Sem sessão o app não mostra dados | abrir o site e conferir que aparece a tela de login |
+| 4 | Login funciona | entrar com Google (ou e-mail/senha) |
+| 5 | Os dados aparecem | o primeiro login reivindica o acervo sem dono (`POST /api/bootstrap`) |
+| 6 | Rotas destrutivas protegidas | em produção, `/api/admin/reset` e `/admin/import-all` exigem sessão |
+| 7 | Open Finance | Importar → Open Finance → conectar (Sandbox desligado em produção) |
+| 8 | PWA | instalar pelo celular (exige HTTPS ✅) |
+| 9 | Migrações em dia | `alembic -c backend/alembic.ini current`, da sua máquina |
+
+## Notas do plano gratuito
+
+**O backend hiberna.** O Render free desliga o serviço por inatividade (a primeira requisição
+depois disso leva dezenas de segundos). O app trata isso: em vez de mostrar erro, ele insiste
+com pausas crescentes (~52 s no total) exibindo *"Acordando o servidor…"*
+(`src/lib/retry.ts` + `SyncBanner`). Se ainda assim falhar, aparece o botão **Tentar de novo**.
+
+**O Supabase pausa após 1 semana sem uso.** Não é perda de dados: basta restaurar no painel.
+No ritmo normal de uso o projeto fica ativo.
+
+**Frontend e API em domínios diferentes.** O navegador chama a API direto (`VITE_API_URL`) e o
+CORS libera só o domínio do Pages. Se um dia quiser tudo no mesmo domínio, um *Pages Function*
+pode fazer proxy de `/api` — aí o CORS deixa de ser necessário.
+
+## Atualizar e reverter
+
+- **Frontend**: cada `git push` gera um deploy novo; dá para voltar a um anterior no painel.
+- **Backend**: idem (o Render mantém os deploys anteriores).
+- **Schema**: só por migração (`alembic revision --autogenerate` → revisar → `upgrade head`).
+  Nunca altere tabela direto no painel do Supabase: o próximo `autogenerate` acusaria diferença.
+
+## Rotação de segredos
+
+| Segredo | Onde rotacionar |
+|---|---|
+| `SUPABASE_SERVICE_ROLE_KEY` (`sb_secret_...`) | Supabase → Project Settings → API keys |
+| Senha do banco (dentro de `SUPABASE_DB_URL`) | Supabase → Database → Reset database password |
+| `PLUGGY_CLIENT_SECRET` | Pluggy → Applications |
+| `ADMIN_API_KEY` | gere uma nova e atualize no Render |
+
+E a regra que vale sempre: **segredo vai no `.env` e nas variáveis do host — nunca no
+`.env.example`**, que é versionado. Há um teste que quebra a suíte se isso acontecer
+(`backend/tests/test_env_example.py`).

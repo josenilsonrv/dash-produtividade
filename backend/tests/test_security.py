@@ -227,6 +227,33 @@ def test_health_detalha_fora_de_producao(client: TestClient) -> None:
     assert {"status", "database", "authEnabled", "resources"} <= set(body)
 
 
+def test_cabecalhos_de_seguranca_estao_presentes(client: TestClient) -> None:
+    """Segunda linha de defesa do navegador: sem iframe, sem "farejar" tipo."""
+    resposta = client.get("/api/health")
+
+    assert resposta.headers["X-Content-Type-Options"] == "nosniff"
+    assert resposta.headers["X-Frame-Options"] == "DENY"
+    assert resposta.headers["Referrer-Policy"] == "no-referrer"
+    assert "Permissions-Policy" in resposta.headers
+
+
+def test_hsts_somente_em_producao(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """HSTS só faz sentido atrás de HTTPS; em desenvolvimento ele atrapalharia o localhost."""
+    assert "Strict-Transport-Security" not in client.get("/api/health").headers
+
+    monkeypatch.setattr(settings, "app_env", "production")
+
+    assert "Strict-Transport-Security" in client.get("/api/health").headers
+
+
+def test_documentacao_fica_disponivel_em_desenvolvimento(client: TestClient) -> None:
+    """Em produção `/docs` é desligado no import do `main` (docs_url=None)."""
+    assert client.get("/docs").status_code == 200
+    assert client.get("/openapi.json").status_code == 200
+
+
 def test_algoritmos_de_token_nao_aceitam_hmac() -> None:
     """HS256 num fluxo JWKS permitiria forjar token com a chave publica."""
     assert "HS256" not in ALGORITHMS

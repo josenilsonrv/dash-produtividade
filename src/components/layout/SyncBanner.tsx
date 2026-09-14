@@ -15,6 +15,8 @@ import {
  * Existe porque, sem ela, uma falha de rede ficava invisível: o app mostrava a alteração
  * (escrita otimista) e o usuário não tinha como saber que ela não chegou ao servidor.
  *
+ * - **Acordando**: o backend gratuito hiberna por inatividade; enquanto insistimos, avisamos
+ *   que é espera e não falha (sem isso o usuário veria erro na primeira visita do dia).
  * - Com erro: faixa vermelha explicando que as alterações podem não ter sido salvas, com
  *   botão para tentar de novo (re-hidrata tudo).
  * - Sincronizando: aviso discreto enquanto há requisições em voo.
@@ -34,6 +36,17 @@ export const SyncBanner: React.FC = () => {
       setRetrying(false);
     }
   }, []);
+
+  if (status.waking) {
+    return (
+      <div className="flex items-center gap-2 border-b border-indigo-200 bg-indigo-50 px-4 py-2 text-sm text-indigo-700 dark:border-indigo-900/40 dark:bg-indigo-900/20 dark:text-indigo-300">
+        <Spinner size={14} />
+        <span className="flex-1">
+          Acordando o servidor… a primeira conexão depois de um tempo parado pode demorar.
+        </span>
+      </div>
+    );
+  }
 
   if (status.error) {
     return (

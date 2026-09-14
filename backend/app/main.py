@@ -11,8 +11,9 @@ from __future__ import annotations
 from contextlib import asynccontextmanager
 from typing import AsyncIterator
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.trustedhost import TrustedHostMiddleware
 
 from .config import settings, validate_runtime_settings
 from .db import SessionLocal, init_db
@@ -55,7 +56,16 @@ app = FastAPI(
     version="1.0.0",
     description="Backend do FinControl: FastAPI + Supabase (Postgres via psycopg3).",
     lifespan=lifespan,
+    # A documentacao automatica descreve TODA a superficie da API (inclusive o formato dos
+    # payloads). Em producao ela fica desligada: nao ha motivo para publicar esse mapa.
+    docs_url=None if settings.is_production else "/docs",
+    redoc_url=None if settings.is_production else "/redoc",
+    openapi_url=None if settings.is_production else "/openapi.json",
 )
+
+if settings.allowed_hosts_list:
+    # Defesa contra Host header injection: so responde pelos dominios configurados.
+    app.add_middleware(TrustedHostMiddleware, allowed_hosts=settings.allowed_hosts_list)
 
 app.add_middleware(
     CORSMiddleware,
@@ -64,6 +74,24 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+@app.middleware("http")
+async def cabecalhos_de_seguranca(request: Request, call_next):
+    """Cabecalhos que o navegador usa como segunda linha de defesa.
+
+    Uma SPA que guarda dado financeiro nao deveria ser embutida em iframe (clickjacking) nem
+    ter o conteudo "farejado" como outro tipo (nosniff). Com HTTPS, o HSTS evita o downgrade.
+    """
+    resposta = await call_next(request)
+    resposta.headers["X-Content-Type-Options"] = "nosniff"
+    resposta.headers["X-Frame-Options"] = "DENY"
+    resposta.headers["Referrer-Policy"] = "no-referrer"
+    resposta.headers["Permissions-Policy"] = "geolocation=(), microphone=(), camera=()"
+    if settings.is_production:
+        resposta.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
+    return resposta
+
 
 # 1) Dominio (transacoes, faturas, recorrencias, importacoes, estoque, metas, workspaces,
 #    Open Finance)

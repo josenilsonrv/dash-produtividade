@@ -266,6 +266,19 @@ GET /v1/payments/search?sort=date_created&criteria=desc&range=date_created
 > `GET /api/admin/mercadopago-check`. Já `/v1/payments/search` responde com o token de
 > produção, então é ele que alimenta o extrato. A data precisa ser ISO completo com fuso
 > (`YYYY-MM-DDTHH:MM:SS.SSS-03:00`): só a data dá `Params Error: Invalid date parameter`.
+>
+> **Limite real dessa fonte (medido, não suposto).** Numa conta pessoal (`userType=normal`) o
+> `/v1/payments/search` devolve **apenas pagamentos — e todos com você como pagador**: em 50
+> resultados, 0 tinham você como recebedor. Entradas (Pix/transferências recebidas) são
+> *movimentações da carteira*, e é justamente o endpoint que o Mercado Pago bloqueia. Ou seja:
+> por API própria, o extrato do Mercado Pago cobre **saídas**. Para o extrato completo, o
+> caminho é o **Open Finance (Pluggy)**, que existe para agregar esse dado.
+>
+> **Direção do lançamento.** O valor nunca vem com sinal: quem decide receita/despesa é o
+> papel do usuário. Atenção a um detalhe do `payments/search`: o pagador nem sempre vem em
+> `payer_id` — em `partition_transfer` ele vem só dentro do objeto `payer`, e os ids de
+> pagador/recebedor às vezes são omitidos. Por isso `id_do_pagador`/`id_do_coletor` leem as
+> duas formas; sem isso 32 de 36 repasses eram classificados como despesa no lugar certo.
 
 **As credenciais nunca saem do servidor.** O fluxo `client_credentials` acessa os próprios
 recursos sem interação do usuário — é o que dispensa OAuth, callback e consentimento. Como

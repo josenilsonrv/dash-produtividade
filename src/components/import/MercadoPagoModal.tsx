@@ -59,10 +59,19 @@ export const MercadoPagoModal: React.FC<MercadoPagoModalProps> = ({ isOpen, onCl
     <Modal isOpen={isOpen} onClose={onClose} title="Mercado Pago" size="lg">
       <div className="space-y-5">
         <p className="text-sm text-gray-500 dark:text-gray-400">
-          Sincroniza o saldo e as movimentações da sua conta do Mercado Pago para o workspace{' '}
+          Sincroniza as movimentações da sua conta do Mercado Pago para o workspace{' '}
           <strong>{currentWorkspace?.name ?? '—'}</strong>. Recurso pessoal: apenas a sua conta
           tem acesso a esta integração.
         </p>
+
+        <div className="flex items-start gap-2 p-3 rounded-xl bg-amber-50 dark:bg-amber-900/20 text-sm text-amber-800 dark:text-amber-200">
+          <Icon name="info" size={16} className="mt-0.5 shrink-0" />
+          <span>
+            A API pública do Mercado Pago expõe apenas os <strong>pagamentos que você envia</strong>.
+            Entradas (Pix/transferências recebidas) e o saldo da carteira não são liberados para
+            aplicações — para o extrato completo, conecte a conta pelo <strong>Open Finance</strong>.
+          </span>
+        </div>
 
         {erro && (
           <div className="flex items-start gap-2 p-3 rounded-xl bg-red-50 dark:bg-red-900/20 text-sm text-red-700 dark:text-red-300">
@@ -88,8 +97,8 @@ export const MercadoPagoModal: React.FC<MercadoPagoModalProps> = ({ isOpen, onCl
 
         <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
           <p className="text-xs text-gray-400">
-            O saldo da conta é calculado a partir das movimentações importadas — a API pública
-            do Mercado Pago não expõe o saldo da carteira.
+            O saldo da conta é calculado a partir das movimentações importadas — a API não expõe
+            o saldo da carteira nem as entradas.
           </p>
           <Button onClick={() => { void sincronizar(); }} disabled={ocupado || !workspaceId}>
             <Icon name="refresh" size={16} />

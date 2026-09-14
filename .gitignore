@@ -1,0 +1,45 @@
+# Logs
+logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+lerna-debug.log*
+
+# Saídas de terminal do dev server (ex.: `vite > vite_stdout.txt`)
+vite_*.txt
+
+node_modules
+dist
+dist-ssr
+.smoke
+*.local
+
+# Backend Python
+backend/.venv/
+backend/.env
+__pycache__/
+*.py[cod]
+.pytest_cache/
+backend/*.log
+
+# Segredos: nunca versionar (os .example são documentação e continuam versionados)
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.pfx
+*.p12
+
+# Editor directories and files
+.vscode/*
+!.vscode/extensions.json
+.idea
+.DS_Store
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?

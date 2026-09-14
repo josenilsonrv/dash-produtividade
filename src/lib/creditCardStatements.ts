@@ -1,0 +1,215 @@
+import type { CreditCard, Transaction } from '../types/index.ts';
+import { todayISO } from './format.ts';
+
+/**
+ * Motor de FATURAS de cartão de crédito.
+ *
+ * A fatura é um CICLO de fechamento (dia de fechamento → dia de vencimento), e não o
+ * mês calendário. Tudo aqui é DERIVADO das transações do cartão — não existe cópia
+ * do valor da fatura em outro lugar (uma fonte de verdade).
+ */
+
+export interface StatementCycle {
+  /** Mês de referência no formato `YYYY-MM` (mês em que a fatura fecha). */
+  referenceMonth: string;
+  /** Primeiro dia do ciclo (dia seguinte ao fechamento anterior). */
+  periodStart: string;
+  /** Data de fechamento. */
+  closingDate: string;
+  /** Data de vencimento. */
+  dueDate: string;
+}
+
+export type StatementStatus = 'open' | 'closed' | 'paid' | 'overdue';
+
+export interface CardStatement extends StatementCycle {
+  cardId: string;
+  /** Rótulo legível (ex.: "Setembro 2026"). */
+  label: string;
+  purchases: Transaction[];
+  total: number;
+  paidAmount: number;
+  openAmount: number;
+  status: StatementStatus;
+}
+
+export const STATEMENT_STATUS_LABEL: Record<StatementStatus, string> = {
+  open: 'Aberta',
+  closed: 'Fechada',
+  paid: 'Paga',
+  overdue: 'Vencida',
+};
+
+const pad = (n: number): string => String(n).padStart(2, '0');
+const toISO = (y: number, m: number, d: number): string => `${y}-${pad(m)}-${pad(d)}`;
+const daysInMonth = (y: number, m: number): number => new Date(y, m, 0).getDate();
+const clampDay = (y: number, m: number, day: number): number =>
+  Math.min(Math.max(day, 1), daysInMonth(y, m));
+
+/** Soma (ou subtrai) dias a uma data `YYYY-MM-DD` sem depender de fuso horário. */
+export const addDays = (iso: string, days: number): string => {
+  const [y, m, d] = iso.split('-').map(Number);
+  const date = new Date(y, m - 1, d + days);
+  return toISO(date.getFullYear(), date.getMonth() + 1, date.getDate());
+};
+
+const MONTHS = [
+  'Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho',
+  'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro',
+];
+
+export const statementLabel = (referenceMonth: string): string => {
+  const [y, m] = referenceMonth.split('-').map(Number);
+  return `${MONTHS[m - 1]} ${y}`;
+};
+
+/** Ciclo de fatura a partir do MÊS de referência. */
+export function cycleForMonth(referenceMonth: string, closingDay: number, dueDay: number): StatementCycle {
+  const [y, m] = referenceMonth.split('-').map(Number);
+  const closingDate = toISO(y, m, clampDay(y, m, closingDay));
+
+  let prevMonth = m - 1;
+  let prevYear = y;
+  if (prevMonth < 1) {
+    prevMonth = 12;
+    prevYear -= 1;
+  }
+  const periodStart = addDays(toISO(prevYear, prevMonth, clampDay(prevYear, prevMonth, closingDay)), 1);
+
+  let dueMonth = m;
+  let dueYear = y;
+  if (dueDay <= closingDay) {
+    dueMonth += 1;
+    if (dueMonth > 12) {
+      dueMonth = 1;
+      dueYear += 1;
+    }
+  }
+  const dueDate = toISO(dueYear, dueMonth, clampDay(dueYear, dueMonth, dueDay));
+
+  return { referenceMonth, periodStart, closingDate, dueDate };
+}
+
+/** Mês de referência da fatura em que uma compra cai. */
+export function referenceMonthForDate(date: string, closingDay: number): string {
+  const [y, m, d] = date.split('-').map(Number);
+  let year = y;
+  let month = m;
+  if (d > closingDay) {
+    month += 1;
+    if (month > 12) {
+      month = 1;
+      year += 1;
+    }
+  }
+  return `${year}-${pad(month)}`;
+}
+
+/**
+ * Compras do cartão (despesas lançadas naquele cartão).
+ *
+ * Compras CANCELADAS ficam de fora — mesma regra de `card_purchases` em
+ * `backend/app/domain/statements.py`. Sem isso, uma compra cancelada inflava o total da
+ * fatura aqui e não no servidor (divergência encontrada ao escrever os testes de paridade).
+ */
+export const cardPurchases = (cardId: string, transactions: Transaction[]): Transaction[] =>
+  transactions.filter((t) => t.cardId === cardId && t.type === 'expense' && t.status !== 'cancelled');
+
+/**
+ * Limite ocupado: compras ainda NÃO quitadas. Ao pagar a fatura as compras viram
+ * `paid` e o limite é liberado — sem criar lançamento novo de despesa.
+ */
+export const openCardAmount = (cardId: string, transactions: Transaction[]): number =>
+  cardPurchases(cardId, transactions)
+    .filter((t) => t.status === 'pending' || t.status === 'overdue')
+    .reduce((sum, t) => sum + t.amount, 0);
+
+/** Monta uma fatura a partir do ciclo e das compras que caem nele. */
+function buildStatement(card: CreditCard, referenceMonth: string, purchases: Transaction[]): CardStatement {
+  const cycle = cycleForMonth(referenceMonth, card.closingDay, card.dueDay);
+  const total = purchases.reduce((sum, t) => sum + t.amount, 0);
+  const paidAmount = purchases.filter((t) => t.status === 'paid').reduce((sum, t) => sum + t.amount, 0);
+  const openAmount = total - paidAmount;
+  const today = todayISO();
+
+  const status: StatementStatus =
+    total > 0 && openAmount === 0
+      ? 'paid'
+      : openAmount === 0
+        ? 'open'
+        : today > cycle.dueDate
+          ? 'overdue'
+          : today > cycle.closingDate
+            ? 'closed'
+            : 'open';
+
+  return {
+    ...cycle,
+    cardId: card.id,
+    label: statementLabel(referenceMonth),
+    purchases: [...purchases].sort((a, b) => a.date.localeCompare(b.date)),
+    total,
+    paidAmount,
+    openAmount,
+    status,
+  };
+}
+
+/** Desloca um mês de referência `YYYY-MM` em `delta` meses. */
+export function shiftMonth(referenceMonth: string, delta: number): string {
+  const [y, m] = referenceMonth.split('-').map(Number);
+  const total = y * 12 + (m - 1) + delta;
+  return `${Math.floor(total / 12)}-${pad((total % 12) + 1)}`;
+}
+
+/**
+ * Faturas do cartão (passadas, atual e próximas), da mais antiga para a mais recente.
+ * Meses sem compras aparecem com total zero para dar contexto às "Próximas faturas".
+ */
+export function statementsForCard(card: CreditCard, transactions: Transaction[]): CardStatement[] {
+  const purchases = cardPurchases(card.id, transactions);
+  const byMonth = new Map<string, Transaction[]>();
+  purchases.forEach((t) => {
+    const ref = referenceMonthForDate(t.date, card.closingDay);
+    byMonth.set(ref, [...(byMonth.get(ref) ?? []), t]);
+  });
+
+  const currentRef = referenceMonthForDate(todayISO(), card.closingDay);
+  const minRef = shiftMonth(currentRef, -12);
+  const months = [...new Set([...byMonth.keys(), currentRef])]
+    .filter((ref) => ref >= minRef)
+    .sort();
+
+  const [y0, m0] = months[0].split('-').map(Number);
+  const [y1, m1] = months[months.length - 1].split('-').map(Number);
+
+  const all: string[] = [];
+  let y = y0;
+  let m = m0;
+  while (y < y1 || (y === y1 && m <= m1)) {
+    all.push(`${y}-${pad(m)}`);
+    m += 1;
+    if (m > 12) {
+      m = 1;
+      y += 1;
+    }
+  }
+
+  return all.map((ref) => buildStatement(card, ref, byMonth.get(ref) ?? []));
+}
+
+/** Fatura do ciclo atual (a que o usuário precisa acompanhar agora). */
+export function currentStatementForCard(card: CreditCard, transactions: Transaction[]): CardStatement {
+  const ref = referenceMonthForDate(todayISO(), card.closingDay);
+  const purchases = cardPurchases(card.id, transactions).filter(
+    (t) => referenceMonthForDate(t.date, card.closingDay) === ref,
+  );
+  return buildStatement(card, ref, purchases);
+}
+
+/** Faturas futuras (a partir do próximo ciclo). */
+export function futureStatementsForCard(card: CreditCard, transactions: Transaction[]): CardStatement[] {
+  const currentRef = referenceMonthForDate(todayISO(), card.closingDay);
+  return statementsForCard(card, transactions).filter((s) => s.referenceMonth > currentRef);
+}
+

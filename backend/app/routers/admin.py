@@ -1,0 +1,218 @@
+"""Administracao: saude, seed, migracao do localStorage e resumo do dashboard."""
+from __future__ import annotations
+
+from typing import Any
+
+from fastapi import APIRouter, Body, Depends, HTTPException
+from sqlalchemy import delete, func, select
+from sqlalchemy.orm import Session
+
+from ..config import settings
+from ..db import engine, get_db
+from ..domain.seed import insert_rows, seed_database
+from ..models import Account, Transaction
+from ..registry import RESOURCES
+from ..security import (
+    get_current_user_id,
+    owned_workspace_ids,
+    require_operator_key,
+    user_id_or_anonymous,
+)
+
+router = APIRouter(prefix="/api", tags=["admin"])
+
+
+def _scoped_insert(db: Session, name: str, rows: list[Any], user_id: str) -> int:
+    """Importa linhas de um backup **sem atravessar a fronteira de posse**.
+
+    `insert_rows` faz `merge` por chave primaria, ou seja, sobrescreve a linha existente.
+    Sem escopo, um usuario autenticado poderia enviar o `id` de um registro alheio e
+    reescrever o conteudo — ou tomar posse de um workspace mandando `userId` proprio.
+
+    Regras (quando ha usuario):
+    - recurso com `userId`: a linha so entra se o dono for o proprio usuario; linhas
+      existentes de outro dono sao ignoradas, e o `userId` gravado e sempre o do chamador
+      (e o que permite **adotar** o que veio do `localStorage`, que nao tem dono);
+    - recurso com `workspaceId`: a linha so entra se o workspace for do usuario;
+    - recurso global de referencia (ex.: `institutions`): entra como esta.
+    """
+    model = RESOURCES[name]
+    columns = {column.name for column in model.__table__.columns}
+    allowed = set(owned_workspace_ids(db, user_id))
+
+    accepted: list[dict[str, Any]] = []
+    for row in rows:
+        if not isinstance(row, dict) or not row.get("id"):
+            continue
+
+        existing = db.get(model, row["id"])
+
+        if "userId" in columns:
+            if row.get("userId") not in (None, user_id):
+                continue
+            if existing is not None and getattr(existing, "userId", None) not in (None, user_id):
+                continue
+            payload = {key: value for key, value in row.items() if key in columns}
+            payload["userId"] = user_id
+            accepted.append(payload)
+        elif "workspaceId" in columns:
+            if row.get("workspaceId") not in allowed:
+                continue
+            if existing is not None and getattr(existing, "workspaceId", None) not in allowed:
+                continue
+            accepted.append({key: value for key, value in row.items() if key in columns})
+        else:
+            accepted.append({key: value for key, value in row.items() if key in columns})
+
+    return insert_rows(db, name, accepted)
+
+
+@router.get("/health", tags=["infra"])
+def health() -> dict[str, Any]:
+    """Estado do backend e da conexao com o Supabase.
+
+    Em producao responde o minimo (sem contagem de recursos nem mensagem de erro do
+    banco): detalhe de infraestrutura nao e informacao publica.
+    """
+    database = "nao configurado"
+    if engine is not None:
+        try:
+            with engine.connect() as connection:
+                connection.execute(select(1))
+            database = "ok"
+        except Exception as exc:  # noqa: BLE001
+            database = f"erro: {exc}"
+
+    status_text = "ok" if database == "ok" else "degradado"
+    if settings.is_production:
+        return {"status": status_text}
+
+    return {
+        "status": status_text,
+        "database": database,
+        "authEnabled": settings.auth_enabled,
+        "resources": len(RESOURCES),
+    }
+
+
+@router.post("/admin/seed")
+def run_seed(
+    payload: dict[str, Any] | None = Body(default=None),
+    db: Session = Depends(get_db),
+    _: None = Depends(require_operator_key),
+) -> dict[str, int]:
+    """Semeia os dados de demonstracao nas tabelas vazias (idempotente).
+
+    Nao e funcao do usuario: e operacao de infraestrutura, protegida por `X-Admin-Key`.
+    """
+    data = payload or {}
+    demo = bool(data.get("demo", True))
+    return seed_database(db, demo=demo)
+
+
+@router.post("/admin/import-all")
+def import_all(
+    payload: dict[str, Any] = Body(...),
+    db: Session = Depends(get_db),
+    user_id: str | None = Depends(get_current_user_id),
+) -> dict[str, int]:
+    """Restaura um backup / migra o `localStorage` (formato de `settings.exportAll`).
+
+    Aceita duas formas: `{ "transactions": [...], ... }` ou o envelope completo do
+    backup com `data`/`collections`. Com usuario autenticado a importacao e escopada
+    (veja `_scoped_insert`); em producao exige autenticacao.
+    """
+    user_id = user_id_or_anonymous(user_id)
+
+    source = payload.get("data") or payload.get("collections") or payload
+    if not isinstance(source, dict):
+        raise HTTPException(422, "Payload invalido.")
+
+    # `workspaces` primeiro: os recursos filhos dependem de os workspaces do usuario ja
+    # existirem para passarem no escopo de posse.
+    ordered = ["workspaces"] + [name for name in source if name != "workspaces"]
+
+    imported: dict[str, int] = {}
+    for name in ordered:
+        rows = source.get(name)
+        if name not in RESOURCES or not isinstance(rows, list):
+            continue
+        if user_id is None:
+            imported[name] = insert_rows(db, name, rows)
+        else:
+            imported[name] = _scoped_insert(db, name, rows, user_id)
+    return imported
+
+
+@router.post("/admin/reset")
+def reset_all(
+    db: Session = Depends(get_db),
+    user_id: str | None = Depends(get_current_user_id),
+) -> dict[str, Any]:
+    """Apaga TODOS os dados do app (usado pelo botao "Excluir todos os dados").
+
+    - Com usuario: limpa apenas os dados dele — linhas com `userId` dele e linhas dos
+      workspaces dele. Dados globais compartilhados (ex.: `institutions`) sao preservados.
+    - Sem usuario: limpa tudo **apenas fora de producao** (conveniencia local). Em
+      producao a chamada anonima e recusada com 401 (`user_id_or_anonymous`).
+    """
+    user_id = user_id_or_anonymous(user_id)
+    allowed = owned_workspace_ids(db, user_id) if user_id is not None else []
+
+    removed: dict[str, int] = {}
+    for name, model in RESOURCES.items():
+        columns = {column.name for column in model.__table__.columns}
+        statement = delete(model)
+
+        if user_id is not None:
+            if "userId" in columns:
+                statement = statement.where(model.userId == user_id)
+            elif "workspaceId" in columns:
+                statement = statement.where(model.workspaceId.in_(allowed))
+            else:
+                continue  # dado global compartilhado: nao apaga
+
+        removed[name] = int(db.execute(statement).rowcount or 0)
+
+    db.commit()
+    return {"removed": removed, "total": sum(removed.values())}
+
+
+@router.get("/dashboard/summary")
+def dashboard_summary(
+    workspaceId: str | None = None,
+    db: Session = Depends(get_db),
+    user_id: str | None = Depends(get_current_user_id),
+) -> dict[str, Any]:
+    """Resumo usado pelos cards do dashboard."""
+    transaction_statement = select(Transaction)
+    account_statement = select(Account)
+    if workspaceId:
+        transaction_statement = transaction_statement.where(Transaction.workspaceId == workspaceId)
+        account_statement = account_statement.where(Account.workspaceId == workspaceId)
+    elif user_id is not None:
+        allowed = owned_workspace_ids(db, user_id)
+        transaction_statement = transaction_statement.where(Transaction.workspaceId.in_(allowed))
+        account_statement = account_statement.where(Account.workspaceId.in_(allowed))
+
+    transactions = [row.to_dict() for row in db.execute(transaction_statement).scalars().all()]
+    accounts = [row.to_dict() for row in db.execute(account_statement).scalars().all()]
+
+    income = sum(float(t.get("amount") or 0) for t in transactions if t.get("type") == "income")
+    expense = sum(float(t.get("amount") or 0) for t in transactions if t.get("type") == "expense")
+    balance = sum(float(account.get("balance") or 0) for account in accounts)
+
+    pending_query = select(func.count()).select_from(Transaction).where(Transaction.status == "pending")
+    if workspaceId:
+        pending_query = pending_query.where(Transaction.workspaceId == workspaceId)
+    pending = int(db.execute(pending_query).scalar() or 0)
+
+    return {
+        "income": income,
+        "expense": expense,
+        "result": income - expense,
+        "balance": balance,
+        "accounts": len(accounts),
+        "transactions": len(transactions),
+        "pending": pending,
+    }

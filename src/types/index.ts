@@ -1,0 +1,603 @@
+import type { IconName } from '../lib/icons.tsx';
+import type { DedupCandidate, DuplicateLevel } from '../lib/importDedup.ts';
+// ============ DOMAIN TYPES ============
+
+export interface Subcategory {
+  id: string;
+  name: string;
+}
+
+export interface Transaction {
+  id: string;
+  workspaceId?: string;
+  type: 'income' | 'expense' | 'transfer';
+  description: string;
+  amount: number;
+  date: string;
+  categoryId: string;
+  subcategoryId?: string;
+  /** Centro de custo (Empresa). Classificação gerencial, como `isFixed`. */
+  costCenterId?: string;
+  accountId: string;
+  toAccountId?: string;
+  cardId?: string;
+  status: 'paid' | 'pending' | 'overdue' | 'cancelled';
+  tags: string[];
+  notes?: string;
+  isFixed: boolean;
+  isRecurring?: boolean;
+  installmentGroup?: string;
+  installmentNumber?: number;
+  installmentTotal?: number;
+  /** Regra que originou este lançamento (quando gerado por recorrência). */
+  recurrenceId?: string;
+  /** Data da ocorrência gerada (`YYYY-MM-DD`) — junto com `recurrenceId` garante a idempotência. */
+  occurrenceDate?: string;
+  /** Lote de importação que trouxe este lançamento. */
+  importJobId?: string;
+  /** Identificador externo (banco/Open Finance) — prioridade máxima na deduplicação. */
+  externalId?: string;
+  /** FITID do OFX — segunda prioridade na deduplicação. */
+  fitid?: string;
+  /** Conciliação (§44): `false` = importado e ainda não conferido. */
+  reconciled?: boolean;
+}
+
+export interface Account {
+  id: string;
+  workspaceId?: string;
+  name: string;
+  institution: string;
+  type: 'checking' | 'savings' | 'digital' | 'cash' | 'investment';
+  balance: number;
+  color: string;
+  icon: IconName;
+  currency: string;
+}
+
+export interface CreditCard {
+  id: string;
+  workspaceId?: string;
+  name: string;
+  bank: string;
+  brand: string;
+  limit: number;
+  closingDay: number;
+  dueDay: number;
+  last4: string;
+  color: string;
+  accountId: string;
+}
+
+export interface Category {
+  id: string;
+  name: string;
+  icon: IconName;
+  color: string;
+  type: 'income' | 'expense' | 'both';
+  subcategories: Subcategory[];
+}
+
+/** Centro de custo (Empresa): agrupador gerencial independente da categoria (§29). */
+export interface CostCenter {
+  id: string;
+  workspaceId?: string;
+  name: string;
+  color?: string;
+  icon?: IconName;
+}
+
+export interface Budget {
+  id: string;
+  workspaceId?: string;
+  categoryId: string;
+  amount: number;
+  period: 'monthly';
+}
+
+export interface Goal {
+  id: string;
+  workspaceId?: string;
+  name: string;
+  targetAmount: number;
+  currentAmount: number;
+  deadline: string;
+  accountId?: string;
+  priority: 'low' | 'medium' | 'high';
+  icon: IconName;
+  color: string;
+}
+
+export type GoalMovementType = 'deposit' | 'withdrawal';
+
+/**
+ * Movimentação de meta/cofrinho (§18).
+ * NÃO é receita nem despesa: apenas move dinheiro entre a conta e a reserva.
+ */
+export interface GoalMovement {
+  id: string;
+  workspaceId?: string;
+  goalId: string;
+  type: GoalMovementType;
+  amount: number;
+  date: string;
+  accountId?: string;
+}
+
+export interface GoalMovementInput {
+  goalId: string;
+  type: GoalMovementType;
+  amount: number;
+  date?: string;
+  accountId?: string;
+}
+
+export interface Investment {
+  id: string;
+  workspaceId?: string;
+  name: string;
+  type: string;
+  institution: string;
+  amount: number;
+  currentValue: number;
+  date: string;
+}
+
+export interface Notification {
+  id: string;
+  title: string;
+  message: string;
+  type: 'alert' | 'info' | 'success' | 'warning';
+  read: boolean;
+  date: string;
+}
+
+export interface Workspace {
+  id: string;
+  name: string;
+  type: 'personal' | 'business';
+}
+
+export interface Client {
+  id: string;
+  workspaceId?: string;
+  name: string;
+  email: string;
+  phone: string;
+  type: 'pf' | 'pj';
+  document?: string;
+}
+
+export interface Receivable {
+  id: string;
+  workspaceId?: string;
+  clientId: string;
+  description: string;
+  amount: number;
+  dueDate: string;
+  status: 'open' | 'received' | 'overdue' | 'cancelled';
+}
+
+/**
+ * Registro do PAGAMENTO de uma fatura de cartão.
+ * As compras continuam sendo as únicas despesas do cartão — ao pagar, elas passam
+ * para `paid` e o limite é liberado. Este registro guarda apenas o ato do pagamento.
+ */
+export interface CardStatementPayment {
+  id: string;
+  workspaceId?: string;
+  cardId: string;
+  /** Mês de referência da fatura (`YYYY-MM`). */
+  referenceMonth: string;
+  paidAt: string;
+  amount: number;
+  accountId?: string;
+}
+
+// ============ RECORRÊNCIA (§15) ============
+
+export type RecurrenceFrequency =
+  | 'weekly'
+  | 'biweekly'
+  | 'monthly'
+  | 'quarterly'
+  | 'semiannual'
+  | 'annual'
+  | 'custom';
+
+/** Dados do lançamento que a regra repete. */
+export interface RecurrenceTemplate {
+  type: 'income' | 'expense';
+  description: string;
+  amount: number;
+  categoryId: string;
+  subcategoryId?: string;
+  costCenterId?: string;
+  accountId: string;
+  cardId?: string;
+  isFixed: boolean;
+  tags: string[];
+  notes?: string;
+}
+
+export interface RecurrenceRule {
+  id: string;
+  workspaceId?: string;
+  template: RecurrenceTemplate;
+  frequency: RecurrenceFrequency;
+  /** Intervalo em dias (usado no personalizado). */
+  intervalDays?: number;
+  startDate: string;
+  endDate?: string;
+  /** Dia de vencimento (1-31) nas frequências mensais. */
+  dueDay?: number;
+  active: boolean;
+  /** Última ocorrência já gerada — controle de progresso. */
+  lastGeneratedDate?: string;
+}
+
+// ============ PATRIMÔNIO (§22) ============
+
+export type PatrimonyKind = 'asset' | 'liability';
+
+export type PatrimonyCategory =
+  | 'bank'
+  | 'investment'
+  | 'property'
+  | 'vehicle'
+  | 'otherAsset'
+  | 'loan'
+  | 'financing'
+  | 'debt';
+
+/** Item manual de patrimônio. Bancos e investimentos são derivados das contas/carteira. */
+export interface PatrimonyItem {
+  id: string;
+  workspaceId?: string;
+  kind: PatrimonyKind;
+  name: string;
+  category: PatrimonyCategory;
+  amount: number;
+  notes?: string;
+}
+
+// ============ COLABORADORES (§33) ============
+
+export type EmployeeType = 'clt' | 'pj' | 'intern' | 'other';
+
+/** Controle financeiro gerencial da equipe (não é folha contábil completa). */
+export interface Employee {
+  id: string;
+  workspaceId?: string;
+  name: string;
+  role: string;
+  salary: number;
+  type: EmployeeType;
+  costCenterId?: string;
+  startDate: string;
+  active: boolean;
+}
+
+// ============ PRÓ-LABORE (§34) ============
+
+export interface ProLabore {
+  id: string;
+  workspaceId?: string;
+  partner: string;
+  amount: number;
+  frequency: RecurrenceFrequency;
+  dueDay?: number;
+  accountId?: string;
+  costCenterId?: string;
+  /** Quando verdadeiro, o valor entra como custo recorrente (via recorrência). */
+  includeInCosts: boolean;
+  active: boolean;
+}
+
+// ============ ESTOQUE (§35) ============
+
+export interface InventoryProduct {
+  id: string;
+  workspaceId?: string;
+  name: string;
+  sku: string;
+  category: string;
+  /** Custo unitário. */
+  cost: number;
+  /** Preço de venda unitário. */
+  price: number;
+  quantity: number;
+  minStock: number;
+}
+
+export type InventoryMovementType = 'in' | 'out' | 'adjust';
+
+export interface InventoryMovement {
+  id: string;
+  workspaceId?: string;
+  productId: string;
+  type: InventoryMovementType;
+  /** Quantidade movimentada (no ajuste, é o valor final do saldo). */
+  quantity: number;
+  date: string;
+  unitCost?: number;
+  notes?: string;
+}
+
+// ============ DISTRIBUIÇÃO DE LUCROS (§36) ============
+
+/**
+ * Rateio do lucro entre sócios. NÃO é despesa operacional da DRE —
+ * fica registrado separadamente do resultado.
+ */
+export interface ProfitDistribution {
+  id: string;
+  workspaceId?: string;
+  partner: string;
+  amount: number;
+  date: string;
+  /** Mês de competência (`YYYY-MM`). */
+  competence: string;
+}
+
+// ============ PLANEJAMENTO TRIBUTÁRIO ============
+
+export type TaxRegime = 'mei' | 'simples' | 'presumido' | 'real';
+
+/**
+ * Perfil tributário do workspace (1 registro por workspace).
+ *
+ * Todos os percentuais são PARÂMETROS informados pelo usuário — o módulo não
+ * embute tabelas legais (que mudam por lei) nem afirma valor oficial: o que ele
+ * faz é aplicar os parâmetros sobre os dados REAIS da DRE e da folha.
+ */
+export interface TaxProfile {
+  id: string;
+  workspaceId?: string;
+  regime: TaxRegime;
+  /** Alíquota efetiva (%) sobre o faturamento — base do DAS no Simples. */
+  effectiveRate: number;
+  /** Lucro Presumido: percentual de presunção (%) aplicado à receita bruta. */
+  presumedRate: number;
+  /** IRPJ (%) sobre a base do regime. */
+  irpjRate: number;
+  /** CSLL (%) sobre a base do regime. */
+  csllRate: number;
+  /** Tributos sobre a receita (ISS/ICMS/PIS/COFINS), em %. */
+  revenueTaxRate: number;
+  /** Encargos sobre a folha (INSS patronal/terceiros), em %. */
+  payrollBurden: number;
+  /** Valor fixo mensal do DAS no MEI. */
+  meiMonthlyAmount: number;
+  /** Anotações (ex.: obrigações municipais, contato do contador). */
+  notes?: string;
+  updatedAt: string;
+}
+
+// ============ OPEN FINANCE ============
+
+export interface Institution {
+  id: string;
+  name: string;
+  logoKey: IconName;
+  color: string;
+  provider: 'pluggy' | 'belvo' | 'sandbox';
+}
+
+export type OpenFinanceScope = 'accounts' | 'transactions' | 'cards';
+
+export interface OpenFinanceConnection {
+  id: string;
+  institutionId: string;
+  institutionName: string;
+  status: 'connecting' | 'connected' | 'error' | 'revoked' | 'expired';
+  scopes: OpenFinanceScope[];
+  consentId?: string;
+  consentExpiresAt: string;
+  lastSyncAt?: string;
+  accountIds: string[];
+}
+
+// ============ CONFIGURAÇÕES DO USUÁRIO ============
+
+/**
+ * Modelo de mapeamento de colunas para importação de CSV/Excel.
+ * Persistido no recurso `importTemplates` da API.
+ */
+export interface ImportTemplate {
+  id: string;
+  name: string;
+  format: 'CSV' | 'Excel';
+  dateColumn: string;
+  amountColumn: string;
+  descriptionColumn: string;
+}
+
+/**
+ * Perfil do usuário. Persistido no recurso `userProfile` da API como um registro único
+ * de id fixo (`profile`) — por isso a interface inclui `id`.
+ *
+ * `twoFactor` só será real quando o Supabase Auth entrar (Fase F); hoje a seção de
+ * segurança das Configurações fica oculta.
+ */
+export interface UserProfile {
+  id: string;
+  name: string;
+  surname: string;
+  email: string;
+  twoFactor: boolean;
+}
+
+// ============ IMPORT HISTORY ============
+
+export interface ImportJob {
+  id: string;
+  workspaceId?: string;
+  file: string;
+  format: 'OFX' | 'CSV' | 'Excel' | 'PDF' | 'Open Finance';
+  date: string;
+  found: number;
+  imported: number;
+  duplicates: number;
+  errors: number;
+  transactionIds?: string[];
+  /** Possíveis correspondências (similaridade) — aguardam decisão na conciliação. */
+  possible?: number;
+  /** Detalhe por nível de duplicidade (§43). */
+  levels?: Record<DuplicateLevel, number>;
+  /** Linhas separadas para conciliação (§44): não entram sozinhas na base. */
+  possibleItems?: Omit<Transaction, 'id'>[];
+}
+
+// ============ CONTEXT ============
+
+export type ToastType = 'success' | 'error' | 'warning' | 'info';
+
+/** Modos de tema disponíveis no seletor do app. */
+export type ThemeMode = 'light' | 'dark' | 'violet';
+
+export interface AppContextType {
+  theme: ThemeMode;
+  setTheme: (theme: ThemeMode) => void;
+  /** Base efetivamente aplicada: `light` só no tema Claro; `dark` em Escuro/Violeta. */
+  resolvedTheme: 'light' | 'dark';
+
+  currentWorkspace: Workspace;
+  setCurrentWorkspace: (w: Workspace) => void;
+  workspaces: Workspace[];
+  addWorkspace: (input: Omit<Workspace, 'id'>) => Workspace;
+  updateWorkspace: (workspace: Workspace) => void;
+  deleteWorkspace: (id: string) => void;
+
+  transactions: Transaction[];
+  accounts: Account[];
+  cards: CreditCard[];
+  categories: Category[];
+  costCenters: CostCenter[];
+  budgets: Budget[];
+  goals: Goal[];
+  investments: Investment[];
+  notifications: Notification[];
+  clients: Client[];
+  receivables: Receivable[];
+
+  addTransaction: (t: Transaction) => void;
+  updateTransaction: (t: Transaction) => void;
+  deleteTransaction: (id: string) => void;
+
+  addAccount: (input: Omit<Account, 'id'>) => Account;
+  updateAccount: (account: Account) => void;
+  deleteAccount: (id: string) => void;
+
+  addCard: (input: Omit<CreditCard, 'id'>) => void;
+  updateCard: (card: CreditCard) => void;
+  deleteCard: (id: string) => void;
+
+  addCategory: (input: Omit<Category, 'id'>) => void;
+  updateCategory: (category: Category) => void;
+  deleteCategory: (id: string) => void;
+
+  addCostCenter: (input: Omit<CostCenter, 'id'>) => void;
+  updateCostCenter: (costCenter: CostCenter) => void;
+  deleteCostCenter: (id: string) => void;
+
+  addBudget: (input: Omit<Budget, 'id'>) => void;
+  updateBudget: (budget: Budget) => void;
+  deleteBudget: (id: string) => void;
+
+  addGoal: (input: Omit<Goal, 'id'>) => void;
+  updateGoal: (goal: Goal) => void;
+  deleteGoal: (id: string) => void;
+  depositToGoal: (goalId: string, amount: number, accountId?: string) => void;
+
+  goalMovements: GoalMovement[];
+  /** Registra depósito/retirada do cofrinho (não gera despesa nem receita). */
+  addGoalMovement: (input: GoalMovementInput) => void;
+  deleteGoalMovement: (id: string) => void;
+
+  addInvestment: (input: Omit<Investment, 'id'>) => void;
+  updateInvestment: (investment: Investment) => void;
+  deleteInvestment: (id: string) => void;
+
+  addClient: (input: Omit<Client, 'id'>) => void;
+  updateClient: (client: Client) => void;
+  deleteClient: (id: string) => void;
+
+  addReceivable: (input: Omit<Receivable, 'id'>) => void;
+  updateReceivable: (receivable: Receivable) => void;
+  deleteReceivable: (id: string) => void;
+
+  cardStatementPayments: CardStatementPayment[];
+  /** Quita a fatura do ciclo: marca as compras como pagas e debita a conta escolhida. */
+  payCardStatement: (input: {
+    cardId: string;
+    referenceMonth: string;
+    amount: number;
+    accountId?: string;
+  }) => void;
+
+  recurrenceRules: RecurrenceRule[];
+  addRecurrenceRule: (input: Omit<RecurrenceRule, 'id'>) => RecurrenceRule;
+  updateRecurrenceRule: (rule: RecurrenceRule) => void;
+  deleteRecurrenceRule: (id: string) => void;
+  /** Gera as ocorrências vencidas de todas as regras ativas (idempotente). */
+  runRecurrences: (until?: string) => Promise<number>;
+
+  patrimonyItems: PatrimonyItem[];
+  addPatrimonyItem: (input: Omit<PatrimonyItem, 'id'>) => void;
+  updatePatrimonyItem: (item: PatrimonyItem) => void;
+  deletePatrimonyItem: (id: string) => void;
+
+  employees: Employee[];
+  addEmployee: (input: Omit<Employee, 'id'>) => void;
+  updateEmployee: (employee: Employee) => void;
+  deleteEmployee: (id: string) => void;
+
+  proLaboreList: ProLabore[];
+  addProLabore: (input: Omit<ProLabore, 'id'>) => ProLabore;
+  updateProLabore: (item: ProLabore) => void;
+  deleteProLabore: (id: string) => void;
+
+  inventoryProducts: InventoryProduct[];
+  addInventoryProduct: (input: Omit<InventoryProduct, 'id'>) => void;
+  updateInventoryProduct: (product: InventoryProduct) => void;
+  deleteInventoryProduct: (id: string) => void;
+  inventoryMovements: InventoryMovement[];
+  /** Registra entrada/saída/ajuste e recalcula a quantidade do produto. */
+  addInventoryMovement: (input: Omit<InventoryMovement, 'id'>) => void;
+  deleteInventoryMovement: (id: string) => void;
+
+  profitDistributions: ProfitDistribution[];
+  addProfitDistribution: (input: Omit<ProfitDistribution, 'id'>) => void;
+  deleteProfitDistribution: (id: string) => void;
+
+  /** Perfil tributário do workspace ativo (`null` enquanto não configurado). */
+  taxProfile: TaxProfile | null;
+  /** Cria ou atualiza o perfil tributário do workspace ativo (upsert). */
+  saveTaxProfile: (input: Omit<TaxProfile, 'id'>) => void;
+
+  markNotificationRead: (id: string) => void;
+  markAllNotificationsRead: () => void;
+
+  importJobs: ImportJob[];
+  addImportJob: (input: Omit<ImportJob, 'id'>) => ImportJob;
+  deleteImportJob: (id: string) => void;
+  undoImport: (jobId: string) => void;
+  /** Importa transações em lote, aplicando a prioridade de deduplicação. Retorna o job criado. */
+  importTransactions: (
+    list: (Omit<Transaction, 'id'> & DedupCandidate)[],
+    meta: { file: string; format: ImportJob['format'] },
+  ) => ImportJob;
+  /** Importa uma "possível correspondência" separada para conciliação. */
+  confirmPossibleItem: (jobId: string, index: number) => void;
+  /** Descarta uma "possível correspondência" (era duplicata). */
+  dismissPossibleItem: (jobId: string, index: number) => void;
+  /** Marca/desmarca um lançamento como conciliado (§44). */
+  setTransactionReconciliation: (id: string, reconciled: boolean) => void;
+
+  pushToast: (message: string, type?: ToastType) => void;
+
+  formatCurrency: (value: number) => string;
+  formatDate: (date: string) => string;
+}
+

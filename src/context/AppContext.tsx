@@ -1,0 +1,710 @@
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { AnimatePresence } from 'framer-motion';
+import { db, hydrateDb } from '../services/db.ts';
+import { api } from '../services/api.ts';
+import type { Collection, Identifiable } from '../services/collection.ts';
+import { generateId } from '../lib/id.ts';
+import { formatCurrency, formatDate, todayISO } from '../lib/format.ts';
+import { referenceMonthForDate } from '../lib/creditCardStatements.ts';
+import { classifyCandidates, summarizeLevels } from '../lib/importDedup.ts';
+import type { DedupCandidate } from '../lib/importDedup.ts';
+import { Toast } from '../components/ui/Toast.tsx';
+import { Spinner } from '../components/ui/Spinner.tsx';
+import type {
+  Account, AppContextType, Budget, CardStatementPayment, Category, Client, CostCenter, CreditCard, Employee, Goal, GoalMovement, GoalMovementInput, ImportJob,
+  InventoryMovement, InventoryProduct, Investment,
+  Notification, PatrimonyItem, ProLabore, ProfitDistribution, Receivable, RecurrenceRule, TaxProfile, ThemeMode, ToastType, Transaction, Workspace,
+} from '../types/index.ts';
+
+const THEME_KEY = 'fincontrol-theme';
+
+/** Hook interno: mantém em React state uma coleção persistida no backend. */
+function useCollection<T extends Identifiable>(collection: Collection<T>) {
+  const [items, setItems] = useState<T[]>(() => collection.all());
+
+  /**
+   * Reflete o cache local na hora e, em seguida, recarrega do servidor.
+   * O `sync()` espera as escritas em voo, o que evita ler um estado desatualizado
+   * logo depois de criar/editar um registro.
+   */
+  const refresh = useCallback(async () => {
+    setItems(collection.all());
+    await collection.sync();
+    setItems(collection.all());
+  }, [collection]);
+
+  const create = useCallback((item: T) => { const created = collection.create(item); void refresh(); return created; }, [collection, refresh]);
+  const update = useCallback((id: string, changes: Partial<T>) => { collection.update(id, changes); void refresh(); }, [collection, refresh]);
+  const remove = useCallback((id: string) => { collection.remove(id); void refresh(); }, [collection, refresh]);
+  return { items, create, update, remove, refresh };
+}
+
+const AppContext = createContext<AppContextType>({} as AppContextType);
+
+export const useApp = (): AppContextType => useContext(AppContext);
+
+interface ToastState {
+  message: string;
+  type: ToastType;
+}
+
+/**
+ * Bootstrap do app: hidrata os dados do backend ANTES de montar a árvore.
+ *
+ * Como `collection.all()` é síncrono, hidratar primeiro garante que os hooks
+ * `useCollection` já inicializem com os dados do servidor. Se o backend estiver
+ * indisponível, o app abre com o último estado salvo no localStorage.
+ */
+export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  /*
+   * Em SSR não existe etapa de hidratar o backend: renderizamos direto, o que
+   * mantém o smoke test (`npm run smoke`) exercitando as páginas de verdade.
+   */
+  const [hydrated, setHydrated] = useState<boolean>(() => Boolean(import.meta.env.SSR));
+
+  useEffect(() => {
+    let active = true;
+    hydrateDb().finally(() => {
+      if (active) setHydrated(true);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  if (!hydrated) {
+    return (
+      <div className="min-h-screen flex flex-col items-center justify-center gap-3 bg-gray-50 dark:bg-gray-950">
+        <Spinner size={22} className="text-indigo-500" />
+        <p className="text-sm text-gray-500 dark:text-gray-400">Carregando dados…</p>
+      </div>
+    );
+  }
+
+  return <AppProviderInner>{children}</AppProviderInner>;
+};
+
+const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const [theme, setThemeState] = useState<ThemeMode>(() => {
+    const saved = localStorage.getItem(THEME_KEY);
+    if (saved === 'light' || saved === 'dark' || saved === 'violet') return saved;
+    return 'light';
+  });
+  const [currentWorkspace, setCurrentWorkspace] = useState<Workspace>({ id: 'w1', name: 'Pessoal', type: 'personal' });
+  const [toast, setToast] = useState<ToastState | null>(null);
+
+  const workspaces = useCollection(db.workspaces);
+  const accounts = useCollection(db.accounts);
+  const cards = useCollection(db.cards);
+  const cardStatementPayments = useCollection(db.cardStatementPayments);
+  const recurrenceRules = useCollection(db.recurrenceRules);
+  const patrimonyItems = useCollection(db.patrimonyItems);
+  const employees = useCollection(db.employees);
+  const proLaboreList = useCollection(db.proLaboreList);
+  const inventoryProducts = useCollection(db.inventoryProducts);
+  const inventoryMovements = useCollection(db.inventoryMovements);
+  const profitDistributions = useCollection(db.profitDistributions);
+  const taxProfiles = useCollection(db.taxProfiles);
+  const categories = useCollection(db.categories);
+  const costCenters = useCollection(db.costCenters);
+  const transactions = useCollection(db.transactions);
+  const budgets = useCollection(db.budgets);
+  const goals = useCollection(db.goals);
+  const goalMovements = useCollection(db.goalMovements);
+  const investments = useCollection(db.investments);
+  const notifications = useCollection(db.notifications);
+  const clients = useCollection(db.clients);
+  const receivables = useCollection(db.receivables);
+  const importJobs = useCollection(db.importJobs);
+
+  const resolvedTheme: 'light' | 'dark' = theme === 'light' ? 'light' : 'dark';
+
+  useEffect(() => {
+    document.documentElement.classList.toggle('dark', resolvedTheme === 'dark');
+    document.documentElement.classList.toggle('theme-violet', theme === 'violet');
+    localStorage.setItem(THEME_KEY, theme);
+  }, [theme, resolvedTheme]);
+
+  const setTheme = useCallback((next: ThemeMode) => setThemeState(next), []);
+
+  const pushToast = useCallback((message: string, type: ToastType = 'info') => {
+    setToast({ message, type });
+  }, []);
+
+  const clearToast = useCallback(() => setToast(null), []);
+
+  /** Ajusta o saldo de uma conta somando `delta`. */
+  const adjustAccount = useCallback((accountId: string | undefined, delta: number) => {
+    if (!accountId || delta === 0) return;
+    const account = db.accounts.find(accountId);
+    if (!account) return;
+    db.accounts.update(accountId, { balance: account.balance + delta });
+  }, []);
+
+  /** Aplica (1) ou reverte (-1) o efeito de uma transação paga nos saldos. */
+  const applyEffect = useCallback((t: Transaction, sign: 1 | -1) => {
+    if (t.status !== 'paid') return;
+    if (t.type === 'income') adjustAccount(t.accountId, sign * t.amount);
+    else if (t.type === 'expense') adjustAccount(t.accountId, -sign * t.amount);
+    else if (t.type === 'transfer') {
+      adjustAccount(t.accountId, -sign * t.amount);
+      adjustAccount(t.toAccountId, sign * t.amount);
+    }
+  }, [adjustAccount]);
+
+  const addTransaction = useCallback((t: Transaction) => {
+    transactions.create({ ...t, workspaceId: currentWorkspace.id });
+    applyEffect(t, 1);
+    accounts.refresh();
+    pushToast('Transação adicionada com sucesso!', 'success');
+  }, [transactions, applyEffect, accounts, pushToast, currentWorkspace]);
+
+  const updateTransaction = useCallback((t: Transaction) => {
+    const previous = db.transactions.find(t.id);
+    if (previous) applyEffect(previous, -1);
+    transactions.update(t.id, t);
+    applyEffect(t, 1);
+    accounts.refresh();
+    pushToast('Transação atualizada!', 'success');
+  }, [transactions, applyEffect, accounts, pushToast]);
+
+  const deleteTransaction = useCallback((id: string) => {
+    const previous = db.transactions.find(id);
+    if (previous) applyEffect(previous, -1);
+    transactions.remove(id);
+    accounts.refresh();
+    pushToast('Transação excluída.', 'info');
+  }, [transactions, applyEffect, accounts, pushToast]);
+
+  /**
+   * Quita a fatura de um ciclo. As compras do ciclo passam para `paid` (liberando o
+   * limite) e a conta escolhida é debitada — sem criar uma despesa nova, para não
+   * contabilizar duas vezes a mesma compra.
+   */
+  const payCardStatement = useCallback((input: {
+    cardId: string;
+    referenceMonth: string;
+    amount: number;
+    accountId?: string;
+  }) => {
+    const card = db.cards.find(input.cardId);
+    if (!card) return;
+
+    const purchases = db.transactions.all().filter((t) =>
+      t.cardId === input.cardId &&
+      t.type === 'expense' &&
+      t.status !== 'paid' &&
+      t.status !== 'cancelled' &&
+      referenceMonthForDate(t.date, card.closingDay) === input.referenceMonth,
+    );
+
+    purchases.forEach((t) => {
+      db.transactions.update(t.id, { status: 'paid' });
+      if (input.accountId) adjustAccount(input.accountId, -t.amount);
+    });
+
+    transactions.refresh();
+    accounts.refresh();
+
+    const payment: CardStatementPayment = {
+      id: generateId(),
+      workspaceId: currentWorkspace.id,
+      cardId: input.cardId,
+      referenceMonth: input.referenceMonth,
+      paidAt: todayISO(),
+      amount: input.amount,
+      accountId: input.accountId,
+    };
+    cardStatementPayments.create(payment);
+    cardStatementPayments.refresh();
+
+    pushToast('Fatura paga!', 'success');
+  }, [transactions, accounts, cardStatementPayments, adjustAccount, currentWorkspace, pushToast]);
+
+  /**
+   * Movimentação de meta/cofrinho (§18): NÃO cria receita nem despesa.
+   * Apenas move o valor entre a conta e a reserva e atualiza o acumulado da meta.
+   */
+  const addGoalMovement = useCallback((input: GoalMovementInput) => {
+    const goal = db.goals.find(input.goalId);
+    if (!goal || input.amount <= 0) return;
+
+    const movement: GoalMovement = {
+      id: generateId(),
+      workspaceId: currentWorkspace.id,
+      goalId: input.goalId,
+      type: input.type,
+      amount: input.amount,
+      date: input.date ?? todayISO(),
+      accountId: input.accountId,
+    };
+    db.goalMovements.create(movement);
+
+    const delta = input.type === 'deposit' ? input.amount : -input.amount;
+    db.goals.update(goal.id, { currentAmount: Math.max(goal.currentAmount + delta, 0) });
+
+    if (input.accountId) {
+      adjustAccount(input.accountId, input.type === 'deposit' ? -input.amount : input.amount);
+    }
+
+    goals.refresh();
+    goalMovements.refresh();
+    accounts.refresh();
+    pushToast(
+      input.type === 'deposit' ? 'Depósito registrado na meta!' : 'Retirada registrada na meta!',
+      'success',
+    );
+  }, [goals, goalMovements, accounts, adjustAccount, currentWorkspace, pushToast]);
+
+  /** Desfaz uma movimentação (correção) revertendo meta e conta. */
+  const deleteGoalMovement = useCallback((id: string) => {
+    const movement = db.goalMovements.find(id);
+    if (!movement) return;
+
+    const goal = db.goals.find(movement.goalId);
+    if (goal) {
+      const delta = movement.type === 'deposit' ? -movement.amount : movement.amount;
+      db.goals.update(goal.id, { currentAmount: Math.max(goal.currentAmount + delta, 0) });
+    }
+    if (movement.accountId) {
+      adjustAccount(movement.accountId, movement.type === 'deposit' ? movement.amount : -movement.amount);
+    }
+
+    db.goalMovements.remove(id);
+    goals.refresh();
+    goalMovements.refresh();
+    accounts.refresh();
+    pushToast('Movimentação excluída.', 'info');
+  }, [goals, goalMovements, accounts, adjustAccount, pushToast]);
+
+  /** Registra movimento de estoque e recalcula o saldo do produto (§35). */
+  const addInventoryMovement = useCallback((input: Omit<InventoryMovement, 'id'>) => {
+    const product = db.inventoryProducts.find(input.productId);
+    if (!product || input.quantity < 0) return;
+
+    const movement: InventoryMovement = { ...input, id: generateId(), workspaceId: currentWorkspace.id };
+    db.inventoryMovements.create(movement);
+
+    // Entrada soma, saída subtrai e o ajuste define o saldo final.
+    const nextQuantity =
+      input.type === 'in'
+        ? product.quantity + input.quantity
+        : input.type === 'out'
+          ? product.quantity - input.quantity
+          : input.quantity;
+
+    db.inventoryProducts.update(product.id, { quantity: Math.max(nextQuantity, 0) });
+    inventoryMovements.refresh();
+    inventoryProducts.refresh();
+    pushToast('Movimento de estoque registrado!', 'success');
+  }, [inventoryMovements, inventoryProducts, currentWorkspace, pushToast]);
+
+  /** Desfaz o movimento e reverte o saldo (ajustes não são revertidos com precisão). */
+  const deleteInventoryMovement = useCallback((id: string) => {
+    const movement = db.inventoryMovements.find(id);
+    if (!movement) return;
+
+    const product = db.inventoryProducts.find(movement.productId);
+    if (product) {
+      const reverted =
+        movement.type === 'in'
+          ? product.quantity - movement.quantity
+          : movement.type === 'out'
+            ? product.quantity + movement.quantity
+            : product.quantity;
+      db.inventoryProducts.update(product.id, { quantity: Math.max(reverted, 0) });
+    }
+
+    db.inventoryMovements.remove(id);
+    inventoryMovements.refresh();
+    inventoryProducts.refresh();
+    pushToast('Movimento excluído.', 'info');
+  }, [inventoryMovements, inventoryProducts, pushToast]);
+
+  /**
+   * Gera as ocorrências vencidas das regras ativas (§15) NO SERVIDOR.
+   *
+   * Antes isso rodava no navegador; agora o backend faz o mesmo cálculo idempotente
+   * (`POST /api/recurrences/run`) e devolve quantas ocorrências foram criadas.
+   */
+  const runRecurrences = useCallback(async (until?: string): Promise<number> => {
+    try {
+      const result = await api.post<{ generated: number }>('/recurrences/run', {
+        until: until ?? todayISO(),
+        workspaceId: currentWorkspace.id,
+      });
+      await Promise.all([transactions.refresh(), recurrenceRules.refresh()]);
+      if (result.generated > 0) {
+        pushToast(`${result.generated} lançamento(s) recorrente(s) gerado(s).`, 'success');
+      }
+      return result.generated;
+    } catch (error) {
+      console.error('[FinControl] falha ao gerar recorrencias:', error);
+      pushToast('Não foi possível gerar as recorrências.', 'error');
+      return 0;
+    }
+  }, [transactions, recurrenceRules, currentWorkspace, pushToast]);
+
+  // Gera as recorrências ao abrir o app e ao trocar de workspace (idempotente).
+  const recurrencesRunFor = useRef<string | null>(null);
+  useEffect(() => {
+    if (recurrencesRunFor.current === currentWorkspace.id) return;
+    recurrencesRunFor.current = currentWorkspace.id;
+    runRecurrences();
+  }, [currentWorkspace.id, runRecurrences]);
+
+  /**
+   * Importa transações em lote aplicando a PRIORIDADE de deduplicação (§43):
+   * External ID → FITID → Hash → Similaridade. Possíveis correspondências NÃO entram
+   * sozinhas na base — ficam separadas no job para decisão na Conciliação (§44).
+   */
+  const importTransactions = useCallback((
+    list: (Omit<Transaction, 'id'> & DedupCandidate)[],
+    meta: { file: string; format: ImportJob['format'] },
+  ): ImportJob => {
+    const jobId = generateId();
+    const candidates = list.map((item) => ({ ...item, workspaceId: currentWorkspace.id }));
+    const { unique, duplicates: matched } = classifyCandidates(candidates, db.transactions.all());
+
+    const ids: string[] = [];
+    let errors = 0;
+
+    unique.forEach((data) => {
+      try {
+        const item: Transaction = {
+          ...data,
+          id: generateId(),
+          workspaceId: currentWorkspace.id,
+          importJobId: jobId,
+          reconciled: false,
+        };
+        db.transactions.create(item);
+        applyEffect(item, 1);
+        ids.push(item.id);
+      } catch {
+        errors += 1;
+      }
+    });
+
+    const exact = matched.filter(({ match }) => match.level !== 'similar');
+    const possible = matched.filter(({ match }) => match.level === 'similar');
+
+    transactions.refresh();
+    accounts.refresh();
+
+    const job: ImportJob = {
+      id: jobId,
+      workspaceId: currentWorkspace.id,
+      file: meta.file,
+      format: meta.format,
+      date: todayISO(),
+      found: list.length,
+      imported: unique.length,
+      duplicates: exact.length,
+      possible: possible.length,
+      errors,
+      levels: summarizeLevels(matched),
+      transactionIds: ids,
+      possibleItems: possible.map(({ item }) => item),
+    };
+    db.importJobs.create(job);
+    importJobs.refresh();
+
+    pushToast(
+      `Importação: ${unique.length} nova(s), ${exact.length} duplicada(s)` +
+        (possible.length > 0 ? ` e ${possible.length} para conciliar.` : '.'),
+      unique.length > 0 ? 'success' : 'info',
+    );
+    return job;
+  }, [applyEffect, transactions, accounts, importJobs, pushToast, currentWorkspace]);
+
+  /** Importa uma linha que ficou separada para conciliação. */
+  const confirmPossibleItem = useCallback((jobId: string, index: number) => {
+    const job = db.importJobs.find(jobId);
+    const data = job?.possibleItems?.[index];
+    if (!job || !data) return;
+
+    const item: Transaction = {
+      ...data,
+      id: generateId(),
+      workspaceId: currentWorkspace.id,
+      importJobId: jobId,
+      reconciled: false,
+    };
+    db.transactions.create(item);
+    applyEffect(item, 1);
+
+    const remaining = (job.possibleItems ?? []).filter((_, i) => i !== index);
+    db.importJobs.update(jobId, {
+      possibleItems: remaining,
+      possible: remaining.length,
+      imported: job.imported + 1,
+      transactionIds: [...(job.transactionIds ?? []), item.id],
+    });
+
+    transactions.refresh();
+    accounts.refresh();
+    importJobs.refresh();
+    pushToast('Lançamento importado.', 'success');
+  }, [applyEffect, transactions, accounts, importJobs, currentWorkspace, pushToast]);
+
+  /** Descarta uma linha separada (era duplicata). */
+  const dismissPossibleItem = useCallback((jobId: string, index: number) => {
+    const job = db.importJobs.find(jobId);
+    if (!job?.possibleItems) return;
+
+    const remaining = job.possibleItems.filter((_, i) => i !== index);
+    db.importJobs.update(jobId, {
+      possibleItems: remaining,
+      possible: remaining.length,
+      duplicates: job.duplicates + 1,
+    });
+    importJobs.refresh();
+    pushToast('Linha descartada.', 'info');
+  }, [importJobs, pushToast]);
+
+  /** Marca/desmarca a conciliação de um lançamento (§44). */
+  const setTransactionReconciliation = useCallback((id: string, reconciled: boolean) => {
+    db.transactions.update(id, { reconciled });
+    transactions.refresh();
+  }, [transactions]);
+
+  const addImportJob = useCallback((input: Omit<ImportJob, 'id'>): ImportJob => {
+    const job: ImportJob = { ...input, id: generateId(), workspaceId: currentWorkspace.id };
+    db.importJobs.create(job);
+    importJobs.refresh();
+    return job;
+  }, [importJobs]);
+
+  const deleteImportJob = useCallback((id: string) => {
+    importJobs.remove(id);
+    pushToast('Registro de importação removido.', 'info');
+  }, [importJobs, pushToast]);
+
+  const addWorkspace = useCallback((input: Omit<Workspace, 'id'>): Workspace => {
+    const created = workspaces.create({ ...input, id: generateId() });
+    pushToast('Empresa criada com sucesso!', 'success');
+    return created;
+  }, [workspaces, pushToast]);
+
+  const updateWorkspace = useCallback((workspace: Workspace) => {
+    workspaces.update(workspace.id, workspace);
+    pushToast('Empresa atualizada!', 'success');
+  }, [workspaces, pushToast]);
+
+  /**
+   * Remove o workspace e TODOS os dados pertencentes a ele.
+   *
+   * A cascata roda no servidor (`DELETE /api/workspaces/{id}`); aqui só recarregamos
+   * as coleções depois que a operação termina.
+   */
+  const deleteWorkspace = useCallback(async (id: string) => {
+    const remaining = db.workspaces.all().filter((w) => w.id !== id);
+    if (remaining.length === 0) {
+      pushToast('É necessário manter ao menos um workspace.', 'warning');
+      return;
+    }
+
+    try {
+      await api.delete(`/workspaces/${encodeURIComponent(id)}`);
+      await Promise.all([
+        workspaces.refresh(), accounts.refresh(), cards.refresh(), transactions.refresh(),
+        budgets.refresh(), goals.refresh(), investments.refresh(), clients.refresh(),
+        receivables.refresh(), costCenters.refresh(), cardStatementPayments.refresh(),
+        recurrenceRules.refresh(), patrimonyItems.refresh(), goalMovements.refresh(),
+        employees.refresh(), proLaboreList.refresh(), inventoryProducts.refresh(),
+        inventoryMovements.refresh(), profitDistributions.refresh(), taxProfiles.refresh(),
+      ]);
+      if (currentWorkspace.id === id) setCurrentWorkspace(remaining[0]);
+      pushToast('Empresa e seus dados foram removidos.', 'info');
+    } catch (error) {
+      console.error('[FinControl] falha ao remover workspace:', error);
+      pushToast('Não foi possível remover a empresa.', 'error');
+    }
+  }, [
+    workspaces, accounts, cards, transactions, budgets, goals, investments,
+    clients, receivables, costCenters, cardStatementPayments, recurrenceRules, patrimonyItems,
+    goalMovements, employees, proLaboreList, inventoryProducts, inventoryMovements, profitDistributions, taxProfiles,
+    currentWorkspace, pushToast,
+  ]);
+
+  const undoImport = useCallback((jobId: string) => {
+    const job = db.importJobs.find(jobId);
+    if (!job) return;
+    (job.transactionIds ?? []).forEach((tid) => {
+      const t = db.transactions.find(tid);
+      if (t) applyEffect(t, -1);
+      db.transactions.remove(tid);
+    });
+    transactions.refresh();
+    accounts.refresh();
+    db.importJobs.remove(jobId);
+    importJobs.refresh();
+    pushToast('Importação desfeita.', 'info');
+  }, [applyEffect, transactions, accounts, importJobs, pushToast]);
+
+  const value = useMemo<AppContextType>(() => ({
+    theme,
+    setTheme,
+    resolvedTheme,
+
+    currentWorkspace,
+    setCurrentWorkspace,
+    workspaces: workspaces.items,
+    addWorkspace,
+    updateWorkspace,
+    deleteWorkspace,
+
+    transactions: transactions.items.filter((t) => t.workspaceId === currentWorkspace.id),
+    accounts: accounts.items.filter((a) => a.workspaceId === currentWorkspace.id),
+    cards: cards.items.filter((c) => c.workspaceId === currentWorkspace.id),
+    categories: categories.items,
+    costCenters: costCenters.items.filter((c) => c.workspaceId === currentWorkspace.id),
+    budgets: budgets.items.filter((b) => b.workspaceId === currentWorkspace.id),
+    goals: goals.items.filter((g) => g.workspaceId === currentWorkspace.id),
+    investments: investments.items.filter((i) => i.workspaceId === currentWorkspace.id),
+    notifications: notifications.items,
+    clients: clients.items.filter((c) => c.workspaceId === currentWorkspace.id),
+    receivables: receivables.items.filter((r) => r.workspaceId === currentWorkspace.id),
+    cardStatementPayments: cardStatementPayments.items.filter((p) => p.workspaceId === currentWorkspace.id),
+    recurrenceRules: recurrenceRules.items.filter((r) => r.workspaceId === currentWorkspace.id),
+    patrimonyItems: patrimonyItems.items.filter((p) => p.workspaceId === currentWorkspace.id),
+
+    addTransaction,
+    updateTransaction,
+    deleteTransaction,
+
+    addAccount: (input: Omit<Account, 'id'>) => accounts.create({ ...input, id: generateId(), workspaceId: currentWorkspace.id }),
+    updateAccount: (account: Account) => { accounts.update(account.id, account); pushToast('Conta atualizada!', 'success'); },
+    deleteAccount: (id: string) => { accounts.remove(id); pushToast('Conta excluída.', 'info'); },
+
+    addCard: (input: Omit<CreditCard, 'id'>) => cards.create({ ...input, id: generateId(), workspaceId: currentWorkspace.id }),
+    updateCard: (card: CreditCard) => { cards.update(card.id, card); pushToast('Cartão atualizado!', 'success'); },
+    deleteCard: (id: string) => { cards.remove(id); pushToast('Cartão excluído.', 'info'); },
+
+    addCategory: (input: Omit<Category, 'id'>) => categories.create({ ...input, id: generateId() }),
+    updateCategory: (category: Category) => { categories.update(category.id, category); pushToast('Categoria atualizada!', 'success'); },
+    deleteCategory: (id: string) => { categories.remove(id); pushToast('Categoria excluída.', 'info'); },
+
+    addCostCenter: (input: Omit<CostCenter, 'id'>) => costCenters.create({ ...input, id: generateId(), workspaceId: currentWorkspace.id }),
+    updateCostCenter: (costCenter: CostCenter) => { costCenters.update(costCenter.id, costCenter); pushToast('Centro de custo atualizado!', 'success'); },
+    deleteCostCenter: (id: string) => { costCenters.remove(id); pushToast('Centro de custo excluído.', 'info'); },
+
+    addRecurrenceRule: (input: Omit<RecurrenceRule, 'id'>) => {
+      const rule = recurrenceRules.create({ ...input, id: generateId(), workspaceId: currentWorkspace.id });
+      pushToast('Recorrência criada!', 'success');
+      return rule;
+    },
+    updateRecurrenceRule: (rule: RecurrenceRule) => { recurrenceRules.update(rule.id, rule); pushToast('Recorrência atualizada!', 'success'); },
+    deleteRecurrenceRule: (id: string) => { recurrenceRules.remove(id); pushToast('Recorrência excluída.', 'info'); },
+    runRecurrences,
+
+    addPatrimonyItem: (input: Omit<PatrimonyItem, 'id'>) => patrimonyItems.create({ ...input, id: generateId(), workspaceId: currentWorkspace.id }),
+    updatePatrimonyItem: (item: PatrimonyItem) => { patrimonyItems.update(item.id, item); pushToast('Item atualizado!', 'success'); },
+    deletePatrimonyItem: (id: string) => { patrimonyItems.remove(id); pushToast('Item excluído.', 'info'); },
+
+    employees: employees.items.filter((e) => e.workspaceId === currentWorkspace.id),
+    addEmployee: (input: Omit<Employee, 'id'>) => employees.create({ ...input, id: generateId(), workspaceId: currentWorkspace.id }),
+    updateEmployee: (employee: Employee) => { employees.update(employee.id, employee); pushToast('Colaborador atualizado!', 'success'); },
+    deleteEmployee: (id: string) => { employees.remove(id); pushToast('Colaborador excluído.', 'info'); },
+
+    proLaboreList: proLaboreList.items.filter((p) => p.workspaceId === currentWorkspace.id),
+    addProLabore: (input: Omit<ProLabore, 'id'>) => {
+      const created = proLaboreList.create({ ...input, id: generateId(), workspaceId: currentWorkspace.id });
+      pushToast('Pró-labore cadastrado!', 'success');
+      return created;
+    },
+    updateProLabore: (item: ProLabore) => { proLaboreList.update(item.id, item); pushToast('Pró-labore atualizado!', 'success'); },
+    deleteProLabore: (id: string) => { proLaboreList.remove(id); pushToast('Pró-labore excluído.', 'info'); },
+
+    inventoryProducts: inventoryProducts.items.filter((p) => p.workspaceId === currentWorkspace.id),
+    addInventoryProduct: (input: Omit<InventoryProduct, 'id'>) => inventoryProducts.create({ ...input, id: generateId(), workspaceId: currentWorkspace.id }),
+    updateInventoryProduct: (product: InventoryProduct) => { inventoryProducts.update(product.id, product); pushToast('Produto atualizado!', 'success'); },
+    deleteInventoryProduct: (id: string) => { inventoryProducts.remove(id); pushToast('Produto excluído.', 'info'); },
+    inventoryMovements: inventoryMovements.items.filter((m) => m.workspaceId === currentWorkspace.id),
+    addInventoryMovement,
+    deleteInventoryMovement,
+
+    profitDistributions: profitDistributions.items.filter((p) => p.workspaceId === currentWorkspace.id),
+    addProfitDistribution: (input: Omit<ProfitDistribution, 'id'>) => profitDistributions.create({ ...input, id: generateId(), workspaceId: currentWorkspace.id }),
+    deleteProfitDistribution: (id: string) => { profitDistributions.remove(id); pushToast('Distribuição excluída.', 'info'); },
+
+    taxProfile: taxProfiles.items.find((profile) => profile.workspaceId === currentWorkspace.id) ?? null,
+    saveTaxProfile: (input: Omit<TaxProfile, 'id'>) => {
+      const existing = taxProfiles.items.find((profile) => profile.workspaceId === currentWorkspace.id);
+      if (existing) taxProfiles.update(existing.id, input);
+      else taxProfiles.create({ ...input, id: generateId(), workspaceId: currentWorkspace.id });
+      pushToast('Perfil tributário salvo!', 'success');
+    },
+
+    addBudget: (input: Omit<Budget, 'id'>) => budgets.create({ ...input, id: generateId(), workspaceId: currentWorkspace.id }),
+    updateBudget: (budget: Budget) => { budgets.update(budget.id, budget); pushToast('Orçamento atualizado!', 'success'); },
+    deleteBudget: (id: string) => { budgets.remove(id); pushToast('Orçamento excluído.', 'info'); },
+
+    addGoal: (input: Omit<Goal, 'id'>) => goals.create({ ...input, id: generateId(), workspaceId: currentWorkspace.id }),
+    updateGoal: (goal: Goal) => { goals.update(goal.id, goal); pushToast('Meta atualizada!', 'success'); },
+    deleteGoal: (id: string) => { goals.remove(id); pushToast('Meta excluída.', 'info'); },
+    depositToGoal: (goalId: string, amount: number, accountId?: string) =>
+      addGoalMovement({ goalId, type: 'deposit', amount, accountId }),
+    goalMovements: goalMovements.items.filter((m) => m.workspaceId === currentWorkspace.id),
+    addGoalMovement,
+    deleteGoalMovement,
+
+    addInvestment: (input: Omit<Investment, 'id'>) => investments.create({ ...input, id: generateId(), workspaceId: currentWorkspace.id }),
+    updateInvestment: (investment: Investment) => { investments.update(investment.id, investment); pushToast('Investimento atualizado!', 'success'); },
+    deleteInvestment: (id: string) => { investments.remove(id); pushToast('Investimento excluído.', 'info'); },
+
+    addClient: (input: Omit<Client, 'id'>) => clients.create({ ...input, id: generateId(), workspaceId: currentWorkspace.id }),
+    updateClient: (client: Client) => { clients.update(client.id, client); pushToast('Cliente atualizado!', 'success'); },
+    deleteClient: (id: string) => { clients.remove(id); pushToast('Cliente excluído.', 'info'); },
+
+    addReceivable: (input: Omit<Receivable, 'id'>) => receivables.create({ ...input, id: generateId(), workspaceId: currentWorkspace.id }),
+    updateReceivable: (receivable: Receivable) => { receivables.update(receivable.id, receivable); pushToast('Recebível atualizado!', 'success'); },
+    deleteReceivable: (id: string) => { receivables.remove(id); pushToast('Recebível excluído.', 'info'); },
+
+    payCardStatement,
+
+    markNotificationRead: (id: string) => notifications.update(id, { read: true } as Partial<Notification>),
+    markAllNotificationsRead: () => {
+      db.notifications.all().forEach((n) => db.notifications.update(n.id, { read: true }));
+      notifications.refresh();
+    },
+
+    importJobs: importJobs.items.filter((job) => job.workspaceId === currentWorkspace.id),
+    addImportJob,
+    deleteImportJob,
+    undoImport,
+    importTransactions,
+    confirmPossibleItem,
+    dismissPossibleItem,
+    setTransactionReconciliation,
+
+    pushToast,
+    formatCurrency,
+    formatDate,
+
+  }), [
+    theme, setTheme, resolvedTheme, currentWorkspace, workspaces.items, addWorkspace, updateWorkspace, deleteWorkspace,
+    transactions.items, accounts.items,
+    cards.items, cardStatementPayments.items, categories.items, costCenters.items, budgets.items, goals.items, investments.items,
+    recurrenceRules.items, patrimonyItems.items, goalMovements.items,
+    employees.items, proLaboreList.items, inventoryProducts.items, inventoryMovements.items, profitDistributions.items, taxProfiles.items,
+    notifications.items, clients.items, receivables.items,
+    addTransaction, updateTransaction, deleteTransaction, pushToast,
+    importJobs, addImportJob, deleteImportJob, undoImport, importTransactions,
+    confirmPossibleItem, dismissPossibleItem, setTransactionReconciliation,
+    adjustAccount, accounts, cards, cardStatementPayments, payCardStatement, categories, costCenters, budgets, goals, investments, clients, receivables, notifications,
+    recurrenceRules, runRecurrences, patrimonyItems, goalMovements, addGoalMovement, deleteGoalMovement,
+    employees, proLaboreList, inventoryProducts, inventoryMovements, addInventoryMovement, deleteInventoryMovement, profitDistributions,
+  ]);
+
+  return (
+    <AppContext.Provider value={value}>
+      {children}
+      <AnimatePresence>
+        {toast && <Toast message={toast.message} type={toast.type} onClose={clearToast} />}
+      </AnimatePresence>
+    </AppContext.Provider>
+  );
+};
+

@@ -1,0 +1,112 @@
+import { generateId } from './id.ts';
+import { todayISO } from './format.ts';
+import type { Transaction } from '../types/index.ts';
+
+/**
+ * Estado do formulário de lançamento (transação).
+ * Fonte única compartilhada pelo modal e pelo cadastro rápido das páginas
+ * operacionais — evita dois formulários fazendo a mesma coisa.
+ */
+export interface TransactionFormState {
+  type: Transaction['type'];
+  description: string;
+  amount: string;
+  date: string;
+  categoryId: string;
+  subcategoryId: string;
+  costCenterId: string;
+  accountId: string;
+  toAccountId: string;
+  cardId: string;
+  status: Transaction['status'];
+  tags: string;
+  notes: string;
+  isFixed: boolean;
+  isRecurring: boolean;
+}
+
+export const emptyTransactionForm = (
+  overrides: Partial<TransactionFormState> = {},
+): TransactionFormState => ({
+  type: 'expense',
+  description: '',
+  amount: '',
+  date: todayISO(),
+  categoryId: '',
+  subcategoryId: '',
+  costCenterId: '',
+  accountId: '',
+  toAccountId: '',
+  cardId: '',
+  status: 'paid',
+  tags: '',
+  notes: '',
+  isFixed: false,
+  isRecurring: false,
+  ...overrides,
+});
+
+/** Converte uma transação existente no estado do formulário (edição). */
+export const transactionToForm = (t: Transaction): TransactionFormState => ({
+  type: t.type,
+  description: t.description,
+  amount: String(t.amount),
+  date: t.date,
+  categoryId: t.categoryId,
+  subcategoryId: t.subcategoryId ?? '',
+  costCenterId: t.costCenterId ?? '',
+  accountId: t.accountId,
+  toAccountId: t.toAccountId ?? '',
+  cardId: t.cardId ?? '',
+  status: t.status,
+  tags: t.tags.join(', '),
+  notes: t.notes ?? '',
+  isFixed: t.isFixed,
+  isRecurring: t.isRecurring ?? false,
+});
+
+/** Validação compartilhada: devolve os erros por campo. */
+export function validateTransactionForm(form: TransactionFormState): Record<string, string> {
+  const next: Record<string, string> = {};
+  if (!form.description.trim()) next.description = 'Informe a descrição.';
+  const amount = Number(form.amount.replace(',', '.'));
+  if (!amount || amount <= 0) next.amount = 'Informe um valor maior que zero.';
+  if (!form.date) next.date = 'Informe a data.';
+  if (!form.accountId) next.accountId = 'Selecione a conta.';
+  if (form.type === 'transfer') {
+    if (!form.toAccountId) next.toAccountId = 'Selecione a conta de destino.';
+    else if (form.toAccountId === form.accountId) next.toAccountId = 'A conta de destino deve ser diferente.';
+  } else if (!form.categoryId) {
+    next.categoryId = 'Selecione a categoria.';
+  }
+  return next;
+}
+
+/** Monta a transação a partir do formulário (preservando dados de parcelamento na edição). */
+export function formToTransaction(
+  form: TransactionFormState,
+  existing?: Transaction | null,
+): Transaction {
+  const amount = Number(form.amount.replace(',', '.'));
+  return {
+    id: existing?.id ?? generateId(),
+    type: form.type,
+    description: form.description.trim(),
+    amount,
+    date: form.date,
+    categoryId: form.type === 'transfer' ? form.categoryId || 'cat10' : form.categoryId,
+    subcategoryId: form.subcategoryId || undefined,
+    costCenterId: form.costCenterId || undefined,
+    accountId: form.accountId,
+    toAccountId: form.type === 'transfer' ? form.toAccountId : undefined,
+    cardId: form.type === 'expense' ? form.cardId || undefined : undefined,
+    status: form.status,
+    tags: form.tags.split(',').map((tag) => tag.trim()).filter(Boolean),
+    notes: form.notes.trim() || undefined,
+    isFixed: form.isFixed,
+    isRecurring: form.isRecurring,
+    installmentGroup: existing?.installmentGroup,
+    installmentNumber: existing?.installmentNumber,
+    installmentTotal: existing?.installmentTotal,
+  };
+}

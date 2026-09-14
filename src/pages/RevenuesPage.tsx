@@ -1,0 +1,253 @@
+import { useMemo, useState } from 'react';
+import { useApp } from '../context/AppContext.tsx';
+import { useWorkspaceConfig } from '../hooks/useWorkspaceConfig.ts';
+import { Button } from '../components/ui/Button.tsx';
+import { Card } from '../components/ui/Card.tsx';
+import { EmptyState } from '../components/ui/EmptyState.tsx';
+import { OperationalPageLayout } from '../components/layout/OperationalPageLayout.tsx';
+import { QuickEntryPanel } from '../components/layout/QuickEntryPanel.tsx';
+import { DataListPanel } from '../components/layout/DataListPanel.tsx';
+import { PageMetrics } from '../components/layout/PageMetrics.tsx';
+import { FinancialTimeSeriesChart } from '../components/charts/FinancialTimeSeriesChart.tsx';
+import { TransactionFields } from '../components/forms/TransactionFields.tsx';
+import { CategoryFormModal } from '../components/forms/CategoryFormModal.tsx';
+import { Icon } from '../lib/icons.tsx';
+import { downloadText, toCsv } from '../lib/download.ts';
+import { formatMonthLabel, getCurrentMonth, monthsFromDates } from '../lib/format.ts';
+import { emptyTransactionForm, formToTransaction, validateTransactionForm } from '../lib/transactionForm.ts';
+import type { TransactionFormState } from '../lib/transactionForm.ts';
+
+const inputClass =
+  'px-4 py-2 rounded-xl border border-gray-200 dark:border-gray-600 bg-white dark:bg-gray-700 text-gray-900 dark:text-white text-sm focus:ring-2 focus:ring-indigo-500 outline-none';
+
+/**
+ * Entradas de caixa no padrão compacto `FAZER | ACOMPANHAR`.
+ *
+ * A MESMA tela serve os dois ambientes (§61): "Recebimentos" no Pessoal e "Receitas"
+ * na Empresa — os rótulos vêm de `useWorkspaceConfig()`.
+ */
+export const RevenuesPage: React.FC = () => {
+  const { transactions, categories, accounts, currentWorkspace, addTransaction, formatCurrency, formatDate } = useApp();
+  const labels = useWorkspaceConfig().revenues;
+
+  const [selectedMonth, setSelectedMonth] = useState('');
+  const [search, setSearch] = useState('');
+  const [categoryModalOpen, setCategoryModalOpen] = useState(false);
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [form, setForm] = useState<TransactionFormState>(() =>
+    emptyTransactionForm({ type: 'income', accountId: accounts[0]?.id ?? '' }),
+  );
+
+  const income = useMemo(
+    () => transactions.filter((t) => t.type === 'income').sort((a, b) => b.date.localeCompare(a.date)),
+    [transactions],
+  );
+
+  const months = useMemo(() => monthsFromDates(income.map((t) => t.date)), [income]);
+  const month = months.includes(selectedMonth) ? selectedMonth : months[0] ?? getCurrentMonth();
+  const monthIncome = useMemo(() => income.filter((t) => t.date.startsWith(month)), [income, month]);
+
+  const received = monthIncome.filter((t) => t.status === 'paid').reduce((s, t) => s + t.amount, 0);
+  const open = monthIncome.filter((t) => t.status === 'pending').reduce((s, t) => s + t.amount, 0);
+  const overdue = monthIncome.filter((t) => t.status === 'overdue').reduce((s, t) => s + t.amount, 0);
+
+  const byCategory = useMemo(() => {
+    const map = new Map<string, number>();
+    monthIncome.forEach((t) => map.set(t.categoryId, (map.get(t.categoryId) ?? 0) + t.amount));
+    return Array.from(map.entries())
+      .map(([categoryId, total]) => ({ category: categories.find((c) => c.id === categoryId), total }))
+      .sort((a, b) => b.total - a.total);
+  }, [monthIncome, categories]);
+
+  const visible = useMemo(() => {
+    const term = search.trim().toLowerCase();
+    return term ? monthIncome.filter((t) => t.description.toLowerCase().includes(term)) : monthIncome;
+  }, [monthIncome, search]);
+
+  function setField<K extends keyof TransactionFormState>(key: K, value: TransactionFormState[K]) {
+    setForm((prev) => ({ ...prev, [key]: value }));
+  }
+
+  const handleSubmit = () => {
+    const next = validateTransactionForm(form);
+    setErrors(next);
+    if (Object.keys(next).length > 0) return;
+    addTransaction(formToTransaction({ ...form, type: 'income' }));
+    setForm((prev) => emptyTransactionForm({ type: 'income', accountId: prev.accountId }));
+    setErrors({});
+  };
+
+  const handleExport = () => {
+    const rows: (string | number)[][] = [['Data', 'Descrição', 'Categoria', 'Conta', 'Status', 'Valor']];
+    visible.forEach((t) =>
+      rows.push([
+        t.date,
+        t.description,
+        categories.find((c) => c.id === t.categoryId)?.name ?? '-',
+        accounts.find((a) => a.id === t.accountId)?.name ?? '-',
+        t.status,
+        t.amount,
+      ]),
+    );
+    downloadText(`${labels.itemSingular}s-${month}.csv`, toCsv(rows), 'text/csv;charset=utf-8');
+  };
+
+  return (
+    <OperationalPageLayout
+      title={labels.title}
+      description={labels.description}
+      aside={
+        <QuickEntryPanel
+          title={labels.quickEntryTitle}
+          onSubmit={handleSubmit}
+          submitLabel="Salvar"
+          footer={
+            <button
+              type="button"
+              onClick={() => setCategoryModalOpen(true)}
+              className="inline-flex items-center gap-1.5 text-sm font-medium text-indigo-600 dark:text-indigo-300 hover:text-indigo-700 dark:hover:text-indigo-200"
+            >
+              <Icon name="add" size={15} /> Nova categoria
+            </button>
+          }
+        >
+          <TransactionFields
+            form={form}
+            errors={errors}
+            onChange={setField}
+            showTypeTabs={false}
+            showCard={false}
+            showFixedFlags={false}
+            layout="stack"
+            dateLabel="Data"
+          />
+        </QuickEntryPanel>
+      }
+    >
+      <DataListPanel
+        metrics={
+          <PageMetrics
+            items={[
+              { label: labels.metrics.received, value: formatCurrency(received), tone: 'positive' },
+              { label: labels.metrics.open, value: formatCurrency(open) },
+              {
+                label: labels.metrics.overdue,
+                value: formatCurrency(overdue),
+                tone: overdue > 0 ? 'negative' : 'default',
+              },
+            ]}
+          />
+        }
+        filters={
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+            <p className="text-sm text-gray-500 dark:text-gray-400">
+              {visible.length} lançamento{visible.length === 1 ? '' : 's'} em {formatMonthLabel(month)}
+            </p>
+            <div className="flex flex-col sm:flex-row sm:items-center gap-2">
+              {months.length > 0 && (
+                <select value={month} onChange={(e) => setSelectedMonth(e.target.value)} className={inputClass}>
+                  {months.map((m) => (
+                    <option key={m} value={m}>{formatMonthLabel(m)}</option>
+                  ))}
+                </select>
+              )}
+              <input
+                type="text"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder={`Buscar ${labels.itemSingular}...`}
+                className={`${inputClass} w-full sm:w-52`}
+              />
+              <Button variant="secondary" size="sm" onClick={handleExport} disabled={visible.length === 0}>
+                <Icon name="download" size={14} /> Exportar
+              </Button>
+            </div>
+          </div>
+        }
+      >
+        {income.length === 0 ? (
+          <EmptyState
+            icon="trendingUp"
+            title="Nenhum lançamento cadastrado"
+            description={`Use o formulário ao lado para registrar o primeiro ${labels.itemSingular}.`}
+          />
+        ) : visible.length === 0 ? (
+          <EmptyState
+            icon="search"
+            title="Nenhum lançamento encontrado"
+            description="Ajuste a busca ou selecione outro mês."
+          />
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full">
+              <thead>
+                <tr className="border-b border-gray-200 dark:border-gray-700">
+                  <th className="text-left px-4 py-2 text-xs font-semibold text-gray-500 uppercase">Data</th>
+                  <th className="text-left px-4 py-2 text-xs font-semibold text-gray-500 uppercase">Descrição</th>
+                  <th className="text-left px-4 py-2 text-xs font-semibold text-gray-500 uppercase hidden sm:table-cell">Categoria</th>
+                  <th className="text-left px-4 py-2 text-xs font-semibold text-gray-500 uppercase hidden md:table-cell">Conta</th>
+                  <th className="text-left px-4 py-2 text-xs font-semibold text-gray-500 uppercase hidden lg:table-cell">Status</th>
+                  <th className="text-right px-4 py-2 text-xs font-semibold text-gray-500 uppercase">Valor</th>
+                </tr>
+              </thead>
+              <tbody>
+                {visible.map((t) => (
+                  <tr key={t.id} className="border-b border-gray-100 dark:border-gray-700/50 hover:bg-gray-50 dark:hover:bg-gray-700/30">
+                    <td className="px-4 py-3 text-sm text-gray-500 whitespace-nowrap">{formatDate(t.date)}</td>
+                    <td className="px-4 py-3 text-sm text-gray-900 dark:text-white">{t.description}</td>
+                    <td className="px-4 py-3 text-sm text-gray-600 dark:text-gray-300 hidden sm:table-cell">
+                      {categories.find((c) => c.id === t.categoryId)?.name ?? '-'}
+                    </td>
+                    <td className="px-4 py-3 text-sm text-gray-600 dark:text-gray-300 hidden md:table-cell">
+                      {accounts.find((a) => a.id === t.accountId)?.name ?? '-'}
+                    </td>
+                    <td className="px-4 py-3 hidden lg:table-cell">
+                      <span
+                        className={`px-2 py-1 text-xs rounded-full font-medium ${
+                          t.status === 'paid'
+                            ? 'bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400'
+                            : t.status === 'pending'
+                              ? 'bg-yellow-100 text-yellow-700 dark:bg-yellow-900/30 dark:text-yellow-400'
+                              : 'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400'
+                        }`}
+                      >
+                        {t.status === 'paid' ? 'Recebido' : t.status === 'pending' ? 'A receber' : 'Atrasado'}
+                      </span>
+                    </td>
+                    <td className="px-4 py-3 text-sm font-semibold text-green-600 text-right whitespace-nowrap">
+                      + {formatCurrency(t.amount)}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </DataListPanel>
+
+      <FinancialTimeSeriesChart context={currentWorkspace.type} initialView="incomeExpense" />
+
+      <Card className="p-5">
+        <h3 className="font-semibold text-gray-900 dark:text-white mb-4">{labels.title} por categoria</h3>
+        {byCategory.length === 0 ? (
+          <p className="text-sm text-gray-500 dark:text-gray-400">Sem dados no período.</p>
+        ) : (
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-8 gap-y-3">
+            {byCategory.map(({ category, total }) => (
+              <div key={category?.id ?? 'sem'} className="flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2 min-w-0">
+                  <span className="w-2.5 h-2.5 rounded-full flex-shrink-0" style={{ backgroundColor: category?.color ?? '#9ca3af' }} />
+                  <span className="text-sm text-gray-700 dark:text-gray-200 truncate">{category?.name ?? 'Sem categoria'}</span>
+                </div>
+                <span className="text-sm font-semibold text-gray-900 dark:text-white whitespace-nowrap">{formatCurrency(total)}</span>
+              </div>
+            ))}
+          </div>
+        )}
+      </Card>
+
+      <CategoryFormModal isOpen={categoryModalOpen} onClose={() => setCategoryModalOpen(false)} />
+    </OperationalPageLayout>
+  );
+};
+

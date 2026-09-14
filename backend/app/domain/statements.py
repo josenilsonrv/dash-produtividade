@@ -1,0 +1,142 @@
+"""Motor de FATURAS de cartao (port de `src/lib/creditCardStatements.ts`).
+
+A fatura e um CICLO de fechamento (dia de fechamento -> dia de vencimento), e nao o
+mes de calendario. Tudo aqui e DERIVADO das transacoes do cartao.
+"""
+from __future__ import annotations
+
+from collections.abc import Mapping
+from typing import Any
+
+from .dates import add_days_iso, clamp_day, month_label, shift_month, today_iso, to_iso
+
+STATEMENT_STATUS_LABEL = {
+    "open": "Aberta",
+    "closed": "Fechada",
+    "paid": "Paga",
+    "overdue": "Vencida",
+}
+
+
+def reference_month_for_date(date: str, closing_day: int) -> str:
+    """Mes de referencia da fatura em que uma compra cai (`YYYY-MM`)."""
+    year, month, day = (int(part) for part in date.split("-"))
+    if day > closing_day:
+        month += 1
+        if month > 12:
+            month = 1
+            year += 1
+    return f"{year}-{str(month).zfill(2)}"
+
+
+def cycle_for_month(reference_month: str, closing_day: int, due_day: int) -> dict[str, str]:
+    """Ciclo de fatura a partir do MES de referencia."""
+    year, month = (int(part) for part in reference_month.split("-"))
+    closing_date = to_iso(year, month, clamp_day(year, month, closing_day))
+
+    prev_month = month - 1
+    prev_year = year
+    if prev_month < 1:
+        prev_month = 12
+        prev_year -= 1
+    period_start = add_days_iso(
+        to_iso(prev_year, prev_month, clamp_day(prev_year, prev_month, closing_day)), 1
+    )
+
+    due_month = month
+    due_year = year
+    if due_day <= closing_day:
+        due_month += 1
+        if due_month > 12:
+            due_month = 1
+            due_year += 1
+    due_date = to_iso(due_year, due_month, clamp_day(due_year, due_month, due_day))
+
+    return {
+        "referenceMonth": reference_month,
+        "periodStart": period_start,
+        "closingDate": closing_date,
+        "dueDate": due_date,
+    }
+
+
+def card_purchases(card_id: str, transactions: list[Mapping[str, Any]]) -> list[Mapping[str, Any]]:
+    """Compras do cartao (despesas nao canceladas)."""
+    return [
+        t
+        for t in transactions
+        if t.get("cardId") == card_id and t.get("type") == "expense" and t.get("status") != "cancelled"
+    ]
+
+
+def statement_open_amount(card_id: str, transactions: list[Mapping[str, Any]]) -> float:
+    """Valor em aberto do cartao (compras ainda nao pagas)."""
+    return sum(
+        float(t.get("amount") or 0)
+        for t in card_purchases(card_id, transactions)
+        if t.get("status") in ("pending", "overdue")
+    )
+
+
+def build_statement(
+    card: Mapping[str, Any],
+    reference_month: str,
+    purchases: list[Mapping[str, Any]],
+) -> dict[str, Any]:
+    """Monta uma fatura a partir do ciclo e das compras que caem nele."""
+    cycle = cycle_for_month(reference_month, int(card.get("closingDay") or 1), int(card.get("dueDay") or 1))
+    total = sum(float(t.get("amount") or 0) for t in purchases)
+    paid_amount = sum(float(t.get("amount") or 0) for t in purchases if t.get("status") == "paid")
+    open_amount = total - paid_amount
+    today = today_iso()
+
+    if total > 0 and open_amount == 0:
+        status = "paid"
+    elif open_amount == 0:
+        status = "open"
+    elif today > cycle["dueDate"]:
+        status = "overdue"
+    elif today > cycle["closingDate"]:
+        status = "closed"
+    else:
+        status = "open"
+
+    return {
+        **cycle,
+        "cardId": card.get("id"),
+        "label": month_label(reference_month),
+        "purchases": sorted(purchases, key=lambda t: str(t.get("date") or "")),
+        "total": total,
+        "paidAmount": paid_amount,
+        "openAmount": open_amount,
+        "status": status,
+    }
+
+
+def purchases_for_ciclo(
+    card: Mapping[str, Any], transactions: list[Mapping[str, Any]], reference_month: str
+) -> list[Mapping[str, Any]]:
+    """Compras do cartao que caem no ciclo informado."""
+    closing_day = int(card.get("closingDay") or 1)
+    return [
+        t
+        for t in card_purchases(str(card.get("id")), transactions)
+        if reference_month_for_date(str(t.get("date") or ""), closing_day) == reference_month
+    ]
+
+
+def current_reference_month(closing_day: int) -> str:
+    return reference_month_for_date(today_iso(), closing_day)
+
+
+__all__ = [
+    "STATEMENT_STATUS_LABEL",
+    "reference_month_for_date",
+    "cycle_for_month",
+    "card_purchases",
+    "statement_open_amount",
+    "build_statement",
+    "purchases_for_ciclo",
+    "current_reference_month",
+    "shift_month",
+]

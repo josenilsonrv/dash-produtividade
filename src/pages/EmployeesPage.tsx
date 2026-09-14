@@ -1,0 +1,239 @@
+import { useState } from 'react';
+import { useApp } from '../context/AppContext.tsx';
+import { ConfirmDialog } from '../components/ui/ConfirmDialog.tsx';
+import { EmptyState } from '../components/ui/EmptyState.tsx';
+import { Field, Input, Select } from '../components/ui/Field.tsx';
+import { OperationalPageLayout } from '../components/layout/OperationalPageLayout.tsx';
+import { QuickEntryPanel } from '../components/layout/QuickEntryPanel.tsx';
+import { DataListPanel } from '../components/layout/DataListPanel.tsx';
+import { PageMetrics } from '../components/layout/PageMetrics.tsx';
+import { Icon } from '../lib/icons.tsx';
+import { todayISO } from '../lib/format.ts';
+import type { Employee, EmployeeType } from '../types/index.ts';
+
+const EMPLOYEE_TYPE_LABEL: Record<EmployeeType, string> = {
+  clt: 'CLT',
+  pj: 'PJ',
+  intern: 'Estágio',
+  other: 'Outro',
+};
+
+interface EmployeeForm {
+  name: string;
+  role: string;
+  salary: string;
+  type: EmployeeType;
+  costCenterId: string;
+  startDate: string;
+}
+
+const emptyForm = (): EmployeeForm => ({
+  name: '',
+  role: '',
+  salary: '',
+  type: 'clt',
+  costCenterId: '',
+  startDate: todayISO(),
+});
+
+/**
+ * Colaboradores (§33) — controle financeiro GERENCIAL da equipe.
+ * O painel da esquerda também serve como edição (sem modal).
+ */
+export const EmployeesPage: React.FC = () => {
+  const { employees, costCenters, addEmployee, updateEmployee, deleteEmployee, formatCurrency, formatDate } = useApp();
+  const [form, setForm] = useState<EmployeeForm>(emptyForm);
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [editing, setEditing] = useState<Employee | null>(null);
+  const [toDelete, setToDelete] = useState<Employee | null>(null);
+
+  const active = employees.filter((e) => e.active);
+  const monthlyPayroll = active.reduce((s, e) => s + e.salary, 0);
+  const averageSalary = active.length > 0 ? monthlyPayroll / active.length : 0;
+
+  const costCenterName = (id?: string) => costCenters.find((c) => c.id === id)?.name ?? '—';
+
+  const handleSubmit = () => {
+    const next: Record<string, string> = {};
+    if (!form.name.trim()) next.name = 'Informe o nome.';
+    if (!form.role.trim()) next.role = 'Informe o cargo.';
+    const salary = Number(form.salary.replace(',', '.'));
+    if (!salary || salary <= 0) next.salary = 'Informe uma remuneração maior que zero.';
+    if (!form.startDate) next.startDate = 'Informe a data de entrada.';
+    setErrors(next);
+    if (Object.keys(next).length > 0) return;
+
+    const payload = {
+      name: form.name.trim(),
+      role: form.role.trim(),
+      salary,
+      type: form.type,
+      costCenterId: form.costCenterId || undefined,
+      startDate: form.startDate,
+      active: true,
+    };
+
+    if (editing) updateEmployee({ ...editing, ...payload });
+    else addEmployee(payload);
+
+    setEditing(null);
+    setForm(emptyForm());
+    setErrors({});
+  };
+
+  const startEdit = (employee: Employee) => {
+    setEditing(employee);
+    setForm({
+      name: employee.name,
+      role: employee.role,
+      salary: String(employee.salary),
+      type: employee.type,
+      costCenterId: employee.costCenterId ?? '',
+      startDate: employee.startDate,
+    });
+    setErrors({});
+  };
+
+  return (
+    <OperationalPageLayout
+      title="Colaboradores"
+      description={`${employees.length} cadastrados • ${active.length} ativos`}
+      aside={
+        <QuickEntryPanel
+          title={editing ? 'Editar Colaborador' : 'Novo Colaborador'}
+          onSubmit={handleSubmit}
+          submitLabel={editing ? 'Salvar alterações' : 'Adicionar'}
+          footer={
+            editing ? (
+              <button
+                type="button"
+                onClick={() => { setEditing(null); setForm(emptyForm()); setErrors({}); }}
+                className="text-sm font-medium text-gray-500 hover:text-gray-700 dark:hover:text-gray-300"
+              >
+                Cancelar edição
+              </button>
+            ) : (
+              <p className="text-xs text-gray-400 dark:text-gray-500">Controle gerencial — não é folha contábil.</p>
+            )
+          }
+        >
+          <Field label="Nome" error={errors.name}>
+            <Input value={form.name} onChange={(e) => setForm((p) => ({ ...p, name: e.target.value }))} placeholder="Ex: Maria Souza" invalid={!!errors.name} />
+          </Field>
+          <Field label="Cargo" error={errors.role}>
+            <Input value={form.role} onChange={(e) => setForm((p) => ({ ...p, role: e.target.value }))} placeholder="Ex: Analista financeiro" invalid={!!errors.role} />
+          </Field>
+          <Field label="Remuneração (R$)" error={errors.salary}>
+            <Input type="number" step="0.01" min="0" value={form.salary} onChange={(e) => setForm((p) => ({ ...p, salary: e.target.value }))} placeholder="0,00" invalid={!!errors.salary} />
+          </Field>
+          <Field label="Tipo">
+            <Select value={form.type} onChange={(e) => setForm((p) => ({ ...p, type: e.target.value as EmployeeType }))}>
+              {(Object.keys(EMPLOYEE_TYPE_LABEL) as EmployeeType[]).map((t) => (
+                <option key={t} value={t}>{EMPLOYEE_TYPE_LABEL[t]}</option>
+              ))}
+            </Select>
+          </Field>
+          <Field label="Centro de custo">
+            <Select value={form.costCenterId} onChange={(e) => setForm((p) => ({ ...p, costCenterId: e.target.value }))}>
+              <option value="">Nenhum</option>
+              {costCenters.map((c) => (
+                <option key={c.id} value={c.id}>{c.name}</option>
+              ))}
+            </Select>
+          </Field>
+          <Field label="Entrada" error={errors.startDate}>
+            <Input type="date" value={form.startDate} onChange={(e) => setForm((p) => ({ ...p, startDate: e.target.value }))} invalid={!!errors.startDate} />
+          </Field>
+        </QuickEntryPanel>
+      }
+    >
+      <DataListPanel
+        metrics={
+          <PageMetrics
+            items={[
+              { label: 'Colaboradores', value: String(employees.length) },
+              { label: 'Ativos', value: String(active.length), tone: 'positive' },
+              { label: 'Folha mensal', value: formatCurrency(monthlyPayroll), tone: 'negative' },
+              { label: 'Média salarial', value: formatCurrency(averageSalary) },
+            ]}
+          />
+        }
+      >
+        {employees.length === 0 ? (
+          <EmptyState
+            icon="users"
+            title="Nenhum colaborador cadastrado"
+            description="Cadastre a equipe para acompanhar o custo mensal."
+          />
+        ) : (
+          <div className="space-y-3">
+            {employees.map((employee) => (
+              <div key={employee.id} className="flex items-center justify-between gap-3 p-3 rounded-xl bg-gray-50 dark:bg-gray-700/50">
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="w-10 h-10 rounded-full bg-indigo-100 dark:bg-indigo-900/30 flex items-center justify-center text-sm font-bold text-indigo-600 flex-shrink-0">
+                    {employee.name.charAt(0)}
+                  </div>
+                  <div className="min-w-0">
+                    <p className="font-medium text-gray-900 dark:text-white truncate">
+                      {employee.name}
+                      {!employee.active && <span className="text-xs text-gray-400"> (inativo)</span>}
+                    </p>
+                    <p className="text-xs text-gray-500 dark:text-gray-400 truncate">
+                      {employee.role} • {EMPLOYEE_TYPE_LABEL[employee.type]} • {costCenterName(employee.costCenterId)}
+                    </p>
+                    <p className="text-xs text-gray-400 dark:text-gray-500">Desde {formatDate(employee.startDate)}</p>
+                  </div>
+                </div>
+
+                <div className="text-right flex-shrink-0">
+                  <p className="font-semibold text-gray-900 dark:text-white whitespace-nowrap">{formatCurrency(employee.salary)}</p>
+                  <p className="text-xs text-gray-500">por mês</p>
+                </div>
+
+                <div className="flex items-center gap-1 ml-2 flex-shrink-0">
+                  <button
+                    onClick={() => updateEmployee({ ...employee, active: !employee.active })}
+                    title={employee.active ? 'Desativar' : 'Ativar'}
+                    aria-label={employee.active ? 'Desativar colaborador' : 'Ativar colaborador'}
+                    className="p-1.5 rounded-lg text-gray-400 hover:text-amber-600 hover:bg-amber-50 dark:hover:bg-amber-900/20 transition-colors"
+                  >
+                    <Icon name={employee.active ? 'circleAlert' : 'check'} size={16} />
+                  </button>
+                  <button
+                    onClick={() => startEdit(employee)}
+                    title="Editar"
+                    aria-label="Editar colaborador"
+                    className="p-1.5 rounded-lg text-gray-400 hover:text-indigo-600 hover:bg-indigo-50 dark:hover:bg-indigo-900/20 transition-colors"
+                  >
+                    <Icon name="edit" size={16} />
+                  </button>
+                  <button
+                    onClick={() => setToDelete(employee)}
+                    title="Excluir"
+                    aria-label="Excluir colaborador"
+                    className="p-1.5 rounded-lg text-gray-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-900/20 transition-colors"
+                  >
+                    <Icon name="trash" size={16} />
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </DataListPanel>
+
+      <ConfirmDialog
+        isOpen={!!toDelete}
+        title="Excluir colaborador"
+        message={toDelete ? `Excluir "${toDelete.name}"? Esta ação não pode ser desfeita.` : ''}
+        confirmLabel="Excluir"
+        onConfirm={() => {
+          if (toDelete) deleteEmployee(toDelete.id);
+          if (editing && toDelete && editing.id === toDelete.id) { setEditing(null); setForm(emptyForm()); }
+        }}
+        onClose={() => setToDelete(null)}
+      />
+    </OperationalPageLayout>
+  );
+};
+

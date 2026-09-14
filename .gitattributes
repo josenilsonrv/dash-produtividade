@@ -1,0 +1,9 @@
+# Normaliza fim de linha no repositorio (o backend roda em Linux no deploy).
+# Sem isso, um commit no Windows grava CRLF e o diff inteiro aparece alterado.
+* text=auto
+
+# Binarios: nunca converter
+*.png binary
+*.ico binary
+*.woff2 binary
+*.xlsx binary

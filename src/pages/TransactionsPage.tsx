@@ -1,0 +1,240 @@
+import { useMemo, useState } from 'react';
+import { useApp } from '../context/AppContext.tsx';
+import { Button } from '../components/ui/Button.tsx';
+import { Card } from '../components/ui/Card.tsx';
+import { EmptyState } from '../components/ui/EmptyState.tsx';
+import { ConfirmDialog } from '../components/ui/ConfirmDialog.tsx';
+import { TransactionFormModal } from '../components/forms/TransactionFormModal.tsx';
+import { Icon, resolveIcon } from '../lib/icons.tsx';
+import type { Transaction } from '../types/index.ts';
+
+export const TransactionsPage: React.FC = () => {
+  const { transactions, categories, accounts, formatCurrency, formatDate, deleteTransaction, updateTransaction } = useApp();
+  const [filter, setFilter] = useState({ type: '', category: '', account: '', status: '', search: '', origin: '' });
+  const [modalOpen, setModalOpen] = useState(false);
+  const [editing, setEditing] = useState<Transaction | null>(null);
+  const [toDelete, setToDelete] = useState<Transaction | null>(null);
+  const [selected, setSelected] = useState<string[]>([]);
+  const [bulkCategory, setBulkCategory] = useState('');
+
+  const filteredTransactions = useMemo(() => {
+    return transactions
+      .filter((t) => {
+        if (filter.type && t.type !== filter.type) return false;
+        if (filter.category && t.categoryId !== filter.category) return false;
+        if (filter.account && t.accountId !== filter.account) return false;
+        if (filter.status && t.status !== filter.status) return false;
+        if (filter.search && !t.description.toLowerCase().includes(filter.search.toLowerCase())) return false;
+        if (filter.origin === 'imported' && !t.tags.includes('importado')) return false;
+        return true;
+      })
+      .sort((a, b) => b.date.localeCompare(a.date));
+  }, [transactions, filter]);
+
+  const openNew = () => {
+    setEditing(null);
+    setModalOpen(true);
+  };
+  const openEdit = (t: Transaction) => {
+    setEditing(t);
+    setModalOpen(true);
+  };
+
+  const toggleSelected = (id: string) =>
+    setSelected((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+
+  const allSelected = filteredTransactions.length > 0 && selected.length === filteredTransactions.length;
+
+  const toggleAll = () =>
+    setSelected(allSelected ? [] : filteredTransactions.map((t) => t.id));
+
+  const applyBulkCategory = () => {
+    if (!bulkCategory) return;
+    selected.forEach((id) => {
+      const t = transactions.find((x) => x.id === id);
+      if (t) updateTransaction({ ...t, categoryId: bulkCategory });
+    });
+    setSelected([]);
+    setBulkCategory('');
+  };
+
+  const deleteSelected = () => {
+    selected.forEach((id) => deleteTransaction(id));
+    setSelected([]);
+  };
+
+  const inputClass =
+    'px-4 py-2 rounded-xl border border-gray-200 dark:border-gray-600 bg-white dark:bg-gray-700 text-gray-900 dark:text-white text-sm focus:ring-2 focus:ring-indigo-500 outline-none';
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-bold text-gray-900 dark:text-white">Transações</h1>
+          <p className="text-gray-500 dark:text-gray-400">{filteredTransactions.length} transações encontradas</p>
+        </div>
+        <Button onClick={openNew}>
+          <Icon name="add" size={16} /> Nova Transação
+        </Button>
+      </div>
+
+      {/* Filters */}
+      <Card className="p-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3">
+          <input type="text" placeholder="Buscar..." value={filter.search} onChange={(e) => setFilter({ ...filter, search: e.target.value })} className={inputClass} />
+          <select value={filter.type} onChange={(e) => setFilter({ ...filter, type: e.target.value })} className={inputClass}>
+            <option value="">Todos os tipos</option>
+            <option value="income">Receitas</option>
+            <option value="expense">Despesas</option>
+            <option value="transfer">Transferências</option>
+          </select>
+          <select value={filter.category} onChange={(e) => setFilter({ ...filter, category: e.target.value })} className={inputClass}>
+            <option value="">Todas categorias</option>
+            {categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+          </select>
+          <select value={filter.account} onChange={(e) => setFilter({ ...filter, account: e.target.value })} className={inputClass}>
+            <option value="">Todas contas</option>
+            {accounts.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
+          </select>
+          <select value={filter.status} onChange={(e) => setFilter({ ...filter, status: e.target.value })} className={inputClass}>
+            <option value="">Todos status</option>
+            <option value="paid">Pago</option>
+            <option value="pending">Pendente</option>
+            <option value="overdue">Atrasado</option>
+          </select>
+          <select value={filter.origin} onChange={(e) => setFilter({ ...filter, origin: e.target.value })} className={inputClass}>
+            <option value="">Todas as origens</option>
+            <option value="imported">Importadas</option>
+          </select>
+        </div>
+      </Card>
+
+      {selected.length > 0 && (
+        <Card className="p-4">
+          <div className="flex flex-wrap items-center gap-3">
+            <span className="text-sm font-medium text-gray-700 dark:text-gray-200">
+              {selected.length} selecionada(s)
+            </span>
+            <select value={bulkCategory} onChange={(e) => setBulkCategory(e.target.value)} className={inputClass}>
+              <option value="">Definir categoria...</option>
+              {categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+            </select>
+            <Button size="sm" onClick={applyBulkCategory} disabled={!bulkCategory}>
+              <Icon name="check" size={14} /> Aplicar categoria
+            </Button>
+            <Button size="sm" variant="danger" onClick={deleteSelected}>
+              <Icon name="trash" size={14} /> Excluir selecionadas
+            </Button>
+            <Button size="sm" variant="ghost" onClick={() => setSelected([])}>Limpar seleção</Button>
+          </div>
+        </Card>
+      )}
+
+      {/* Transactions Table */}
+      <Card className="overflow-hidden">
+        <div className="overflow-x-auto">
+          <table className="w-full">
+            <thead className="bg-gray-50 dark:bg-gray-700/50">
+              <tr>
+                <th className="w-10 px-4 py-3">
+                  <input
+                    type="checkbox"
+                    checked={allSelected}
+                    onChange={toggleAll}
+                    aria-label="Selecionar todas"
+                    className="w-4 h-4 rounded border-gray-300 text-indigo-600 focus:ring-indigo-500"
+                  />
+                </th>
+                <th className="text-left px-4 py-3 text-xs font-medium text-gray-500 dark:text-gray-400 uppercase">Data</th>
+                <th className="text-left px-4 py-3 text-xs font-medium text-gray-500 dark:text-gray-400 uppercase">Descrição</th>
+                <th className="text-left px-4 py-3 text-xs font-medium text-gray-500 dark:text-gray-400 uppercase hidden sm:table-cell">Categoria</th>
+                <th className="text-left px-4 py-3 text-xs font-medium text-gray-500 dark:text-gray-400 uppercase hidden md:table-cell">Conta</th>
+                <th className="text-left px-4 py-3 text-xs font-medium text-gray-500 dark:text-gray-400 uppercase hidden lg:table-cell">Status</th>
+                <th className="text-right px-4 py-3 text-xs font-medium text-gray-500 dark:text-gray-400 uppercase">Valor</th>
+                <th className="text-right px-4 py-3 text-xs font-medium text-gray-500 dark:text-gray-400 uppercase">Ações</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-gray-100 dark:divide-gray-700">
+              {filteredTransactions.slice(0, 20).map((t) => {
+                const cat = categories.find((c) => c.id === t.categoryId);
+                const acc = accounts.find((a) => a.id === t.accountId);
+                return (
+                  <tr key={t.id} className="hover:bg-gray-50 dark:hover:bg-gray-700/30 transition-colors">
+                    <td className="px-4 py-3">
+                      <input
+                        type="checkbox"
+                        checked={selected.includes(t.id)}
+                        onChange={() => toggleSelected(t.id)}
+                        aria-label={`Selecionar ${t.description}`}
+                        className="w-4 h-4 rounded border-gray-300 text-indigo-600 focus:ring-indigo-500"
+                      />
+                    </td>
+                    <td className="px-4 py-3 text-sm text-gray-600 dark:text-gray-300">{formatDate(t.date)}</td>
+                    <td className="px-4 py-3">
+                      <div className="flex items-center gap-2">
+                        <span className="text-gray-400"><Icon name={resolveIcon(cat?.icon || 'wallet')} size={18} /></span>
+                        <div>
+                          <p className="text-sm font-medium text-gray-900 dark:text-white">{t.description}</p>
+                          {t.tags.length > 0 && (
+                            <div className="flex gap-1 mt-0.5">
+                              {t.tags.map((tag) => (
+                                <span key={tag} className="px-1.5 py-0.5 text-xs bg-gray-100 dark:bg-gray-700 text-gray-500 rounded">{tag}</span>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    </td>
+                    <td className="px-4 py-3 text-sm text-gray-600 dark:text-gray-300 hidden sm:table-cell">{cat?.name || '-'}</td>
+                    <td className="px-4 py-3 text-sm text-gray-600 dark:text-gray-300 hidden md:table-cell">{acc?.name || '-'}</td>
+                    <td className="px-4 py-3 hidden lg:table-cell">
+                      <span className={`px-2 py-1 text-xs rounded-full font-medium ${
+                        t.status === 'paid' ? 'bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400' :
+                        t.status === 'pending' ? 'bg-yellow-100 text-yellow-700 dark:bg-yellow-900/30 dark:text-yellow-400' :
+                        'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400'
+                      }`}>
+                        {t.status === 'paid' ? 'Pago' : t.status === 'pending' ? 'Pendente' : 'Atrasado'}
+                      </span>
+                    </td>
+                    <td className={`px-4 py-3 text-sm font-semibold text-right ${t.type === 'income' ? 'text-green-600' : t.type === 'transfer' ? 'text-blue-600' : 'text-red-500'}`}>
+                      {t.type === 'income' ? '+' : t.type === 'transfer' ? <Icon name="switch" size={14} className="inline -mt-0.5" /> : '-'} {formatCurrency(t.amount)}
+                    </td>
+                    <td className="px-4 py-3 text-right">
+                      <div className="flex items-center justify-end gap-1">
+                        <button onClick={() => openEdit(t)} title="Editar" aria-label="Editar" className="p-1.5 hover:bg-indigo-50 dark:hover:bg-indigo-900/20 rounded-lg text-gray-400 hover:text-indigo-600 transition-colors">
+                          <Icon name="edit" size={16} />
+                        </button>
+                        <button onClick={() => setToDelete(t)} title="Excluir" aria-label="Excluir" className="p-1.5 hover:bg-red-50 dark:hover:bg-red-900/20 rounded-lg text-gray-400 hover:text-red-600 transition-colors">
+                          <Icon name="trash" size={16} />
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+        {filteredTransactions.length === 0 && (
+          <EmptyState
+            icon="switch"
+            title="Nenhuma transação encontrada"
+            description="Ajuste os filtros ou registre uma nova transação."
+            action={<Button onClick={openNew}><Icon name="add" size={16} /> Adicionar transação</Button>}
+          />
+        )}
+      </Card>
+
+      <TransactionFormModal isOpen={modalOpen} onClose={() => setModalOpen(false)} editing={editing} />
+
+      <ConfirmDialog
+        isOpen={!!toDelete}
+        title="Excluir transação"
+        message={toDelete ? `Excluir "${toDelete.description}"? Esta ação não pode ser desfeita.` : ''}
+        confirmLabel="Excluir"
+        onConfirm={() => { if (toDelete) deleteTransaction(toDelete.id); }}
+        onClose={() => setToDelete(null)}
+      />
+    </div>
+  );
+};

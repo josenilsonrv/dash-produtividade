@@ -1,0 +1,234 @@
+"""Testes das travas de seguranca (S0).
+
+Cobre o que a auditoria apontou como brecha real:
+
+1. `/api/admin/seed` era escrita anonima em qualquer tabela — agora exige chave de operador.
+2. `/api/admin/import-all` e `/api/admin/reset` aceitavam chamada **sem dono** (e o
+   `import-all` faz `merge` por chave primaria, ou seja, sobrescrevia linha alheia).
+3. Em producao a API subia com `AUTH_ENABLED=false` (todo mundo le/escreve, e o header
+   `X-User-Id` permite impersonar qualquer usuario).
+4. `ALGORITHMS` aceitava HS256 num fluxo baseado em JWKS (algorithm confusion).
+5. `/api/health` publicava detalhe de infraestrutura.
+"""
+from __future__ import annotations
+
+import pytest
+from fastapi.testclient import TestClient
+
+from backend.app.config import settings, validate_runtime_settings
+from backend.app.main import app as fastapi_app
+from backend.app.security import ALGORITHMS
+
+INSECURE = {"app_env": "production", "auth_enabled": False, "admin_api_key": ""}
+
+
+# ============ Configuracao de producao ============
+
+
+def test_producao_recusa_subir_sem_auth_e_sem_chave(monkeypatch: pytest.MonkeyPatch) -> None:
+    for key, value in INSECURE.items():
+        monkeypatch.setattr(settings, key, value)
+
+    with pytest.raises(RuntimeError) as erro:
+        validate_runtime_settings()
+
+    assert "AUTH_ENABLED" in str(erro.value)
+    assert "ADMIN_API_KEY" in str(erro.value)
+
+
+def test_producao_aceita_configuracao_segura(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(settings, "app_env", "production")
+    monkeypatch.setattr(settings, "auth_enabled", True)
+    monkeypatch.setattr(settings, "admin_api_key", "chave-de-operador")
+
+    validate_runtime_settings()  # nao levanta
+
+
+def test_desenvolvimento_libera_configuracao_de_conveniencia(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Fora de producao, auth desligada continua valida (fluxo local e testes)."""
+    for key, value in INSECURE.items():
+        monkeypatch.setattr(settings, key, "development" if key == "app_env" else value)
+
+    validate_runtime_settings()  # nao levanta
+
+
+def test_startup_recusa_subir_com_configuracao_insegura(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A guarda esta ligada no `lifespan`, nao so disponivel como funcao."""
+    for key, value in INSECURE.items():
+        monkeypatch.setattr(settings, key, value)
+
+    with pytest.raises(RuntimeError):
+        with TestClient(fastapi_app):
+            pass
+
+
+# ============ Chave de operador no /admin/seed ============
+
+
+def test_seed_exige_chave_de_operador_quando_configurada(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(settings, "admin_api_key", "chave-de-operador")
+
+    sem_chave = client.post("/api/admin/seed", json={"demo": True})
+    assert sem_chave.status_code == 401, sem_chave.text
+
+    chave_errada = client.post(
+        "/api/admin/seed", json={"demo": True}, headers={"X-Admin-Key": "outra"}
+    )
+    assert chave_errada.status_code == 401, chave_errada.text
+
+    assert client.get("/api/transactions").json() == []  # nada foi semeado
+
+    com_chave = client.post(
+        "/api/admin/seed", json={"demo": True}, headers={"X-Admin-Key": "chave-de-operador"}
+    )
+    assert com_chave.status_code == 200, com_chave.text
+    assert com_chave.json()["transactions"] > 0
+
+
+def test_seed_continua_liberado_sem_chave_fora_de_producao(client: TestClient) -> None:
+    """Desenvolvimento: `ADMIN_API_KEY` vazia nao bloqueia o seed (conveniencia local)."""
+    response = client.post("/api/admin/seed", json={"demo": True})
+    assert response.status_code == 200, response.text
+
+
+# ============ Chamada anonima em producao ============
+
+
+def test_import_all_recusa_anonimo_em_producao(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(settings, "app_env", "production")
+
+    response = client.post("/api/admin/import-all", json={"workspaces": [{"id": "w1"}]})
+    assert response.status_code == 401, response.text
+
+
+def test_reset_recusa_anonimo_em_producao(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(settings, "app_env", "production")
+    client.post("/api/accounts", json={"id": "acc1", "workspaceId": "w1", "name": "Conta"})
+
+    response = client.post("/api/admin/reset")
+    assert response.status_code == 401, response.text
+    assert client.get("/api/accounts").json() != []  # os dados continuam la
+
+
+# ============ Escopo de posse no import-all ============
+
+
+def test_import_all_nao_sobrescreve_workspace_de_outro_usuario(client: TestClient) -> None:
+    client.post(
+        "/api/workspaces",
+        json={"id": "wB", "name": "Do B", "type": "personal"},
+        headers={"X-User-Id": "user-b"},
+    )
+
+    imported = client.post(
+        "/api/admin/import-all",
+        json={"workspaces": [{"id": "wB", "name": "Invadido", "userId": "user-a"}]},
+        headers={"X-User-Id": "user-a"},
+    ).json()
+
+    assert imported == {"workspaces": 0}
+    do_b = client.get("/api/workspaces", headers={"X-User-Id": "user-b"}).json()
+    assert [w["name"] for w in do_b] == ["Do B"]
+    assert client.get("/api/workspaces", headers={"X-User-Id": "user-a"}).json() == []
+
+
+def test_import_all_nao_aceita_lancamento_em_workspace_alheio(client: TestClient) -> None:
+    client.post(
+        "/api/workspaces",
+        json={"id": "wB", "name": "Do B", "type": "personal"},
+        headers={"X-User-Id": "user-b"},
+    )
+
+    imported = client.post(
+        "/api/admin/import-all",
+        json={
+            "transactions": [
+                {
+                    "id": "tInvasora",
+                    "workspaceId": "wB",
+                    "type": "income",
+                    "description": "Injetada",
+                    "amount": 999,
+                    "date": "2025-01-01",
+                    "status": "paid",
+                }
+            ]
+        },
+        headers={"X-User-Id": "user-a"},
+    ).json()
+
+    assert imported == {"transactions": 0}
+    assert client.get("/api/transactions", headers={"X-User-Id": "user-b"}).json() == []
+
+
+def test_import_all_adota_workspace_sem_dono(client: TestClient) -> None:
+    """Migracao do `localStorage`: o workspace que veio sem dono passa a ser do usuario.
+
+    Sem esta regra, o primeiro import de quem ja usava o app nao teria workspace nenhum
+    e todo o resto do backup seria recusado pelo filtro de posse.
+    """
+    client.post("/api/workspaces", json={"id": "wAntigo", "name": "Antigo", "type": "personal"})
+
+    imported = client.post(
+        "/api/admin/import-all",
+        json={"workspaces": [{"id": "wAntigo", "name": "Antigo", "type": "personal"}]},
+        headers={"X-User-Id": "user-a"},
+    ).json()
+
+    assert imported == {"workspaces": 1}
+    meus = client.get("/api/workspaces", headers={"X-User-Id": "user-a"}).json()
+    assert [w["id"] for w in meus] == ["wAntigo"]
+
+
+def test_import_all_aceita_filhos_de_workspace_recem_adotado(client: TestClient) -> None:
+    """O workspace entra primeiro, entao os recursos filhos passam no filtro de posse."""
+    client.post("/api/workspaces", json={"id": "wAntigo", "name": "Antigo", "type": "personal"})
+
+    imported = client.post(
+        "/api/admin/import-all",
+        json={
+            "workspaces": [{"id": "wAntigo", "name": "Antigo", "type": "personal"}],
+            "accounts": [{"id": "accA", "workspaceId": "wAntigo", "name": "Conta", "balance": 10}],
+        },
+        headers={"X-User-Id": "user-a"},
+    ).json()
+
+    assert imported == {"workspaces": 1, "accounts": 1}
+    contas = client.get("/api/accounts", headers={"X-User-Id": "user-a"}).json()
+    assert [c["id"] for c in contas] == ["accA"]
+
+
+# ============ Infraestrutura exposta ============
+
+
+def test_health_omite_configuracao_em_producao(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(settings, "app_env", "production")
+
+    body = client.get("/api/health").json()
+
+    assert set(body) == {"status"}
+
+
+def test_health_detalha_fora_de_producao(client: TestClient) -> None:
+    body = client.get("/api/health").json()
+
+    assert {"status", "database", "authEnabled", "resources"} <= set(body)
+
+
+def test_algoritmos_de_token_nao_aceitam_hmac() -> None:
+    """HS256 num fluxo JWKS permitiria forjar token com a chave publica."""
+    assert "HS256" not in ALGORITHMS
+    assert ALGORITHMS == ["RS256", "ES256"]
+

@@ -1,0 +1,520 @@
+# Frontend FinControl (React + Vite)
+
+SPA em React 19 + TypeScript que consome a API FastAPI (`../backend`). Este documento
+descreve **como os dados chegam à tela**, o **inventário de telas e serviços** e —
+principalmente — **o que está desativado, simulado ou pendente**.
+
+Documentos relacionados: [`../README.md`](../README.md) (visão geral e como rodar) e
+[`../backend/README.md`](../backend/README.md) (API, banco e pendências do backend).
+
+## Stack e scripts
+
+| Item | Versão/escolha |
+|---|---|
+| UI | React 19, TypeScript ~6.0, Vite 8, Tailwind 4 |
+| Animação | Framer Motion |
+| Gráficos | Recharts |
+| Ícones | Lucide (`src/lib/icons.tsx`, sempre por chave textual — nunca emoji) |
+| Roteamento | **Nenhum router**: a navegação é por estado (`useState`) |
+
+| Comando | O que faz |
+|---|---|
+| `npm run dev` | Dev server com HMR + proxy `/api` → `:8000` |
+| `npm run build` | `tsc` (checagem de tipos) + build de produção |
+| `npm run smoke` | Renderiza as telas em Node/SSR para detectar tela branca |
+| `npm run test:backend` | Testes da API (Python) |
+
+## Inventário de telas
+
+São **31 telas distintas** (32 casos no roteador, sendo `costs` um alias de `ExpensesPage`).
+Elas vivem em **dois lugares diferentes** — ponto importante para quem for mexer no código:
+
+- `src/pages/` → 18 telas
+- `src/App.tsx` → 13 telas (+ `MainLayout`), dentro de um arquivo de ~2.390 linhas
+
+### Pessoal (`workspace.type === 'personal'`)
+
+| Rota (`currentPage`) | Tela | Arquivo |
+|---|---|---|
+| `dashboard` | Dashboard (padrão/fallback) | `src/App.tsx` |
+| `transactions` | Transações | `src/pages/TransactionsPage.tsx` |
+| `expenses` · `costs` | Despesas (fixas/variáveis) | `src/pages/ExpensesPage.tsx` |
+| `fixedExpenses` · `variableExpenses` | Despesas fixas / variáveis | `src/pages/ExpensesPage.tsx` |
+| `revenues` | Recebimentos | `src/pages/RevenuesPage.tsx` |
+| `statement` | Extrato por mês | `src/pages/StatementPage.tsx` |
+| `recurring` | Recorrências | `src/pages/RecurringPage.tsx` |
+| `reconciliation` | Conciliação | `src/pages/ReconciliationPage.tsx` |
+| `installments` | Parcelamentos | `src/pages/InstallmentsPage.tsx` |
+| `accounts` | Contas | `src/App.tsx` |
+| `cards` | Cartões e faturas | `src/pages/CreditCardsPage.tsx` |
+| `budget` | Orçamento | `src/App.tsx` |
+| `goals` | Metas / cofrinhos | `src/pages/GoalsPage.tsx` |
+| `investments` | Investimentos | `src/App.tsx` |
+| `patrimony` | Patrimônio | `src/pages/PatrimonyPage.tsx` |
+| `import` | Importação (OFX/CSV/Excel/Open Finance/PDF) | `src/pages/ImportPage.tsx` |
+| `reports` | Relatórios | `src/App.tsx` |
+| `notifications` | Notificações | `src/App.tsx` |
+| `settings` | Configurações (perfil, backup, reset) | `src/App.tsx` |
+
+### Empresarial (`workspace.type === 'business'`)
+
+| Rota | Tela | Arquivo |
+|---|---|---|
+| `cashflow` | Fluxo de Caixa | `src/App.tsx` |
+| `dre` | DRE | `src/App.tsx` |
+| `clients` | Clientes | `src/App.tsx` |
+| `receivables` | Contas a Receber | `src/pages/ReceivablesPage.tsx` |
+| `costCenters` | Centros de custo | `src/pages/CostCentersPage.tsx` |
+| `collaborators` | Colaboradores | `src/pages/EmployeesPage.tsx` |
+| `proLabore` | Pró-labore | `src/pages/ProLaborePage.tsx` |
+| `inventory` | Estoque | `src/pages/InventoryPage.tsx` |
+| `profitDistribution` | Distribuição de lucros | `src/pages/ProfitDistributionPage.tsx` |
+| `taxPlanning` | Planejamento tributário | `src/pages/TaxPlanningPage.tsx` |
+| `assistant` | Assistente IA — **desativado** (ver seção própria) | `src/App.tsx` |
+
+## Navegação
+
+- `MainLayout` (`src/App.tsx`) é o shell: sidebar recolhível, topbar, busca global
+  (transações/contas/categorias), seletor de workspace, seletor de tema e nav inferior
+  no mobile.
+- O menu muda conforme `currentWorkspace.type`: `menuItems` (pessoal) ou
+  `businessMenuGroups` (empresarial).
+- **Não há router**: a página é um `useState('dashboard')` + `switch` em `renderPage()`.
+  Consequência prática: **não existe URL por tela** — não dá para linkar uma tela
+  específica e um F5 sempre volta ao Dashboard.
+
+## Como o dado chega na tela
+
+```
+Páginas / componentes
+      │  useApp()
+      ▼
+src/context/AppContext.tsx      ← estado global; hidrata no boot e orquestra as regras
+      │  db.<coleção>
+      ▼
+src/services/collection.ts      ← cache em memória + write-through (leitura SÍNCRONA)
+      │  fetch
+      ▼
+src/services/api.ts  ──/api──►  FastAPI (:8000)  ──►  Supabase
+```
+
+**Boot.** `AppProvider` (`AppContext.tsx`) chama `hydrateDb()` e só monta a árvore
+depois. Isso é o que permite manter `collection.all()` síncrono — as páginas não
+dependem de `await` para ler dados. Em SSR (`import.meta.env.SSR`) a hidratação é
+pulada e o app renderiza direto, para o `npm run smoke` continuar exercitando as telas.
+
+**Leitura.** `all()`/`find()` leem do cache em memória (instantâneo).
+
+**Escrita.** `create`/`update`/`remove` atualizam o cache na hora (otimista), gravam um
+espelho em `localStorage` e enfileiram o `fetch`. A fila é **global e ordenada**
+(`writeChain` em `collection.ts`), e `sync()` aguarda tudo que está em voo antes de
+reler do servidor — é isso que impede o cache de divergir depois de criar/editar.
+
+**Falha de rede.** `sync()` faz `catch`, mantém o último estado conhecido e publica o erro no
+estado de sincronização — que a **`SyncBanner`** (`src/components/layout/SyncBanner.tsx`) mostra
+ao usuário, com botão de tentar de novo. Nada falha em silêncio (era a pendência 3).
+
+**Regras de negócio.** As regras que dependem de servidor (saldo das contas, fatura,
+recorrência, importação) rodam na API. O `AppContext` ainda mantém o cálculo otimista
+para a UI responder na hora, e converge no `sync()` seguinte.
+
+## Inventário de serviços
+
+Onde cada coisa é persistida hoje — é aqui que se vê o que ainda **não** passou para o backend:
+
+| Arquivo | Responsabilidade | Persistência |
+|---|---|---|
+| `src/services/api.ts` | Cliente `fetch` + `Authorization` | — |
+| `src/services/collection.ts` | Cache + write-through (remoto) e repositório local | `/api` + espelho em localStorage |
+| `src/services/db.ts` | As 27 coleções + `hydrateDb()` + **backup/restauração/reset** + migração one-shot | `/api` |
+| `src/services/storage.ts` | Acesso ao localStorage (prefixo `fincontrol:`) — usado como espelho do cache | localStorage |
+| `src/services/settings.ts` | Perfil do usuário (registro único de id `profile`) | `/api` (`userProfile`) |
+| `src/services/importTemplates.ts` | Modelos de mapeamento de planilha | `/api` (`importTemplates`) |
+| `src/services/openFinance.ts` | Conexões de Open Finance (consentimento, escopos, sync) | `/api` (`openFinanceConnections`) |
+
+Cada dado tem **uma única fonte de verdade**: o servidor. O `localStorage` é apenas
+espelho do cache (fallback offline) — nenhum serviço mantém cópia paralela.
+
+A lista de recursos usada por backup/restauração/reset é **derivada** das coleções
+(`RESOURCE_NAMES` em `db.ts`), e não mais uma lista escrita à mão.
+
+## Funcionalidades desativadas por decisão
+
+| Funcionalidade | Como está desativada | Como reativar |
+|---|---|---|
+| **Assistente IA ("FIN")** — `AIAssistantPage` | Flag `AI_ASSISTANT_ENABLED = false` em `src/App.tsx:68`; o item sai do menu, desktop e mobile (`:1981`) e a rota `assistant` cai no `Dashboard` (`:2084`). O componente segue no código e é **renderizado no smoke** (rede de segurança contra tela branca, não exposição) | Trocar o flag para `true` (o ícone `bot` já existe em `icons.tsx`) |
+| **Seção "Segurança"** das Configurações (2FA, alterar senha, sessões ativas) | Flag `ACCOUNT_SECURITY_ENABLED = false` em `src/App.tsx:80` — a seção inteira não é renderizada | Ligar a flag **depois** de integrar o Supabase Auth (Fase F); os handlers estão no código |
+| **Tela de login** (`LoginScreen`) | Flag `AUTH_SCREEN_ENABLED = false` em `src/App.tsx` — o app entra direto. Era um login de demonstração: o botão "Entrar" não validava nada, e "Esqueci minha senha"/Google/Apple não têm ação | Ligar a flag **depois** de integrar o Supabase Auth e trocar a condição por "existe sessão" |
+| **Seletor de idioma** | **Removido** — era um `<select>` inerte (sem `onChange`, sem i18n). Internacionalização está no roadmap | Implementar i18n e reintroduzir o controle |
+
+> **Por que esconder em vez de deixar visível:** esses controles afirmavam coisas que não
+> aconteciam — *"Senha alterada com sucesso!"* sem alterar nada, *"2 dispositivos
+> conectados"* e uma lista de sessões com *"iPhone 15"* inventados, e *"Última alteração:
+> há 30 dias"*. Escondidos, o app não mente; e os handlers ficam prontos para a Fase F.
+
+A tela existe completa no código (chat com respostas calculadas localmente a partir dos
+dados reais — não chama nenhuma API de IA). **Não é uma pendência**: é uma decisão de
+produto, e reativar não exige nenhuma outra alteração.
+
+## Funcionalidades simuladas ou não integradas
+
+| Item | Situação | Onde |
+|---|---|---|
+| **Open Finance — coleta de dados** | Sandbox: `mockAccount`/`mockTransactions` geram dados fictícios com `delay` de 1,2 s (as **conexões** já são persistidas na API). A UI avisa "Ambiente de demonstração (sandbox): os dados são simulados." | `src/services/openFinance.ts`, `src/components/import/OpenFinanceModal.tsx` |
+| **Import de PDF** | Não implementado (exige OCR). A UI diz que "será habilitada pela integração com o backend Python" | `src/pages/ImportPage.tsx` |
+| **Parsing de extrato** | Roda no **navegador**: `read-excel-file` (Excel), `src/lib/csv.ts` (CSV), `src/lib/ofx.ts` (OFX). O backend tem o pipeline equivalente em `POST /api/imports` | `src/components/import/ImportFileModal.tsx` |
+| **Dedup de importação** | Roda no cliente (`src/lib/importDedup.ts`) porque os modais usam o retorno **síncrono** de `importTransactions()`. O backend repete a mesma lógica, testada | `src/context/AppContext.tsx` |
+| **Login** | Não existe. `setAuthToken()` está pronto em `api.ts`, mas ninguém o chama | — |
+
+## App instalável (PWA)
+
+O app pode ser instalado no celular como se fosse nativo ("Adicionar à Tela de Início").
+Peças envolvidas:
+
+| Peça | Arquivo | O que faz |
+|---|---|---|
+| Manifest | `public/manifest.webmanifest` | Nome, cores, `display: standalone`, ícones (192/512/maskable) e `start_url` |
+| Ícones de app | `public/icon-192.png`, `icon-512.png`, `icon-maskable-512.png`, `apple-touch-icon.png` | Ícone na tela inicial; o `maskable` respeita a máscara do Android e o do iOS é opaco |
+| Ícone do navegador | `public/favicon.svg` | Marca "F" (o arquivo anterior era o **logo do Vite**, herdado do template) |
+| Service worker | `public/sw.js` + registro em `src/main.tsx` | Necessário para o Chrome oferecer a instalação. **Não guarda cache**, para nunca servir versão antiga |
+| Meta tags | `index.html` | `theme-color` (claro/escuro), `apple-touch-icon`, `apple-mobile-web-app-capable`, `viewport-fit=cover` |
+| Área segura | `@utility pb-nav` / `pb-safe` em `src/index.css` | Menu inferior e conteúdo não ficam sob a barra de gestos do iPhone |
+
+Os PNGs são gerados por `scripts/generate-icons.py` (Pillow): rode
+`python scripts/generate-icons.py` apenas se a marca mudar.
+
+### Como testar no celular
+
+O navegador **só registra service worker em contexto seguro** (HTTPS ou `localhost`). Por
+isso, abrir `http://192.168.x.x:5173` pelo celular na rede local **não** habilita a
+instalação — o Chrome trata como site comum (no iOS, "Adicionar à Tela de Início" até
+funciona, mas sem o pacote completo). Para testar de verdade: publique o build em HTTPS,
+exponha o dev server por um túnel HTTPS, ou use um domínio com certificado.
+
+Depois: no **Android/Chrome**, menu → *Instalar aplicativo* (ou o banner automático); no
+**iOS/Safari**, *Compartilhar → Adicionar à Tela de Início*.
+
+### O que o PWA ainda NÃO faz
+
+Não há **funcionamento offline** nem cache de assets — o service worker é intencionalmente
+vazio. Sem rede, o app abre com o último estado espelhado no `localStorage` e a
+`SyncBanner` avisa que as alterações não foram salvas. Offline "de verdade" (cache de
+assets + fila de escritas) está no roadmap.
+
+## Pendências e dívidas técnicas
+
+### 1. ✅ RESOLVIDO (Fase A) — Backup, restauração e "excluir todos os dados"
+
+**Como estava:** os três botões de Configurações falavam **só com o `localStorage`**, que
+depois da migração passou a ser um mero espelho. Resultado: a restauração era sobrescrita
+pelo `hydrateDb()` no reload (o "sucesso" durava até recarregar) e o "excluir tudo" não
+apagava nada — o servidor seguia intacto.
+
+**O que foi feito:**
+- **Backend:** novo `POST /api/admin/reset`, com teste. Sem autenticação zera todas as
+  tabelas; com autenticação apaga apenas os dados do usuário e **preserva** dados globais
+  compartilhados (ex.: `institutions`). (Depois da auditoria de segurança, o modo sem
+  autenticação passou a valer **só fora de produção** — veja `backend/README.md`.)
+- **`db.ts`:** passou a expor `exportAllData()` (lê o cache hidratado, não o espelho),
+  `importAllData()` (`POST /admin/import-all`) e `resetAllData()` (`POST /admin/reset`).
+- **`App.tsx`** (`handleExportData`/`handleImportData`/`handleReset`, ~:1245-1266): usam as
+  funções acima e, em caso de falha, mostram toast de erro em vez de afirmar sucesso.
+- O diálogo de confirmação deixou de dizer "dados locais" e passou a dizer que remove os
+  dados **no servidor**.
+
+### 2. ✅ RESOLVIDO (Fase A) — `DATA_KEYS` incompleto
+
+**Como estava:** `DATA_KEYS` (`settings.ts`) listava 14 das 25 coleções à mão, e o backup
+omitia 11 coleções com dados reais (`costCenters`, `recurrenceRules`, `patrimonyItems`,
+`goalMovements`, `employees`, `proLabore`, `inventoryProducts`, `inventoryMovements`,
+`profitDistributions`, `taxProfiles`, `cardStatementPayments`).
+
+**O que foi feito:** a lista passou a ser **derivada** das coleções — `RESOURCE_NAMES`
+(`db.ts:72`), com um único mapeamento explícito (`proLaboreList` → `proLabore`).
+`DATA_KEYS` deixou de existir: uma coleção nova em `db.ts` entra no backup automaticamente.
+
+### 3. ✅ RESOLVIDO (Fase D) — Erro de sincronização agora é visível
+
+**Como estava:** uma falha de rede em leitura/escrita virava apenas `console.error`; o
+usuário via a UI otimista e não tinha como saber que nada foi salvo.
+
+**O que foi feito:** o repositório passou a publicar um **estado de sincronização**
+observável (`subscribeSyncStatus` em `collection.ts`), que conta as requisições em voo e
+guarda o último erro. O componente **`SyncBanner`** (`src/components/layout/SyncBanner.tsx`),
+renderizado logo abaixo do cabeçalho, mostra:
+
+- **erro** → faixa vermelha: *"Sem conexão com o servidor — as últimas alterações podem não
+  ter sido salvas"*, com botão **Tentar de novo** (re-hidrata tudo);
+- **requisições em voo** → faixa discreta *"Sincronizando…"* (o indicador de salvamento);
+- **tudo certo** → nada é renderizado.
+
+### 4. ✅ RESOLVIDO (Fase D) — Fim dos dados de demonstração como fallback
+
+**Como estava:** `createRemoteCollection(resource, seed)` preenchia o cache com o `seed`
+quando não havia nada no `localStorage`. Num navegador novo com o backend fora do ar, o app
+exibia contas, transações e metas fictícias **como se fossem do usuário**.
+
+**O que foi feito:** as coleções não recebem mais dado inicial — sem servidor e sem espelho
+local, a tela fica **vazia** (que é a verdade). O arquivo `src/data/seed.ts` foi **removido**:
+os dados de demonstração existem apenas em `backend/app/domain/seed.py`, semeados na primeira
+execução do backend. Isso também elimina a duplicação que permitiria os dois conjuntos divergirem.
+
+### 5. ✅ RESOLVIDO (Fase C) — Código morto
+
+**O que foi feito:**
+
+| Item | Ação |
+|---|---|
+| `src/components/forms/GoalDepositModal.tsx` | **Removido** (nunca importado; o depósito é inline no `GoalExpandedPanel`) |
+| `src/components/ui/Spinner.tsx` | **Passou a ser usado** no loader de hidratação do `AppProvider` |
+| `createCollection` (local) em `collection.ts` | **Removido** — `db.ts` usa apenas `createRemoteCollection` |
+| `apiBaseUrl()` em `api.ts` | **Removido** |
+| `clearAll()` em `storage.ts` | **Removido** (o reset agora apaga recurso a recurso) |
+| `pendingOccurrences`, `occurrenceToTransaction`, `dueOccurrences`, `occurrenceKey` em `lib/recurrence.ts` | **Removidos** — a regra vive no servidor; manter cópia permitiria gerar a mesma ocorrência duas vezes |
+| `statementCycleForDate` (`creditCardStatements.ts`), `emptyTaxProfile` (`tax.ts`) | **Removidos** (sem uso) |
+| `pendingWrites()` em `collection.ts` | Deixou de ser exportado (uso interno) |
+| `setAuthToken()` em `api.ts` | **Mantido de propósito** — é o ponto de integração do login (Fase F), agora com comentário explicando |
+
+### 6. ✅ RESOLVIDO (Fase E) — Testes unitários do frontend
+
+**Como estava:** não havia runner de testes. Todo o `src/lib/` — dedup, recorrência,
+faturas, DRE, impostos, folha, patrimônio — ficava sem teste, e a paridade era verificada
+apenas do lado Python.
+
+**O que foi feito:** **Vitest** (`npm run test:frontend`) com **26 testes** em 3 arquivos,
+espelhando os testes de paridade do backend com **os mesmos vetores**:
+
+| Arquivo | Cobre |
+|---|---|
+| `src/lib/importDedup.test.ts` | hash djb2 (os 4 vetores do Python), normalização, similaridade Jaccard, prioridade externalId→FITID→hash→similaridade e classificação do lote |
+| `src/lib/recurrence.test.ts` | aritmética de datas, próxima ocorrência por frequência, `nextDueDate` e equivalente mensal |
+| `src/lib/creditCardStatements.test.ts` | ciclo da fatura, rótulo do mês, compras e valor em aberto |
+
+**Divergência encontrada pelos testes:** `cardPurchases` (TS) incluía compras **canceladas**,
+enquanto `card_purchases` (Python) as exclui — uma compra cancelada inflava o total da fatura
+no cliente e não no servidor. Corrigido, com teste cobrindo o caso.
+
+### 7. ✅ RESOLVIDO (Fase A) — Cobertura do smoke
+
+**Como estava:** o smoke renderizava `MainLayout` + 18 páginas de `src/pages/`, e deixava de
+fora as 11 telas que viviam (sem `export`) dentro de `App.tsx`, além de
+`FixedExpensesPage`/`VariableExpensesPage`. Um erro de render nessas telas só apareceria
+quando o usuário navegasse até ela.
+
+**O que foi feito:** as 11 telas foram exportadas e incluídas no `scripts/smoke-render.tsx`.
+O smoke passou de **19 para 32 raízes de render** — a navegação inteira. A extração dessas
+telas para `src/pages/` continua prevista na Fase E (ver item 11).
+
+### 8. ✅ RESOLVIDO (Fase C) — Cards clicáveis sem ação
+
+Os 8 cards de tipo de relatório na `ReportsPage` perderam `cursor-pointer` e `hover:shadow`:
+agora são claramente informativos, sem prometer interação que não existe. (Transformá-los em
+relatórios de verdade está no roadmap.)
+
+### 9. ✅ RESOLVIDO (Fase C) — Comentários desatualizados
+
+- `storage.ts` deixou de dizer "quando o backend existir" — descreve o papel real (espelho do
+  cache e flags locais, como o tema).
+- `collection.ts` não descreve mais `createCollection` como fallback (a função foi removida).
+- `importTemplates.ts` e `openFinance.ts` descrevem o que de fato fazem.
+- Em `recurrence.ts`, o bloco removido virou um comentário explicando **por que** a regra não
+  mora mais no cliente.
+
+### 10. ✅ RESOLVIDO (Fase C) — Idioma inconsistente
+
+`src/main.tsx` passou a lançar o erro em português:
+*"Não foi possível encontrar o contêiner #app no DOM."*
+
+## Pendências abertas
+
+### ⏳ Extração das 12 telas que vivem no `App.tsx`
+
+`src/App.tsx` tem ~2.460 linhas e **12 telas** (`Dashboard`, `AccountsPage`, `BudgetPage`,
+`InvestmentsPage`, `ReportsPage`, `AIAssistantPage`, `NotificationsPage`, `SettingsPage`,
+`ClientsPage`, `CashFlowPage`, `DREPage`, `LoginScreen`) + `MainLayout`, enquanto outras 18
+telas vivem em `src/pages/`.
+
+**Por que está aberta:** extrair é desejável, mas cada tela tem de 50 a 410 linhas e o
+movimento exige recortar/colar ~1.700 linhas em ~35 operações, **sem eu conseguir verificar o
+resultado visualmente**. Fica como uma mudança isolada e revisável, em vez de misturada com
+correções de comportamento.
+
+**Até lá, a convenção é: tela nova vai para `src/pages/`.** Não há critério técnico que exija
+mover as antigas — é organização, não defeito.
+
+### ⏳ Relatórios detalhados por tipo
+
+Os 8 cards da `ReportsPage` são informativos (a affordance falsa foi removida). Transformá-los
+em relatórios de fato (com filtros e exportação própria) ainda não foi feito.
+
+### ⏳ Offline "de verdade" no PWA
+
+O service worker é intencionalmente vazio (não cacheia nada). Falta cache de assets + fila de
+escritas para uso sem rede além do espelho em `localStorage`.
+
+### ⏳ Restante do roadmap
+
+Internacionalização (o seletor foi removido por ser inerte), code splitting (o build avisa de
+1,16 MB / 323 KB gzip), paginação nas listagens.
+
+## Correções aplicadas
+
+### Fase A
+- **`POST /api/admin/reset`** novo no backend, com teste — backup, restauração e reset
+  deixaram de ser decorativos: `exportAllData`/`importAllData`/`resetAllData` (`db.ts`)
+  falam com a API (itens 1 e 2).
+- **`DATA_KEYS` eliminada**: a lista de recursos passou a ser derivada das coleções
+  (`RESOURCE_NAMES`), então o backup cobre tudo.
+- **Smoke de 19 → 32 telas**: as 11 telas que viviam no `App.tsx` foram exportadas e
+  incluídas na verificação (item 7).
+- **UI que mentia removida**: seção "Segurança" (senha/2FA/sessões ativas) oculta atrás de
+  `ACCOUNT_SECURITY_ENABLED`, seletor de idioma inerte retirado.
+
+### Fase B
+- `userProfile`, `importTemplates` e `openFinanceConnections` passaram a usar a API. Antes
+  havia três cópias em `localStorage` — e o Open Finance tinha **duas fontes de verdade**
+  para o mesmo dado (coleção + serviço).
+- Backend: `userId` em `Category`, `Notification`, `ImportTemplate`, `UserProfile` e
+  `OpenFinanceConnection`, com checagem de posse unificada (`owns_row` em
+  `routers/generic.py`) e teste do caso multi-usuário.
+- `db.ts` passou de 25 para **27 coleções**; `ImportTemplate` e `UserProfile` foram para
+  `src/types/index.ts` (fonte única do contrato, como os demais tipos).
+
+### Fase C
+- **Código morto removido**: `GoalDepositModal`, a `createCollection` local, `apiBaseUrl`,
+  `clearAll` e os órfãos de `recurrence.ts`/`creditCardStatements.ts`/`tax.ts`. A varredura
+  de exports sem uso passou a apontar apenas `setAuthToken` (mantido como ponto do login).
+- **Funções de recorrência duplicadas eliminadas do cliente** — a geração de ocorrências
+  agora existe só no servidor, o que remove o risco de gerar a mesma ocorrência duas vezes.
+- `ReportsPage` sem affordance falsa; mensagem de erro do `main.tsx` em português; comentários
+  desatualizados corrigidos; `Spinner` passou a ser usado no loader de hidratação.
+
+### Fase D
+- **Erro de sincronização visível**: estado observável em `collection.ts` +
+  `SyncBanner` (faixa vermelha com "Tentar de novo" / faixa discreta "Sincronizando…").
+- **Fim do fallback com dados fictícios**: as coleções não recebem mais `seed`; sem servidor
+  a tela fica vazia. `src/data/seed.ts` removido — a demonstração vive só no backend.
+- **App instalável (PWA)**: manifest, ícones (inclusive maskable e `apple-touch-icon`),
+  service worker sem cache, meta tags de app e ajuste de área segura no menu inferior.
+  O `favicon.svg` deixou de ser o logo do Vite e o `icons.svg` (não usado) foi removido.
+- **Tela de login de demonstração oculta** (`AUTH_SCREEN_ENABLED`), como a seção de segurança.
+
+### Fase E
+- **Vitest + 24 testes** de `src/lib/`, espelhando os vetores dos testes de paridade do Python.
+- **Divergência corrigida**: `cardPurchases` contava compras canceladas (o Python não conta).
+- **4 guardas no smoke** que impedem uma funcionalidade desativada de reaparecer na UI.
+
+### Auditoria de bugs (depois da Fase E)
+
+Cinco defeitos reais, cada um provado por um teste escrito para tentar prová-lo — os testes
+ficaram como regressão (`src/lib/importDedup.test.ts` e `backend/tests/test_regressions.py`).
+
+| # | Defeito | Impacto |
+|---|---|---|
+| 1 | `POST /api/transactions` **sem `status` explícito** gravava a linha como `paid`, mas o efeito no saldo usava o payload (sem `status`) → **saldo não era ajustado** e o registro dizia pago | Saldo errado |
+| 2 | `null` num campo **obrigatório** (ex.: `{"balance": null}`) estourava a restrição do banco → **resposta 500** | Erro opaco ao cliente |
+| 3 | `{"id": null}` passava na validação e estourava na inserção → **500** | idem |
+| 4 | `findDuplicate` casava **FITID/ID externo entre workspaces** → importar o mesmo extrato na segunda empresa descartava tudo como duplicado | **Perda de dados** |
+| 5 | `tags: null` era gravado como o literal JSON `null` (o SQLAlchemy não converte em NULL do SQL) e a API devolvia `tags: null`, violando `tags: string[]` — e o caminho de **importação** não passava pela validação do CRUD | Contrato quebrado |
+
+**Verificado sem encontrar defeito** (importante para não dar a impressão de que só se olhou o
+que quebrou): pagar a mesma fatura duas vezes não debita de novo; transferência com
+`toAccountId` ausente não estoura; `PUT` que troca a conta de um lançamento reverte da conta
+antiga e aplica na nova; editar valor/status de um lançamento não conta duas vezes; movimento
+de estoque com quantidade negativa é rejeitado (422); as 4 guardas de produto continuam válidas.
+
+## Testes
+
+| Verificação | Comando | Cobre |
+|---|---|---|
+| Unitários | `npm run test:frontend` | **26 testes** de `src/lib/` (dedup, recorrência, faturas) — mesmos vetores do Python |
+| Tipos | `npx tsc --noEmit` | Todo o `src/`, incluindo os arquivos de teste |
+| Render (SSR) | `npm run smoke` | **32 telas** + **4 guardas** de decisão de produto |
+| Build | `npm run build` | `tsc` + bundle de produção |
+| Backend | `npm run test:backend` | 76 testes: paridade com `src/lib/`, regressões da auditoria e travas de segurança (`test_security.py`) |
+
+### Guardas de decisão de produto (no smoke)
+
+O `npm run smoke` **falha** se algo que foi desativado por decisão reaparecer para o usuário —
+assim a escolha não depende de alguém lembrar de conferir:
+
+- `"Assistente"` no menu (Assistente IA desativado — `AI_ASSISTANT_ENABLED`);
+- `"Demo: Clique em"` (tela de login de demonstração oculta — `AUTH_SCREEN_ENABLED`);
+- `"Sessões ativas"` (seção de Segurança oculta — `ACCOUNT_SECURITY_ENABLED`);
+- `"Português (Brasil)"` (seletor de idioma inerte removido).
+
+## Estrutura e convenções
+
+```
+├─ index.html                 # entrada do Vite
+├─ package.json · tsconfig.json · vite.config.ts · postcss.config.js
+├─ .env.example · .gitignore · README.md
+├─ src/
+│  ├─ main.tsx                # bootstrap do React + registro do service worker
+│  ├─ App.tsx                 # shell (MainLayout) + 12 telas — ver pendência de extração
+│  ├─ index.css               # tema (Tailwind 4, CSS-first), utilitários e área segura
+│  ├─ components/
+│  │  ├─ ui/                  # primitivos reutilizáveis (Button, Card, Modal, MiniStat…)
+│  │  ├─ layout/              # estrutura de página (PageMetrics, DataListPanel, SyncBanner…)
+│  │  ├─ forms/               # um modal por entidade
+│  │  └─ cards/ · goals/ · charts/ · import/ · workspaces/   # por feature
+│  ├─ context/AppContext.tsx  # estado global + hidratação
+│  ├─ hooks/                  # hooks reutilizáveis
+│  ├─ lib/                    # regras puras + teste ao lado (`x.test.ts`)
+│  ├─ pages/                  # 18 telas
+│  ├─ services/               # acesso a dados (api, collection, db) e serviços
+│  └─ types/index.ts          # contrato de dados
+├─ public/                    # assets servidos como estão (ícone, manifest, sw.js)
+├─ scripts/                   # smoke-render.tsx (render) e generate-icons.py (ícones do app)
+├─ docs/frontend.md
+└─ backend/                   # API FastAPI — ver backend/README.md
+```
+
+### Onde colocar arquivo novo
+
+| Tipo | Lugar |
+|---|---|
+| Tela | `src/pages/` (o `App.tsx` está fechado para telas novas até a extração) |
+| Componente reutilizável, sem regra de negócio | `src/components/ui/` |
+| Componente de uma feature | `src/components/<feature>/` |
+| Regra de negócio pura | `src/lib/` + teste ao lado |
+| Acesso a dados ou serviço | `src/services/` |
+| Tipo de domínio | `src/types/index.ts` |
+| Asset servido como está | `public/` |
+| Script de build/assets | `scripts/` |
+
+### Ajustes da revisão de organização
+
+| Item | Situação encontrada | Ação |
+|---|---|---|
+| `vite_stdout.txt` / `vite_stderr.txt` (raiz) | Sobras de um `vite` com saída redirecionada; como o `.gitignore` só cobria `*.log`, **seriam versionadas** | Removidas; padrão `vite_*.txt` adicionado ao `.gitignore` |
+| `tailwind.config.js` | **Arquivo morto**: o Tailwind 4 é *CSS-first* e o projeto não usa `@config` — o tema vive em `src/index.css` (`@theme`/`@utility`/`@custom-variant`) | Removido |
+| `src/assets/` (`hero.png`, `typescript.svg`, `vite.svg`) | Sobras do template do Vite, com **zero referências** no código | Removida |
+| `src/lucide-react.d.ts` | **Shim de tipos mantido à mão** que duplicava a lista de ícones do pacote (cada ícone novo exigia editar dois lugares) e mascarava os tipos reais | Removido: confirmei que o pacote declara `typings` e o `tsc` passa sem o shim |
+| `cards/statementParts.tsx` | Nome em minúscula, divergindo dos irmãos; e exportava `MiniStat`, um primitivo **genérico** consumido por `goals/` (dependência cruzada entre features) | Renomeado para `StatementParts.tsx`; `MiniStat` movido para `components/ui/MiniStat.tsx` |
+
+**Verificado e considerado correto:** não sobrou nenhuma declaração `.d.ts` em `src/`; os testes
+co-localizados em `src/lib/` seguem a convenção do Vitest; `scripts/` misturar `.tsx` (smoke) e
+`.py` (ícones) é aceitável por serem scripts de build/assets, não código de aplicação.
+
+## Convenções
+
+- **Idioma:** comentários e textos de UI em pt-BR; nomes de código em inglês.
+- **Contrato de dados:** `src/types/index.ts` é a fonte da verdade e é espelhado pelas
+  colunas do backend (`backend/app/models.py`), inclusive nos nomes em camelCase.
+- **Dinheiro:** `number` (o banco usa `numeric(14,2)`).
+- **Datas:** string ISO `YYYY-MM-DD` / mês `YYYY-MM` — o app compara por string, sem fuso.
+- **Ícones:** sempre por chave textual via `<Icon name="..." />` (`src/lib/icons.tsx`);
+  nunca emoji na UI.
+- **IDs:** gerados no cliente com `generateId()` (`crypto.randomUUID`).
+
+---
+
+**Status das fases:** **A ✅, B ✅, C ✅, D ✅ e E ✅ (parcial) concluídas** · F pendente · G = roadmap documentado.
+Único item aberto da Fase E: extração das telas do `App.tsx` (item 11).
+
+_Números de linha referem-se ao código no momento da revisão; ao corrigir um apontamento,
+atualize a seção correspondente._
+
+
+

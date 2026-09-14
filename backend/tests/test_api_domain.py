@@ -1,0 +1,447 @@
+"""Testes de integracao dos fluxos de dominio (importacao, faturas, metas, estoque...)."""
+from __future__ import annotations
+
+from fastapi.testclient import TestClient
+
+
+def _account(client: TestClient, account_id: str, balance: float, workspace: str = "w1") -> None:
+    response = client.post(
+        "/api/accounts",
+        json={"id": account_id, "workspaceId": workspace, "name": account_id, "balance": balance},
+    )
+    assert response.status_code == 201, response.text
+
+
+def _card(client: TestClient, card_id: str = "card1", closing_day: int = 22, due_day: int = 5) -> None:
+    response = client.post(
+        "/api/cards",
+        json={
+            "id": card_id,
+            "workspaceId": "w1",
+            "name": "Nubank",
+            "bank": "Nubank",
+            "brand": "Mastercard",
+            "limit": 15000,
+            "closingDay": closing_day,
+            "dueDay": due_day,
+            "last4": "1234",
+            "accountId": "acc1",
+        },
+    )
+    assert response.status_code == 201, response.text
+
+
+def _import(client: TestClient, items: list[dict], file_name: str = "extrato.ofx") -> dict:
+    response = client.post(
+        "/api/imports",
+        json={"workspaceId": "w1", "items": items, "meta": {"file": file_name, "format": "OFX"}},
+    )
+    assert response.status_code == 201, response.text
+    return response.json()
+
+
+# ============ IMPORTACAO / DEDUPLICACAO ============
+
+
+def test_importacao_deduplica_o_mesmo_arquivo(client: TestClient) -> None:
+    items = [
+        {"type": "expense", "description": "Supermercado", "amount": 100, "date": "2025-01-10", "accountId": "acc1", "status": "paid", "tags": []},
+        {"type": "expense", "description": "Farmácia", "amount": 30, "date": "2025-01-11", "accountId": "acc1", "status": "paid", "tags": []},
+    ]
+
+    job = _import(client, items)
+    assert job["imported"] == 2
+    assert job["duplicates"] == 0
+    assert len(job["transactionIds"]) == 2
+
+    # Reimportar o MESMO arquivo: tudo cai como duplicado.
+    again = _import(client, items, "extrato-copia.ofx")
+    assert again["imported"] == 0
+    assert again["duplicates"] == 2
+    assert again["levels"]["hash"] == 2
+
+    assert len(client.get("/api/transactions?workspaceId=w1").json()) == 2
+
+
+def test_importacao_por_fitid_e_possiveis_correspondencias(client: TestClient) -> None:
+    original = {"type": "expense", "description": "Supermercado Pão de Açúcar", "amount": 10, "date": "2025-01-10", "accountId": "acc1", "status": "paid", "tags": [], "fitid": "FIT-1"}
+    _import(client, [original])
+
+    # Mesmo FITID -> duplicata exata por FITID.
+    mesmo_fitid = _import(client, [original], "b.ofx")
+    assert mesmo_fitid["levels"]["fitid"] == 1
+
+    # Descrição parecida (Jaccard 0.75), mesmo valor e data próxima -> "possível".
+    similar = _import(
+        client,
+        [{"type": "expense", "description": "Supermercado Pão de Açúcar Centro", "amount": 10, "date": "2025-01-11", "accountId": "acc1", "status": "paid", "tags": []}],
+        "c.ofx",
+    )
+    assert similar["possible"] == 1
+    assert similar["imported"] == 0
+    assert len(similar["possibleItems"]) == 1
+
+    confirmed = client.post(f"/api/imports/{similar['id']}/confirm/0")
+    assert confirmed.status_code == 200
+    assert confirmed.json()["job"]["possible"] == 0
+    assert len(client.get("/api/transactions?workspaceId=w1").json()) == 2
+
+
+def test_descartar_possivel_correspondencia(client: TestClient) -> None:
+    _import(client, [{"type": "expense", "description": "Supermercado Pão de Açúcar", "amount": 10, "date": "2025-01-10", "accountId": "acc1", "status": "paid", "tags": []}])
+    similar = _import(
+        client,
+        [{"type": "expense", "description": "Supermercado Pão de Açúcar Centro", "amount": 10, "date": "2025-01-11", "accountId": "acc1", "status": "paid", "tags": []}],
+        "d.ofx",
+    )
+    assert similar["possible"] == 1
+
+    dismissed = client.post(f"/api/imports/{similar['id']}/dismiss/0")
+    assert dismissed.status_code == 200
+    assert dismissed.json()["possible"] == 0
+    assert dismissed.json()["duplicates"] == 1
+    assert len(client.get("/api/transactions?workspaceId=w1").json()) == 1
+
+
+def test_desfazer_importacao_reverte_saldos(client: TestClient) -> None:
+    _account(client, "acc1", 1000)
+    job = _import(client, [{"type": "expense", "description": "Mercado", "amount": 200, "date": "2025-01-10", "accountId": "acc1", "status": "paid", "tags": []}])
+    assert client.get("/api/accounts/acc1").json()["balance"] == 800
+
+    undone = client.post(f"/api/imports/{job['id']}/undo")
+    assert undone.json()["removed"] == 1
+    assert client.get("/api/accounts/acc1").json()["balance"] == 1000
+    assert client.get(f"/api/importJobs/{job['id']}").status_code == 404
+
+
+# ============ FATURAS ============
+
+
+def test_pagar_fatura_quita_compras_e_debita_a_conta(client: TestClient) -> None:
+    _account(client, "acc1", 1000)
+    _card(client)
+
+    for index, amount in enumerate([100, 50]):
+        client.post(
+            "/api/transactions",
+            json={
+                "type": "expense",
+                "description": f"Compra {index}",
+                "amount": amount,
+                "date": "2025-01-10",
+                "workspaceId": "w1",
+                "cardId": "card1",
+                "accountId": "acc1",
+                "status": "pending",
+                "tags": [],
+            },
+        )
+
+    response = client.post(
+        "/api/statements/pay",
+        json={"cardId": "card1", "referenceMonth": "2025-01", "accountId": "acc1", "workspaceId": "w1"},
+    )
+    assert response.status_code == 201, response.text
+    assert response.json()["purchasesPaid"] == 2
+
+    purchases = client.get("/api/transactions?cardId=card1").json()
+    assert {item["status"] for item in purchases} == {"paid"}
+    # 10/01 com fechamento no dia 22 cai na fatura de 2025-01 -> debita 150.
+    assert client.get("/api/accounts/acc1").json()["balance"] == 850
+
+    statement = client.get("/api/statements/card1?referenceMonth=2025-01").json()
+    assert statement["total"] == 150
+    assert statement["paidAmount"] == 150
+    assert statement["status"] == "paid"
+    assert statement["referenceMonth"] == "2025-01"
+
+    # O ciclo atual (sem o parametro) nao tem essas compras.
+    assert client.get("/api/statements/card1").json()["total"] == 0
+
+
+# ============ RECORRENCIAS ============
+
+
+def test_recorrencias_sao_idempotentes(client: TestClient) -> None:
+    rule = {
+        "id": "rule1",
+        "workspaceId": "w1",
+        "active": True,
+        "frequency": "monthly",
+        "startDate": "2025-01-05",
+        "dueDay": 5,
+        "template": {
+            "type": "expense",
+            "description": "Aluguel",
+            "amount": 2200,
+            "categoryId": "cat1",
+            "accountId": "acc1",
+            "isFixed": True,
+            "tags": ["fixo"],
+        },
+    }
+    assert client.post("/api/recurrenceRules", json=rule).status_code == 201
+
+    first = client.post("/api/recurrences/run", json={"until": "2025-03-31", "workspaceId": "w1"}).json()
+    assert first["generated"] == 3
+
+    second = client.post("/api/recurrences/run", json={"until": "2025-03-31", "workspaceId": "w1"}).json()
+    assert second["generated"] == 0
+
+    generated = client.get("/api/transactions?workspaceId=w1").json()
+    assert len(generated) == 3
+    assert {item["status"] for item in generated} == {"pending"}
+    assert {item["description"] for item in generated} == {"Aluguel"}
+    assert {item["occurrenceDate"] for item in generated} == {"2025-01-05", "2025-02-05", "2025-03-05"}
+
+    # Ocorrências nascem pendentes, então não alteram saldo nem geram receita/despesa paga.
+    assert all(item["recurrenceId"] == "rule1" for item in generated)
+
+
+def test_previsao_de_recorrencias_pendentes(client: TestClient) -> None:
+    client.post(
+        "/api/recurrenceRules",
+        json={
+            "id": "rule2",
+            "workspaceId": "w1",
+            "active": True,
+            "frequency": "weekly",
+            "startDate": "2025-01-05",
+            "template": {"type": "expense", "description": "Academia", "amount": 100, "categoryId": "cat6", "accountId": "acc1", "isFixed": True, "tags": []},
+        },
+    )
+    pending = client.get("/api/recurrences/pending?until=2025-02-02").json()
+    # Semanal a partir de 05/01: a ocorrência de 02/02 ainda entra (é <= until).
+    assert [item["date"] for item in pending] == [
+        "2025-01-05",
+        "2025-01-12",
+        "2025-01-19",
+        "2025-01-26",
+        "2025-02-02",
+    ]
+
+
+# ============ METAS / ESTOQUE ============
+
+
+def test_movimentacao_de_meta_nao_gera_despesa(client: TestClient) -> None:
+    _account(client, "acc1", 1000)
+    client.post(
+        "/api/goals",
+        json={
+            "id": "g1",
+            "workspaceId": "w1",
+            "name": "Reserva",
+            "targetAmount": 1000,
+            "currentAmount": 0,
+            "deadline": "2025-12-31",
+            "priority": "high",
+            "icon": "target",
+            "color": "#22c55e",
+        },
+    )
+
+    created = client.post(
+        "/api/goals/movements",
+        json={"goalId": "g1", "type": "deposit", "amount": 100, "accountId": "acc1", "workspaceId": "w1"},
+    )
+    assert created.status_code == 201, created.text
+    movement_id = created.json()["movement"]["id"]
+    assert created.json()["goal"]["currentAmount"] == 100
+    assert client.get("/api/accounts/acc1").json()["balance"] == 900
+    assert client.get("/api/transactions?workspaceId=w1").json() == []  # não é receita/despesa
+
+    assert client.delete(f"/api/goals/movements/{movement_id}").status_code == 200
+    assert client.get("/api/accounts/acc1").json()["balance"] == 1000
+    assert client.get("/api/goals/g1").json()["currentAmount"] == 0
+
+
+def test_movimentos_de_estoque_recalculam_o_saldo(client: TestClient) -> None:
+    client.post(
+        "/api/inventoryProducts",
+        json={
+            "id": "p1",
+            "workspaceId": "w1",
+            "name": "Caneta",
+            "sku": "SKU1",
+            "category": "Papelaria",
+            "cost": 1,
+            "price": 2,
+            "quantity": 10,
+            "minStock": 2,
+        },
+    )
+
+    entrada = client.post(
+        "/api/inventory/movements",
+        json={"productId": "p1", "type": "in", "quantity": 5, "date": "2025-01-10", "workspaceId": "w1"},
+    )
+    assert entrada.status_code == 201, entrada.text
+    assert entrada.json()["product"]["quantity"] == 15
+
+    saida = client.post(
+        "/api/inventory/movements",
+        json={"productId": "p1", "type": "out", "quantity": 3, "date": "2025-01-11", "workspaceId": "w1"},
+    ).json()
+    assert saida["product"]["quantity"] == 12
+
+    assert client.delete(f"/api/inventory/movements/{saida['movement']['id']}").status_code == 200
+    assert client.get("/api/inventoryProducts/p1").json()["quantity"] == 15
+
+
+# ============ WORKSPACES / ADMIN ============
+
+
+def test_remover_workspace_apaga_os_dados_vinculados(client: TestClient) -> None:
+    assert client.post("/api/workspaces", json={"id": "w9", "name": "Teste", "type": "business"}).status_code == 201
+    _account(client, "acc9", 0, workspace="w9")
+    assert client.get("/api/accounts/acc9").status_code == 200
+
+    removed = client.delete("/api/workspaces/w9")
+    assert removed.status_code == 200
+    assert removed.json()["purged"]["accounts"] == 1
+    assert client.get("/api/accounts/acc9").status_code == 404
+    assert client.get("/api/workspaces/w9").status_code == 404
+
+
+def test_atualizar_workspace(client: TestClient) -> None:
+    client.post("/api/workspaces", json={"id": "w9", "name": "Antigo", "type": "personal"})
+    updated = client.put("/api/workspaces/w9", json={"name": "Novo"})
+    assert updated.status_code == 200
+    assert updated.json()["name"] == "Novo"
+
+
+def test_seed_de_demonstracao_e_idempotente(client: TestClient) -> None:
+    inserted = client.post("/api/admin/seed", json={"demo": True}).json()
+    assert inserted["transactions"] == 39
+    assert inserted["accounts"] == 7
+
+    assert len(client.get("/api/transactions?workspaceId=w1").json()) == 30
+    assert len(client.get("/api/categories").json()) == 12
+
+    # Segunda chamada não insere nada (tabelas já têm dados).
+    assert client.post("/api/admin/seed", json={"demo": True}).json() == {}
+
+
+def test_migracao_do_localstorage_via_import_all(client: TestClient) -> None:
+    payload = {
+        "exportedAt": "2025-01-01T00:00:00.000Z",
+        "workspaces": [{"id": "w1", "name": "Pessoal", "type": "personal"}],
+        "accounts": [{"id": "acc1", "workspaceId": "w1", "name": "Conta", "balance": 123.45}],
+        "transactions": [
+            {"id": "t1", "workspaceId": "w1", "type": "income", "description": "X", "amount": 10, "date": "2025-01-01", "accountId": "acc1", "status": "paid", "tags": []}
+        ],
+        "ignorar": [{"id": "x"}],
+    }
+    imported = client.post("/api/admin/import-all", json=payload).json()
+    assert imported == {"workspaces": 1, "accounts": 1, "transactions": 1}
+    assert client.get("/api/accounts/acc1").json()["balance"] == 123.45
+
+
+def test_recursos_sem_workspace_sao_globais(client: TestClient) -> None:
+    client.post("/api/categories", json={"id": "cat1", "name": "Moradia", "type": "expense", "subcategories": [{"id": "s1", "name": "Aluguel"}]})
+    categories = client.get("/api/categories").json()
+    assert categories[0]["subcategories"] == [{"id": "s1", "name": "Aluguel"}]
+    assert categories[0]["workspaceId"] if "workspaceId" in categories[0] else True
+
+
+def test_dashboard_summary(client: TestClient) -> None:
+    _account(client, "acc1", 1000)
+    for kind, amount in (("income", 500), ("expense", 200)):
+        client.post(
+            "/api/transactions",
+            json={
+                "type": kind,
+                "description": kind,
+                "amount": amount,
+                "date": "2025-01-10",
+                "workspaceId": "w1",
+                "accountId": "acc1",
+                "status": "pending",
+                "tags": [],
+            },
+        )
+
+    summary = client.get("/api/dashboard/summary?workspaceId=w1").json()
+    assert summary["income"] == 500
+    assert summary["expense"] == 200
+    assert summary["result"] == 300
+    assert summary["balance"] == 1000
+    assert summary["pending"] == 2
+
+
+def test_recursos_globais_agora_sao_por_usuario(client: TestClient) -> None:
+    """Categorias/notificacoes/modelos passaram a ter dono (userId)."""
+    client.post("/api/categories", json={"id": "c1", "name": "Moradia"}, headers={"X-User-Id": "user-a"})
+    client.post("/api/categories", json={"id": "c2", "name": "Lazer"}, headers={"X-User-Id": "user-b"})
+    client.post("/api/institutions", json={"id": "i1", "name": "Banco X"}, headers={"X-User-Id": "user-a"})
+
+    assert [c["id"] for c in client.get("/api/categories", headers={"X-User-Id": "user-a"}).json()] == ["c1"]
+    assert [c["id"] for c in client.get("/api/categories", headers={"X-User-Id": "user-b"}).json()] == ["c2"]
+
+    # Sem autenticacao a visao e global (uso single-user, que e o modo atual).
+    assert len(client.get("/api/categories").json()) == 2
+
+    # Acesso direto a registro de outro usuario e negado.
+    assert client.get("/api/categories/c2", headers={"X-User-Id": "user-a"}).status_code == 403
+    assert client.delete("/api/categories/c2", headers={"X-User-Id": "user-a"}).status_code == 403
+
+    # `institutions` continua sendo dado de referencia compartilhado.
+    assert client.get("/api/institutions", headers={"X-User-Id": "user-b"}).json()[0]["id"] == "i1"
+
+
+def test_reset_apaga_todos_os_dados(client: TestClient) -> None:
+    """`POST /api/admin/reset` zera o banco (sem autenticacao = tudo)."""
+    client.post("/api/admin/seed", json={"demo": True})
+    assert len(client.get("/api/transactions?workspaceId=w1").json()) == 30
+
+    removed = client.post("/api/admin/reset").json()
+    assert removed["total"] > 0
+    assert removed["removed"]["transactions"] == 39
+    assert removed["removed"]["workspaces"] == 2
+    assert removed["removed"]["institutions"] == 10
+
+    assert client.get("/api/transactions").json() == []
+    assert client.get("/api/accounts").json() == []
+    assert client.get("/api/workspaces").json() == []
+    assert client.get("/api/categories").json() == []
+
+
+def test_reset_escopado_por_usuario_preserva_os_demais(client: TestClient) -> None:
+    """Com autenticacao, o reset apaga so os dados do usuario — e nao os globais."""
+    client.post("/api/workspaces", json={"id": "wA", "name": "A", "type": "personal"}, headers={"X-User-Id": "user-a"})
+    client.post("/api/accounts", json={"id": "accA", "workspaceId": "wA", "name": "A"}, headers={"X-User-Id": "user-a"})
+    client.post("/api/workspaces", json={"id": "wB", "name": "B", "type": "personal"}, headers={"X-User-Id": "user-b"})
+    client.post("/api/accounts", json={"id": "accB", "workspaceId": "wB", "name": "B"}, headers={"X-User-Id": "user-b"})
+    client.post("/api/institutions", json={"id": "inst1", "name": "Banco X"})
+
+    removed = client.post("/api/admin/reset", headers={"X-User-Id": "user-a"}).json()
+    assert removed["removed"]["workspaces"] == 1
+    assert removed["removed"]["accounts"] == 1
+    # Dado global compartilhado nao e apagado no reset escopado.
+    assert "institutions" not in removed["removed"]
+
+    assert client.get("/api/accounts", headers={"X-User-Id": "user-b"}).json()[0]["id"] == "accB"
+    assert client.get("/api/accounts", headers={"X-User-Id": "user-a"}).json() == []
+    assert client.get("/api/institutions").json()[0]["id"] == "inst1"
+
+
+def test_replace_em_massa_e_405_para_recursos_de_dominio(client: TestClient) -> None:
+    """`PUT /api/<recurso>` responde 405 onde ha regra de negocio (comportamento do README)."""
+    for resource in (
+        "transactions",
+        "workspaces",
+        "goalMovements",
+        "inventoryMovements",
+        "cardStatementPayments",
+    ):
+        response = client.put(f"/api/{resource}", json=[])
+        assert response.status_code == 405, f"{resource} devolveu {response.status_code}"
+
+    # Recursos sem regra propria aceitam substituir a colecao inteira.
+    replaced = client.put("/api/accounts", json=[{"id": "acc1", "name": "Conta", "balance": 10}])
+    assert replaced.status_code == 200
+    assert replaced.json() == {"replaced": 1}
+    assert [item["id"] for item in client.get("/api/accounts").json()] == ["acc1"]
+
+

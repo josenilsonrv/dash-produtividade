@@ -1,0 +1,104 @@
+"""Paridade do motor de faturas com `src/lib/creditCardStatements.ts`."""
+from __future__ import annotations
+
+from backend.app.domain.dates import shift_month, today_iso
+from backend.app.domain.statements import (
+    build_statement,
+    card_purchases,
+    cycle_for_month,
+    purchases_for_ciclo,
+    reference_month_for_date,
+    statement_open_amount,
+)
+
+CARD = {"id": "card1", "closingDay": 22, "dueDay": 5, "name": "Nubank", "workspaceId": "w1"}
+
+
+def test_reference_month_for_date() -> None:
+    assert reference_month_for_date("2025-01-22", 22) == "2025-01"  # no dia do fechamento
+    assert reference_month_for_date("2025-01-23", 22) == "2025-02"  # depois do fechamento
+    assert reference_month_for_date("2025-01-05", 22) == "2025-01"
+    assert reference_month_for_date("2025-12-25", 22) == "2026-01"  # vira o ano
+
+
+def test_cycle_for_month() -> None:
+    cycle = cycle_for_month("2025-02", 22, 29)
+    assert cycle["periodStart"] == "2025-01-23"
+    assert cycle["closingDate"] == "2025-02-22"
+    assert cycle["dueDate"] == "2025-02-28"  # 29/02/2025 nao existe -> ajusta
+
+    # Vencimento no mes seguinte (dueDay <= closingDay)
+    outra = cycle_for_month("2025-01", 22, 5)
+    assert outra["closingDate"] == "2025-01-22"
+    assert outra["dueDate"] == "2025-02-05"
+    assert outra["periodStart"] == "2024-12-23"
+
+
+def test_shift_month() -> None:
+    assert shift_month("2025-01", 1) == "2025-02"
+    assert shift_month("2025-01", -1) == "2024-12"
+    assert shift_month("2025-12", 1) == "2026-01"
+
+
+def test_card_purchases_e_open_amount() -> None:
+    transactions = [
+        {"id": "t1", "cardId": "card1", "type": "expense", "status": "pending", "amount": 100, "date": "2025-01-10"},
+        {"id": "t2", "cardId": "card1", "type": "expense", "status": "paid", "amount": 50, "date": "2025-01-11"},
+        {"id": "t3", "cardId": "card1", "type": "expense", "status": "cancelled", "amount": 30, "date": "2025-01-12"},
+        {"id": "t4", "cardId": "card1", "type": "income", "status": "pending", "amount": 70, "date": "2025-01-13"},
+        {"id": "t5", "cardId": "card2", "type": "expense", "status": "pending", "amount": 40, "date": "2025-01-14"},
+    ]
+    purchases = card_purchases("card1", transactions)
+    assert [item["id"] for item in purchases] == ["t1", "t2"]  # sem cancelada/receita/outro cartao
+    assert statement_open_amount("card1", transactions) == 100
+
+
+def test_purchases_for_ciclo() -> None:
+    transactions = [
+        {"id": "t1", "cardId": "card1", "type": "expense", "status": "pending", "amount": 100, "date": "2025-01-23"},
+        {"id": "t2", "cardId": "card1", "type": "expense", "status": "pending", "amount": 50, "date": "2025-01-20"},
+    ]
+    ciclo_fevereiro = purchases_for_ciclo(CARD, transactions, "2025-02")
+    assert [item["id"] for item in ciclo_fevereiro] == ["t1"]  # 23/01 cai na fatura de fevereiro
+
+
+def test_build_statement_status_paga() -> None:
+    purchases = [
+        {"id": "t1", "type": "expense", "status": "paid", "amount": 100, "date": "2025-01-10"},
+    ]
+    statement = build_statement(CARD, "2025-01", purchases)
+    assert statement["total"] == 100
+    assert statement["paidAmount"] == 100
+    assert statement["openAmount"] == 0
+    assert statement["status"] == "paid"
+    assert statement["label"] == "Janeiro 2025"
+    assert statement["cardId"] == "card1"
+
+
+def test_build_statement_sem_compras_esta_aberta() -> None:
+    statement = build_statement(CARD, "2025-01", [])
+    assert statement["total"] == 0
+    assert statement["status"] == "open"
+
+
+def test_build_statement_vencida_no_passado() -> None:
+    purchases = [
+        {"id": "t1", "type": "expense", "status": "pending", "amount": 100, "date": "2020-01-10"},
+    ]
+    statement = build_statement(CARD, "2020-01", purchases)
+    assert statement["openAmount"] == 100
+    assert statement["status"] == "overdue"  # vencimento 05/02/2020 ja passou
+
+
+def test_build_statement_futura_esta_aberta() -> None:
+    purchases = [
+        {"id": "t1", "type": "expense", "status": "pending", "amount": 100, "date": "2030-01-10"},
+    ]
+    statement = build_statement(CARD, "2030-01", purchases)
+    assert statement["status"] == "open"
+    assert statement["purchases"][0]["id"] == "t1"
+
+
+def test_hoje_do_servidor_e_iso() -> None:
+    assert len(today_iso()) == 10
+    assert today_iso()[4] == "-" and today_iso()[7] == "-"

@@ -1,0 +1,4 @@
+# Dependencias de desenvolvimento/teste (instalar depois do requirements.txt).
+#   .venv\Scripts\pip install -r requirements-dev.txt
+-r requirements.txt
+pytest>=8.3

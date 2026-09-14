@@ -1,0 +1,380 @@
+import type { Account, Transaction } from '../types/index.ts';
+import {
+  BALANCE_LABEL, CHART_COLORS, EXPENSE_LABEL, INCOME_LABEL,
+} from './chartConfig.ts';
+import type { ChartContext, ChartView } from './chartConfig.ts';
+import { formatMonthLabel, getCurrentMonth, todayISO } from './format.ts';
+
+/**
+ * FONTE ÚNICA das séries temporais financeiras (§54).
+ *
+ * Dashboard, Fluxo de Caixa, Despesas/Custos, Receitas e (futuramente) Relatórios e
+ * Assistente consomem daqui — ninguém recalcula agregados por conta própria.
+ * Nada de valores fixos: tudo é derivado das transações/contas reais.
+ */
+
+export interface ChartPoint {
+  [key: string]: number | string | boolean | null | undefined;
+}
+
+export interface ChartSeries {
+  key: string;
+  label: string;
+  color: string;
+  kind: 'bar' | 'line' | 'area';
+  /** Linha tracejada (usada pelo "projetado" — nunca misturado com o realizado). */
+  dashed?: boolean;
+}
+
+export type ChartTooltipVariant = 'simple' | 'cashflow' | 'projection';
+
+export interface ChartModel {
+  points: ChartPoint[];
+  series: ChartSeries[];
+  /** Linha de destaque exibida no tooltip e como resumo no rodapé da legenda. */
+  highlight?: { key: string; label: string };
+  tooltip: ChartTooltipVariant;
+  /** Rótulo usado para marcar "HOJE" na view de Projeção. */
+  markerLabel?: string;
+  empty: boolean;
+}
+
+export interface FinancialSeriesInput {
+  transactions: Transaction[];
+  accounts: Account[];
+  context: ChartContext;
+  /** Nº de meses nas views mensais (padrão 6). */
+  months?: number;
+  /** Quando informado, as views de caixa/projeção usam escala DIÁRIA neste horizonte. */
+  days?: number;
+}
+
+// ============ HELPERS DE DATA ============
+
+const pad = (n: number): string => String(n).padStart(2, '0');
+const toISO = (y: number, m: number, d: number): string => `${y}-${pad(m)}-${pad(d)}`;
+
+/** Soma dias a uma data `YYYY-MM-DD` sem depender de fuso. */
+export const addDaysISO = (iso: string, days: number): string => {
+  const [y, m, d] = iso.split('-').map(Number);
+  const dt = new Date(y, m - 1, d + days);
+  return toISO(dt.getFullYear(), dt.getMonth() + 1, dt.getDate());
+};
+
+const shiftMonthKey = (key: string, delta: number): string => {
+  const [y, m] = key.split('-').map(Number);
+  const total = y * 12 + (m - 1) + delta;
+  return `${Math.floor(total / 12)}-${pad((total % 12) + 1)}`;
+};
+
+const labelOfMonth = (key: string): string => formatMonthLabel(key).slice(0, 3);
+const labelOfDay = (iso: string): string => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
+
+// ============ CLASSIFICAÇÃO FINANCEIRA ============
+
+/** Efeito de uma transação PAGA no caixa (transferência não altera o total). */
+const paidNet = (t: Transaction): number =>
+  t.status !== 'paid' ? 0 : t.type === 'income' ? t.amount : t.type === 'expense' ? -t.amount : 0;
+
+const isPaid = (t: Transaction): boolean => t.status === 'paid';
+const isExpected = (t: Transaction): boolean => t.status === 'pending' || t.status === 'overdue';
+
+interface MonthBucket {
+  key: string;
+  label: string;
+  income: number;
+  expense: number;
+  fixed: number;
+  variable: number;
+}
+
+/**
+ * Mês mais recente com movimentação.
+ *
+ * A janela do gráfico acompanha os DADOS (e não o relógio): assim os lançamentos
+ * aparecem mesmo quando são de um período anterior — mesmo critério já usado pelos
+ * cards do Dashboard (`latestMonth`). Sem dados, cai no mês atual.
+ */
+function anchorMonth(transactions: Transaction[]): string {
+  const paid = transactions.filter((t) => isPaid(t)).map((t) => t.date.slice(0, 7)).sort();
+  if (paid.length > 0) return paid[paid.length - 1];
+  const any = transactions.map((t) => t.date.slice(0, 7)).sort();
+  return any[any.length - 1] ?? getCurrentMonth();
+}
+
+/** Últimos `count` meses (ancorados no mês com dados), somente valores realizados. */
+function monthBuckets(transactions: Transaction[], count: number): MonthBucket[] {
+  const current = anchorMonth(transactions);
+  const keys: string[] = [];
+  for (let i = count - 1; i >= 0; i -= 1) keys.push(shiftMonthKey(current, -i));
+
+  return keys.map((key) => {
+    const paid = transactions.filter((t) => t.date.startsWith(key) && isPaid(t));
+    const income = paid.filter((t) => t.type === 'income').reduce((s, t) => s + t.amount, 0);
+    const expenses = paid.filter((t) => t.type === 'expense');
+    const expense = expenses.reduce((s, t) => s + t.amount, 0);
+    const fixed = expenses.filter((t) => t.isFixed).reduce((s, t) => s + t.amount, 0);
+    return { key, label: labelOfMonth(key), income, expense, fixed, variable: expense - fixed };
+  });
+}
+
+/** Saldo total atual das contas do workspace. */
+const totalBalance = (accounts: Account[]): number => accounts.reduce((s, a) => s + a.balance, 0);
+
+// ============ MODELOS MENSAIS ============
+
+function incomeExpenseModel(context: ChartContext, buckets: MonthBucket[]): ChartModel {
+  return {
+    points: buckets.map((b) => ({
+      label: b.label,
+      fullLabel: formatMonthLabel(b.key),
+      income: b.income,
+      expense: b.expense,
+      result: b.income - b.expense,
+    })),
+    series: [
+      { key: 'income', label: INCOME_LABEL[context], color: CHART_COLORS.income, kind: 'bar' },
+      { key: 'expense', label: EXPENSE_LABEL[context], color: CHART_COLORS.expense, kind: 'bar' },
+    ],
+    highlight: { key: 'result', label: 'Resultado' },
+    tooltip: 'simple',
+    empty: buckets.every((b) => b.income === 0 && b.expense === 0),
+  };
+}
+
+function cumulativeModel(context: ChartContext, buckets: MonthBucket[]): ChartModel {
+  let income = 0;
+  let expense = 0;
+  const points = buckets.map((b) => {
+    income += b.income;
+    expense += b.expense;
+    return {
+      label: b.label,
+      fullLabel: formatMonthLabel(b.key),
+      cumulativeIncome: income,
+      cumulativeExpense: expense,
+      result: income - expense,
+    };
+  });
+
+  return {
+    points,
+    series: [
+      {
+        key: 'cumulativeIncome',
+        label: context === 'business' ? 'Receita acumulada' : 'Receitas acumuladas',
+        color: CHART_COLORS.income,
+        kind: 'line',
+      },
+      {
+        key: 'cumulativeExpense',
+        label: context === 'business' ? 'Custos acumulados' : 'Despesas acumuladas',
+        color: CHART_COLORS.expense,
+        kind: 'line',
+      },
+    ],
+    highlight: { key: 'result', label: 'Resultado' },
+    tooltip: 'simple',
+    empty: income === 0 && expense === 0,
+  };
+}
+
+function fixedVariableModel(buckets: MonthBucket[]): ChartModel {
+  return {
+    points: buckets.map((b) => ({
+      label: b.label,
+      fullLabel: formatMonthLabel(b.key),
+      fixed: b.fixed,
+      variable: b.variable,
+      total: b.fixed + b.variable,
+    })),
+    series: [
+      { key: 'fixed', label: 'Fixos', color: CHART_COLORS.fixed, kind: 'line' },
+      { key: 'variable', label: 'Variáveis', color: CHART_COLORS.variable, kind: 'line' },
+    ],
+    highlight: { key: 'total', label: 'Total' },
+    tooltip: 'simple',
+    empty: buckets.every((b) => b.fixed === 0 && b.variable === 0),
+  };
+}
+
+/** Saldo/caixa mensal: saldo inicial + entradas − saídas = saldo final. */
+function monthlyBalanceModel(
+  context: ChartContext,
+  transactions: Transaction[],
+  accounts: Account[],
+  buckets: MonthBucket[],
+): ChartModel {
+  const periodStart = `${buckets[0].key}-01`;
+  // Desfaz o que já aconteceu dentro do período para descobrir o saldo inicial.
+  const netInside = transactions.reduce((sum, t) => (t.date >= periodStart ? sum + paidNet(t) : sum), 0);
+  let running = totalBalance(accounts) - netInside;
+
+  const points = buckets.map((b) => {
+    const opening = running;
+    running += b.income - b.expense;
+    return {
+      label: b.label,
+      fullLabel: formatMonthLabel(b.key),
+      opening,
+      inflow: b.income,
+      outflow: b.expense,
+      closing: running,
+      net: b.income - b.expense,
+    };
+  });
+
+  return {
+    points,
+    series: [{ key: 'closing', label: BALANCE_LABEL[context], color: CHART_COLORS.balance, kind: 'area' }],
+    highlight: { key: 'net', label: 'Variação' },
+    tooltip: 'cashflow',
+    empty: transactions.length === 0,
+  };
+}
+
+// ============ SÉRIES DIÁRIAS (caixa / projeção) ============
+
+interface CashDay {
+  date: string;
+  label: string;
+  realized: boolean;
+  opening: number;
+  inflow: number;
+  outflow: number;
+  closing: number;
+}
+
+/**
+ * Percorre o caixa dia a dia: `caixa anterior + entradas − saídas = caixa atual`.
+ * Realizado usa apenas o que já foi PAGO (é o que o saldo das contas reflete);
+ * previsto usa pendentes/atrasados (vencidos caem no próximo dia).
+ */
+function walkCashSeries(transactions: Transaction[], accounts: Account[], days: number, pastDays = 15): CashDay[] {
+  const today = todayISO();
+  const startDate = addDaysISO(today, -pastDays);
+
+  const paidByDay = new Map<string, { inflow: number; outflow: number }>();
+  const expectedByDay = new Map<string, { inflow: number; outflow: number }>();
+
+  const bump = (
+    map: Map<string, { inflow: number; outflow: number }>,
+    date: string,
+    type: Transaction['type'],
+    amount: number,
+  ): void => {
+    const entry = map.get(date) ?? { inflow: 0, outflow: 0 };
+    if (type === 'income') entry.inflow += amount;
+    else entry.outflow += amount;
+    map.set(date, entry);
+  };
+
+  transactions.forEach((t) => {
+    if (t.type === 'transfer') return;
+    if (isPaid(t)) bump(paidByDay, t.date, t.type, t.amount);
+    else if (isExpected(t)) bump(expectedByDay, t.date > today ? t.date : addDaysISO(today, 1), t.type, t.amount);
+  });
+
+  const netInside = transactions.reduce(
+    (sum, t) => (t.date >= startDate && t.date <= today ? sum + paidNet(t) : sum),
+    0,
+  );
+  let running = totalBalance(accounts) - netInside;
+
+  const out: CashDay[] = [];
+  for (let i = -pastDays; i <= days; i += 1) {
+    const date = addDaysISO(today, i);
+    const realized = date <= today;
+    const day = realized ? paidByDay.get(date) : expectedByDay.get(date);
+    const inflow = day?.inflow ?? 0;
+    const outflow = day?.outflow ?? 0;
+    const opening = running;
+    running = opening + inflow - outflow;
+    out.push({ date, label: labelOfDay(date), realized, opening, inflow, outflow, closing: running });
+  }
+  return out;
+}
+
+function dailyCashModel(
+  context: ChartContext,
+  transactions: Transaction[],
+  accounts: Account[],
+  days: number,
+): ChartModel {
+  const series = walkCashSeries(transactions, accounts, days);
+
+  return {
+    points: series.map((d) => ({
+      label: d.label,
+      date: d.date,
+      opening: d.opening,
+      inflow: d.inflow,
+      outflow: d.outflow,
+      closing: d.closing,
+    })),
+    series: [{ key: 'closing', label: BALANCE_LABEL[context], color: CHART_COLORS.balance, kind: 'area' }],
+    tooltip: 'cashflow',
+    empty: transactions.length === 0 && totalBalance(accounts) === 0,
+  };
+}
+
+function projectionModel(transactions: Transaction[], accounts: Account[], days: number): ChartModel {
+  const today = todayISO();
+  const series = walkCashSeries(transactions, accounts, days);
+
+  return {
+    points: series.map((d) => ({
+      label: d.label,
+      date: d.date,
+      closing: d.closing,
+      inflow: d.inflow,
+      outflow: d.outflow,
+      // Duas séries separadas: o realizado (contínuo) e o projetado (tracejado)
+      // nunca são misturados — se encontram em HOJE.
+      realizado: d.realized ? d.closing : null,
+      projetado: d.date >= today ? d.closing : null,
+    })),
+    series: [
+      { key: 'realizado', label: 'Realizado', color: CHART_COLORS.balance, kind: 'line' },
+      { key: 'projetado', label: 'Projeção', color: CHART_COLORS.projected, kind: 'line', dashed: true },
+    ],
+    tooltip: 'projection',
+    markerLabel: labelOfDay(today),
+    empty: transactions.length === 0 && totalBalance(accounts) === 0,
+  };
+}
+
+// ============ CONSTRUTOR PÚBLICO ============
+
+/** Monta o modelo do gráfico para a view e o contexto pedidos. */
+export function buildChartModel(
+  view: ChartView,
+  context: ChartContext,
+  input: FinancialSeriesInput,
+): ChartModel {
+  const months = input.months ?? 6;
+
+  if (view === 'projection' && context === 'business') {
+    return projectionModel(input.transactions, input.accounts, input.days ?? 60);
+  }
+
+  if (view === 'balance' && context === 'business' && typeof input.days === 'number') {
+    return dailyCashModel(context, input.transactions, input.accounts, input.days);
+  }
+
+  const buckets = monthBuckets(input.transactions, months);
+
+  switch (view) {
+    case 'cumulative':
+      return cumulativeModel(context, buckets);
+    case 'fixedVariable':
+      return fixedVariableModel(buckets);
+    case 'balance':
+      return monthlyBalanceModel(context, input.transactions, input.accounts, buckets);
+    case 'incomeExpense':
+    default:
+      return incomeExpenseModel(context, buckets);
+  }
+}
+
+

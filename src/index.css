@@ -1,0 +1,251 @@
+@import "tailwindcss";
+
+/*
+ * Tema controlado pela classe `.dark` no <html> (e não pela media query do SO).
+ * Assim o seletor Claro / Escuro / Sistema do app tem controle real do tema.
+ */
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* ============================================================
+ * TOKENS DE TEMA
+ * :root  -> Tema CLARO  ("Daylight" - azul #2563eb)
+ * .dark  -> Tema ESCURO ("Midnight" - ciano #38bdf8)
+ * Os utilitarios `indigo-*` do Tailwind leem estas variaveis,
+ * entao toda a UI recolore automaticamente por modo.
+ * ============================================================ */
+
+:root {
+  /* Marca - Claro */
+  --color-indigo-50: #eff6ff;
+  --color-indigo-100: #dbeafe;
+  --color-indigo-200: #bfdbfe;
+  --color-indigo-300: #93c5fd;
+  --color-indigo-400: #60a5fa;
+  --color-indigo-500: #3b82f6;
+  --color-indigo-600: #2563eb;
+  --color-indigo-700: #1d4ed8;
+  --color-indigo-800: #1e40af;
+  --color-indigo-900: #1e3a8a;
+  --color-indigo-950: #172554;
+
+  /* Superficies e efeitos */
+  --surface-2: #f5f7fb;
+  --glass-bg: rgba(255, 255, 255, 0.72);
+  --glass-border: rgba(15, 23, 42, 0.08);
+  --glow-brand: rgba(37, 99, 235, 0.38);
+  --shadow-card: 0 1px 2px rgba(15, 23, 42, 0.05), 0 14px 34px -18px rgba(15, 23, 42, 0.28);
+  --shadow-pop: 0 30px 70px -24px rgba(15, 23, 42, 0.42);
+  --app-image:
+    radial-gradient(1100px 520px at 100% -10%, rgba(37, 99, 235, 0.12), transparent 60%),
+    radial-gradient(900px 460px at -10% 110%, rgba(14, 165, 233, 0.12), transparent 60%);
+
+  /* Grelha/eixos dos graficos */
+  --chart-grid: #e5e7eb;
+  --chart-axis: #9ca3af;
+  /* Tooltip dos graficos */
+  --chart-tooltip-bg: #ffffff;
+  --chart-tooltip-fg: #111827;
+  --chart-tooltip-border: #e5e7eb;
+  /* Brilho sutil no topo dos cartoes (claro: imperceptivel) */
+  --card-sheen: none;
+
+  /* Raios - formato retangular (mais largura que altura) */
+  --radius-card: 8px;
+  --radius-inner: 6px;
+}
+
+.dark {
+  /* Marca - Escuro */
+  --color-indigo-50: #06283d;
+  --color-indigo-100: #0a3d5c;
+  --color-indigo-200: #0e5478;
+  --color-indigo-300: #38bdf8;
+  --color-indigo-400: #22b0e6;
+  --color-indigo-500: #0ea5e9;
+  --color-indigo-600: #0a6a99;
+  --color-indigo-700: #085a82;
+  --color-indigo-800: #074b6c;
+  --color-indigo-900: #0a3d5c;
+  --color-indigo-950: #06283d;
+
+  /* Superficies e efeitos - pretos modernos */
+  --color-gray-600: #2a2b32;
+  --color-gray-700: #1c1d22;
+  --color-gray-800: #121216;
+  --color-gray-900: #0a0a0c;
+  --color-gray-950: #050506;
+
+  --surface-2: #07070a;
+  --glass-bg: rgba(10, 10, 12, 0.72);
+  --glass-border: rgba(148, 163, 184, 0.16);
+  --glow-brand: rgba(56, 189, 248, 0.5);
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.6), 0 20px 45px -22px rgba(0, 0, 0, 0.9);
+  --shadow-pop: 0 36px 90px -28px rgba(0, 0, 0, 0.95);
+  --app-image:
+    radial-gradient(1100px 520px at 100% -10%, rgba(56, 189, 248, 0.18), transparent 60%),
+    radial-gradient(900px 460px at -10% 110%, rgba(37, 99, 235, 0.22), transparent 60%);
+
+  /* Grelha/eixos dos graficos */
+  --chart-grid: #262833;
+  --chart-axis: #64748b;
+  /* Tooltip dos graficos */
+  --chart-tooltip-bg: #121216;
+  --chart-tooltip-fg: #e5e7eb;
+  --chart-tooltip-border: #2a2b32;
+  /* Brilho sutil no topo dos cartoes (efeito "relevo" nos pretos) */
+  --card-sheen: linear-gradient(180deg, rgba(255, 255, 255, 0.05), rgba(255, 255, 255, 0) 42%);
+}
+
+/* ============================================================
+ * TEMA VIOLETA - "Violeta Noite" (roxo escuro)
+ * Combina com a classe `.dark`; aqui sobrepomos a marca e os
+ * neutros para uma paleta roxa profunda.
+ * ============================================================ */
+.theme-violet {
+  /* Marca - Roxo */
+  --color-indigo-50: #1b1233;
+  --color-indigo-100: #2a1a4d;
+  --color-indigo-200: #3b2470;
+  --color-indigo-300: #c4b5fd;
+  --color-indigo-400: #a78bfa;
+  --color-indigo-500: #8b5cf6;
+  --color-indigo-600: #7c3aed;
+  --color-indigo-700: #6d28d9;
+  --color-indigo-800: #5b21b6;
+  --color-indigo-900: #3b2470;
+  --color-indigo-950: #1b1233;
+
+  /* Neutros em roxo profundo (substituem os pretos do tema Escuro) */
+  --color-gray-600: #3a2b5c;
+  --color-gray-700: #2c2145;
+  --color-gray-800: #1e1636;
+  --color-gray-900: #16102a;
+  --color-gray-950: #0d0819;
+
+  --surface-2: #120c24;
+  --glass-bg: rgba(20, 12, 40, 0.72);
+  --glass-border: rgba(167, 139, 250, 0.18);
+  --glow-brand: rgba(139, 92, 246, 0.5);
+  --shadow-card: 0 1px 2px rgba(8, 4, 18, 0.6), 0 20px 45px -22px rgba(8, 4, 18, 0.9);
+  --shadow-pop: 0 36px 90px -28px rgba(8, 4, 18, 0.95);
+  --app-image:
+    radial-gradient(1100px 520px at 100% -10%, rgba(139, 92, 246, 0.22), transparent 60%),
+    radial-gradient(900px 460px at -10% 110%, rgba(99, 102, 241, 0.20), transparent 60%);
+
+  --chart-grid: #2c2145;
+  --chart-axis: #8b7bb0;
+  --chart-tooltip-bg: #1e1636;
+  --chart-tooltip-fg: #ede9fe;
+  --chart-tooltip-border: #3a2b5c;
+  --card-sheen: linear-gradient(180deg, rgba(255, 255, 255, 0.06), rgba(255, 255, 255, 0) 42%);
+}
+
+/* ============================================================
+ * UTILITARIOS DE EFEITO
+ * ============================================================ */
+
+/* Fundo do app com "mesh" de brilho da marca */
+@utility bg-app {
+  background-color: var(--surface-2);
+  background-image: var(--app-image);
+  background-attachment: fixed;
+}
+
+/* Vidro (glassmorphism) para sidebar e barra superior */
+@utility surface-glass {
+  background-color: var(--glass-bg);
+  backdrop-filter: blur(16px) saturate(160%);
+  -webkit-backdrop-filter: blur(16px) saturate(160%);
+}
+
+/*
+ * Espaço para o menu inferior FIXO no mobile, respeitando a área segura do aparelho
+ * (home indicator do iPhone / barra de gestos do Android). Necessário porque, aberto
+ * como app instalado (PWA), o app ocupa a tela inteira.
+ * Em telas grandes o menu inferior não existe, então o espaço volta ao normal.
+ */
+@utility pb-nav {
+  padding-bottom: calc(6rem + env(safe-area-inset-bottom));
+
+  @media (min-width: 1024px) {
+    padding-bottom: 2.5rem;
+  }
+}
+
+@utility pb-safe {
+  padding-bottom: calc(0.5rem + env(safe-area-inset-bottom));
+  @media (min-width: 1024px) {
+    padding-bottom: 0.5rem;
+  }
+}
+
+/* Sombra em camadas + brilho de topo dos cartoes */
+@utility card-elevated {
+  box-shadow: var(--shadow-card);
+  background-image: var(--card-sheen);
+}
+
+/* Transicao suave para hover/press */
+@utility card-hover {
+  transition: box-shadow 0.25s ease, transform 0.25s ease, border-color 0.25s ease;
+}
+
+/* Brilho colorido da marca (botoes, itens ativos, chips) */
+@utility glow-brand {
+  box-shadow: 0 10px 30px -10px var(--glow-brand);
+}
+
+/* Sombra profunda de popovers/modais */
+@utility shadow-pop {
+  box-shadow: var(--shadow-pop);
+}
+
+/* Cantos retangulares (largura > altura) */
+@utility rounded-card {
+  border-radius: var(--radius-card);
+}
+
+@utility rounded-inner {
+  border-radius: var(--radius-inner);
+}
+
+@layer base {
+  html {
+    color-scheme: light;
+  }
+  html.dark {
+    color-scheme: dark;
+    background-color: var(--surface-2);
+  }
+  body {
+    background-color: var(--surface-2);
+  }
+
+  /* Scrollbar discreta e moderna */
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: color-mix(in srgb, var(--color-indigo-500) 45%, transparent) transparent;
+  }
+  *::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+  *::-webkit-scrollbar-thumb {
+    background-color: color-mix(in srgb, var(--color-indigo-500) 45%, transparent);
+    border-radius: 9999px;
+    border: 3px solid transparent;
+    background-clip: content-box;
+  }
+  *::-webkit-scrollbar-thumb:hover {
+    background-color: color-mix(in srgb, var(--color-indigo-500) 70%, transparent);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.001ms !important;
+      transition-duration: 0.001ms !important;
+    }
+  }
+}

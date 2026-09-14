@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+
+    <!-- Ícones e instalação como app (PWA) -->
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+
+    <!-- Barra de status do navegador/tema do sistema -->
+    <meta name="theme-color" content="#6366f1" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#111827" media="(prefers-color-scheme: dark)" />
+
+    <!-- iOS: abre em tela cheia ao adicionar à Tela de Início -->
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <meta name="apple-mobile-web-app-title" content="FINCONTROL" />
+    <meta name="mobile-web-app-capable" content="yes" />
+
+    <title>FINCONTROL</title>
+    <script>
+      // Aplica o tema antes da primeira pintura para evitar "flash" de cor.
+      (function () {
+        try {
+          var theme = localStorage.getItem('fincontrol-theme') || 'light';
+          document.documentElement.classList.toggle('dark', theme === 'dark' || theme === 'violet');
+          document.documentElement.classList.toggle('theme-violet', theme === 'violet');
+        } catch (e) {}
+      })();
+    </script>
+  </head>
+  <body>
+    <div id="app"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

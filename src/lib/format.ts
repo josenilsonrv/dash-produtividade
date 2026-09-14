@@ -1,0 +1,47 @@
+/** Formatação de valores e datas no padrão pt-BR. */
+
+export const formatCurrency = (value: number): string =>
+  new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(value);
+
+export const formatDate = (date: string): string =>
+  new Date(`${date}T00:00:00`).toLocaleDateString('pt-BR');
+
+export const formatDateShort = (date: string): string =>
+  new Date(`${date}T00:00:00`).toLocaleDateString('pt-BR', { day: '2-digit', month: 'short' });
+
+/** Retorna a chave do mês atual no formato `YYYY-MM`. */
+export const getCurrentMonth = (): string => {
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+};
+
+/** Converte `2025-01` em `Janeiro 2025`. */
+export const formatMonthLabel = (monthKey: string): string => {
+  const [year, month] = monthKey.split('-');
+  const date = new Date(Number(year), Number(month) - 1, 1);
+  const label = date.toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' });
+  return label.charAt(0).toUpperCase() + label.slice(1);
+};
+
+/** Meses (`YYYY-MM`) presentes em uma lista de datas, do mais recente ao mais antigo. */
+export const monthsFromDates = (dates: string[]): string[] =>
+  Array.from(new Set(dates.map((date) => date.slice(0, 7)))).sort().reverse();
+
+/** Lista as chaves de mês (`YYYY-MM`) dos últimos `count` meses, do mais antigo ao atual. */
+export const lastMonths = (count: number): string[] => {
+  const months: string[] = [];
+  for (let i = count - 1; i >= 0; i--) {
+    const d = new Date();
+    d.setDate(1);
+    d.setMonth(d.getMonth() - i);
+    months.push(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`);
+  }
+  return months;
+};
+
+/** Data de hoje no formato `YYYY-MM-DD` (para inputs date). */
+export const todayISO = (): string => new Date().toISOString().split('T')[0];
+
+/** Percentual no padrão pt-BR (ex.: `6,2%`). */
+export const formatPercent = (value: number, digits = 1): string =>
+  `${value.toFixed(digits).replace('.', ',')}%`;

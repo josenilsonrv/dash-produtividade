@@ -1,0 +1,98 @@
+# FinControl
+
+Aplicação de gestão financeira pessoal e empresarial: **SPA em React/TypeScript** com
+**back-end em Python (FastAPI)** persistindo em **Supabase (Postgres)**.
+
+```
+React SPA (Vite :5173)  ──/api──►  FastAPI (:8000)  ──psycopg3──►  Supabase (Postgres + Auth)
+```
+
+## Stack
+
+| Camada | Tecnologias |
+|---|---|
+| Frontend | React 19, TypeScript, Vite 8, Tailwind 4, Framer Motion, Recharts |
+| Backend | Python 3.12+, FastAPI, SQLAlchemy 2, psycopg3, Pydantic 2 |
+| Banco | Supabase (PostgreSQL), acessado via connection pooler |
+
+## Como rodar
+
+```powershell
+# 1) Dependências do frontend
+npm install
+
+# 2) Backend (venv + dependências + configuração)
+py -m venv backend\.venv
+backend\.venv\Scripts\python.exe -m pip install -r backend\requirements.txt
+backend\.venv\Scripts\python.exe -m pip install -r backend\requirements-dev.txt
+Copy-Item backend\.env.example backend\.env      # preencha as chaves do Supabase
+
+# 3) Subir os dois lados (terminais separados)
+npm run start:backend      # API em http://127.0.0.1:8000  (docs em /docs)
+npm run dev                # front em http://localhost:5173 (proxy /api -> :8000)
+```
+
+O Vite faz **proxy de `/api`** para o backend, então não há CORS em desenvolvimento.
+Na primeira subida o backend cria as tabelas que faltam e semeia dados de demonstração
+**somente nas tabelas vazias**.
+
+Detalhes de configuração, arquitetura do backend e pendências: **[`backend/README.md`](backend/README.md)**.
+
+## Scripts
+
+| Comando | O que faz |
+|---|---|
+| `npm run dev` | Frontend em modo desenvolvimento (HMR) |
+| `npm run build` | Checagem de tipos (`tsc`) + build de produção |
+| `npm run smoke` | Renderiza as 32 telas em Node (SSR) + guardas de decisão de produto |
+| `npm run test:frontend` | Roda os 26 testes unitários de `src/lib/` (Vitest) |
+| `npm run start:backend` | Sobe a API FastAPI com `--reload` |
+| `npm run test:backend` | Roda os 76 testes do backend (não precisam de Supabase) |
+
+## Estrutura
+
+```
+src/                     # SPA React
+  components/            # UI, formulários, gráficos, modais
+  context/AppContext.tsx # estado global + bootstrap (hidrata do backend)
+  lib/                   # regras puras (dedup, recorrência, faturas, DRE, impostos)
+  pages/                 # 18 telas (outras 12 + o shell vivem em App.tsx)
+  services/              # api.ts, collection.ts (cache+write-through), db.ts
+  types/index.ts         # contrato de dados (espelhado pelos modelos do backend)
+backend/                 # API FastAPI + Supabase (veja backend/README.md)
+  app/models.py          # 27 tabelas (colunas em camelCase, JSONB, numeric)
+  app/routers/           # CRUD genérico + routers de domínio
+  app/domain/            # portes Python de src/lib (dedup, recorrência, faturas)
+  tests/                 # 76 testes, incluindo paridade com o TypeScript
+docs/
+  frontend.md            # arquitetura, inventário de telas, PWA e pendências do frontend
+public/                  # assets estáticos: manifest.webmanifest, sw.js, ícones do app
+scripts/                 # smoke-render.tsx (teste de render) e generate-icons.py (ícones PWA)
+```
+
+## Documentação
+
+| Documento | Conteúdo |
+|---|---|
+| [`backend/README.md`](backend/README.md) | API, banco, setup, endpoints, autenticação e pendências do backend |
+| [`docs/frontend.md`](docs/frontend.md) | Arquitetura de dados, estrutura e convenções, inventário de telas, PWA e pendências do frontend |
+
+## Estado atual
+
+Backend funcional e testado (76 testes); frontend integrado via `src/services/collection.ts`
+(cache hidratado + *write-through*, mantendo a API síncrona que as páginas já usavam).
+
+Os pontos em aberto estão documentados **por área**:
+
+- **Backend** → [`backend/README.md` § Pendências conhecidas](backend/README.md#pendências-conhecidas):
+  execução contra o Postgres real, migrações de schema, login (Supabase Auth), políticas de
+  RLS, Open Finance (Pluggy) e a Fase 5 de parsing server-side.
+- **Frontend** → [`docs/frontend.md` § Pendências e dívidas técnicas](docs/frontend.md#pendências-e-dívidas-técnicas):
+  extração das telas do `App.tsx` (item 11), offline "de verdade" no PWA e relatórios
+  detalhados por tipo. Backend e frontend já têm suíte de testes (61 + 26).
+- **Desativado de propósito** → o Assistente IA (`AI_ASSISTANT_ENABLED = false`), em
+  [`docs/frontend.md` § Funcionalidades desativadas](docs/frontend.md#funcionalidades-desativadas-por-decisão).
+
+O app é **instalável como aplicativo** no celular (PWA): manifest, ícones, service worker sem
+cache e ajuste de área segura. Como testar e o que ainda falta:
+[`docs/frontend.md` § App instalável](docs/frontend.md#app-instalável-pwa).

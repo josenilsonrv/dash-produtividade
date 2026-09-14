@@ -1,0 +1,24 @@
+import type { ReactNode } from 'react';
+import { Card } from '../ui/Card.tsx';
+
+export interface DataListPanelProps {
+  /** Faixa de indicadores (normalmente `PageMetrics`). */
+  metrics?: ReactNode;
+  /** Barra de filtros/busca/abas. */
+  filters?: ReactNode;
+  /** Tabela/lista de registros. */
+  children: ReactNode;
+  className?: string;
+}
+
+/**
+ * Coluna DIREITA (`ACOMPANHAR`): indicadores + filtros + registros.
+ * O conteúdo (tabela) fica por conta de quem usa, para reaproveitar o markup existente.
+ */
+export const DataListPanel: React.FC<DataListPanelProps> = ({ metrics, filters, children, className = '' }) => (
+  <Card className={className}>
+    {metrics && <div className="border-b border-gray-200/80 dark:border-gray-700/70">{metrics}</div>}
+    {filters && <div className="p-4 border-b border-gray-200/80 dark:border-gray-700/70">{filters}</div>}
+    <div className="p-4">{children}</div>
+  </Card>
+);

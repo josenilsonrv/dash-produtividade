@@ -1,0 +1,63 @@
+/**
+ * Cliente HTTP do backend Python (FastAPI + Supabase).
+ *
+ * O token do Supabase Auth (quando houver sessao) e injetado no header Authorization.
+ * Em desenvolvimento o Vite faz proxy de `/api` para `http://127.0.0.1:8000`.
+ */
+
+const BASE_URL = (import.meta.env.VITE_API_URL as string | undefined) ?? '/api';
+
+export class ApiError extends Error {
+  status: number;
+
+  constructor(status: number, message: string) {
+    super(message);
+    this.name = 'ApiError';
+    this.status = status;
+  }
+}
+
+let authToken: string | null = null;
+
+/**
+ * Define o JWT do Supabase Auth usado nas próximas requisições.
+ *
+ * Ainda NÃO é chamado: é o ponto de integração do login (Fase F). Até lá o app roda
+ * com `AUTH_ENABLED=false` no backend e sem token.
+ */
+export const setAuthToken = (token: string | null): void => {
+  authToken = token;
+};
+
+async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
+  const headers: Record<string, string> = {};
+  if (body !== undefined) headers['Content-Type'] = 'application/json';
+  if (authToken) headers.Authorization = `Bearer ${authToken}`;
+
+  const response = await fetch(`${BASE_URL}${path}`, {
+    method,
+    headers,
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+
+  const text = await response.text();
+  const data: unknown = text ? JSON.parse(text) : null;
+
+  if (!response.ok) {
+    const detail =
+      data && typeof data === 'object' && 'detail' in data
+        ? String((data as { detail: unknown }).detail)
+        : response.statusText;
+    throw new ApiError(response.status, detail);
+  }
+
+  return data as T;
+}
+
+export const api = {
+  get: <T>(path: string): Promise<T> => request<T>('GET', path),
+  post: <T>(path: string, body?: unknown): Promise<T> => request<T>('POST', path, body),
+  put: <T>(path: string, body?: unknown): Promise<T> => request<T>('PUT', path, body),
+  patch: <T>(path: string, body?: unknown): Promise<T> => request<T>('PATCH', path, body),
+  delete: <T>(path: string): Promise<T> => request<T>('DELETE', path),
+};

@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="FINCONTROL">
+  <defs>
+    <linearGradient id="fincontrol-bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#6366f1"/>
+      <stop offset="1" stop-color="#8b5cf6"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#fincontrol-bg)"/>
+  <!-- Marca "F" com retângulos: mesma geometria de scripts/generate-icons.py -->
+  <g fill="#ffffff">
+    <rect x="170" y="106" width="58" height="300"/>
+    <rect x="170" y="106" width="172" height="58"/>
+    <rect x="170" y="227" width="128" height="58"/>
+  </g>
+</svg>

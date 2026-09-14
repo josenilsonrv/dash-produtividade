@@ -83,8 +83,9 @@ navegador ──HTTPS──> Cloudflare Pages (dist/)  ──/api──> Render 
 > | Campo | Para que serve |
 > |---|---|
 > | `missing` | lista os **nomes** das variáveis vazias — acaba com o "qual delas falta?" |
-> | `envSeen` | quantas variáveis com prefixo `SUPABASE_`/`PLUGGY_` o processo vê |
+> | `envSeen` | quantas variáveis com prefixo `SUPABASE_`/`PLUGGY_`/`MERCADOPAGO_` o processo vê |
 > | `boot` | quando este processo subiu (UTC) |
+> | `realtimeConnections` | quantas conexões de **tempo real** (WebSocket) estão abertas — é o teste rápido de que o canal está de pé |
 >
 > Os dois últimos separam as duas causas possíveis de um problema de configuração:
 > **valor errado** (a variável chegou, mas está vazia/errada) de **vínculo quebrado**

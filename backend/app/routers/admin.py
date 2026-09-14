@@ -555,6 +555,46 @@ def counts(
     return resultado
 
 
+@router.post("/bootstrap/categories")
+def restaurar_categorias_padrao(
+    db: Session = Depends(get_db),
+    user_id: str | None = Depends(get_current_user_id),
+) -> dict[str, int]:
+    """Recria as categorias PADRAO que estao FALTANDO (comparando por nome). Idempotente.
+
+    Existe porque o bootstrap só cria categorias no primeiro acesso: depois de um
+    "Excluir tudo" (que apaga o usuario inteiro, inclusive as categorias) ou de apagar todas a
+    mao, o usuario ficava sem nenhuma categoria e **sem caminho de volta** — o bootstrap saia
+    antes, porque o workspace já existia.
+
+    Nao devolve as que ja existem: categoria apagada de proposito continua apagada ate o
+    usuario pedir de novo por aqui.
+    """
+    user_id = user_id_or_anonymous(user_id)
+    if user_id is None:
+        return {"created": 0}
+
+    existentes = {
+        str(linha.name)
+        for linha in db.execute(
+            select(Category).where(Category.userId == user_id)
+        ).scalars().all()
+    }
+
+    criadas = 0
+    for modelo in categorias_padrao(user_id):
+        if str(modelo["name"]) in existentes:
+            continue
+        identificador = str(modelo["id"])
+        if db.get(Category, identificador) is not None:
+            identificador = f"cat_{uuid.uuid4().hex[:16]}"
+        db.add(Category(**{**modelo, "id": identificador}))
+        criadas += 1
+
+    db.commit()
+    return {"created": criadas}
+
+
 @router.post("/admin/seed")
 def run_seed(
     payload: dict[str, Any] | None = Body(default=None),

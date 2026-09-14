@@ -110,9 +110,27 @@ export async function importAllData(payload: Record<string, unknown>): Promise<v
 /** Apaga todos os dados no servidor e limpa o espelho local. */
 export async function resetAllData(): Promise<void> {
   await api.post('/admin/reset');
+  // O reset apaga TUDO do usuario — inclusive as CATEGORIAS, que sao dele (nao do workspace).
+  // O bootstrap nao as recria (ele so age no primeiro acesso), entao sem isto o app ficaria sem
+  // nenhuma categoria e sem caminho de volta. Restauramos o conjunto padrao aqui.
+  await restaurarCategoriasPadrao().catch((erro: unknown) => {
+    console.error('[FinControl] nao foi possivel restaurar as categorias padrao:', erro);
+  });
   RESOURCE_NAMES.forEach((resource) => remove(resource));
   save(MIGRATION_FLAG, true);
   await rehydrateAll();
+}
+
+/**
+ * Recria as categorias PADRAO que estao faltando (o backend compara por nome).
+ *
+ * Devolve quantas criou. E a saida para "apaguei tudo e fiquei sem categoria" — inclusive como
+ * acao explicita nas Configuracoes.
+ */
+export async function restaurarCategoriasPadrao(): Promise<number> {
+  const resposta = await api.post<{ created: number }>('/bootstrap/categories');
+  await collections.categories.sync();
+  return resposta.created;
 }
 
 /**

@@ -68,6 +68,16 @@ function notificar(resources: string[] | undefined): void {
 }
 
 /**
+ * Dispara o MESMO aviso do canal, sem passar pelo servidor.
+ *
+ * Usado quando uma ação do próprio app já mudou os dados e quer que as telas recarreguem pela
+ * via normal (ex.: restaurar as categorias padrão) — assim o caminho de atualização é um só.
+ */
+export function avisarMudancaLocal(resources: string[]): void {
+  notificar(resources);
+}
+
+/**
  * URL do canal, derivada da mesma base da API.
  *
  * `VITE_API_URL` aponta para a API (`https://.../api`); o endpoint do canal é `/api/ws`. Sem a

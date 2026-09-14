@@ -48,7 +48,8 @@ import { buildDre } from './lib/dre.ts';
 import { buildPatrimony } from './lib/patrimony.ts';
 import { openCardAmount } from './lib/creditCardStatements.ts';
 import { loadProfile, saveProfile, temPerfilSalvo } from './services/settings.ts';
-import { exportAllData, importAllData, resetAllData } from './services/db.ts';
+import { exportAllData, importAllData, resetAllData, restaurarCategoriasPadrao } from './services/db.ts';
+import { avisarMudancaLocal } from './services/realtime.ts';
 import { formatDate, formatDateShort, formatMonthLabel, getCurrentMonth, lastMonths, todayISO } from './lib/format.ts';
 import { downloadText, openPrintableHtml, toCsv } from './lib/download.ts';
 import { Icon, resolveIcon, type IconName } from './lib/icons.tsx';
@@ -1236,6 +1237,28 @@ export const SettingsPage: React.FC = () => {
     pushToast('Perfil atualizado!', 'success');
   };
 
+  /**
+   * Recria as categorias PADRAO que estao faltando.
+   *
+   * E a saida para quem apagou todas (ou passou por um "Excluir tudo"): o bootstrap so cria
+   * categorias no primeiro acesso, entao sem esta acao o app ficaria sem nenhuma e sem volta.
+   */
+  const restaurarCategorias = async (): Promise<void> => {
+    try {
+      const criadas = await restaurarCategoriasPadrao();
+      avisarMudancaLocal(['categories']);
+      pushToast(
+        criadas > 0
+          ? `${criadas} categoria(s) padrão restaurada(s).`
+          : 'Nenhuma categoria estava faltando.',
+        criadas > 0 ? 'success' : 'info',
+      );
+    } catch (erro) {
+      console.error('[FinControl] falha ao restaurar as categorias padrão:', erro);
+      pushToast('Não foi possível restaurar as categorias padrão.', 'error');
+    }
+  };
+
   const toggleTwoFactor = () => {
     const next = { ...profile, twoFactor: !profile.twoFactor };
     setProfile(next);
@@ -1477,7 +1500,7 @@ export const SettingsPage: React.FC = () => {
       <ConfirmDialog
         isOpen={resetOpen}
         title="Excluir todos os dados"
-        message="Isso removerá DEFINITIVAMENTE todas as contas, transações, metas e demais dados do workspace no servidor. Esta ação é irreversível."
+        message="Isso removerá DEFINITIVAMENTE todos os seus dados no servidor: contas, transações, cartões, metas, patrimônio — e também as CATEGORIAS, que são suas. O conjunto padrão de categorias é recriado em seguida e o workspace é criado no próximo acesso. Esta ação é irreversível."
         confirmLabel="Excluir tudo"
         onConfirm={handleReset}
         onClose={() => setResetOpen(false)}
@@ -1487,10 +1510,20 @@ export const SettingsPage: React.FC = () => {
       <Card className="p-6">
         <div className="flex items-center justify-between mb-4">
           <h3 className="text-lg font-semibold text-gray-900 dark:text-white">Categorias</h3>
-          <Button size="sm" onClick={() => { setEditingCat(null); setCatModal(true); }}>
-            <Icon name="add" size={14} /> Nova Categoria
-          </Button>
+          <div className="flex items-center gap-2">
+            <Button size="sm" variant="secondary" onClick={() => { void restaurarCategorias(); }}>
+              <Icon name="refresh" size={14} /> Restaurar padrão
+            </Button>
+            <Button size="sm" onClick={() => { setEditingCat(null); setCatModal(true); }}>
+              <Icon name="add" size={14} /> Nova Categoria
+            </Button>
+          </div>
         </div>
+        <p className="text-xs text-gray-500 dark:text-gray-400 mb-4">
+          Se não houver nenhuma categoria (por exemplo, depois de apagar todas), use
+          <strong> Restaurar padrão</strong> para recriar o conjunto inicial. As categorias são
+          suas: renomeie, troque o ícone ou exclua quando quiser.
+        </p>
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
           {categories.map(cat => (
             <div key={cat.id} className="flex items-center justify-between gap-2 p-3 rounded-xl bg-gray-50 dark:bg-gray-700/50">

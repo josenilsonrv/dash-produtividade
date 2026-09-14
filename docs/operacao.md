@@ -123,11 +123,17 @@ escrita carrega `workspaceId` e a API recusa workspace que não seja seu (era o
 `Workspace nao pertence ao usuario.` ao conectar no Open Finance).
 
 Na mesma chamada, **se você ainda não tiver nenhuma categoria**, o bootstrap cria o conjunto
-padrão de receitas e despesas (13 categorias com ícone e subcategorias — moradia,
-alimentação, transporte, saúde, educação, salário...). Sem elas toda importação entraria sem
-classificação. Elas são um **ponto de partida**, não um dado fixo: renomeie, exclua ou crie
-outras à vontade — o bootstrap só age no primeiro acesso, então categoria apagada **não
-volta**. Quem já adotou categorias do seed (ou criou as suas) mantém exatamente o que tem.
+padrão de receitas e despesas (13 categorias com ícone e subcategorias — moradia, alimentação,
+transporte, saúde, educação, salário...). Sem elas toda importação entraria sem classificação.
+Elas são um **ponto de partida**, não um dado fixo: renomeie, exclua ou crie outras à vontade —
+o bootstrap só age no primeiro acesso, então categoria apagada **não volta sozinha**.
+
+> **Como recuperar o conjunto padrão:** em *Configurações → Categorias*, o botão
+> **"Restaurar padrão"** recria as que estiverem faltando (compara por nome; não duplica nem
+> desfaz exclusões parciais). Ele existe porque o bootstrap **sai antes** quando o usuário já
+> tem workspace — então quem apagava todas as categorias ficava sem nenhuma e sem caminho de
+> volta. O "Excluir tudo" das Configurações também restaura o conjunto automaticamente depois
+> de limpar, já que ele apaga o usuário inteiro (inclusive as categorias).
 
 ## 4. Recuperação de acesso (na ordem em que você deve tentar)
 

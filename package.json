@@ -7,7 +7,7 @@
     "dev": "vite",
     "build": "tsc && vite build",
     "preview": "vite preview",
-    "smoke": "vite build --ssr scripts/smoke-render.tsx --outDir .smoke --logLevel error && node .smoke/smoke-render.js",
+    "smoke": "vite build --ssr scripts/smoke-render.tsx --mode smoke --outDir .smoke --logLevel error && node .smoke/smoke-render.js",
     "test:frontend": "vitest run",
     "start:backend": "backend/.venv/Scripts/python.exe -m uvicorn backend.app.main:app --reload --port 8000",
     "test:backend": "backend/.venv/Scripts/python.exe -m pytest backend/tests"
@@ -24,6 +24,7 @@
     "vitest": "^5.0.0"
   },
   "dependencies": {
+    "@supabase/supabase-js": "^2.116.0",
     "framer-motion": "^13.2.0",
     "lucide-react": "^1.45.0",
     "react": "^19.3.0",

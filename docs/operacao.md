@@ -1,0 +1,94 @@
+# Operação e recuperação de acesso
+
+Guia prático de quem mantém o FinControl: como ligar o login, como voltar ao sistema se o
+acesso falhar e como não perder dados.
+
+## 1. Configurar o login (painel do Supabase)
+
+### Google
+
+1. **Google Cloud Console** → projeto novo.
+2. *APIs e serviços → Tela de consentimento OAuth*:
+   - Tipo de usuário **Externo**; mantenha em **Testing** e adicione **a sua conta** em
+     *Usuários de teste* — só ela consegue entrar. É isso que mantém o sistema fechado
+     nesta fase, sem precisar de tela de cadastro.
+   - Escopos: `openid` (adicionar), `userinfo.email` e `userinfo.profile` (já vêm).
+     Não adicione outros: escopos sensíveis entram na fila de verificação do Google.
+3. *Credenciais → Criar credenciais → ID do cliente OAuth → **Aplicativo da Web***.
+   - **URI de redirecionamento autorizado:** `https://<ref>.supabase.co/auth/v1/callback`
+     (o Supabase mostra o valor exato em *Authentication → Providers → Google*).
+4. **Supabase** → *Authentication → Providers → **Google***: habilitar e colar Client ID
+   e Client Secret.
+5. **Supabase** → *Authentication → URL Configuration → Redirect URLs*: adicionar
+   `http://localhost:5173/**` (dev) e, no deploy, `https://<seu-dominio>/**`.
+   Sem isso o retorno do Google é recusado.
+
+### Apple (exige o programa pago da Apple)
+
+Exige **Apple Developer Program (~US$99/ano)** para criar o *Service ID* e a chave `.p8`;
+não há caminho gratuito. Depois disso: *Providers → Apple* no Supabase (Services ID,
+Team ID, Key ID e a chave) e incluir o domínio nos *Redirect URLs*. O botão já existe e
+chama o provedor de verdade — até configurar, ele responde
+*"não está habilitado no Supabase"* em vez de falhar em silêncio.
+
+### E-mail e senha
+
+1. *Authentication → Providers → Email*: habilitado.
+2. *Authentication → **Users → Add user***: seu e-mail + senha, marcando
+   **Auto Confirm User**. É por aqui que a conta existe, já que não há cadastro na UI.
+3. "Esqueci minha senha" usa o envio de e-mail padrão do Supabase (limite baixo). Para uso
+   contínuo, configure SMTP próprio em *Authentication → Emails*.
+
+### Cadastro de novas contas
+
+Mantenha **"Allow new users to sign up" ligado**: é o que permite o seu primeiro login com
+Google/Apple **criar** a conta. O sistema continua fechado por construção — não há tela de
+cadastro, o Google está em *Testing* e a chave pública não dá acesso a dado nenhum (RLS).
+
+## 2. Ligar a trava no backend
+
+Em `backend/.env`:
+
+```
+AUTH_ENABLED=true
+```
+
+E reinicie a API. Com `false`, o backend aceita o header `X-User-Id` e **não filtra por
+dono** (recurso de desenvolvimento). Em produção a API **se recusa a subir** com
+`AUTH_ENABLED=false`.
+
+## 3. Primeiro acesso
+
+No primeiro login o app chama `POST /api/bootstrap`, que reivindica para você os registros
+**sem dono** (os dados de demonstração e o que existia antes de o login existir). Depois
+disso o acervo é seu. A chamada é idempotente e nunca toca em dado de outro usuário.
+
+## 4. Recuperação de acesso (na ordem em que você deve tentar)
+
+| Situação | O que fazer |
+|---|---|
+| Esqueceu a senha | "Esqueci minha senha" na tela de login |
+| Perdeu o acesso ao Google | Entre com **e-mail/senha** — os dois canais são independentes |
+| Perdeu os dois | **Painel do Supabase** → *Authentication → Users* → selecione seu usuário → redefina a senha (ou troque o e-mail para um que você acesse) |
+| Quer uma conta nova | *Auth → Users → Add user*; depois religue os dados: `UPDATE workspaces SET "userId" = '<uuid-novo>' WHERE "userId" = '<uuid-antigo>';` (as colunas `userId` são texto **sem chave estrangeira**, de propósito: é o que permite religar sem perder nada) |
+| Projeto pausado (plano grátis para após 1 semana sem uso) | Restaurar no painel — **não é perda de dados** |
+| Perdeu a conta Supabase inteira | Recriar o projeto, aplicar as migrações e **restaurar o backup JSON** (Configurações → Restaurar dados) |
+
+## 5. Backup: a única camada que sobrevive a perder a plataforma
+
+O backup JSON (Configurações → Exportar) é o que resta se a conta do Supabase for perdida.
+Exporte de tempos em tempos e guarde **fora deste computador** (nuvem pessoal, pendrive).
+O app avisa quando o último backup está antigo.
+
+## 6. Onde ficam os segredos
+
+| Segredo | Onde vive | Nunca vai para |
+|---|---|---|
+| `SUPABASE_SERVICE_ROLE_KEY` / `sb_secret_...` | `backend/.env` e variáveis do host | o frontend, o git, o chat |
+| `ADMIN_API_KEY` | `backend/.env` e variáveis do host | o frontend (é do operador) |
+| `SUPABASE_ANON_KEY` / `sb_publishable_...` | `backend/.env` **e** `.env` do frontend | — (é pública por natureza) |
+| Senha do banco | dentro das URLs `SUPABASE_DB_URL` | o git |
+
+O `.gitignore` cobre `.env`, `.env.*` (exceto os `.example` e o `.env.smoke`, que não têm
+segredo), `*.pem`, `*.key`. A proteção dos dados **não** depende do sigilo da chave
+pública: depende do RLS ligado nas tabelas (migration `25ca75bea7cd`).

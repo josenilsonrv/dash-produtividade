@@ -86,6 +86,7 @@ usado pelo `Collection.replace()` do frontend). Para os recursos com regra de ne
 | POST | `/api/admin/seed` | Semeia as tabelas vazias (idempotente) — **exige `X-Admin-Key`** |
 | POST | `/api/admin/import-all` | Restaura backup / migra o `localStorage` — **escopado ao dono**; em produção exige autenticação |
 | POST | `/api/admin/reset` | Apaga todos os dados do usuário — em produção exige autenticação |
+| POST | `/api/bootstrap` | Primeiro acesso: reivindica os registros sem dono (`userId IS NULL`) |
 | GET | `/api/dashboard/summary` | Totais de receita/despesa/resultado/saldo |
 
 A referência completa e interativa fica em **`/docs`** (Swagger UI), com o backend no ar.
@@ -123,10 +124,29 @@ Por padrão os testes usam **SQLite em memória** (as colunas JSON viram `JSON` 
 
 ## Autenticação (estado atual)
 
-O suporte ao **Supabase Auth** está implementado no servidor (`security.py` valida o JWT
-pelo JWKS e `get_current_user_id` isola os dados por dono), mas **ainda não está ligado no
-frontend**: não existe tela de login e nada chama `setAuthToken()`. Por isso o
-`.env.example` vem com `AUTH_ENABLED=false`.
+O **Supabase Auth** está ligado no frontend e validado no servidor: a tela de login
+autentica de verdade (Google, Apple e e-mail/senha), o app envia o JWT no header
+`Authorization` e `security.py` valida a assinatura pelo JWKS, extraindo o `sub` que isola
+os dados por dono.
+
+No `backend/.env`, `AUTH_ENABLED` decide o modo:
+
+- `false` (padrão do `.env.example`): **modo de desenvolvimento**. O header `X-User-Id`
+  informa o usuário sem verificação e a visão é global — útil para testar localmente.
+- `true`: validação real do JWT. É o modo obrigatório em produção (a API **se recusa a
+  subir** com `AUTH_ENABLED=false` quando `APP_ENV=production`).
+
+Para ligar de verdade em desenvolvimento, depois de configurar o provedor no painel do
+Supabase (passo a passo em [`docs/operacao.md`](../docs/operacao.md)), basta
+`AUTH_ENABLED=true` em `backend/.env` e reiniciar a API.
+
+### Bootstrap do primeiro acesso
+
+`POST /api/bootstrap` reivindica para o usuário os registros com `userId IS NULL` — o acervo
+que existia antes do login (inclusive os dados de demonstração). Sem isso, o filtro por dono
+faria o app abrir **vazio** no primeiro login. É idempotente (não faz nada se o usuário já
+tem workspace) e nunca toca em linha que pertença a outro usuário
+(`tests/test_bootstrap.py`).
 
 Esse modo (`false`) é **de desenvolvimento**: quando ele está desligado, o header
 `X-User-Id` informa o usuário sem verificação — o que serve para testar multiusuário
@@ -222,9 +242,10 @@ Verificação funcional (comprovada no banco real): com uma linha existente, o d
 - **RLS e migrações ✅ resolvidos**: o banco real está com as 27 tabelas + `alembic_version`,
   RLS ligado em 28/28 e 27 policies (ver a seção *Migrações de schema*). O que falta é
   **ligar o frontend no Auth** (Fase F) para as policies passarem a ser exercitadas de ponta a ponta.
-- **Autenticação desligada no dia a dia**: `AUTH_ENABLED=false` e o frontend não envia token
-  (não há login). O modo anônimo é bloqueado em produção pela guarda de ambiente. Ao ligar o
-  Auth, ainda é preciso **dar dono às workspaces semeadas** (ver a seção *Autenticação*).
+- **Autenticação**: o login está integrado (frontend + backend) e o `POST /api/bootstrap`
+  resolve o "app vazio" no primeiro acesso. Para ativar de verdade falta **configurar os
+  provedores no painel** e ligar `AUTH_ENABLED=true` — passo a passo em
+  [`docs/operacao.md`](../docs/operacao.md).
 - **Import de extratos**: o dedup roda no cliente porque os modais dependem do retorno
   síncrono de `importTransactions()`. O pipeline do servidor (`POST /api/imports`) está
   implementado e testado, aguardando o `await` na UI.

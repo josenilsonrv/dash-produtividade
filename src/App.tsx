@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { useApp, AppProvider } from './context/AppContext.tsx';
+import { AuthProvider, useAuth } from './context/AuthContext.tsx';
 import { Button } from './components/ui/Button.tsx';
 import { Card, MetricCard } from './components/ui/Card.tsx';
 import { PageMetrics } from './components/layout/PageMetrics.tsx';
@@ -69,29 +70,16 @@ const THEME_OPTIONS: { value: ThemeMode; label: string; icon: IconName }[] = [
 const AI_ASSISTANT_ENABLED = false;
 
 /**
- * Seção "Segurança" das Configurações (2FA, alterar senha, sessões ativas).
+ * Seção "Segurança" das Configurações (alterar senha, 2FA, sessões ativas).
  *
- * Essas funções dependem do Supabase Auth (Fase F do plano). Enquanto o login não
- * existir, a seção fica OCULTA em vez de exibir controles decorativos: antes o botão
- * mostrava "Senha alterada com sucesso" sem alterar nada, e "Sessões ativas" listava
- * dispositivos inventados ("iPhone 15") e "2 dispositivos conectados".
- *
- * Os handlers continuam aqui para serem ligados ao Auth (Fase F).
+ * Continua OCULTA mesmo com o login integrado, porque o que ela oferece ainda não seria
+ * real: "Sessões ativas" não tem API no Supabase Auth (o card precisa ser REMOVIDO), o
+ * 2FA (MFA/TOTP) aumenta o risco de ficar sem acesso e só entra junto com códigos de
+ * recuperação guardados, e a troca de senha pela UI precisa decidir se substitui o fluxo
+ * por e-mail — que hoje já funciona em "Esqueci minha senha". A recuperação de acesso
+ * manual está documentada (painel do Supabase).
  */
 const ACCOUNT_SECURITY_ENABLED = false;
-
-/**
- * TELA DE LOGIN — implementada como demonstração, DESATIVADA para o usuário.
- *
- * O `LoginScreen` existe no código para receber o Supabase Auth (Fase F), mas hoje ele
- * não autentica nada: o botão "Entrar" apenas libera o app, e "Esqueci minha senha",
- * Google e Apple não têm ação. Enquanto isso, a tela fica oculta e o app entra direto,
- * em vez de pedir uma senha que não é verificada.
- *
- * Quando o Auth entrar: ligue esta flag, troque a condição em `App` por "existe sessão"
- * e ligue os botões inertes (ou remova-os).
- */
-const AUTH_SCREEN_ENABLED = false;
 
 // ============ COMPONENTES COMPARTILHADOS ============
 // Card, MetricCard, Button, Modal, Toast e Icon vivem em src/components/ui e src/lib.
@@ -1852,11 +1840,103 @@ export const DREPage: React.FC = () => {
   );
 };
 
-// ============ LOGIN SCREEN ============
-const LoginScreen: React.FC<{ onLogin: () => void }> = ({ onLogin }) => {
-  const [isSignUp, setIsSignUp] = useState(false);
+// ============ LOGIN ============
+
+/**
+ * Marcas dos provedores em SVG inline.
+ *
+ * O `lucide-react` não traz logotipos de empresas (só ícones genéricos) — e usar um
+ * ícone genérico no lugar da marca é o tipo de coisa que o projeto removeu daqui.
+ */
+const GoogleMark: React.FC = () => (
+  <svg width={16} height={16} viewBox="0 0 24 24" aria-hidden="true">
+    <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" />
+    <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" />
+    <path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18A10.97 10.97 0 0 0 1 12c0 1.78.43 3.45 1.18 4.93l3.66-2.84z" />
+    <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84C6.71 7.31 9.14 5.38 12 5.38z" />
+  </svg>
+);
+
+const AppleMark: React.FC = () => (
+  <svg width={16} height={16} viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+    <path d="M17.05 20.28c-.98.95-2.05.8-3.08.35-1.09-.46-2.09-.48-3.24 0-1.44.62-2.2.44-3.06-.35C2.79 15.25 3.51 7.59 9.05 7.31c1.35.07 2.29.74 3.08.8 1.18-.24 2.31-.93 3.57-.84 1.51.12 2.65.72 3.4 1.8-3.12 1.87-2.38 5.98.48 7.13-.57 1.5-1.31 2.99-2.53 4.08zM12.03 7.25c-.15-2.23 1.66-4.07 3.74-4.25.29 2.58-2.34 4.5-3.74 4.25z" />
+  </svg>
+);
+
+/**
+ * Tela de entrada: Google, Apple e e-mail/senha.
+ *
+ * Os três métodos são independentes de propósito: se o acesso ao Google falhar, a senha
+ * continua funcionando (e vice-versa). Não há formulário de cadastro nesta fase — quem
+ * cria a conta é o próprio provedor no primeiro login (Google/Apple) ou o painel do
+ * Supabase (e-mail/senha). O acervo de recuperação de acesso está na documentação.
+ */
+export const LoginScreen: React.FC = () => {
+  const { configured, signInWithPassword, signInWithProvider, sendPasswordReset } = useAuth();
   const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
+  const [senha, setSenha] = useState('');
+  const [erro, setErro] = useState<string | null>(null);
+  const [aviso, setAviso] = useState<string | null>(null);
+  const [ocupado, setOcupado] = useState<'senha' | 'google' | 'apple' | 'reset' | null>(null);
+
+  const entrar = async (evento: React.FormEvent): Promise<void> => {
+    evento.preventDefault();
+    setErro(null);
+    setAviso(null);
+    setOcupado('senha');
+    try {
+      await signInWithPassword(email, senha);
+    } catch (falha) {
+      setErro(falha instanceof Error ? falha.message : String(falha));
+    } finally {
+      setOcupado(null);
+    }
+  };
+
+  const entrarComProvider = async (provider: 'google' | 'apple'): Promise<void> => {
+    setErro(null);
+    setAviso(null);
+    setOcupado(provider);
+    try {
+      await signInWithProvider(provider);
+    } catch (falha) {
+      setErro(falha instanceof Error ? falha.message : String(falha));
+      setOcupado(null);
+    }
+  };
+
+  const esqueciASenha = async (): Promise<void> => {
+    if (!email.trim()) {
+      setAviso(null);
+      setErro('Informe seu e-mail para receber o link de recuperação.');
+      return;
+    }
+    setErro(null);
+    setOcupado('reset');
+    try {
+      await sendPasswordReset(email);
+      setAviso('Enviamos um link de recuperação para o seu e-mail.');
+    } catch (falha) {
+      setErro(falha instanceof Error ? falha.message : String(falha));
+    } finally {
+      setOcupado(null);
+    }
+  };
+
+  if (!configured) {
+    return (
+      <div className="min-h-screen bg-app flex items-center justify-center p-4">
+        <Card className="p-8 w-full max-w-md text-center space-y-3">
+          <Icon name="shieldAlert" size={28} className="mx-auto text-amber-500" />
+          <h1 className="text-lg font-semibold text-gray-900 dark:text-white">Login não configurado</h1>
+          <p className="text-sm text-gray-500 dark:text-gray-400">
+            Faltam <code>VITE_SUPABASE_URL</code> e <code>VITE_SUPABASE_ANON_KEY</code> neste
+            build. Sem elas não há como autenticar.
+          </p>
+        </Card>
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen bg-app flex items-center justify-center p-4">
@@ -1872,48 +1952,60 @@ const LoginScreen: React.FC<{ onLogin: () => void }> = ({ onLogin }) => {
         </div>
 
         <Card className="p-8">
-          <h2 className="text-xl font-semibold text-gray-900 dark:text-white mb-6">
-            {isSignUp ? 'Criar conta' : 'Entrar'}
-          </h2>
+          <h2 className="text-xl font-semibold text-gray-900 dark:text-white mb-6">Entrar</h2>
 
-          {isSignUp && (
-            <div className="grid grid-cols-2 gap-3 mb-4">
-              <div>
-                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Nome</label>
-                <input type="text" className="w-full px-4 py-2.5 rounded-xl border border-gray-200 dark:border-gray-600 bg-white dark:bg-gray-700 text-gray-900 dark:text-white text-sm focus:ring-2 focus:ring-indigo-500 outline-none" placeholder="Seu nome" />
-              </div>
-              <div>
-                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Sobrenome</label>
-                <input type="text" className="w-full px-4 py-2.5 rounded-xl border border-gray-200 dark:border-gray-600 bg-white dark:bg-gray-700 text-gray-900 dark:text-white text-sm focus:ring-2 focus:ring-indigo-500 outline-none" placeholder="Sobrenome" />
-              </div>
-            </div>
-          )}
-
-          <div className="space-y-4">
+          <form className="space-y-4" onSubmit={entrar}>
             <div>
-              <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">E-mail</label>
-              <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} className="w-full px-4 py-2.5 rounded-xl border border-gray-200 dark:border-gray-600 bg-white dark:bg-gray-700 text-gray-900 dark:text-white text-sm focus:ring-2 focus:ring-indigo-500 outline-none" placeholder="seu@email.com" />
+              <label htmlFor="login-email" className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">E-mail</label>
+              <input
+                id="login-email"
+                type="email"
+                autoComplete="email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                className="w-full px-4 py-2.5 rounded-xl border border-gray-200 dark:border-gray-600 bg-white dark:bg-gray-700 text-gray-900 dark:text-white text-sm focus:ring-2 focus:ring-indigo-500 outline-none"
+                placeholder="seu@email.com"
+              />
             </div>
             <div>
-              <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Senha</label>
-              <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} className="w-full px-4 py-2.5 rounded-xl border border-gray-200 dark:border-gray-600 bg-white dark:bg-gray-700 text-gray-900 dark:text-white text-sm focus:ring-2 focus:ring-indigo-500 outline-none" placeholder="••••••••" />
+              <label htmlFor="login-senha" className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Senha</label>
+              <input
+                id="login-senha"
+                type="password"
+                autoComplete="current-password"
+                value={senha}
+                onChange={(e) => setSenha(e.target.value)}
+                className="w-full px-4 py-2.5 rounded-xl border border-gray-200 dark:border-gray-600 bg-white dark:bg-gray-700 text-gray-900 dark:text-white text-sm focus:ring-2 focus:ring-indigo-500 outline-none"
+                placeholder="••••••••"
+              />
             </div>
 
-            {isSignUp && (
-              <div className="flex items-center gap-2">
-                <input type="checkbox" id="terms" className="w-4 h-4 rounded border-gray-300 text-indigo-600 focus:ring-indigo-500" />
-                <label htmlFor="terms" className="text-sm text-gray-600 dark:text-gray-300">Aceito os termos de uso e política de privacidade</label>
-              </div>
+            <div className="flex justify-end">
+              <button
+                type="button"
+                onClick={esqueciASenha}
+                disabled={ocupado !== null}
+                className="text-sm text-indigo-600 hover:text-indigo-700 font-medium disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                {ocupado === 'reset' ? 'Enviando…' : 'Esqueci minha senha'}
+              </button>
+            </div>
+
+            {erro && (
+              <p role="alert" className="flex items-start gap-2 text-sm text-red-600 dark:text-red-400">
+                <Icon name="circleAlert" size={16} className="mt-0.5 shrink-0" />
+                <span>{erro}</span>
+              </p>
+            )}
+            {aviso && (
+              <p className="flex items-start gap-2 text-sm text-emerald-600 dark:text-emerald-400">
+                <Icon name="check" size={16} className="mt-0.5 shrink-0" />
+                <span>{aviso}</span>
+              </p>
             )}
 
-            {!isSignUp && (
-              <div className="flex justify-end">
-                <button className="text-sm text-indigo-600 hover:text-indigo-700 font-medium">Esqueci minha senha</button>
-              </div>
-            )}
-
-            <Button className="w-full" size="lg" onClick={onLogin}>
-              {isSignUp ? 'Criar conta' : 'Entrar'}
+            <Button className="w-full" size="lg" type="submit" disabled={ocupado !== null}>
+              {ocupado === 'senha' ? 'Entrando…' : 'Entrar'}
             </Button>
 
             <div className="relative my-4">
@@ -1921,27 +2013,33 @@ const LoginScreen: React.FC<{ onLogin: () => void }> = ({ onLogin }) => {
               <div className="relative flex justify-center"><span className="px-3 text-sm text-gray-500 bg-white dark:bg-gray-800">ou</span></div>
             </div>
 
-            <div className="grid grid-cols-2 gap-3">
-              <button className="flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl border border-gray-200 dark:border-gray-600 bg-white dark:bg-gray-700 text-gray-700 dark:text-gray-200 text-sm font-medium hover:bg-gray-50 dark:hover:bg-gray-600 transition-colors">
-                <Icon name="globe" size={16} /> Google
+            <div className="grid gap-3">
+              <button
+                type="button"
+                onClick={() => { void entrarComProvider('google'); }}
+                disabled={ocupado !== null}
+                className="w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl border border-gray-200 dark:border-gray-600 bg-white dark:bg-gray-700 text-gray-700 dark:text-gray-200 text-sm font-medium hover:bg-gray-50 dark:hover:bg-gray-600 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                <GoogleMark />
+                {ocupado === 'google' ? 'Abrindo o Google…' : 'Continuar com Google'}
               </button>
-              <button className="flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl border border-gray-200 dark:border-gray-600 bg-white dark:bg-gray-700 text-gray-700 dark:text-gray-200 text-sm font-medium hover:bg-gray-50 dark:hover:bg-gray-600 transition-colors">
-                <Icon name="building" size={16} /> Apple
+              <button
+                type="button"
+                onClick={() => { void entrarComProvider('apple'); }}
+                disabled={ocupado !== null}
+                className="w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl border border-gray-200 dark:border-gray-600 bg-white dark:bg-gray-700 text-gray-700 dark:text-gray-200 text-sm font-medium hover:bg-gray-50 dark:hover:bg-gray-600 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                <AppleMark />
+                {ocupado === 'apple' ? 'Abrindo a Apple…' : 'Continuar com Apple'}
               </button>
             </div>
-          </div>
+          </form>
 
-          <p className="text-center text-sm text-gray-500 mt-6">
-            {isSignUp ? 'Já tem conta?' : 'Não tem conta?'}{' '}
-            <button onClick={() => setIsSignUp(!isSignUp)} className="text-indigo-600 hover:text-indigo-700 font-medium">
-              {isSignUp ? 'Entrar' : 'Criar conta'}
-            </button>
+          <p className="text-center text-xs text-gray-400 mt-6">
+            Acesso restrito. Sem cadastro: a conta é criada pelo provedor no primeiro login
+            ou pelo painel do Supabase (e-mail e senha).
           </p>
         </Card>
-
-        <p className="text-center text-xs text-gray-400 mt-4">
-          Demo: Clique em "Entrar" para acessar o sistema
-        </p>
       </motion.div>
     </div>
   );
@@ -1950,6 +2048,13 @@ const LoginScreen: React.FC<{ onLogin: () => void }> = ({ onLogin }) => {
 // ============ MAIN LAYOUT ============
 export const MainLayout: React.FC = () => {
   const { currentWorkspace, setCurrentWorkspace, workspaces, transactions, accounts, categories, theme, setTheme, resolvedTheme } = useApp();
+  const { user: authUser, configured: authConfigured, signOut: signOutUser } = useAuth();
+  /** Iniciais do avatar: do nome que veio do Google ou, na falta dele, do e-mail. */
+  const initials = useMemo(() => {
+    const base = (authUser?.name || authUser?.email || 'FC').trim();
+    const parts = base.split(/[\s@._-]+/).filter(Boolean);
+    return ((parts[0]?.[0] ?? 'F') + (parts[1]?.[0] ?? '')).toUpperCase();
+  }, [authUser]);
   const [currentPage, setCurrentPage] = useState('dashboard');
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -2345,8 +2450,23 @@ export const MainLayout: React.FC = () => {
               <Icon name="bell" size={18} />
               <span className="absolute top-1 right-1 w-2 h-2 bg-red-500 rounded-full"></span>
             </button>
-            <div className="w-9 h-9 rounded-full bg-indigo-100 dark:bg-indigo-900/30 flex items-center justify-center text-sm font-bold text-indigo-600 cursor-pointer">
-              DU
+            <div className="flex items-center gap-2">
+              <div
+                title={authUser?.email ?? undefined}
+                className="w-9 h-9 rounded-full bg-indigo-100 dark:bg-indigo-900/30 flex items-center justify-center text-sm font-bold text-indigo-600"
+              >
+                {initials}
+              </div>
+              {authConfigured && (
+                <button
+                  onClick={() => { void signOutUser(); }}
+                  title="Sair"
+                  aria-label="Sair da conta"
+                  className="p-2 rounded-xl hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors"
+                >
+                  <Icon name="logout" size={18} />
+                </button>
+              )}
             </div>
           </div>
         </header>
@@ -2411,14 +2531,39 @@ export const MainLayout: React.FC = () => {
 
 // ============ APP ============
 
-const App: React.FC = () => {
-  const [isLoggedIn, setIsLoggedIn] = useState(false);
+/** Tela de espera enquanto a sessão é restaurada (não dá para presumir "sem login"). */
+const BootSplash: React.FC<{ mensagem: string }> = ({ mensagem }) => (
+  <div className="min-h-screen bg-app flex flex-col items-center justify-center gap-3">
+    <Icon name="loader" size={28} className="animate-spin text-indigo-500" />
+    <p className="text-sm text-gray-500 dark:text-gray-400">{mensagem}</p>
+  </div>
+);
+
+/**
+ * Portão de sessão — fica **acima** do `AppProvider` de propósito.
+ *
+ * O `AppProvider` dispara as 27 sincronizações na montagem; se ele montasse antes de
+ * existir token, tudo sairia sem `Authorization` e as telas viriam vazias com erro.
+ * São três estados porque "ainda verificando" não é o mesmo que "sem sessão": ao voltar
+ * do Google a sessão chega pela URL, e sem essa distinção a tela de login piscaria.
+ */
+const AuthGate: React.FC = () => {
+  const { state } = useAuth();
+
+  if (state === 'checking') return <BootSplash mensagem="Verificando sua sessão…" />;
+  if (state === 'signedOut') return <LoginScreen />;
 
   return (
     <AppProvider>
-      {!AUTH_SCREEN_ENABLED || isLoggedIn ? <MainLayout /> : <LoginScreen onLogin={() => setIsLoggedIn(true)} />}
+      <MainLayout />
     </AppProvider>
   );
 };
+
+const App: React.FC = () => (
+  <AuthProvider>
+    <AuthGate />
+  </AuthProvider>
+);
 
 export default App;

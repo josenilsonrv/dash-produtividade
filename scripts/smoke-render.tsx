@@ -1,6 +1,7 @@
 import { renderToString } from 'react-dom/server';
 import App from '../src/App.tsx';
 import { AppProvider } from '../src/context/AppContext.tsx';
+import { AuthProvider } from '../src/context/AuthContext.tsx';
 import {
   AccountsPage,
   AIAssistantPage,
@@ -10,6 +11,7 @@ import {
   Dashboard,
   DREPage,
   InvestmentsPage,
+  LoginScreen,
   MainLayout,
   NotificationsPage,
   ReportsPage,
@@ -58,6 +60,9 @@ const store = new Map<string, string>();
 
 const pages: Record<string, React.ComponentType> = {
   MainLayout,
+  // Tela de login: sem Supabase configurado (o caso aqui) ela deve AVISAR que o login
+  // não está configurado, em vez de renderizar um formulário que não autentica nada.
+  LoginScreen,
   // Telas definidas em `src/App.tsx`
   Dashboard,
   AccountsPage,
@@ -103,9 +108,12 @@ const rendered = new Map<string, string>();
 Object.entries(pages).forEach(([name, Page]) => {
   try {
     const html = renderToString(
-      <AppProvider>
-        <Page />
-      </AppProvider>,
+      // A ordem espelha a do app real: o portão de sessão fica ACIMA do AppProvider.
+      <AuthProvider>
+        <AppProvider>
+          <Page />
+        </AppProvider>
+      </AuthProvider>,
     );
     rendered.set(name, html);
     console.log(`OK    ${name} (${html.length})`);
@@ -131,9 +139,14 @@ const guards: { nome: string; html: string; proibido: string }[] = [
     proibido: 'Assistente',
   },
   {
-    nome: 'Tela de login de demonstração oculta',
+    nome: 'Sem resquício do login de demonstração',
     html: appHtml,
     proibido: 'Demo: Clique em',
+  },
+  {
+    nome: 'Sem Supabase configurado o app entra direto (desenvolvimento e testes)',
+    html: appHtml,
+    proibido: 'Login não configurado',
   },
   {
     nome: 'Seção "Segurança" (senha/2FA/sessões) oculta',
@@ -153,6 +166,30 @@ guards.forEach(({ nome, html, proibido }) => {
     console.error(`FAIL  ${nome} -> encontrou "${proibido}" na tela`);
   } else {
     console.log(`OK    ${nome}`);
+  }
+});
+
+/*
+ * GUARDAS DE PRESENÇA
+ *
+ * O contrário das anteriores: exigem que um texto EXISTA. Sem Supabase configurado (que
+ * é o caso no smoke), a tela de login precisa AVISAR que o login não está configurado —
+ * em vez de exibir um formulário que não autentica nada.
+ */
+const exigidas: { nome: string; html: string; esperado: string }[] = [
+  {
+    nome: 'Login sem configuração avisa em vez de fingir',
+    html: rendered.get('LoginScreen') ?? '',
+    esperado: 'Login não configurado',
+  },
+];
+
+exigidas.forEach(({ nome, html, esperado }) => {
+  if (html.includes(esperado)) {
+    console.log(`OK    ${nome}`);
+  } else {
+    failures += 1;
+    console.error(`FAIL  ${nome} -> não encontrou "${esperado}" na tela`);
   }
 });
 

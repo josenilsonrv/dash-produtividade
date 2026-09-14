@@ -47,7 +47,7 @@ Detalhes de configuração, arquitetura do backend e pendências: **[`backend/RE
 | `npm run smoke` | Renderiza as 32 telas em Node (SSR) + guardas de decisão de produto |
 | `npm run test:frontend` | Roda os 26 testes unitários de `src/lib/` (Vitest) |
 | `npm run start:backend` | Sobe a API FastAPI com `--reload` |
-| `npm run test:backend` | Roda os 83 testes do backend (não precisam de Supabase) |
+| `npm run test:backend` | Roda os 88 testes do backend (não precisam de Supabase) |
 
 ## Estrutura
 
@@ -63,7 +63,7 @@ backend/                 # API FastAPI + Supabase (veja backend/README.md)
   app/models.py          # 27 tabelas (colunas em camelCase, JSONB, numeric)
   app/routers/           # CRUD genérico + routers de domínio
   app/domain/            # portes Python de src/lib (dedup, recorrência, faturas)
-  tests/                 # 83 testes, incluindo paridade com o TypeScript
+  tests/                 # 88 testes, incluindo paridade com o TypeScript
 docs/
   frontend.md            # arquitetura, inventário de telas, PWA e pendências do frontend
 public/                  # assets estáticos: manifest.webmanifest, sw.js, ícones do app
@@ -76,22 +76,27 @@ scripts/                 # smoke-render.tsx (teste de render) e generate-icons.p
 |---|---|
 | [`backend/README.md`](backend/README.md) | API, banco, setup, endpoints, autenticação e pendências do backend |
 | [`docs/frontend.md`](docs/frontend.md) | Arquitetura de dados, estrutura e convenções, inventário de telas, PWA e pendências do frontend |
+| [`docs/operacao.md`](docs/operacao.md) | **Como ligar o login** (Google/Apple/e-mail), **recuperação de acesso** e backup — leia antes de publicar |
 
 ## Estado atual
 
-Backend funcional e testado (83 testes), rodando contra o Supabase real (schema versionado
+Backend funcional e testado (88 testes), rodando contra o Supabase real (schema versionado
 por Alembic e RLS ligado em todas as tabelas); frontend integrado via `src/services/collection.ts`
-(cache hidratado + *write-through*, mantendo a API síncrona que as páginas já usavam).
+(cache hidratado + *write-through*, mantendo a API síncrona que as páginas já usavam) e
+**login de verdade** com Supabase Auth (Google, Apple e e-mail/senha).
 
 Os pontos em aberto estão documentados **por área**:
 
+- **Operação** → [`docs/operacao.md`](docs/operacao.md): configurar os provedores de login no
+  painel, recuperação de acesso e backup.
 - **Backend** → [`backend/README.md` § Pendências conhecidas](backend/README.md#pendências-conhecidas):
-  execução contra o Postgres real, migrações de schema, login (Supabase Auth), políticas de
-  RLS, Open Finance (Pluggy) e a Fase 5 de parsing server-side.
+  Open Finance (Pluggy) e a Fase 5 de parsing server-side.
 - **Frontend** → [`docs/frontend.md` § Pendências e dívidas técnicas](docs/frontend.md#pendências-e-dívidas-técnicas):
   extração das telas do `App.tsx` (item 11), offline "de verdade" no PWA e relatórios
-  detalhados por tipo. Backend e frontend já têm suíte de testes (61 + 26).
-- **Desativado de propósito** → o Assistente IA (`AI_ASSISTANT_ENABLED = false`), em
+  detalhados por tipo. Backend e frontend já têm suíte de testes (88 + 35, mais 5 de
+  integração com o Postgres real via `RUN_DB_TESTS=1`).
+- **Desativado de propósito** → o Assistente IA (`AI_ASSISTANT_ENABLED = false`) e o cadastro
+  de novas contas, em
   [`docs/frontend.md` § Funcionalidades desativadas](docs/frontend.md#funcionalidades-desativadas-por-decisão).
 
 O app é **instalável como aplicativo** no celular (PWA): manifest, ícones, service worker sem

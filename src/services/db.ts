@@ -116,6 +116,28 @@ export async function resetAllData(): Promise<void> {
 }
 
 /**
+ * Prepara a conta no primeiro acesso: reivindica para o usuário os registros que estão
+ * SEM dono (`userId IS NULL`) — os dados de demonstração e o que existia antes de o login
+ * existir. Sem isso o app abriria vazio, porque o backend filtra por dono.
+ *
+ * Idempotente e sem risco de misturar acervos: o backend ignora a chamada quando o
+ * usuário já tem workspace e nunca toca em linha que pertença a outro usuário.
+ */
+export async function prepareAccount(): Promise<void> {
+  await api.post('/bootstrap');
+}
+
+/**
+ * Limpa **apenas** o cache local (memória + espelho no `localStorage`), sem tocar no
+ * servidor. É o que o logout precisa: sem isso, quem entrasse em seguida neste
+ * dispositivo poderia ver os dados do usuário anterior — `sync()` mantém o cache local
+ * justamente quando a rede (ou a autorização) falha.
+ */
+export function clearLocalData(): void {
+  Object.values(collections).forEach((collection) => collection.clearLocal());
+}
+
+/**
  * Migração one-shot: se o backend ainda não tem workspaces e existe dado no
  * localStorage, envia esse dado para `/api/admin/import-all`. Sem isso, quem já usava
  * o app "perderia" os lançamentos ao trocar o armazenamento local pelo Supabase.

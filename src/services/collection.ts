@@ -1,4 +1,4 @@
-import { load, save } from './storage.ts';
+import { load, remove, save } from './storage.ts';
 import { api } from './api.ts';
 
 export interface Identifiable {
@@ -20,6 +20,11 @@ export interface Collection<T extends Identifiable> {
   update(id: string, changes: Partial<T>): T | undefined;
   remove(id: string): void;
   replace(items: T[]): void;
+  /**
+   * Limpa **apenas** o cache local (memória + espelho no `localStorage`), sem tocar no
+   * servidor. Diferente de `replace([])`, que apagaria os dados de verdade.
+   */
+  clearLocal(): void;
   /** Aguarda as escritas pendentes e recarrega do servidor. */
   sync(): Promise<void>;
 }
@@ -158,6 +163,11 @@ export function createRemoteCollection<T extends Identifiable>(
     replace: (next) => {
       commit([...next]);
       enqueue(() => api.put(path, next));
+    },
+
+    clearLocal: () => {
+      items = [];
+      remove(resource);
     },
 
     sync: async () => {

@@ -128,6 +128,7 @@ Onde cada coisa é persistida hoje — é aqui que se vê o que ainda **não** p
 | `src/services/collection.ts` | Cache + write-through (remoto) e repositório local | `/api` + espelho em localStorage |
 | `src/services/db.ts` | As 27 coleções + `hydrateDb()` + **backup/restauração/reset** + migração one-shot | `/api` |
 | `src/services/storage.ts` | Acesso ao localStorage (prefixo `fincontrol:`) — usado como espelho do cache | localStorage |
+| `src/services/supabase.ts` | Cliente do Supabase — **só para autenticação** (login/sessão/logout). Os dados continuam passando pelo backend | Supabase Auth |
 | `src/services/settings.ts` | Perfil do usuário (registro único de id `profile`) | `/api` (`userProfile`) |
 | `src/services/importTemplates.ts` | Modelos de mapeamento de planilha | `/api` (`importTemplates`) |
 | `src/services/openFinance.ts` | Conexões de Open Finance (consentimento, escopos, sync) | `/api` (`openFinanceConnections`) |
@@ -143,8 +144,9 @@ A lista de recursos usada por backup/restauração/reset é **derivada** das col
 | Funcionalidade | Como está desativada | Como reativar |
 |---|---|---|
 | **Assistente IA ("FIN")** — `AIAssistantPage` | Flag `AI_ASSISTANT_ENABLED = false` em `src/App.tsx:68`; o item sai do menu, desktop e mobile (`:1981`) e a rota `assistant` cai no `Dashboard` (`:2084`). O componente segue no código e é **renderizado no smoke** (rede de segurança contra tela branca, não exposição) | Trocar o flag para `true` (o ícone `bot` já existe em `icons.tsx`) |
-| **Seção "Segurança"** das Configurações (2FA, alterar senha, sessões ativas) | Flag `ACCOUNT_SECURITY_ENABLED = false` em `src/App.tsx:80` — a seção inteira não é renderizada | Ligar a flag **depois** de integrar o Supabase Auth (Fase F); os handlers estão no código |
-| **Tela de login** (`LoginScreen`) | Flag `AUTH_SCREEN_ENABLED = false` em `src/App.tsx` — o app entra direto. Era um login de demonstração: o botão "Entrar" não validava nada, e "Esqueci minha senha"/Google/Apple não têm ação | Ligar a flag **depois** de integrar o Supabase Auth e trocar a condição por "existe sessão" |
+| **Seção "Segurança"** das Configurações (alterar senha, 2FA, sessões ativas) | Flag `ACCOUNT_SECURITY_ENABLED = false` em `src/App.tsx` — a seção inteira não é renderizada, **mesmo com o login já integrado** | Só ligar depois de: **remover** o card "Sessões ativas" (o Supabase Auth não tem API de sessões), decidir o 2FA (MFA tem custo de bloqueio — exige códigos de recuperação) e definir se a troca de senha pela UI substitui o fluxo por e-mail que já funciona |
+| **Cadastro de novas contas** | Não existe formulário de cadastro. A conta é criada pelo **próprio provedor no primeiro login** (Google/Apple) ou pelo painel do Supabase (e-mail/senha) | Volta na fase de abertura para terceiros, junto com planos/pagamento e com **Termos de Uso + Política de Privacidade** — hoje esses documentos não existem, e um checkbox de consentimento apontando para página inexistente era pior que não ter cadastro |
+| **Login de demonstração** | **Removido**: `LoginScreen` agora autentica de verdade (sessão do Supabase Auth). O rodapé `"Demo: Clique em ent…"`, os botões Apple/Google inertes e o checkbox de termos falso saíram do código | — (concluído) |
 | **Seletor de idioma** | **Removido** — era um `<select>` inerte (sem `onChange`, sem i18n). Internacionalização está no roadmap | Implementar i18n e reintroduzir o controle |
 
 > **Por que esconder em vez de deixar visível:** esses controles afirmavam coisas que não
@@ -397,7 +399,8 @@ Internacionalização (o seletor foi removido por ser inerte), code splitting (o
 - **App instalável (PWA)**: manifest, ícones (inclusive maskable e `apple-touch-icon`),
   service worker sem cache, meta tags de app e ajuste de área segura no menu inferior.
   O `favicon.svg` deixou de ser o logo do Vite e o `icons.svg` (não usado) foi removido.
-- **Tela de login de demonstração oculta** (`AUTH_SCREEN_ENABLED`), como a seção de segurança.
+- **Login de demonstração oculto** (`AUTH_SCREEN_ENABLED`) — a flag deixou de existir na fase
+  de autenticação, quando a tela passou a autenticar de verdade.
 
 ### Fase E
 - **Vitest + 24 testes** de `src/lib/`, espelhando os vetores dos testes de paridade do Python.
@@ -423,15 +426,35 @@ que quebrou): pagar a mesma fatura duas vezes não debita de novo; transferênci
 antiga e aplica na nova; editar valor/status de um lançamento não conta duas vezes; movimento
 de estoque com quantidade negativa é rejeitado (422); as 4 guardas de produto continuam válidas.
 
+### Autenticação (login real)
+
+Implementada com o **Supabase Auth**, com quatro decisões que valem registro:
+
+| Decisão | Por quê |
+|---|---|
+| **Portão de sessão ACIMA do `AppProvider`** (`AuthGate` em `src/App.tsx`) | O `AppProvider` dispara as 27 sincronizações na montagem. Montado antes de existir token, tudo sairia sem `Authorization` e as telas viriam vazias com erro |
+| **Três estados** (`checking` / `signedOut` / `signedIn`), não dois | Ao voltar do Google a sessão chega pela URL. Sem o estado "verificando", a tela de login piscaria antes de entrar |
+| **Limpeza do cache local no logout** (`clearLocalData`) | `sync()` mantém o cache justamente quando a rede (ou a autorização) falha; sem limpar, quem entrasse em seguida no mesmo dispositivo poderia ver dados do usuário anterior. O dono do cache é gravado e comparado (`cacheOwnerId`) |
+| **`POST /api/bootstrap` no primeiro acesso** | Reivindica os registros com `userId IS NULL` (dados de demonstração e o que existia antes do login). Sem isso o app abriria **vazio**, porque o backend filtra por dono. Idempotente e nunca toca em linha de outro usuário |
+
+A tela tem **Google, Apple e e-mail/senha** — canais independentes de propósito: se um falhar,
+o outro continua funcionando. Apple exige o programa pago da Apple (ver `docs/operacao.md`);
+sem isso o botão responde honestamente que o provedor não está habilitado.
+
+**Sem Supabase configurado** (`.env` ausente, testes, smoke) o app roda em modo "sem login" e
+quem barra é o backend — que em produção **recusa subir** com `AUTH_ENABLED=false`. Por isso o
+smoke roda com `--mode smoke` lendo `.env.smoke` (valores vazios): ele não pode depender do
+`.env` de quem roda.
+
 ## Testes
 
 | Verificação | Comando | Cobre |
 |---|---|---|
-| Unitários | `npm run test:frontend` | **26 testes** de `src/lib/` (dedup, recorrência, faturas) — mesmos vetores do Python |
+| Unitários | `npm run test:frontend` | **35 testes** de `src/lib/` (dedup, recorrência, faturas e mensagens de login) — mesmos vetores do Python |
 | Tipos | `npx tsc --noEmit` | Todo o `src/`, incluindo os arquivos de teste |
-| Render (SSR) | `npm run smoke` | **32 telas** + **4 guardas** de decisão de produto |
+| Render (SSR) | `npm run smoke` | **33 telas** + **6 guardas**, rodando em modo `smoke` determinístico (não depende do `.env` de quem roda) |
 | Build | `npm run build` | `tsc` + bundle de produção |
-| Backend | `npm run test:backend` | 83 testes: paridade com `src/lib/`, regressões da auditoria, travas de segurança (`test_security.py`) e normalização de URL (`test_config.py`). Com `RUN_DB_TESTS=1`, soma 5 de integração (RLS no Postgres real) |
+| Backend | `npm run test:backend` | 88 testes: paridade com `src/lib/`, regressões da auditoria, travas de segurança (`test_security.py`), normalização de URL (`test_config.py`) e bootstrap (`test_bootstrap.py`). Com `RUN_DB_TESTS=1`, soma 5 de integração (RLS no Postgres real) |
 
 ### Guardas de decisão de produto (no smoke)
 
@@ -439,9 +462,15 @@ O `npm run smoke` **falha** se algo que foi desativado por decisão reaparecer p
 assim a escolha não depende de alguém lembrar de conferir:
 
 - `"Assistente"` no menu (Assistente IA desativado — `AI_ASSISTANT_ENABLED`);
-- `"Demo: Clique em"` (tela de login de demonstração oculta — `AUTH_SCREEN_ENABLED`);
+- `"Demo: Clique em"` (login de demonstração, removido na autenticação real);
+- `"Login não configurado"` no `<App/>`: sem Supabase (dev e testes) o app **entra direto**;
 - `"Sessões ativas"` (seção de Segurança oculta — `ACCOUNT_SECURITY_ENABLED`);
 - `"Português (Brasil)"` (seletor de idioma inerte removido).
+
+E uma guarda de **presença** (falha se o texto **não** existir):
+
+- `"Login não configurado"` na tela de login sem Supabase: ela precisa **avisar** que o
+  login não está configurado, em vez de exibir um formulário que não autentica nada.
 
 ## Estrutura e convenções
 
@@ -458,7 +487,9 @@ assim a escolha não depende de alguém lembrar de conferir:
 │  │  ├─ layout/              # estrutura de página (PageMetrics, DataListPanel, SyncBanner…)
 │  │  ├─ forms/               # um modal por entidade
 │  │  └─ cards/ · goals/ · charts/ · import/ · workspaces/   # por feature
-│  ├─ context/AppContext.tsx  # estado global + hidratação
+│  ├─ context/
+│  │  ├─ AppContext.tsx       # estado global + hidratação (dados)
+│  │  └─ AuthContext.tsx      # sessão (Supabase Auth): login, refresh, logout, bootstrap
 │  ├─ hooks/                  # hooks reutilizáveis
 │  ├─ lib/                    # regras puras + teste ao lado (`x.test.ts`)
 │  ├─ pages/                  # 18 telas

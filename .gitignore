@@ -28,6 +28,9 @@ backend/*.log
 .env
 .env.*
 !.env.example
+# O `.env.smoke` não tem segredo (valores vazios) e é necessário para o smoke ser
+# determinístico, independente do `.env` local de quem roda.
+!.env.smoke
 *.pem
 *.key
 *.pfx

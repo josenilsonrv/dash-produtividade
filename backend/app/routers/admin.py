@@ -4,13 +4,13 @@ from __future__ import annotations
 from typing import Any
 
 from fastapi import APIRouter, Body, Depends, HTTPException
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.orm import Session
 
 from ..config import settings
 from ..db import engine, get_db
 from ..domain.seed import insert_rows, seed_database
-from ..models import Account, Transaction
+from ..models import Account, Transaction, Workspace
 from ..registry import RESOURCES
 from ..security import (
     get_current_user_id,
@@ -65,6 +65,11 @@ def _scoped_insert(db: Session, name: str, rows: list[Any], user_id: str) -> int
             accepted.append({key: value for key, value in row.items() if key in columns})
 
     return insert_rows(db, name, accepted)
+
+
+def _tem_dono_direto(model: Any) -> bool:
+    """`True` quando o recurso tem a coluna `userId` (dono direto, não herdado)."""
+    return "userId" in {column.name for column in model.__table__.columns}
 
 
 @router.get("/health", tags=["infra"])
@@ -176,6 +181,49 @@ def reset_all(
 
     db.commit()
     return {"removed": removed, "total": sum(removed.values())}
+
+
+@router.post("/bootstrap")
+def bootstrap(
+    db: Session = Depends(get_db),
+    user_id: str | None = Depends(get_current_user_id),
+) -> dict[str, int]:
+    """Primeiro acesso de um usuário: reivindica para ele os registros SEM dono.
+
+    Enquanto o login não existia, os dados viviam sem `userId`. Com o filtro por dono
+    ligado, todo esse acervo (incluindo os dados de demonstração) ficaria invisível e o
+    app abriria VAZIO no primeiro login. Aqui as linhas com `userId IS NULL` passam a ser
+    do usuário.
+
+    Garantias:
+    - só toca em linhas **sem dono** — nunca rouba registro de outro usuário;
+    - só age se o usuário **ainda não tem workspace** (idempotente: a segunda chamada não
+      faz nada), então nunca mistura acervos de quem já usa o sistema.
+
+    Os recursos que herdam o dono do workspace (contas, lançamentos, cartões...) entram
+    junto: a posse deles é derivada do workspace, que acabou de ser reivindicado.
+    """
+    user_id = user_id_or_anonymous(user_id)
+    if user_id is None:
+        return {}
+
+    ja_tem_workspace = db.execute(
+        select(func.count()).select_from(Workspace).where(Workspace.userId == user_id)
+    ).scalar()
+    if ja_tem_workspace:
+        return {}
+
+    reivindicados: dict[str, int] = {}
+    for name, model in RESOURCES.items():
+        if not _tem_dono_direto(model):
+            continue
+        resultado = db.execute(
+            update(model).where(model.userId.is_(None)).values(userId=user_id)
+        )
+        reivindicados[name] = int(resultado.rowcount or 0)
+
+    db.commit()
+    return {name: total for name, total in reivindicados.items() if total}
 
 
 @router.get("/dashboard/summary")

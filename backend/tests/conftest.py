@@ -2,14 +2,21 @@
 
 O `SUPABASE_DB_URL` fica vazio para que o app nao tente abrir conexao real, e a
 autenticacao e desligada (`AUTH_ENABLED=false`) para exercitar as rotas direto.
+
+Todas as variaveis que mudam comportamento sao fixadas aqui: os testes nao podem
+depender do `backend/.env` de quem roda (que tem segredos como `ADMIN_API_KEY`).
+Variaveis de ambiente tem prioridade sobre o arquivo `.env` no pydantic-settings.
 """
 from __future__ import annotations
 
 import os
 
+os.environ["APP_ENV"] = "development"
 os.environ["AUTH_ENABLED"] = "false"
 os.environ["SEED_DEMO_DATA"] = "false"
+os.environ["ADMIN_API_KEY"] = ""
 os.environ["SUPABASE_DB_URL"] = ""
+os.environ["SUPABASE_MIGRATION_DB_URL"] = ""
 os.environ["SUPABASE_URL"] = ""
 
 from collections.abc import Iterator  # noqa: E402

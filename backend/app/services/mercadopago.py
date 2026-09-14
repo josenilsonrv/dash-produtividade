@@ -165,42 +165,40 @@ class MercadoPagoClient:
         """Perfil do dono do token — de onde sai o `id` usado nas demais rotas."""
         return self._pedir("GET", "/users/me", token=self.access_token()) or {}
 
-    def get_balance(self, user_id: str) -> dict[str, Any]:
-        """Saldo da conta Mercado Pago (`available_balance`/`total_amount`)."""
-        return (
-            self._pedir(
-                "GET",
-                f"/users/{user_id}/mercadopago_account/balance",
-                token=self.access_token(),
-            )
-            or {}
-        )
-
-    def list_movements(
+    def list_payments(
         self,
         user_id: str,
         begin_date: str | None = None,
         end_date: str | None = None,
         limite_paginas: int = 10,
     ) -> list[dict[str, Any]]:
-        """Movimentacoes da conta, paginando por `offset`.
+        """Pagamentos da conta, paginando por `offset`.
 
-        Diferente do `cursor` da Pluggy, aqui a API usa `offset`/`limit`. Paramos quando a
-        pagina vem incompleta (ultima pagina).
+        Usamos `/v1/payments/search` (e nao o endpoint de CONTA): os endpoints
+        `/users/{id}/mercadopago_account/*` sao recusados para a maioria das aplicacoes,
+        enquanto este responde com o token de producao.
+
+        As datas vao no formato ISO completo com fuso (`formato_data`) — a API recusa
+        `YYYY-MM-DD` com "Invalid date parameter".
         """
         todos: list[dict[str, Any]] = []
         offset = 0
         for _ in range(limite_paginas):
-            params: dict[str, Any] = {"offset": offset, "limit": TAMANHO_DA_PAGINA}
-            if begin_date:
-                params["begin_date"] = begin_date
-            if end_date:
-                params["end_date"] = end_date
+            params: dict[str, Any] = {
+                "sort": "date_created",
+                "criteria": "desc",
+                "offset": offset,
+                "limit": TAMANHO_DA_PAGINA,
+            }
+            if begin_date and end_date:
+                params["range"] = "date_created"
+                params["begin_date"] = formato_data(begin_date)
+                params["end_date"] = formato_data(end_date, fim_do_dia=True)
 
             dados = (
                 self._pedir(
                     "GET",
-                    f"/users/{user_id}/mercadopago_account/movements/search",
+                    "/v1/payments/search",
                     token=self.access_token(),
                     params=params,
                 )

@@ -276,7 +276,7 @@ sai **desligada** — os demais usuários não veem o card nem conseguem chamar 
 | Função ligada, mas **sem dono configurado em produção** | **Ninguém** usa (negar por padrão) — evita expor a função por esquecimento |
 | Outro usuário logado chama `/api/mercadopago/sync` | **403** (as credenciais são globais, então a trava é no servidor) |
 | Sincronizar de novo | Atualiza o saldo e **não duplica** o extrato (idempotência por `externalId`) |
-| O saldo da conta | Vem do Mercado Pago; os lançamentos importados **não** ajustam saldo |
+| O saldo da conta | E calculado pela soma das movimentacoes importadas (a API publica do Mercado Pago nao expoe o saldo da carteira) |
 
 Para conferir o acesso da aplicação aos endpoints de conta **de dentro do servidor**:
 

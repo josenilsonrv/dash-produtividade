@@ -84,7 +84,8 @@ export const MercadoPagoModal: React.FC<MercadoPagoModalProps> = ({ isOpen, onCl
 
         <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
           <p className="text-xs text-gray-400">
-            O saldo vem do Mercado Pago; os lançamentos importados não ajustam o saldo da conta.
+            O saldo da conta é calculado a partir das movimentações importadas — a API pública
+            do Mercado Pago não expõe o saldo da carteira.
           </p>
           <Button onClick={() => { void sincronizar(); }} disabled={ocupado || !workspaceId}>
             <Icon name="refresh" size={16} />

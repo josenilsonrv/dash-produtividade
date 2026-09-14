@@ -251,13 +251,21 @@ Recurso **privado do dono do servidor**, separado do Open Finance: não usa o pa
 nem o widget da Pluggy, e sim a API do próprio Mercado Pago. Na versão comercializada ele
 sai desligado.
 
-```
+``` 
 POST /oauth/token {client_id, client_secret, grant_type: client_credentials}
-                 -> {access_token}                                        (vale 6 h) [backend]
+                 -> {access_token}                                       (vale 6 h) [backend]
 GET /users/me                          -> {id}                                     [backend]
-GET /users/{id}/mercadopago_account/balance          -> saldo disponível           [backend]
-GET /users/{id}/mercadopago_account/movements/search -> movimentações (offset)     [backend]
+GET /v1/payments/search?sort=date_created&criteria=desc&range=date_created
+                       &begin_date=2026-08-15T00:00:00.000-03:00
+                       &end_date=2026-09-14T23:59:59.999-03:00   -> pagamentos   [backend]
 ```
+
+> **Por que `/v1/payments/search` e não os endpoints de conta.** Os caminhos
+> `/users/{id}/mercadopago_account/balance` e `.../movements/search` são **recusados** (401/403)
+> para a maioria das aplicações — confirmado de dentro do servidor com
+> `GET /api/admin/mercadopago-check`. Já `/v1/payments/search` responde com o token de
+> produção, então é ele que alimenta o extrato. A data precisa ser ISO completo com fuso
+> (`YYYY-MM-DDTHH:MM:SS.SSS-03:00`): só a data dá `Params Error: Invalid date parameter`.
 
 **As credenciais nunca saem do servidor.** O fluxo `client_credentials` acessa os próprios
 recursos sem interação do usuário — é o que dispensa OAuth, callback e consentimento. Como
@@ -280,7 +288,7 @@ Decisões que valem registro:
 
 | Decisão | Por quê |
 |---|---|
-| **O saldo vem do Mercado Pago** | A conta sincronizada recebe o saldo do endpoint de saldo e os lançamentos importados **não** ajustam saldo — igual ao Open Finance |
+| **O saldo é calculado no app** | A API pública não expõe o saldo da carteira (o endpoint de conta é recusado). O saldo mostrado é a soma das movimentações importadas (receitas − despesas), recalculada a cada sync |
 | **`externalId` do movimento** | Torna o sync idempotente: rodar de novo atualiza o saldo e não duplica extrato |
 | **Histórico de importação** | Cada sync vira um `ImportJob` com `format: "Mercado Pago"`, então dá para ver e **desfazer** o lote na mesma tela do extrato. O `undo` reconhece esse formato e não mexe no saldo |
 | **Conta `mp:<id>`** | O `externalId` da conta leva o prefixo `mp:` para não colidir com ids de outros provedores |

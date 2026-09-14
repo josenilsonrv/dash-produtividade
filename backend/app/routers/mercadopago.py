@@ -30,10 +30,13 @@ from ..config import settings
 from ..db import get_db
 from ..domain.mercadopago import (
     categoria_por_nome,
+    direcao_do_pagamento,
+    external_id_do_pagamento,
     external_id_do_usuario,
     mapear_conta,
-    mapear_transacao,
-    valor_e_tipo,
+    mapear_pagamento,
+    status_do_pagamento,
+    valor_do_pagamento,
 )
 from ..models import Account, Category, ImportJob, Transaction
 from ..security import CurrentUser, get_current_user, owned_workspace_ids
@@ -113,18 +116,20 @@ def _categorias(db: Session, user_id: str | None) -> list[dict[str, Any]]:
     return [linha.to_dict() for linha in db.execute(consulta).scalars().all()]
 
 
-def _importar_movimentos(
+def _importar_pagamentos(
     db: Session,
-    movimentos: list[dict[str, Any]],
+    pagamentos: list[dict[str, Any]],
     *,
     workspace_id: str,
     account_id: str,
+    user_id: str,
     categorias: list[dict[str, Any]],
 ) -> tuple[list[str], int]:
     """Insere so o que ainda nao existe (casando por `externalId`).
 
-    Devolve `(ids_criados, pulados)`. **Nao** chama `apply_effect`: o saldo da conta e o do
-    Mercado Pago, entao ajusta-lo aqui contaria duas vezes.
+    Devolve `(ids_criados, pulados)`. Pagamento recusado/cancelado/estornado fica de fora —
+    nao aconteceu (ou foi desfeito) e sujaria o extrato. **Nao** chama `apply_effect`: o
+    saldo da conta e recalculado pela propria sincronizacao (ver `_saldo_das_movimentacoes`).
     """
     existentes = {
         externo
@@ -136,22 +141,30 @@ def _importar_movimentos(
 
     criados: list[str] = []
     pulados = 0
-    for movimento in movimentos:
-        external_id = str(movimento.get("id") or "")
-        if not external_id:
+    for pagamento in pagamentos:
+        if pagamento.get("id") in (None, ""):
             continue
+        external_id = external_id_do_pagamento(pagamento)
         if external_id in existentes:
             pulados += 1
             continue
 
-        tipo = valor_e_tipo(movimento.get("amount"))[1]
-        campos = mapear_transacao(
-            movimento,
+        # Fonte da direcao/tipo: o status decidido pelo dominio (None = nao importar).
+        status = status_do_pagamento(pagamento.get("status"))
+        if status is None:
+            continue
+        # Pagamento totalmente estornado tem valor liquido zero: nao e um lancamento.
+        if valor_do_pagamento(pagamento) <= 0:
+            continue
+
+        campos = mapear_pagamento(
+            pagamento,
             workspace_id=workspace_id,
             account_id=account_id,
+            user_id=user_id,
             category_id=categoria_por_nome(
-                movimento.get("description") or movimento.get("detail"),
-                tipo,
+                pagamento.get("description"),
+                direcao_do_pagamento(pagamento, user_id),
                 categorias,
             ),
         )
@@ -163,16 +176,35 @@ def _importar_movimentos(
     return criados, pulados
 
 
+def _saldo_das_movimentacoes(db: Session, account_id: str) -> float:
+    """Saldo da conta somando as movimentacoes importadas (receitas menos despesas).
+
+    O Mercado Pago nao expoe o saldo da carteira por API publica (o endpoint de conta e
+    recusado), entao o saldo mostrado e o resultado das movimentacoes que estao no app.
+    Recalcular do zero mantem o valor estavel mesmo rodando a sincronizacao de novo.
+    """
+    linhas = db.execute(
+        select(Transaction).where(Transaction.accountId == account_id)
+    ).scalars().all()
+    total = 0.0
+    for linha in linhas:
+        valor = float(linha.amount or 0)
+        total += valor if linha.type == "income" else -valor
+    return round(total, 2)
+
+
 @router.post("/sync")
 def sync(
     payload: dict[str, Any] = Body(default={}),
     db: Session = Depends(get_db),
     user: CurrentUser | None = Depends(require_mercadopago_owner),
 ) -> dict[str, Any]:
-    """Traz o saldo e as movimentacoes da conta do Mercado Pago para o workspace.
+    """Traz as movimentacoes da conta do Mercado Pago para o workspace.
 
-    Idempotente: a conta e casada por `externalId` (`mp:<user_id>`) e cada movimentacao
-    guarda o id do provedor. Rodar de novo atualiza o saldo e nao duplica o extrato.
+    A fonte e `/v1/payments/search`. Idempotente: a conta e casada por `externalId`
+    (`mp:<user_id>`) e cada pagamento vira um lancamento com `externalId` `mp-<id>`, entao
+    rodar de novo nao duplica o extrato. O saldo da conta e recalculado a partir dos
+    lancamentos importados (a API nao expoe o saldo).
     """
     user_id = user.id if user else None
     workspace_id = str(payload.get("workspaceId") or "").strip()
@@ -189,19 +221,17 @@ def sync(
     if not provedor_user_id:
         raise HTTPException(502, "O Mercado Pago nao devolveu o id do usuario.")
 
-    saldo = _mp(cliente.get_balance, provedor_user_id)
-
     hoje = date.today()
     janela = max(1, int(settings.mercadopago_begin_days))
     inicio = (hoje - timedelta(days=janela)).isoformat()
-    movimentos = _mp(cliente.list_movements, provedor_user_id, inicio, hoje.isoformat())
+    pagamentos = _mp(cliente.list_payments, provedor_user_id, inicio, hoje.isoformat())
 
     external_id = external_id_do_usuario(provedor_user_id)
     conta = db.execute(
         select(Account).where(Account.externalId == external_id)
     ).scalars().first()
 
-    campos_conta = mapear_conta(provedor_user_id, saldo, workspace_id)
+    campos_conta = mapear_conta(provedor_user_id, workspace_id)
     if conta is None:
         conta = Account(id=_novo_id("acc"), **campos_conta)
         db.add(conta)
@@ -214,17 +244,22 @@ def sync(
         conta_criada = False
     db.flush()  # garante os defaults da coluna antes de referenciar o id
 
-    criados, pulados = _importar_movimentos(
+    criados, pulados = _importar_pagamentos(
         db,
-        movimentos,
+        pagamentos,
         workspace_id=workspace_id,
         account_id=conta.id,
+        user_id=provedor_user_id,
         categorias=_categorias(db, user_id),
     )
 
+    # O saldo da conta e a soma das movimentacoes importadas (a API nao devolve o saldo da
+    # carteira). Recalcular do zero a cada sync evita acumular diferenca ao repetir.
+    db.flush()
+    conta.balance = _saldo_das_movimentacoes(db, conta.id)
+
     # Registra a sincronizacao no HISTORICO de importacoes (mesma tela do extrato): assim o
-    # dono ve o que veio e pode desfazer o lote. O `format` proprio faz o "Desfazer" saber
-    # que este lote NAO mexeu no saldo (quem manda no saldo e o Mercado Pago).
+    # dono ve o que veio e pode desfazer o lote.
     if criados or pulados:
         data_hoje = hoje.isoformat()
         db.add(

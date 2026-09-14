@@ -304,8 +304,7 @@ def mercadopago_check(
         },
         "clientSecret": _impressao_do_segredo(settings.mercadopago_client_secret.strip()),
         "usuario": "nao testado",
-        "saldo": "nao testado",
-        "movimentos": "nao testado",
+        "pagamentos": "nao testado",
     }
 
     if not settings.mercadopago_configured:
@@ -364,26 +363,21 @@ def mercadopago_check(
         ),
     }
 
-    try:
-        saldo = cliente.get_balance(provedor_user_id)
-        resultado["saldo"] = "ok" if saldo else "vazio"
-    except MercadoPagoError as erro:
-        resultado["saldo"] = "erro"
-        resultado["erroSaldo"] = str(erro)
-
+    # Pagamentos — a fonte usada pela sincronizacao (o endpoint de CONTA e recusado para a
+    # maioria das aplicacoes; `/v1/payments/search` responde com o token de producao).
     try:
         hoje = date.today()
         janela = min(30, max(1, int(settings.mercadopago_begin_days)))
-        movimentos = cliente.list_movements(
+        pagamentos = cliente.list_payments(
             provedor_user_id,
             (hoje - timedelta(days=janela)).isoformat(),
             hoje.isoformat(),
             limite_paginas=1,
         )
-        resultado["movimentos"] = f"ok ({len(movimentos)})"
+        resultado["pagamentos"] = f"ok ({len(pagamentos)})"
     except MercadoPagoError as erro:
-        resultado["movimentos"] = "erro"
-        resultado["erroMovimentos"] = str(erro)
+        resultado["pagamentos"] = "erro"
+        resultado["erroPagamentos"] = str(erro)
 
     return resultado
 

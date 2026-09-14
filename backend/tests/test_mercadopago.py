@@ -22,10 +22,15 @@ from backend.app.services.mercadopago import MercadoPagoClient, MercadoPagoError
 # ============ mapeamento (puro) ============
 
 
-def test_valor_com_sinal_vira_tipo_e_valor_positivo() -> None:
-    assert mercadopago.valor_e_tipo(-100.5) == (100.5, "expense")
-    assert mercadopago.valor_e_tipo(8500) == (8500.0, "income")
-    assert mercadopago.valor_e_tipo(None) == (0.0, "income")
+def test_valor_do_pagamento_desconta_o_estorno() -> None:
+    assert mercadopago.valor_do_pagamento({"transaction_amount": 100.5}) == 100.5
+    assert (
+        mercadopago.valor_do_pagamento(
+            {"transaction_amount": 100.0, "transaction_amount_refunded": 30.0}
+        )
+        == 70.0
+    )
+    assert mercadopago.valor_do_pagamento({}) == 0.0
 
 
 def test_data_iso_vira_data_simples() -> None:
@@ -38,24 +43,31 @@ def test_id_externo_do_usuario_tem_prefixo() -> None:
     assert mercadopago.external_id_do_usuario("123") == "mp:123"
 
 
-def test_saldo_aceita_os_nomes_do_mercado_pago() -> None:
-    assert mercadopago.valor_do_saldo({"available_balance": 10.5}) == 10.5
-    assert mercadopago.valor_do_saldo({"total_amount": 20}) == 20.0
-    assert mercadopago.valor_do_saldo({}) == 0.0
-    assert mercadopago.valor_do_saldo(None) == 0.0
+def test_status_do_pagamento_ignora_os_que_nao_aconteceram() -> None:
+    assert mercadopago.status_do_pagamento("approved") == "paid"
+    assert mercadopago.status_do_pagamento("pending") == "pending"
+    assert mercadopago.status_do_pagamento("in_process") == "pending"
+    # Rejeitado/cancelado/estornado NAO entra no extrato.
+    assert mercadopago.status_do_pagamento("rejected") is None
+    assert mercadopago.status_do_pagamento("cancelled") is None
+    assert mercadopago.status_do_pagamento("refunded") is None
+    assert mercadopago.status_do_pagamento("charged_back") is None
 
 
-def test_status_do_movimento() -> None:
-    assert mercadopago.status_do_movimento("approved") == "paid"
-    assert mercadopago.status_do_movimento("pending") == "pending"
-    assert mercadopago.status_do_movimento("in_process") == "pending"
-    assert mercadopago.status_do_movimento("algo_novo") == "paid"
-
-
-def test_descricao_usa_fallback() -> None:
-    assert mercadopago.descricao_do_movimento({"description": "Pix"}) == "Pix"
-    assert mercadopago.descricao_do_movimento({"detail": "Compra"}) == "Compra"
-    assert mercadopago.descricao_do_movimento({}) == "Lançamento"
+def test_descricao_do_pagamento() -> None:
+    assert mercadopago.descricao_do_pagamento({"description": "Pix recebido"}) == "Pix recebido"
+    # Sem descricao, usa o meio de pagamento.
+    assert (
+        mercadopago.descricao_do_pagamento({"payment_type_id": "credit_card"})
+        == "Cartão de crédito"
+    )
+    assert (
+        mercadopago.descricao_do_pagamento(
+            {"payment_type_id": "bank_transfer", "payment_method_id": "pix"}
+        )
+        == "Transferência/Pix (pix)"
+    )
+    assert mercadopago.descricao_do_pagamento({}) == "Mercado Pago"
 
 
 def test_categoria_por_palavra_chave() -> None:
@@ -77,34 +89,47 @@ def test_categoria_desconhecida_cai_na_primeira_do_tipo() -> None:
     assert mercadopago.categoria_por_nome("Qualquer", "expense", []) == ""
 
 
-def test_mapear_conta_usa_o_saldo_do_provedor() -> None:
-    campos = mercadopago.mapear_conta("123", {"available_balance": 1500.0}, "w1")
+def test_mapear_conta_comeca_sem_saldo() -> None:
+    """A API nao devolve o saldo: quem calcula e a sincronizacao, pelas movimentacoes."""
+    campos = mercadopago.mapear_conta("123", "w1")
     assert campos["externalId"] == "mp:123"
-    assert campos["balance"] == 1500.0
+    assert campos["balance"] == 0.0
     assert campos["institution"] == "Mercado Pago"
     assert campos["type"] == "checking"
     assert "id" not in campos  # o id local e da sincronizacao
 
 
-def test_mapear_transacao_sem_decidir_o_id() -> None:
-    campos = mercadopago.mapear_transacao(
+def test_direcao_do_pagamento_pelo_papel_do_usuario() -> None:
+    """Valor vem sempre positivo; quem diz a direcao e o papel do usuario no pagamento."""
+    recebido = {"payer_id": 999, "collector": {"id": 123}}
+    pago = {"payer_id": 123, "collector": {"id": 999}}
+    assert mercadopago.direcao_do_pagamento(recebido, "123") == "income"
+    assert mercadopago.direcao_do_pagamento(pago, "123") == "expense"
+
+
+def test_mapear_pagamento_sem_decidir_o_id() -> None:
+    campos = mercadopago.mapear_pagamento(
         {
-            "id": "mov-1",
+            "id": 55,
             "description": "Mercado",
-            "amount": -50,
-            "date_created": "2026-07-20T00:00:00.000Z",
+            "transaction_amount": 50,
+            "date_created": "2026-07-20T10:00:00.000-03:00",
             "status": "approved",
+            "payer_id": 123,
+            "collector": {"id": 999},
         },
         workspace_id="w1",
         account_id="acc1",
         category_id="cat2",
+        user_id="123",
     )
     assert campos["type"] == "expense"
     assert campos["amount"] == 50
     assert campos["date"] == "2026-07-20"
-    assert campos["externalId"] == "mov-1"
+    assert campos["externalId"] == "mp-55"
     assert campos["categoryId"] == "cat2"
     assert campos["status"] == "paid"
+    assert campos["cardId"] is None
 
 # ============ cliente (token e paginacao, sem rede) ============
 
@@ -143,14 +168,23 @@ def test_sem_credenciais_o_token_levanta() -> None:
         cliente.access_token()
 
 
-def test_movimentos_paginam_por_offset(monkeypatch: pytest.MonkeyPatch) -> None:
-    """O Mercado Pago usa `offset`/`limit` (nao o cursor da Pluggy)."""
+def test_formato_data_exige_iso_completo() -> None:
+    """A API recusa `YYYY-MM-DD` com \"Invalid date parameter\"."""
+    assert mercadopago_service.formato_data("2026-08-15") == "2026-08-15T00:00:00.000-03:00"
+    assert (
+        mercadopago_service.formato_data("2026-08-15", fim_do_dia=True)
+        == "2026-08-15T23:59:59.999-03:00"
+    )
+
+
+def test_pagamentos_paginam_por_offset(monkeypatch: pytest.MonkeyPatch) -> None:
+    """O Mercado Pago usa `offset`/`limit` (nao o cursor da Pluggy) e exige datas ISO."""
     cliente = MercadoPagoClient("https://api.mercadopago.com", access_token="t")
     chamadas: list[dict[str, object]] = []
     pagina_cheia = [
-        {"id": f"m{indice}"} for indice in range(mercadopago_service.TAMANHO_DA_PAGINA)
+        {"id": indice} for indice in range(mercadopago_service.TAMANHO_DA_PAGINA)
     ]
-    paginas = [{"results": pagina_cheia}, {"results": [{"id": "ultimo"}]}]
+    paginas = [{"results": pagina_cheia}, {"results": [{"id": 999}]}]
 
     def falso_pedir(
         metodo: str,
@@ -165,13 +199,15 @@ def test_movimentos_paginam_por_offset(monkeypatch: pytest.MonkeyPatch) -> None:
 
     monkeypatch.setattr(cliente, "_pedir", falso_pedir)
 
-    movimentos = cliente.list_movements("123", begin_date="2026-01-01", end_date="2026-01-31")
+    pagamentos = cliente.list_payments("123", begin_date="2026-01-01", end_date="2026-01-31")
 
-    assert len(movimentos) == mercadopago_service.TAMANHO_DA_PAGINA + 1
-    assert chamadas[0]["caminho"] == "/users/123/mercadopago_account/movements/search"
+    assert len(pagamentos) == mercadopago_service.TAMANHO_DA_PAGINA + 1
+    assert chamadas[0]["caminho"] == "/v1/payments/search"
     assert chamadas[0]["params"]["offset"] == 0
     assert chamadas[1]["params"]["offset"] == mercadopago_service.TAMANHO_DA_PAGINA
-    assert chamadas[0]["params"]["begin_date"] == "2026-01-01"
+    assert chamadas[0]["params"]["range"] == "date_created"
+    assert chamadas[0]["params"]["begin_date"] == "2026-01-01T00:00:00.000-03:00"
+    assert chamadas[0]["params"]["end_date"] == "2026-01-31T23:59:59.999-03:00"
 
 
 # ============ gate do dono (config pura) ============
@@ -229,21 +265,34 @@ class MercadoPagoFalsa:
 
     def __init__(self) -> None:
         self.perfil: dict[str, object] = {"id": 12345}
-        self.saldo: dict[str, object] = {"available_balance": 1500.0}
-        self.movimentos: list[dict[str, object]] = [
+        # Recebido (collector = nos), pago (payer = nos) e um recusado (deve ser ignorado).
+        self.pagamentos: list[dict[str, object]] = [
             {
-                "id": "m-1",
+                "id": 1,
                 "description": "Salário",
-                "amount": 8500,
-                "date_created": "2026-07-05T00:00:00.000Z",
+                "transaction_amount": 8500,
+                "date_created": "2026-07-05T00:00:00.000-03:00",
                 "status": "approved",
+                "payer_id": 999,
+                "collector": {"id": 12345},
             },
             {
-                "id": "m-2",
-                "description": "Supermercado",
-                "amount": -320.5,
-                "date_created": "2026-07-06T00:00:00.000Z",
+                "id": 2,
+                "description": "Supermercado Extra",
+                "transaction_amount": 320.5,
+                "date_created": "2026-07-06T00:00:00.000-03:00",
                 "status": "approved",
+                "payer_id": 12345,
+                "collector": {"id": 999},
+            },
+            {
+                "id": 3,
+                "description": "Compra recusada",
+                "transaction_amount": 100,
+                "date_created": "2026-07-07T00:00:00.000-03:00",
+                "status": "rejected",
+                "payer_id": 12345,
+                "collector": {"id": 999},
             },
         ]
         self.erro: Exception | None = None
@@ -253,12 +302,7 @@ class MercadoPagoFalsa:
             raise self.erro
         return self.perfil
 
-    def get_balance(self, user_id: str) -> dict[str, object]:
-        if self.erro:
-            raise self.erro
-        return self.saldo
-
-    def list_movements(
+    def list_payments(
         self,
         user_id: str,
         begin_date: str | None = None,
@@ -267,7 +311,7 @@ class MercadoPagoFalsa:
     ) -> list[dict[str, object]]:
         if self.erro:
             raise self.erro
-        return self.movimentos
+        return self.pagamentos
 
 
 @pytest.fixture
@@ -322,7 +366,7 @@ def test_sync_desligado_responde_404(client: TestClient) -> None:
     assert resposta.status_code == 404
 
 
-def test_sync_traz_saldo_e_movimentos(
+def test_sync_traz_pagamentos_e_calcula_o_saldo(
     client: TestClient, mercadopago_ligado: None, mercadopago_falsa: MercadoPagoFalsa
 ) -> None:
     _base(client)
@@ -330,22 +374,23 @@ def test_sync_traz_saldo_e_movimentos(
     resumo = client.post("/api/mercadopago/sync", json={"workspaceId": "wMP"}).json()
 
     assert resumo["accountsCreated"] == 1
+    # O pagamento recusado NAO entra (nao aconteceu).
     assert resumo["transactionsCreated"] == 2
 
     contas = [a for a in client.get("/api/accounts").json() if a["workspaceId"] == "wMP"]
     assert contas[0]["externalId"] == "mp:12345"
-    # O saldo vem do Mercado Pago, NAO da soma dos lancamentos importados.
-    assert contas[0]["balance"] == 1500.0
+    # O saldo e a soma das movimentacoes (8500 recebido - 320.5 pago).
+    assert contas[0]["balance"] == 8179.5
 
     lancamentos = {str(t["externalId"]): t for t in client.get("/api/transactions").json()}
-    assert set(lancamentos) == {"m-1", "m-2"}
-    assert lancamentos["m-1"]["type"] == "income"
-    assert lancamentos["m-1"]["amount"] == 8500
-    assert lancamentos["m-1"]["categoryId"] == "cSal"
-    assert lancamentos["m-2"]["type"] == "expense"
-    assert lancamentos["m-2"]["amount"] == 320.5
-    assert lancamentos["m-2"]["categoryId"] == "cAli"
-    assert lancamentos["m-1"]["accountId"] == contas[0]["id"]
+    assert set(lancamentos) == {"mp-1", "mp-2"}
+    assert lancamentos["mp-1"]["type"] == "income"
+    assert lancamentos["mp-1"]["amount"] == 8500
+    assert lancamentos["mp-1"]["categoryId"] == "cSal"
+    assert lancamentos["mp-2"]["type"] == "expense"
+    assert lancamentos["mp-2"]["amount"] == 320.5
+    assert lancamentos["mp-2"]["categoryId"] == "cAli"
+    assert lancamentos["mp-1"]["accountId"] == contas[0]["id"]
 
     jobs = [j for j in client.get("/api/importJobs").json() if j["workspaceId"] == "wMP"]
     assert jobs[0]["format"] == "Mercado Pago"

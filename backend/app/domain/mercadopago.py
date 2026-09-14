@@ -43,64 +43,88 @@ PALAVRAS_POR_CATEGORIA = {
     "imposto": "Impostos",
 }
 
-# status do movimento no Mercado Pago -> status do nosso Transaction
-STATUS_DO_MOVIMENTO = {
+# payment_type_id do Mercado Pago -> rotulo para o lancamento
+TIPOS_DE_PAGAMENTO = {
+    "account_money": "Saldo Mercado Pago",
+    "credit_card": "Cartão de crédito",
+    "debit_card": "Cartão de débito",
+    "ticket": "Boleto",
+    "bank_transfer": "Transferência/Pix",
+    "atm": "Caixa eletrônico",
+    "digital_wallet": "Carteira digital",
+    "voucher": "Voucher",
+}
+
+# status do pagamento -> status do nosso Transaction
+STATUS_DO_PAGAMENTO = {
     "approved": "paid",
-    "processed": "paid",
-    "completed": "paid",
-    "released": "paid",
     "pending": "pending",
     "in_process": "pending",
     "authorized": "pending",
 }
 
-
-def valor_e_tipo(amount: float | None) -> tuple[float, str]:
-    """O Mercado Pago manda o valor com sinal; o nosso contrato usa tipo + valor positivo."""
-    valor = float(amount or 0)
-    return (abs(valor), "expense" if valor < 0 else "income")
+# Pagamentos que NAO entram no extrato: nao aconteceram, foram desfeitos ou estao em disputa.
+STATUS_IGNORADOS = {"rejected", "cancelled", "refunded", "charged_back", "in_mediation"}
 
 
 def data_iso_para_date(valor: str | None) -> str:
-    """`2026-07-23T00:00:00.000Z` -> `2026-07-23` (o nosso contrato guarda so a data)."""
+    """`2026-07-23T00:00:00.000-03:00` -> `2026-07-23` (o nosso contrato guarda so a data)."""
     return (valor or "")[:10]
 
 
 def external_id_do_usuario(user_id: str) -> str:
-    """Id da conta sincronizada no nosso banco: `mp:<id do usuario no Mercado Pago>`.
+    """Id da conta sincronizada: `mp:<id do usuario no Mercado Pago>`.
 
     O prefixo evita colisao com ids de outros provedores de sincronizacao (ex.: Pluggy).
     """
     return f"mp:{user_id}"
 
 
-def valor_do_saldo(balance: dict[str, Any] | None) -> float:
-    """Saldo da conta, aceitando os nomes que o Mercado Pago usa.
+def external_id_do_pagamento(pagamento: dict[str, Any]) -> str:
+    """Id do pagamento no nosso banco: `mp-<id>` (o id do Mercado Pago e numerico)."""
+    return f"mp-{pagamento.get('id')}"
 
-    `available_balance` e o valor disponivel (o que o app mostra); `total_amount` e o total.
+
+def valor_do_pagamento(pagamento: dict[str, Any]) -> float:
+    """Valor liquido do pagamento (bruto menos estornado), sempre positivo."""
+    bruto = float(pagamento.get("transaction_amount") or 0)
+    estornado = float(pagamento.get("transaction_amount_refunded") or 0)
+    return round(bruto - estornado, 2)
+
+
+def status_do_pagamento(status: str | None) -> str | None:
+    """Status do nosso `Transaction` — ou `None` quando o pagamento NAO deve ser importado."""
+    chave = (status or "").strip().lower()
+    if chave in STATUS_IGNORADOS:
+        return None
+    return STATUS_DO_PAGAMENTO.get(chave, "paid")
+
+
+def descricao_do_pagamento(pagamento: dict[str, Any]) -> str:
+    """Descricao do lancamento: a do Mercado Pago quando existe; senao, o meio de pagamento."""
+    texto = str(pagamento.get("description") or "").strip()
+    if texto:
+        return texto
+    tipo = TIPOS_DE_PAGAMENTO.get(str(pagamento.get("payment_type_id") or "").strip().lower())
+    metodo = str(pagamento.get("payment_method_id") or "").strip()
+    if tipo and metodo:
+        return f"{tipo} ({metodo})"
+    return tipo or metodo or "Mercado Pago"
+
+
+def direcao_do_pagamento(pagamento: dict[str, Any], user_id: str) -> str:
+    """Receita ou despesa: compara o pagador e o recebedor com o NOSSO usuario.
+
+    No Mercado Pago o valor vem sempre positivo; quem diz a direcao e o papel do usuario:
+    recebedor (`collector`) = entrada; pagador (`payer_id`) = saida.
     """
-    dados = balance or {}
-    for chave in ("available_balance", "total_amount", "balance"):
-        if dados.get(chave) is not None:
-            try:
-                return float(dados[chave])
-            except (TypeError, ValueError):
-                continue
-    return 0.0
-
-
-def status_do_movimento(status: str | None) -> str:
-    return STATUS_DO_MOVIMENTO.get((status or "").strip().lower(), "paid")
-
-
-def descricao_do_movimento(movimento: dict[str, Any]) -> str:
-    texto = (
-        movimento.get("description")
-        or movimento.get("detail")
-        or movimento.get("type")
-        or ""
-    )
-    return str(texto).strip() or "Lançamento"
+    coletor = str((pagamento.get("collector") or {}).get("id") or "")
+    pagador = str(pagamento.get("payer_id") or "")
+    if coletor and coletor == user_id and pagador != user_id:
+        return "income"
+    if pagador and pagador == user_id and coletor != user_id:
+        return "expense"
+    return "income" if coletor == user_id else "expense"
 
 
 def cor_para(chave: str) -> str:
@@ -136,18 +160,19 @@ def categoria_por_nome(
     return ""
 
 
-def mapear_conta(
-    user_id: str,
-    balance: dict[str, Any] | None,
-    workspace_id: str,
-) -> dict[str, Any]:
-    """Conta do Mercado Pago -> campos do nosso `Account` (sem `id`: quem decide e o sync)."""
+def mapear_conta(user_id: str, workspace_id: str) -> dict[str, Any]:
+    """Conta do Mercado Pago -> campos do nosso `Account` (sem `id` e **sem saldo**).
+
+    O saldo NAO vem da API: os endpoints de conta (`/users/{id}/mercadopago_account/...`)
+    sao recusados para a maioria das aplicacoes. Quem define o saldo e a sincronizacao, a
+    partir das movimentacoes importadas.
+    """
     return {
         "workspaceId": workspace_id,
         "name": "Mercado Pago",
         "institution": "Mercado Pago",
         "type": "checking",
-        "balance": valor_do_saldo(balance),
+        "balance": 0.0,
         "color": COR_MERCADO_PAGO,
         "icon": "wallet",
         "currency": "BRL",
@@ -155,33 +180,31 @@ def mapear_conta(
     }
 
 
-def mapear_transacao(
-    movimento: dict[str, Any],
+def mapear_pagamento(
+    pagamento: dict[str, Any],
     *,
     workspace_id: str,
     account_id: str,
     category_id: str,
+    user_id: str,
 ) -> dict[str, Any]:
-    """Movimento do Mercado Pago -> campos do nosso `Transaction`.
+    """Pagamento do Mercado Pago -> campos do nosso `Transaction`.
 
-    O `externalId` e o id do movimento: e ele que torna a sincronizacao idempotente.
-
-    Atencao ao saldo: quem manda no saldo da conta e o proprio Mercado Pago (o endpoint de
-    saldo). Por isso a transacao importada nao ajusta o saldo — diferente do lancamento
-    criado a mao no app.
+    O `externalId` (`mp-<id>`) e o que torna a sincronizacao idempotente.
     """
-    valor, tipo = valor_e_tipo(movimento.get("amount"))
     return {
         "workspaceId": workspace_id,
-        "type": tipo,
-        "description": descricao_do_movimento(movimento),
-        "amount": valor,
-        "date": data_iso_para_date(movimento.get("date_created") or movimento.get("date")),
+        "type": direcao_do_pagamento(pagamento, user_id),
+        "description": descricao_do_pagamento(pagamento),
+        "amount": valor_do_pagamento(pagamento),
+        "date": data_iso_para_date(
+            pagamento.get("date_approved") or pagamento.get("date_created")
+        ),
         "categoryId": category_id,
         "accountId": account_id,
         "cardId": None,
-        "status": status_do_movimento(movimento.get("status")),
-        "externalId": str(movimento.get("id") or ""),
+        "status": status_do_pagamento(pagamento.get("status")) or "paid",
+        "externalId": external_id_do_pagamento(pagamento),
         "tags": [],
         "isFixed": False,
     }

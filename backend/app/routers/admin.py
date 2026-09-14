@@ -25,7 +25,7 @@ from ..security import (
     user_id_or_anonymous,
 )
 from ..services.pluggy import PluggyError, pluggy_client
-from ..services.mercadopago import MercadoPagoError, mercadopago_client
+from ..services.mercadopago import MercadoPagoError, formato_data, mercadopago_client
 
 router = APIRouter(prefix="/api", tags=["admin"])
 
@@ -354,8 +354,10 @@ def mercadopago_check(
                 "sort": "date_created",
                 "criteria": "desc",
                 "range": "date_created",
-                "begin_date": (hoje_probe - timedelta(days=janela_probe)).isoformat(),
-                "end_date": hoje_probe.isoformat(),
+                "begin_date": formato_data(
+                    (hoje_probe - timedelta(days=janela_probe)).isoformat()
+                ),
+                "end_date": formato_data(hoje_probe.isoformat(), fim_do_dia=True),
                 "offset": 0,
                 "limit": 1,
             },

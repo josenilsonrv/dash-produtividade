@@ -237,6 +237,17 @@ class MercadoPagoClient:
         return {"ok": True}
 
 
+def formato_data(valor: str, fim_do_dia: bool = False) -> str:
+    """Data ISO do Mercado Pago para os filtros de busca de pagamentos.
+
+    A API recusa `2026-08-15` ("Invalid date parameter"): o formato aceito e ISO completo com
+    milissegundos e fuso, ex.: `2026-08-15T00:00:00.000-03:00`. O site e o Brasil (MLB), dai o
+    offset fixo `-03:00`.
+    """
+    hora = "23:59:59.999" if fim_do_dia else "00:00:00.000"
+    return f"{valor}T{hora}-03:00"
+
+
 def mercadopago_client() -> MercadoPagoClient:
     """Cliente configurado pelo ambiente. Levanta se nao houver como autenticar."""
     if not settings.mercadopago_configured:

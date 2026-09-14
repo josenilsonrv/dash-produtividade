@@ -103,6 +103,14 @@ depois. Isso é o que permite manter `collection.all()` síncrono — as página
 dependem de `await` para ler dados. Em SSR (`import.meta.env.SSR`) a hidratação é
 pulada e o app renderiza direto, para o `npm run smoke` continuar exercitando as telas.
 
+**Workspace atual.** `currentWorkspace` sai da **lista que veio do servidor**
+(`escolherWorkspace`, `src/lib/workspace.ts`): a preferência salva em `localStorage`
+(`fincontrol:currentWorkspaceId`) só decide dentro dela, e a escolha é regravada ao trocar.
+Não existe id fixo no código — era o que fazia as escritas irem para um workspace que não
+pertencia ao usuário (a API responde 403, visível no Open Finance como
+`Workspace nao pertence ao usuario.`). Sem nenhum workspace, as operações que dependem dele
+ficam bloqueadas em vez de gravar num id inválido.
+
 **Leitura.** `all()`/`find()` leem do cache em memória (instantâneo).
 
 **Escrita.** `create`/`update`/`remove` atualizam o cache na hora (otimista), gravam um

@@ -10,11 +10,12 @@
 from __future__ import annotations
 
 import secrets
+from dataclasses import dataclass
 from functools import lru_cache
 from typing import Annotated
 
 import jwt
-from fastapi import Header, HTTPException, status
+from fastapi import Depends, Header, HTTPException, status
 from jwt import PyJWKClient
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -56,13 +57,48 @@ def decode_token(token: str) -> dict:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, f"Token invalido: {exc}") from exc
 
 
-def get_current_user_id(
+@dataclass(frozen=True)
+class CurrentUser:
+    """Identidade do usuario autenticado, com o nome de exibicao quando houver.
+
+    `name` vem dos claims do provedor de login (o Google manda `user_metadata.full_name`) e
+    existe para nomear o workspace criado no primeiro acesso — a pessoa pode renomear depois.
+    Pode vir vazio (ex.: login por e-mail/senha sem nome cadastrado).
+    """
+
+    id: str
+    email: str
+    name: str
+
+
+def _nome_do_usuario(claims: dict) -> str:
+    """Nome de exibicao a partir dos claims do provedor.
+
+    Mesma ordem que o frontend usa (`AuthContext.toAuthUser`): `full_name`, depois `name`.
+    Diferente dele, NAO cai no e-mail: quem decide o texto final do workspace e o chamador.
+    """
+    meta = claims.get("user_metadata")
+    if isinstance(meta, dict):
+        nome = meta.get("full_name") or meta.get("name")
+        if nome:
+            return str(nome).strip()
+    return ""
+
+
+def get_current_user(
     authorization: Annotated[str | None, Header()] = None,
     x_user_id: Annotated[str | None, Header()] = None,
-) -> str | None:
-    """Dependencia do FastAPI: devolve o id do usuario autenticado (ou None)."""
+    x_user_name: Annotated[str | None, Header()] = None,
+) -> CurrentUser | None:
+    """Dependencia do FastAPI: devolve a identidade do usuario autenticado (ou None).
+
+    E a fonte unica da validacao: `get_current_user_id` deriva daqui, entao o JWT e validado
+    UMA vez por requisicao (o FastAPI cacheia a dependencia por requisicao).
+    """
     if not settings.auth_enabled:
-        return x_user_id
+        if not x_user_id:
+            return None
+        return CurrentUser(id=x_user_id, email="", name=(x_user_name or "").strip())
 
     if not authorization or not authorization.lower().startswith("bearer "):
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Header Authorization ausente.")
@@ -82,7 +118,18 @@ def get_current_user_id(
             "Conta nao autorizada neste servidor.",
         )
 
-    return str(subject)
+    return CurrentUser(
+        id=str(subject),
+        email=str(claims.get("email") or ""),
+        name=_nome_do_usuario(claims),
+    )
+
+
+def get_current_user_id(
+    user: CurrentUser | None = Depends(get_current_user),
+) -> str | None:
+    """Dependencia do FastAPI: devolve o id do usuario autenticado (ou None)."""
+    return user.id if user else None
 
 
 def user_id_or_anonymous(user_id: str | None) -> str | None:

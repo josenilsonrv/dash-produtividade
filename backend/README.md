@@ -137,7 +137,9 @@ os dados por dono.
 No `backend/.env`, `AUTH_ENABLED` decide o modo:
 
 - `false` (padrão do `.env.example`): **modo de desenvolvimento**. O header `X-User-Id`
-  informa o usuário sem verificação e a visão é global — útil para testar localmente.
+  informa o usuário sem verificação e a visão é global — útil para testar localmente. O
+  `X-User-Name` (opcional) informa o nome de exibição, que o bootstrap usa para nomear o
+  workspace do primeiro acesso.
 - `true`: validação real do JWT. É o modo obrigatório em produção (a API **se recusa a
   subir** com `AUTH_ENABLED=false` quando `APP_ENV=production`).
 
@@ -153,18 +155,26 @@ faria o app abrir **vazio** no primeiro login. É idempotente (não faz nada se 
 tem workspace) e nunca toca em linha que pertença a outro usuário
 (`tests/test_bootstrap.py`).
 
+Se não houver nada sem dono para adotar (banco novo com `SEED_DEMO_DATA=false`, o padrão), o
+bootstrap **cria** um workspace para o usuário com o nome vindo do login
+(`user_metadata.full_name`/`name`; fallback `Pessoal`). É o que evita um usuário sem nenhum
+workspace: como toda escrita carrega `workspaceId` e a API exige que o workspace seja do dono,
+sem isso a sessão inteira responderia 403 — o sintoma visível era o Open Finance dizendo
+`Workspace nao pertence ao usuario.`. O frontend adota e lembra o workspace escolhido
+(`src/lib/workspace.ts`), nunca um id fixo no código.
+
 Esse modo (`false`) é **de desenvolvimento**: quando ele está desligado, o header
 `X-User-Id` informa o usuário sem verificação — o que serve para testar multiusuário
 localmente, mas seria impersonação em produção. A guarda de ambiente impede que esse modo
 chegue a produção (`APP_ENV=production` + `AUTH_ENABLED=false` = a API não sobe).
 
-Antes de ligar `AUTH_ENABLED=true` é preciso:
+Antes de ligar `AUTH_ENABLED=true` duas coisas precisam estar no lugar (as duas já estão):
 
-1. Integrar o login do Supabase Auth no frontend e chamar `setAuthToken(session.access_token)`.
-2. **Dar dono às workspaces semeadas**: `w1`/`w2` têm `userId = NULL`. Com Auth ligado,
-   `GET /api/workspaces` filtra por `userId` e devolveria lista vazia, e qualquer escrita
-   com esses `workspaceId` responderia 403. Solução: criar as workspaces por usuário no
-   primeiro login, ou um endpoint de bootstrap que reivindica as sem dono.
+1. O frontend integra o login do Supabase Auth e chama `setAuthToken(session.access_token)`.
+2. **Workspace com dono garantido**: `w1`/`w2` nascem com `userId = NULL`, e com Auth ligado
+   `GET /api/workspaces` filtra por `userId` (devolveria lista vazia). O `POST /api/bootstrap`
+   reivindica o acervo sem dono e, se ainda não houver workspace, cria um — então nem a lista
+   volta vazia nem as escritas caem em 403 por `workspaceId` inválido.
 
 ## Open Finance (Pluggy)
 

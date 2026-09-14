@@ -64,6 +64,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     let ativo = true;
 
+    /**
+     * O bootstrap roda **uma vez por usuário a cada carregamento** — não só no primeiro
+     * acesso. Como ele falhava em silêncio antes, uma única falha (ex.: cold start do Render)
+     * deixava a conta sem workspace para sempre, e toda escrita levava 403.
+     */
+    let preparadoPara: string | null = null;
+
     const aplicar = (session: Session | null): void => {
       if (!ativo) return;
 
@@ -71,6 +78,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setAuthToken(null);
         clearLocalData();
         save(CACHE_OWNER_KEY, '');
+        preparadoPara = null;
         setUser(null);
         setState('signedOut');
         return;
@@ -84,22 +92,24 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setAuthToken(session.access_token);
       setUser(toAuthUser(session));
 
-      // No primeiro acesso o acervo sem dono é reivindicado (bootstrap) **antes** de
-      // hidratar — senão a primeira tela viria vazia, porque o backend filtra por dono.
-      // Se isso falhar, o login segue: o app abre e o erro aparece no banner de sync.
       const concluir = (): void => {
         if (ativo) setState('signedIn');
       };
 
-      if (primeiroAcesso) {
-        void prepareAccount()
-          .catch((erro: unknown) => {
-            console.error('[FinControl] preparação da conta falhou:', erro);
-          })
-          .then(concluir);
-      } else {
+      // Idempotente no servidor: reivindica o acervo sem dono e garante um workspace.
+      // A guarda por usuário evita repetir a chamada a cada renovação de token.
+      if (preparadoPara === session.user.id) {
         concluir();
+        return;
       }
+      preparadoPara = session.user.id;
+
+      // Se isso falhar, o login segue: o app abre e o erro aparece no banner de sync.
+      void prepareAccount()
+        .catch((erro: unknown) => {
+          console.error('[FinControl] preparação da conta falhou:', erro);
+        })
+        .then(concluir);
     };
 
     supabase.auth.getSession().then(({ data }) => aplicar(data.session));

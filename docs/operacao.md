@@ -116,6 +116,12 @@ No primeiro login o app chama `POST /api/bootstrap`, que reivindica para você o
 **sem dono** (os dados de demonstração e o que existia antes de o login existir). Depois
 disso o acervo é seu. A chamada é idempotente e nunca toca em dado de outro usuário.
 
+Se não houver nada sem dono para adotar (banco novo, sem seed), o bootstrap cria um
+workspace com o **seu nome do provedor de login** (o Google manda isso no perfil) — que
+você pode renomear quando quiser. Sem workspace nenhum não haveria onde gravar: toda
+escrita carrega `workspaceId` e a API recusa workspace que não seja seu (era o
+`Workspace nao pertence ao usuario.` ao conectar no Open Finance).
+
 ## 4. Recuperação de acesso (na ordem em que você deve tentar)
 
 | Situação | O que fazer |

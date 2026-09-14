@@ -89,3 +89,44 @@ def test_bootstrap_recusa_anonimo_em_producao(
 
     assert response.status_code == 401, response.text
     assert client.get("/api/workspaces").json() != []  # nada foi reivindicado
+
+
+def test_bootstrap_cria_workspace_com_o_nome_do_usuario(client: TestClient) -> None:
+    """Banco novo (sem seed): em vez de abrir sem workspace, cria um com o nome do login.
+
+    Sem isso o usuário ficava sem nenhum workspace, e toda escrita — que carrega
+    `workspaceId` — era recusada com 403 ("Workspace nao pertence ao usuario.").
+    """
+    reivindicados = client.post(
+        "/api/bootstrap",
+        headers={"X-User-Id": "user-a", "X-User-Name": "Maria Silva"},
+    ).json()
+
+    assert reivindicados == {"workspaces": 1}
+    workspaces = client.get("/api/workspaces", headers={"X-User-Id": "user-a"}).json()
+    assert len(workspaces) == 1
+    assert workspaces[0]["name"] == "Maria Silva"
+    assert workspaces[0]["type"] == "personal"
+
+
+def test_bootstrap_sem_nome_usa_pessoal(client: TestClient) -> None:
+    """Login sem nome no perfil (ex.: e-mail/senha) ainda ganha um workspace utilizável."""
+    client.post("/api/bootstrap", headers={"X-User-Id": "user-a"})
+
+    workspaces = client.get("/api/workspaces", headers={"X-User-Id": "user-a"}).json()
+
+    assert [workspace["name"] for workspace in workspaces] == ["Pessoal"]
+
+
+def test_workspace_criado_no_bootstrap_aceita_escrita(client: TestClient) -> None:
+    """O workspace criado é de verdade: uma escrita com esse `workspaceId` não recebe 403."""
+    client.post("/api/bootstrap", headers={"X-User-Id": "user-a", "X-User-Name": "Maria"})
+    workspace_id = client.get("/api/workspaces", headers={"X-User-Id": "user-a"}).json()[0]["id"]
+
+    resposta = client.post(
+        "/api/accounts",
+        json={"id": "accNova", "workspaceId": workspace_id, "name": "Conta"},
+        headers={"X-User-Id": "user-a"},
+    )
+
+    assert resposta.status_code == 201, resposta.text

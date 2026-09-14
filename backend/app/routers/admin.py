@@ -1,6 +1,7 @@
 """Administracao: saude, seed, migracao do localStorage e resumo do dashboard."""
 from __future__ import annotations
 
+import uuid
 from datetime import datetime, timezone
 from typing import Any
 
@@ -14,6 +15,8 @@ from ..domain.seed import insert_rows, seed_database
 from ..models import Account, Transaction, Workspace
 from ..registry import RESOURCES
 from ..security import (
+    CurrentUser,
+    get_current_user,
     get_current_user_id,
     owned_workspace_ids,
     require_operator_key,
@@ -204,7 +207,7 @@ def reset_all(
 @router.post("/bootstrap")
 def bootstrap(
     db: Session = Depends(get_db),
-    user_id: str | None = Depends(get_current_user_id),
+    user: CurrentUser | None = Depends(get_current_user),
 ) -> dict[str, int]:
     """Primeiro acesso de um usuário: reivindica para ele os registros SEM dono.
 
@@ -220,8 +223,13 @@ def bootstrap(
 
     Os recursos que herdam o dono do workspace (contas, lançamentos, cartões...) entram
     junto: a posse deles é derivada do workspace, que acabou de ser reivindicado.
+
+    Se, depois disso, o usuário continuar sem workspace, um é criado com o **nome do login**
+    (o Google manda `user_metadata.full_name`). Sem workspace nenhum, o app não teria onde
+    gravar: toda escrita carrega `workspaceId` e a API exige que o workspace seja do dono —
+    era o que fazia o Open Finance responder "Workspace nao pertence ao usuario.".
     """
-    user_id = user_id_or_anonymous(user_id)
+    user_id = user_id_or_anonymous(user.id if user else None)
     if user_id is None:
         return {}
 
@@ -239,6 +247,19 @@ def bootstrap(
             update(model).where(model.userId.is_(None)).values(userId=user_id)
         )
         reivindicados[name] = int(resultado.rowcount or 0)
+
+    # Nada sem dono para adotar (banco novo, sem seed): o usuário ainda ficaria sem lugar
+    # para os dados. Cria o workspace inicial com o nome de quem entrou — renomeável depois.
+    if not owned_workspace_ids(db, user_id):
+        db.add(
+            Workspace(
+                id=str(uuid.uuid4()),
+                name=(user.name if user else "") or "Pessoal",
+                type="personal",
+                userId=user_id,
+            )
+        )
+        reivindicados["workspaces"] = reivindicados.get("workspaces", 0) + 1
 
     db.commit()
     return {name: total for name, total in reivindicados.items() if total}

@@ -2,8 +2,10 @@ import React, { createContext, useCallback, useContext, useEffect, useMemo, useR
 import { AnimatePresence } from 'framer-motion';
 import { db, hydrateDb } from '../services/db.ts';
 import { api } from '../services/api.ts';
+import { load, save } from '../services/storage.ts';
 import type { Collection, Identifiable } from '../services/collection.ts';
 import { generateId } from '../lib/id.ts';
+import { escolherWorkspace } from '../lib/workspace.ts';
 import { formatCurrency, formatDate, todayISO } from '../lib/format.ts';
 import { referenceMonthForDate } from '../lib/creditCardStatements.ts';
 import { classifyCandidates, summarizeLevels } from '../lib/importDedup.ts';
@@ -17,6 +19,14 @@ import type {
 } from '../types/index.ts';
 
 const THEME_KEY = 'fincontrol-theme';
+
+/**
+ * Id do último workspace escolhido.
+ *
+ * Chave do espelho local (`src/services/storage.ts`). O que vale de verdade é a lista do
+ * servidor; isto aqui só preserva a escolha entre recarregamentos.
+ */
+const WORKSPACE_KEY = 'currentWorkspaceId';
 
 /** Hook interno: mantém em React state uma coleção persistida no backend. */
 function useCollection<T extends Identifiable>(collection: Collection<T>) {
@@ -90,8 +100,25 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
     if (saved === 'light' || saved === 'dark' || saved === 'violet') return saved;
     return 'light';
   });
-  const [currentWorkspace, setCurrentWorkspace] = useState<Workspace>({ id: 'w1', name: 'Pessoal', type: 'personal' });
+  // O workspace sai da lista do servidor — nunca de um id fixo no código. Sem nenhum
+  // workspace (ainda), fica vazio: melhor uma tela sem dados do que gravar num id alheio.
+  const [currentWorkspace, setCurrentWorkspaceState] = useState<Workspace>(
+    () => escolherWorkspace(db.workspaces.all(), load<string>(WORKSPACE_KEY, ''))
+      ?? { id: '', name: '', type: 'personal' },
+  );
   const [toast, setToast] = useState<ToastState | null>(null);
+
+  /**
+   * Troca o workspace atual e guarda a escolha no localStorage.
+   *
+   * Persistir é o que evita, no próximo carregamento, voltar a um workspace que não existe
+   * mais (ou que nunca foi nosso): toda escrita leva `workspaceId` e o backend recusa com
+   * 403 quando ele não pertence ao usuário.
+   */
+  const setCurrentWorkspace = useCallback((workspace: Workspace) => {
+    setCurrentWorkspaceState(workspace);
+    if (workspace.id) save(WORKSPACE_KEY, workspace.id);
+  }, []);
 
   const workspaces = useCollection(db.workspaces);
   const accounts = useCollection(db.accounts);
@@ -118,6 +145,21 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
   const importJobs = useCollection(db.importJobs);
 
   const resolvedTheme: 'light' | 'dark' = theme === 'light' ? 'light' : 'dark';
+
+  /*
+   * Adota um workspace REAL vindo do servidor.
+   *
+   * O estado não pode ficar preso a um id fixo (`w1`): se ele não existir (banco sem seed)
+   * ou não for do usuário, todas as escritas tentam gravar num workspace alheio e a API
+   * responde 403 — era o "Workspace nao pertence ao usuario." ao conectar no Open Finance.
+   * A lista do servidor manda; a preferência salva só decide dentro dela.
+   */
+  useEffect(() => {
+    const escolhido = escolherWorkspace(workspaces.items, load<string>(WORKSPACE_KEY, ''));
+    if (!escolhido || escolhido.id === currentWorkspace.id) return;
+    setCurrentWorkspaceState(escolhido);
+    save(WORKSPACE_KEY, escolhido.id);
+  }, [workspaces.items, currentWorkspace.id]);
 
   useEffect(() => {
     document.documentElement.classList.toggle('dark', resolvedTheme === 'dark');
@@ -348,6 +390,8 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
   // Gera as recorrências ao abrir o app e ao trocar de workspace (idempotente).
   const recurrencesRunFor = useRef<string | null>(null);
   useEffect(() => {
+    // Sem workspace ainda não há onde gravar (e a API recusaria o `workspaceId` vazio).
+    if (!currentWorkspace.id) return;
     if (recurrencesRunFor.current === currentWorkspace.id) return;
     recurrencesRunFor.current = currentWorkspace.id;
     runRecurrences();
@@ -684,7 +728,7 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
     formatDate,
 
   }), [
-    theme, setTheme, resolvedTheme, currentWorkspace, workspaces.items, addWorkspace, updateWorkspace, deleteWorkspace,
+    theme, setTheme, resolvedTheme, currentWorkspace, setCurrentWorkspace, workspaces.items, addWorkspace, updateWorkspace, deleteWorkspace,
     transactions.items, accounts.items,
     cards.items, cardStatementPayments.items, categories.items, costCenters.items, budgets.items, goals.items, investments.items,
     recurrenceRules.items, patrimonyItems.items, goalMovements.items,

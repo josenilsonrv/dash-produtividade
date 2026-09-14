@@ -69,6 +69,10 @@ class Settings(BaseSettings):
         env_file_encoding="utf-8",
         extra="ignore",
         case_sensitive=False,
+        # Uma variavel DEFINIDA mas VAZIA (ex.: `PLUGGY_INCLUDE_SANDBOX=` ao criar no painel)
+        # e tratada como "nao definida". Sem isto, o valor vazio quebra a validacao do booleano
+        # e a API nao sobe — o deploy fica reiniciando sem nunca ficar saudavel.
+        env_ignore_empty=True,
     )
 
     # Supabase

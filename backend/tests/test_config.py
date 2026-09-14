@@ -157,6 +157,19 @@ def test_oauth_redirect_uri_fica_vazio_sem_https(monkeypatch: pytest.MonkeyPatch
     assert settings.oauth_redirect_uri == ""
 
 
+def test_variavel_vazia_de_booleano_nao_derruba_o_boot(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Criar uma variavel sem valor no painel (ex.: `PLUGGY_INCLUDE_SANDBOX=`) nao pode matar a API.
+
+    Sem `env_ignore_empty`, o valor vazio quebra a validacao do booleano e o servico sobe
+    reiniciando em loop sem nunca ficar saudavel.
+    """
+    monkeypatch.setenv("PLUGGY_INCLUDE_SANDBOX", "")
+
+    from backend.app.config import Settings
+
+    assert Settings().pluggy_include_sandbox is None
+
+
 # ============ Conectores de teste (Sandbox) ============
 
 

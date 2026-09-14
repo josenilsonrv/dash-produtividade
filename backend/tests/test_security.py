@@ -260,7 +260,7 @@ def test_health_explica_o_vinculo_com_o_painel(
     corpo = client.get("/api/health").json()
 
     assert "boot" in corpo
-    assert set(corpo["envSeen"]) == {"SUPABASE_", "PLUGGY_"}
+    assert set(corpo["envSeen"]) == {"SUPABASE_", "PLUGGY_", "MERCADOPAGO_"}
     assert all(isinstance(quantidade, int) for quantidade in corpo["envSeen"].values())
 
 

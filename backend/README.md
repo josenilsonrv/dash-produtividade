@@ -94,6 +94,9 @@ usado pelo `Collection.replace()` do frontend). Para os recursos com regra de ne
 | POST | `/api/openfinance/connections/{id}/sync` | Traz contas, cartões e lançamentos da instituição (idempotente) |
 | DELETE | `/api/openfinance/connections/{id}` | Revoga a conexão (apaga o item na Pluggy; os lançamentos ficam) |
 | POST | `/api/openfinance/webhook` | Eventos de item (opcional; exige `?secret=` quando configurado) |
+| GET | `/api/mercadopago/status` | Estado da integração **pessoal** do Mercado Pago para o usuário atual (decide se o card aparece) |
+| POST | `/api/mercadopago/sync` | Sincroniza saldo e movimentações da conta do Mercado Pago — **restrito ao dono** (`MERCADOPAGO_OWNER_*`) |
+| GET | `/api/admin/mercadopago-check` | Diagnóstico do Mercado Pago feito **de dentro do servidor** (credenciais, `/users/me`, saldo e movimentações) — **exige `X-Admin-Key`** |
 | GET | `/api/dashboard/summary` | Totais de receita/despesa/resultado/saldo |
 
 A referência completa e interativa fica em **`/docs`** (Swagger UI), com o backend no ar.
@@ -241,6 +244,54 @@ Decisões que valem registro:
 Testes: `tests/test_openfinance.py` (25 casos) cobre o mapeamento puro e o fluxo inteiro
 (conectar, sincronizar, não duplicar, revogar, webhook, posse) com uma **Pluggy simulada** —
 sem gastar chamada real.
+
+## Mercado Pago (integração pessoal)
+
+Recurso **privado do dono do servidor**, separado do Open Finance: não usa o padrão regulado
+nem o widget da Pluggy, e sim a API do próprio Mercado Pago. Na versão comercializada ele
+sai desligado.
+
+```
+POST /oauth/token {client_id, client_secret, grant_type: client_credentials}
+                 -> {access_token}                                        (vale 6 h) [backend]
+GET /users/me                          -> {id}                                     [backend]
+GET /users/{id}/mercadopago_account/balance          -> saldo disponível           [backend]
+GET /users/{id}/mercadopago_account/movements/search -> movimentações (offset)     [backend]
+```
+
+**As credenciais nunca saem do servidor.** O fluxo `client_credentials` acessa os próprios
+recursos sem interação do usuário — é o que dispensa OAuth, callback e consentimento. Como
+alternativa, `MERCADOPAGO_ACCESS_TOKEN` aceita o token do painel. O token fica em memória e é
+renovado antes de expirar (`services/mercadopago.py`).
+
+### A função é restrita ao dono (e desligável)
+
+| Camada | Como funciona |
+|---|---|
+| `MERCADOPAGO_ENABLED` | Chave-mestra. `false` (padrão): o card não aparece e `/api/mercadopago/*` responde **404** — a função não existe para os demais |
+| `MERCADOPAGO_OWNER_USER_IDS` / `MERCADOPAGO_OWNER_EMAILS` | Quem pode usar. Casa o `sub` do Supabase ou o e-mail. **Vazio em produção = ninguém** (negar por padrão), fora de produção libera (conveniência local) |
+| `owned_workspace_ids` | Mesmo para o dono, o workspace de destino precisa ser dele |
+
+Isso não é cosmético: as credenciais são **globais** no `backend/.env`, então sem o gate um
+cliente logado poderia trazer a conta do dono para o workspace dele. O `/api/mercadopago/sync`
+responde **403** para quem não é o dono.
+
+Decisões que valem registro:
+
+| Decisão | Por quê |
+|---|---|
+| **O saldo vem do Mercado Pago** | A conta sincronizada recebe o saldo do endpoint de saldo e os lançamentos importados **não** ajustam saldo — igual ao Open Finance |
+| **`externalId` do movimento** | Torna o sync idempotente: rodar de novo atualiza o saldo e não duplica extrato |
+| **Histórico de importação** | Cada sync vira um `ImportJob` com `format: "Mercado Pago"`, então dá para ver e **desfazer** o lote na mesma tela do extrato. O `undo` reconhece esse formato e não mexe no saldo |
+| **Conta `mp:<id>`** | O `externalId` da conta leva o prefixo `mp:` para não colidir com ids de outros provedores |
+
+Para diagnosticar **de dentro do servidor**, `GET /api/admin/mercadopago-check` com
+`X-Admin-Key` testa credenciais, `/users/me`, saldo e movimentações — é assim que se confirma
+o acesso da aplicação aos endpoints de conta sem expor segredo nenhum.
+
+Testes: `tests/test_mercadopago.py` (27 casos) cobre o mapeamento puro, o cliente
+(token/`offset`), o **gate do dono** (inclusive "não dono recebe 403") e o fluxo de sync
+idempotente com um **Mercado Pago simulado**.
 
 ## Escopo por usuário
 

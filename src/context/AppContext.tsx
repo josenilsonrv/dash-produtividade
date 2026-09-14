@@ -587,9 +587,12 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
   const undoImport = useCallback((jobId: string) => {
     const job = db.importJobs.find(jobId);
     if (!job) return;
+    // Lotes de sincronização (Open Finance, Mercado Pago) não ajustaram saldo quando
+    // entraram — quem manda no saldo é o provedor. Desfazer também não pode ajustar aqui.
+    const reverteSaldo = job.format !== 'Open Finance' && job.format !== 'Mercado Pago';
     (job.transactionIds ?? []).forEach((tid) => {
       const t = db.transactions.find(tid);
-      if (t) applyEffect(t, -1);
+      if (t && reverteSaldo) applyEffect(t, -1);
       db.transactions.remove(tid);
     });
     transactions.refresh();

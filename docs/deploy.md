@@ -52,6 +52,8 @@ navegador ──HTTPS──> Cloudflare Pages (dist/)  ──/api──> Render 
 | `PLUGGY_CLIENT_ID` / `PLUGGY_CLIENT_SECRET` | as credenciais da Pluggy |
 | `PLUGGY_OAUTH_REDIRECT_URI` | (opcional) retorno do fluxo OAuth — HTTPS ou deep link; vazio = a primeira origem HTTPS de `CORS_ORIGINS` (o site publicado) |
 | `PLUGGY_WEBHOOK_URL` / `PLUGGY_WEBHOOK_SECRET` | `https://<sua-api>.onrender.com/api/openfinance/webhook?secret=<SEGREDO>` e o mesmo segredo |
+| `MERCADOPAGO_ENABLED` | `false` (padrão) — **deixe desligado em qualquer implantação que não seja a sua**: é um recurso pessoal e a versão comercializada não o expõe (veja [`operacao.md`](operacao.md) §8) |
+| `MERCADOPAGO_OWNER_EMAILS` / `MERCADOPAGO_OWNER_USER_IDS` | só na sua implantação, ao ligar a função acima — quem pode usá-la (vazio em produção = ninguém) |
 
 > **`CORS_ORIGINS` não leva barra no fim.** O `Origin` que o navegador envia é sempre
 > `esquema://host[:port]`, **sem** caminho — então `https://site.com/` no painel nunca casa

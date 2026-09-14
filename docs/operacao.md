@@ -154,6 +154,7 @@ O app avisa quando o último backup está antigo.
 | `SUPABASE_SERVICE_ROLE_KEY` / `sb_secret_...` | `backend/.env` e variáveis do host | o frontend, o git, o chat |
 | `ADMIN_API_KEY` | `backend/.env` e variáveis do host | o frontend (é do operador) |
 | `PLUGGY_CLIENT_ID` / `PLUGGY_CLIENT_SECRET` | `backend/.env` e variáveis do host | o frontend (a doc da Pluggy chama estas chaves de "extremely sensitive") |
+| `MERCADOPAGO_CLIENT_ID` / `MERCADOPAGO_CLIENT_SECRET` / `MERCADOPAGO_ACCESS_TOKEN` | `backend/.env` e variáveis do host | o frontend (o navegador nunca as vê) |
 | `SUPABASE_ANON_KEY` / `sb_publishable_...` | `backend/.env` **e** `.env` do frontend | — (é pública por natureza) |
 | Senha do banco | dentro das URLs `SUPABASE_DB_URL` | o git |
 
@@ -242,3 +243,47 @@ o widget nem chega a usar o `oauthRedirectUri`. O que fazer:
 O mesmo vale para o `ErrorCode:` genérico do widget: o erro real aparece no console e, quando
 o item chega a ser criado, em `GET /api/admin/pluggy-check?itemId=<id>` (`status`,
 `executionStatus` e `error`).
+
+## 8. Mercado Pago (recurso pessoal, só na sua implantação)
+
+A integração com o Mercado Pago é **privada do dono**. Ela usa a API do próprio Mercado Pago
+(fluxo `client_credentials`, sem OAuth e sem consentimento) e, na versão comercializada,
+sai **desligada** — os demais usuários não veem o card nem conseguem chamar os endpoints.
+
+1. Crie uma **Application** em <https://www.mercadopago.com.br/developers/panel/app> e copie
+   **Client ID** e **Client Secret**.
+2. Em `backend/.env` (apenas na sua implantação):
+   ```
+   MERCADOPAGO_ENABLED=true
+   MERCADOPAGO_CLIENT_ID=...
+   MERCADOPAGO_CLIENT_SECRET=...
+   MERCADOPAGO_OWNER_EMAILS=seu-email@gmail.com
+   # opcional e mais estável que o e-mail (é o `sub` do Supabase):
+   MERCADOPAGO_OWNER_USER_IDS=<seu-user-id>
+   ```
+   e reinicie a API. Como alternativa ao par de credenciais, `MERCADOPAGO_ACCESS_TOKEN`
+   aceita o Access Token do painel.
+3. No app: **Importar → Mercado Pago → Sincronizar agora**. O card **só aparece** para o dono
+   configurado; o saldo e as movimentações vão para o workspace escolhido e cada
+   sincronização entra no **Histórico de importações** (formato `Mercado Pago`), de onde dá
+   para ver e desfazer o lote.
+
+### Regras que evitam surpresa
+
+| Situação | O que acontece |
+|---|---|
+| `MERCADOPAGO_ENABLED` ausente/`false` | O card não aparece e `/api/mercadopago/*` responde **404** |
+| Função ligada, mas **sem dono configurado em produção** | **Ninguém** usa (negar por padrão) — evita expor a função por esquecimento |
+| Outro usuário logado chama `/api/mercadopago/sync` | **403** (as credenciais são globais, então a trava é no servidor) |
+| Sincronizar de novo | Atualiza o saldo e **não duplica** o extrato (idempotência por `externalId`) |
+| O saldo da conta | Vem do Mercado Pago; os lançamentos importados **não** ajustam saldo |
+
+Para conferir o acesso da aplicação aos endpoints de conta **de dentro do servidor**:
+
+```
+GET /api/admin/mercadopago-check   (com o header X-Admin-Key)
+```
+
+A resposta mostra `usuario`, `saldo` e `movimentos` como `ok`/`erro` — nunca segredo ou token.
+Se o Mercado Pago recusar o acesso às movimentações, é aqui que a mensagem real aparece.
+

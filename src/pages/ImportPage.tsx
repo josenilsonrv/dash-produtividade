@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useApp } from '../context/AppContext.tsx';
 import { Card } from '../components/ui/Card.tsx';
 import { EmptyState } from '../components/ui/EmptyState.tsx';
@@ -9,9 +9,11 @@ import { ImportFileModal } from '../components/import/ImportFileModal.tsx';
 import type { ImportFormat } from '../components/import/ImportFileModal.tsx';
 import { ImportTemplateModal } from '../components/import/ImportTemplateModal.tsx';
 import { OpenFinanceModal } from '../components/import/OpenFinanceModal.tsx';
+import { MercadoPagoModal } from '../components/import/MercadoPagoModal.tsx';
+import { status as mercadoPagoStatus } from '../services/mercadoPago.ts';
 import type { ImportJob } from '../types/index.ts';
 
-type FormatKind = 'file' | 'openfinance' | 'templates' | 'pdf';
+type FormatKind = 'file' | 'openfinance' | 'templates' | 'pdf' | 'mercadopago';
 
 const FORMATS: { title: string; desc: string; icon: IconName; color: string; kind: FormatKind }[] = [
   { title: 'OFX', desc: 'Extrato bancário padrão', icon: 'landmark', color: '#3b82f6', kind: 'file' },
@@ -22,16 +24,55 @@ const FORMATS: { title: string; desc: string; icon: IconName; color: string; kin
   { title: 'Modelos', desc: 'Gerenciar modelos de importação', icon: 'settings', color: '#f59e0b', kind: 'templates' },
 ];
 
+/**
+ * Card do Mercado Pago — integração **pessoal** do dono do servidor.
+ *
+ * Não entra na lista fixa: só aparece quando o backend confirma (`/mercadopago/status`) que
+ * este usuário é o dono. Na versão comercializada a função fica desligada e este card não
+ * existe para os demais usuários.
+ */
+const FORMATO_MERCADO_PAGO: { title: string; desc: string; icon: IconName; color: string; kind: FormatKind } = {
+  title: 'Mercado Pago',
+  desc: 'Sincronizar via API do Mercado Pago',
+  icon: 'dollar',
+  color: '#0ea5e9',
+  kind: 'mercadopago',
+};
+
 export const ImportPage: React.FC = () => {
   const { importJobs, undoImport, formatDate } = useApp();
   const [fileFormat, setFileFormat] = useState<ImportFormat | null>(null);
   const [ofOpen, setOfOpen] = useState(false);
   const [tplOpen, setTplOpen] = useState(false);
+  const [mpOpen, setMpOpen] = useState(false);
+  const [mpDisponivel, setMpDisponivel] = useState(false);
   const [toUndo, setToUndo] = useState<ImportJob | null>(null);
+
+  // O card do Mercado Pago só aparece para o dono configurado no backend. Qualquer falha
+  // conta como "indisponível": a integração é privada, não um recurso geral.
+  useEffect(() => {
+    let ativo = true;
+    mercadoPagoStatus()
+      .then((estado) => {
+        if (ativo) setMpDisponivel(Boolean(estado.isOwner));
+      })
+      .catch(() => {
+        /* sem resposta do backend: não mostra o card */
+      });
+    return () => {
+      ativo = false;
+    };
+  }, []);
+
+  const formatos = useMemo(
+    () => (mpDisponivel ? [...FORMATS, FORMATO_MERCADO_PAGO] : FORMATS),
+    [mpDisponivel],
+  );
 
   const handleCard = (kind: FormatKind, title: string) => {
     if (kind === 'openfinance') setOfOpen(true);
     else if (kind === 'templates') setTplOpen(true);
+    else if (kind === 'mercadopago') setMpOpen(true);
     // PDF entra no mesmo fluxo de arquivo (a leitura acontece no servidor).
     else if (kind === 'pdf') setFileFormat('PDF');
     else setFileFormat(title as ImportFormat);
@@ -48,7 +89,7 @@ export const ImportPage: React.FC = () => {
 
       {/* Opções */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-        {FORMATS.map((item) => (
+        {formatos.map((item) => (
           <Card key={item.title} className="p-5" onClick={() => handleCard(item.kind, item.title)}>
             <div className="flex items-center gap-3 mb-2">
               <div className="w-12 h-12 rounded-xl flex items-center justify-center" style={{ backgroundColor: item.color + '20', color: item.color }}>
@@ -113,6 +154,7 @@ export const ImportPage: React.FC = () => {
       )}
 
       <OpenFinanceModal isOpen={ofOpen} onClose={() => setOfOpen(false)} />
+      <MercadoPagoModal isOpen={mpOpen} onClose={() => setMpOpen(false)} />
       <ImportTemplateModal isOpen={tplOpen} onClose={() => setTplOpen(false)} />
 
       <ConfirmDialog

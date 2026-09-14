@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import uuid
-from datetime import datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import Any
 
 import httpx
@@ -25,6 +25,7 @@ from ..security import (
     user_id_or_anonymous,
 )
 from ..services.pluggy import PluggyError, pluggy_client
+from ..services.mercadopago import MercadoPagoError, mercadopago_client
 
 router = APIRouter(prefix="/api", tags=["admin"])
 
@@ -267,6 +268,92 @@ def pluggy_check(
             }
         except PluggyError as erro:
             resultado["item"] = {"erro": str(erro)}
+
+    return resultado
+
+
+@router.get("/admin/mercadopago-check", tags=["infra"])
+def mercadopago_check(
+    _: None = Depends(require_operator_key),
+) -> dict[str, Any]:
+    """Diagnostico da integracao pessoal do Mercado Pago, executado DE DENTRO do servidor.
+
+    Existe pelo mesmo motivo do `pluggy-check`: um erro da API saia para o navegador apenas
+    como "Failed to fetch". Aqui cada passo e testado e reportado — credenciais, `/users/me`,
+    saldo e movimentacoes. Os caminhos de saldo/movimentacoes sao os unicos da integracao que
+    nao vem de documentacao estavel; este endpoint e a forma de confirma-los com credencial
+    real.
+
+    Protegido por `X-Admin-Key`. **Nunca** devolve segredo nem token: apenas se o passo deu
+    certo e, em caso de erro, a mensagem do Mercado Pago.
+    """
+    resultado: dict[str, Any] = {
+        "enabled": settings.mercadopago_enabled,
+        "configured": settings.mercadopago_configured,
+        "apiUrl": settings.mercadopago_api_url,
+        "origemDoToken": (
+            "estatico (MERCADOPAGO_ACCESS_TOKEN)"
+            if settings.mercadopago_access_token.strip()
+            else "client_credentials"
+        ),
+        "ownerUserIds": len(settings.mercadopago_owner_user_id_list),
+        "ownerEmails": len(settings.mercadopago_owner_email_list),
+        "clientId": {
+            "prefixo": settings.mercadopago_client_id.strip()[:6],
+            **_impressao_do_segredo(settings.mercadopago_client_id.strip()),
+        },
+        "clientSecret": _impressao_do_segredo(settings.mercadopago_client_secret.strip()),
+        "usuario": "nao testado",
+        "saldo": "nao testado",
+        "movimentos": "nao testado",
+    }
+
+    if not settings.mercadopago_configured:
+        resultado["erro"] = (
+            "MERCADOPAGO_CLIENT_ID/MERCADOPAGO_CLIENT_SECRET (ou MERCADOPAGO_ACCESS_TOKEN) "
+            "nao configurados."
+        )
+        return resultado
+
+    try:
+        cliente = mercadopago_client()
+    except MercadoPagoError as erro:
+        resultado["erro"] = str(erro)
+        return resultado
+
+    try:
+        perfil = cliente.get_user()
+        provedor_user_id = str(perfil.get("id") or "")
+        resultado["usuario"] = "ok" if provedor_user_id else "sem id"
+    except MercadoPagoError as erro:
+        resultado["usuario"] = "erro"
+        resultado["erro"] = str(erro)
+        return resultado
+
+    if not provedor_user_id:
+        resultado["erro"] = "O Mercado Pago nao devolveu o id do usuario."
+        return resultado
+
+    try:
+        saldo = cliente.get_balance(provedor_user_id)
+        resultado["saldo"] = "ok" if saldo else "vazio"
+    except MercadoPagoError as erro:
+        resultado["saldo"] = "erro"
+        resultado["erroSaldo"] = str(erro)
+
+    try:
+        hoje = date.today()
+        janela = min(30, max(1, int(settings.mercadopago_begin_days)))
+        movimentos = cliente.list_movements(
+            provedor_user_id,
+            (hoje - timedelta(days=janela)).isoformat(),
+            hoje.isoformat(),
+            limite_paginas=1,
+        )
+        resultado["movimentos"] = f"ok ({len(movimentos)})"
+    except MercadoPagoError as erro:
+        resultado["movimentos"] = "erro"
+        resultado["erroMovimentos"] = str(erro)
 
     return resultado
 

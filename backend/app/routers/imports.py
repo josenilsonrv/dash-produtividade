@@ -243,10 +243,10 @@ def undo_import(
         raise HTTPException(403, "Acesso negado.")
 
     removed = 0
-    # Um lote do Open Finance NAO ajustou saldo quando entrou (quem manda no saldo de conta
-    # sincronizada e a instituicao): desfazer tambem nao pode ajustar, senao o saldo sairia
-    # errado. Para os demais formatos o efeito e revertido normalmente.
-    reverte_saldo = (job.format or "") != "Open Finance"
+    # Lotes que NAO ajustaram saldo quando entraram (quem manda no saldo de uma conta
+    # sincronizada e a instituicao/provedor): desfazer tambem nao pode ajustar, senao o
+    # saldo sairia errado. Para os demais formatos o efeito e revertido normalmente.
+    reverte_saldo = (job.format or "") not in {"Open Finance", "Mercado Pago"}
     for transaction_id in job.transactionIds or []:
         row = db.get(Transaction, transaction_id)
         if row is None:

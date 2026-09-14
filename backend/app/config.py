@@ -54,7 +54,7 @@ def env_summary() -> dict[str, int]:
     entre o painel e o processo, nao no conteudo. Se ve 3, as variaveis chegaram e o que
     falta e valor. Nomes e valores nunca aparecem, apenas a contagem por prefixo.
     """
-    grupos = ("SUPABASE_", "PLUGGY_")
+    grupos = ("SUPABASE_", "PLUGGY_", "MERCADOPAGO_")
     contagem = {prefixo: 0 for prefixo in grupos}
     for nome in os.environ:
         maiusculo = nome.upper()
@@ -124,6 +124,26 @@ class Settings(BaseSettings):
     # com "There was a connection error". Ligado por padrao porque so afeta conectores OAuth
     # (nos demais nada muda); `PLUGGY_FORCE_OAUTH_BROWSER=false` volta ao comportamento antigo.
     pluggy_force_oauth_in_browser: bool = True
+
+    # ============ Mercado Pago (integracao PESSOAL, nao comercial) ============
+    # Recurso privado do dono deste servidor. A versao comercializada sai com
+    # `MERCADOPAGO_ENABLED` ausente/false: ai nem o card aparece na tela e nem os
+    # endpoints respondem. As credenciais ficam SOMENTE aqui, no servidor — o navegador
+    # nunca as ve.
+    mercadopago_enabled: bool = False
+    mercadopago_client_id: str = ""
+    mercadopago_client_secret: str = ""
+    # Token de acesso do painel (opcional). Preenchido, dispensa o fluxo client_credentials.
+    mercadopago_access_token: str = ""
+    # Base da API (nao mude, exceto se o Mercado Pago anunciar outro endereco).
+    mercadopago_api_url: str = "https://api.mercadopago.com"
+    # Janela (em dias, a partir de hoje) da busca de movimentacoes.
+    mercadopago_begin_days: int = 90
+    # Dono(s) da funcao. `OWNER_USER_IDS` casa o `sub` do Supabase (estavel, recomendado em
+    # producao); `OWNER_EMAILS` e a conveniencia. Vazio em producao = NINGUEM usa (negar por
+    # padrao), para a versao comercializada nunca expor a funcao por esquecimento.
+    mercadopago_owner_user_ids: str = ""
+    mercadopago_owner_emails: str = ""
 
     # App
     cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
@@ -195,6 +215,62 @@ class Settings(BaseSettings):
         """`True` quando as duas chaves da Pluggy estao preenchidas."""
         return bool(self.pluggy_client_id.strip() and self.pluggy_client_secret.strip())
 
+    # ============ Mercado Pago (integracao pessoal) ============
+
+    @property
+    def mercadopago_configured(self) -> bool:
+        """`True` quando ha como autenticar no Mercado Pago.
+
+        Vale o token estatico do painel OU o par `client_id`/`client_secret` (fluxo
+        `client_credentials`, que acessa os proprios recursos sem interacao do usuario).
+        """
+        if self.mercadopago_access_token.strip():
+            return True
+        return bool(
+            self.mercadopago_client_id.strip() and self.mercadopago_client_secret.strip()
+        )
+
+    @property
+    def mercadopago_ready(self) -> bool:
+        """A funcao esta LIGADA e configurada? (nao diz nada sobre QUEM pode usar)."""
+        return self.mercadopago_enabled and self.mercadopago_configured
+
+    @property
+    def mercadopago_owner_user_id_list(self) -> list[str]:
+        """Ids de usuario (o `sub` do Supabase) autorizados a usar a funcao."""
+        return [valor.strip() for valor in self.mercadopago_owner_user_ids.split(",") if valor.strip()]
+
+    @property
+    def mercadopago_owner_email_list(self) -> list[str]:
+        """E-mails autorizados (minusculos: a parte do dominio nao diferencia maiusculas)."""
+        return [valor.strip().lower() for valor in self.mercadopago_owner_emails.split(",") if valor.strip()]
+
+    def is_mercadopago_owner(self, user_id: str | None, email: str | None) -> bool:
+        """`True` se ESTA identidade pode usar a integracao pessoal do Mercado Pago.
+
+        Camadas (todas precisam valer):
+
+        - a funcao precisa estar ligada E configurada (`mercadopago_ready`);
+        - a identidade precisa casar por `user_id` OU `email` com um dono configurado.
+
+        Dono vazio em producao = **ninguem** (negar por padrao): a versao comercializada
+        nunca expoe a funcao por esquecimento. Fora de producao, dono vazio libera —
+        conveniencia local, no mesmo espirito de `require_operator_key`.
+        """
+        if not self.mercadopago_ready:
+            return False
+
+        ids = self.mercadopago_owner_user_id_list
+        emails = self.mercadopago_owner_email_list
+        if not ids and not emails:
+            return not self.is_production
+
+        if user_id and user_id in ids:
+            return True
+        if email and email.strip().lower() in emails:
+            return True
+        return False
+
     @property
     def oauth_redirect_uri(self) -> str:
         """URI de retorno do OAuth aceita pela Pluggy (HTTPS ou deep link).
@@ -243,6 +319,8 @@ class Settings(BaseSettings):
             faltando.append("ALLOWED_EMAILS")
         if not self.pluggy_configured:
             faltando.append("PLUGGY_CLIENT_ID/PLUGGY_CLIENT_SECRET")
+        if self.mercadopago_enabled and not self.mercadopago_configured:
+            faltando.append("MERCADOPAGO_CLIENT_ID/MERCADOPAGO_CLIENT_SECRET")
         return faltando
 
     @property

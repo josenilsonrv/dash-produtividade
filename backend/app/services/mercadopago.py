@@ -1,0 +1,230 @@
+"""Cliente HTTP do Mercado Pago (integracao pessoal do dono do servidor).
+
+Fluxo de autenticacao (https://www.mercadopago.com.br/developers/pt/docs/security/oauth/creation):
+
+    POST /oauth/token {client_id, client_secret, grant_type: client_credentials}
+                     -> {access_token}   (vale 6 horas, SEM interacao do usuario)
+
+O fluxo `client_credentials` acessa os PROPRIAOS recursos: e o que permite a integracao
+pessoal funcionar sem OAuth e sem callback. Alternativamente, `MERCADOPAGO_ACCESS_TOKEN`
+aceita o token de acesso do painel (dispensa a troca de credenciais).
+
+As credenciais ficam SOMENTE aqui, no servidor. O navegador nunca as ve: ele apenas pede a
+sincronizacao ao backend.
+
+O token fica em memoria e e renovado antes de expirar — emitir um novo a cada chamada seria
+desperdicio (e o Mercado Pago tem limite de uso por aplicacao).
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
+from typing import Any
+
+import httpx
+
+from ..config import settings
+
+# O token de `client_credentials` vale 6 horas; renovamos com folga.
+VALIDADE_TOKEN = timedelta(hours=6)
+MARGEM_DE_RENOVACAO = timedelta(minutes=5)
+# Tamanho de pagina da busca de movimentacoes (o Mercado Pago aceita ate 50).
+TAMANHO_DA_PAGINA = 50
+
+
+class MercadoPagoError(RuntimeError):
+    """Erro do Mercado Pago com mensagem ja pronta para mostrar ao usuario."""
+
+
+@dataclass
+class _Token:
+    valor: str
+    expira_em: datetime
+
+
+class MercadoPagoClient:
+    def __init__(
+        self,
+        base_url: str,
+        client_id: str = "",
+        client_secret: str = "",
+        access_token: str = "",
+        timeout: float = 15.0,
+    ) -> None:
+        self._base_url = base_url.rstrip("/")
+        self._client_id = client_id.strip()
+        self._client_secret = client_secret.strip()
+        self._static_token = access_token.strip()
+        self._timeout = timeout
+        self._token: _Token | None = None
+
+    # ============ infraestrutura ============
+
+    def _mensagem_de_erro(self, resposta: httpx.Response) -> str:
+        try:
+            corpo = resposta.json()
+        except ValueError:
+            corpo = {}
+        if resposta.status_code in (401, 403):
+            return "O Mercado Pago recusou as credenciais ou nao autorizou o acesso a conta."
+        if resposta.status_code == 404:
+            return "Recurso nao encontrado no Mercado Pago."
+        if resposta.status_code == 429:
+            return "Muitas chamadas ao Mercado Pago. Aguarde alguns minutos e tente de novo."
+        detalhe = corpo.get("message") or corpo.get("error") or ""
+        return str(detalhe) or f"Erro {resposta.status_code} no Mercado Pago."
+
+    def _pedir(
+        self,
+        metodo: str,
+        caminho: str,
+        *,
+        token: str,
+        json: dict[str, Any] | None = None,
+        params: dict[str, Any] | None = None,
+    ) -> Any:
+        try:
+            with httpx.Client(timeout=self._timeout) as cliente:
+                resposta = cliente.request(
+                    metodo,
+                    f"{self._base_url}{caminho}",
+                    headers={
+                        "Authorization": f"Bearer {token}",
+                        "Content-Type": "application/json",
+                    },
+                    json=json,
+                    params=params,
+                )
+        except httpx.HTTPError as erro:
+            raise MercadoPagoError(f"Nao foi possivel falar com o Mercado Pago: {erro}") from erro
+
+        if resposta.status_code >= 400:
+            raise MercadoPagoError(self._mensagem_de_erro(resposta))
+        if not resposta.content:
+            return None
+        try:
+            return resposta.json()
+        except ValueError as erro:
+            # Corpo que nao e JSON (pagina de erro de proxy, por exemplo) nao pode virar
+            # excecao crua: ela sairia como 500 e o navegador so mostraria "Failed to fetch".
+            raise MercadoPagoError("O Mercado Pago devolveu uma resposta inesperada.") from erro
+
+    def _emitir_token(self) -> _Token:
+        """Troca client_id/client_secret por um access token (grant `client_credentials`)."""
+        try:
+            with httpx.Client(timeout=self._timeout) as cliente:
+                resposta = cliente.post(
+                    f"{self._base_url}/oauth/token",
+                    headers={"Content-Type": "application/json"},
+                    json={
+                        "client_id": self._client_id,
+                        "client_secret": self._client_secret,
+                        "grant_type": "client_credentials",
+                    },
+                )
+        except httpx.HTTPError as erro:
+            raise MercadoPagoError(f"Nao foi possivel falar com o Mercado Pago: {erro}") from erro
+
+        if resposta.status_code >= 400:
+            raise MercadoPagoError(self._mensagem_de_erro(resposta))
+        try:
+            dados = resposta.json() if resposta.content else {}
+        except ValueError as erro:
+            raise MercadoPagoError("O Mercado Pago devolveu uma resposta inesperada.") from erro
+
+        valor = str((dados or {}).get("access_token") or "")
+        if not valor:
+            raise MercadoPagoError("O Mercado Pago nao devolveu o access token.")
+        return _Token(
+            valor=valor,
+            expira_em=datetime.now(timezone.utc) + VALIDADE_TOKEN - MARGEM_DE_RENOVACAO,
+        )
+
+    def access_token(self) -> str:
+        """Token de acesso valido (estatico do painel ou emitido por `client_credentials`)."""
+        if self._static_token:
+            return self._static_token
+
+        agora = datetime.now(timezone.utc)
+        if self._token and self._token.expira_em > agora:
+            return self._token.valor
+
+        if not (self._client_id and self._client_secret):
+            raise MercadoPagoError(
+                "MERCADOPAGO_CLIENT_ID/MERCADOPAGO_CLIENT_SECRET (ou MERCADOPAGO_ACCESS_TOKEN) "
+                "nao configurados no backend/.env."
+            )
+
+        token = self._emitir_token()
+        self._token = token
+        return token.valor
+
+    # ============ dados ============
+
+    def get_user(self) -> dict[str, Any]:
+        """Perfil do dono do token — de onde sai o `id` usado nas demais rotas."""
+        return self._pedir("GET", "/users/me", token=self.access_token()) or {}
+
+    def get_balance(self, user_id: str) -> dict[str, Any]:
+        """Saldo da conta Mercado Pago (`available_balance`/`total_amount`)."""
+        return (
+            self._pedir(
+                "GET",
+                f"/users/{user_id}/mercadopago_account/balance",
+                token=self.access_token(),
+            )
+            or {}
+        )
+
+    def list_movements(
+        self,
+        user_id: str,
+        begin_date: str | None = None,
+        end_date: str | None = None,
+        limite_paginas: int = 10,
+    ) -> list[dict[str, Any]]:
+        """Movimentacoes da conta, paginando por `offset`.
+
+        Diferente do `cursor` da Pluggy, aqui a API usa `offset`/`limit`. Paramos quando a
+        pagina vem incompleta (ultima pagina).
+        """
+        todos: list[dict[str, Any]] = []
+        offset = 0
+        for _ in range(limite_paginas):
+            params: dict[str, Any] = {"offset": offset, "limit": TAMANHO_DA_PAGINA}
+            if begin_date:
+                params["begin_date"] = begin_date
+            if end_date:
+                params["end_date"] = end_date
+
+            dados = (
+                self._pedir(
+                    "GET",
+                    f"/users/{user_id}/mercadopago_account/movements/search",
+                    token=self.access_token(),
+                    params=params,
+                )
+                or {}
+            )
+
+            resultados = list(dados.get("results") or [])
+            todos.extend(resultados)
+            if len(resultados) < TAMANHO_DA_PAGINA:
+                break
+            offset += TAMANHO_DA_PAGINA
+        return todos
+
+
+def mercadopago_client() -> MercadoPagoClient:
+    """Cliente configurado pelo ambiente. Levanta se nao houver como autenticar."""
+    if not settings.mercadopago_configured:
+        raise MercadoPagoError(
+            "MERCADOPAGO_CLIENT_ID/MERCADOPAGO_CLIENT_SECRET (ou MERCADOPAGO_ACCESS_TOKEN) "
+            "nao configurados no backend/.env."
+        )
+    return MercadoPagoClient(
+        settings.mercadopago_api_url,
+        client_id=settings.mercadopago_client_id,
+        client_secret=settings.mercadopago_client_secret,
+        access_token=settings.mercadopago_access_token,
+    )

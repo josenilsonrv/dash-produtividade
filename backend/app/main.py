@@ -26,6 +26,7 @@ from .routers import (
     goals,
     imports,
     inventory,
+    mercadopago,
     openfinance,
     recurrences,
     statements,
@@ -118,7 +119,7 @@ async def erro_inesperado(request: Request, exc: Exception) -> JSONResponse:
 
 
 # 1) Dominio (transacoes, faturas, recorrencias, importacoes, estoque, metas, workspaces,
-#    Open Finance)
+#    Open Finance, Mercado Pago)
 for _module in (
     transactions,
     statements,
@@ -128,6 +129,7 @@ for _module in (
     goals,
     workspaces,
     openfinance,
+    mercadopago,
 ):
     app.include_router(_module.router)
 

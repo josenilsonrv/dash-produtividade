@@ -438,7 +438,7 @@ export interface ImportJob {
   id: string;
   workspaceId?: string;
   file: string;
-  format: 'OFX' | 'CSV' | 'Excel' | 'PDF' | 'Open Finance';
+  format: 'OFX' | 'CSV' | 'Excel' | 'PDF' | 'Open Finance' | 'Mercado Pago';
   date: string;
   found: number;
   imported: number;

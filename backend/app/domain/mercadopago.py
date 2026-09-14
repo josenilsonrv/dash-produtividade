@@ -115,13 +115,16 @@ def descricao_do_pagamento(pagamento: dict[str, Any]) -> str:
 def id_do_coletor(pagamento: dict[str, Any]) -> str:
     """Id de quem RECEBEU o pagamento.
 
-    O Mercado Pago ora devolve `collector` como objeto (`{"id": ...}`), ora como id simples —
-    aceitamos os dois para a direcao nao depender do formato.
+    O Mercado Pago ora devolve `collector` como objeto (`{"id": ...}`), ora como id simples, e
+    o detalhe do pagamento usa `collector_id` — aceitamos as tres formas para a direcao nao
+    depender do formato da resposta.
     """
     coletor = pagamento.get("collector")
     if isinstance(coletor, dict):
         return str(coletor.get("id") or "")
-    return str(coletor or "")
+    if coletor not in (None, ""):
+        return str(coletor)
+    return str(pagamento.get("collector_id") or "")
 
 
 def id_do_pagador(pagamento: dict[str, Any]) -> str:

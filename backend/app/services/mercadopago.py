@@ -212,6 +212,14 @@ class MercadoPagoClient:
             offset += TAMANHO_DA_PAGINA
         return todos
 
+    def get_payment(self, payment_id: str) -> dict[str, Any]:
+        """Detalhe de UM pagamento.
+
+        Necessario porque o `payments/search` as vezes omite `payer_id`/`collector` (os 4 Pix
+        recebidos do diagnostico, por exemplo). O detalhe traz os ids que dizem a direcao.
+        """
+        return self._pedir("GET", f"/v1/payments/{payment_id}", token=self.access_token()) or {}
+
     def probe(self, caminho: str, params: dict[str, Any] | None = None) -> dict[str, Any]:
         """Chamada GET crua, **so para diagnostico**: diz o que a API aceitou e os campos.
 

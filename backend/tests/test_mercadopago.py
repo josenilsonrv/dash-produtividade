@@ -120,10 +120,11 @@ def test_repasse_de_terceiro_vira_receita() -> None:
     assert mercadopago.direcao_do_pagamento(repasse, "123") == "income"
 
 
-def test_id_do_coletor_aceita_objeto_e_id_simples() -> None:
+def test_id_do_coletor_aceita_objeto_id_simples_e_collector_id() -> None:
     """O Mercado Pago varia o formato de `collector`; a direcao nao pode depender disso."""
     assert mercadopago.id_do_coletor({"collector": {"id": 123}}) == "123"
     assert mercadopago.id_do_coletor({"collector": 123}) == "123"
+    assert mercadopago.id_do_coletor({"collector_id": 123}) == "123"
     assert mercadopago.id_do_coletor({}) == ""
     assert mercadopago.direcao_do_pagamento({"collector": 123, "payer_id": 999}, "123") == "income"
 

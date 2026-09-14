@@ -427,6 +427,32 @@ def mercadopago_check(
             break
     resultado["amostraSemIdentificacao"] = amostra_sem_id
 
+    # Busca o DETALHE (`/v1/payments/{id}`) dos pagamentos em que o search nao diz quem paga
+    # nem quem recebe: e a unica forma de saber se um Pix foi RECEBIDO (entrada) ou enviado.
+    detalhes: list[dict[str, Any]] = []
+    for pagamento in pagamentos:
+        if id_do_coletor(pagamento) or id_do_pagador(pagamento):
+            continue
+        try:
+            detalhe = cliente.get_payment(str(pagamento.get("id")))
+        except MercadoPagoError as erro:
+            detalhes.append({"erro": str(erro)})
+            break
+        detalhes.append(
+            {
+                "operationType": str(detalhe.get("operation_type") or ""),
+                "paymentTypeId": str(detalhe.get("payment_type_id") or ""),
+                "paymentMethodId": str(detalhe.get("payment_method_id") or ""),
+                "somosPagador": id_do_pagador(detalhe) == provedor_user_id,
+                "somosRecebedor": id_do_coletor(detalhe) == provedor_user_id,
+                "pagadorIdentificado": bool(id_do_pagador(detalhe)),
+                "recebedorIdentificado": bool(id_do_coletor(detalhe)),
+            }
+        )
+        if len(detalhes) >= 4:
+            break
+    resultado["detalhesSemId"] = detalhes
+
     return resultado
 
 

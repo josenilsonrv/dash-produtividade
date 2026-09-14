@@ -473,6 +473,38 @@ def mercadopago_check(
     }
     resultado["entradas"] = {"porTipo": tipos_entrada}
 
+    # Pix: o RECEBEDOR das saidas e sempre o mesmo (indicio de carteira/propria conta) ou varia
+    # (lojas)? Usa hash curto do id para comparar sem expor o id de terceiros.
+    def _digital(valor: str) -> str:
+        return hashlib.sha256(valor.encode("utf-8")).hexdigest()[:8] if valor else ""
+
+    pix_saidas: list[dict[str, Any]] = []
+    pix_entradas: list[dict[str, Any]] = []
+    for pagamento in pagamentos:
+        if str(pagamento.get("payment_method_id") or "") != "pix":
+            continue
+        eh_saida = direcao_do_pagamento(pagamento, provedor_user_id) == "expense"
+        if eh_saida:
+            coletor = id_do_coletor(pagamento)
+            pix_saidas.append(
+                {
+                    "recebedor": _digital(coletor),
+                    "somosRecebedor": coletor == provedor_user_id,
+                    "operationType": str(pagamento.get("operation_type") or ""),
+                }
+            )
+        else:
+            pagador = id_do_pagador(pagamento)
+            pix_entradas.append(
+                {
+                    "pagador": _digital(pagador),
+                    "somosPagador": pagador == provedor_user_id,
+                    "operationType": str(pagamento.get("operation_type") or ""),
+                }
+            )
+    resultado["pixSaidas"] = pix_saidas[:6]
+    resultado["pixEntradas"] = pix_entradas[:6]
+
     return resultado
 
 

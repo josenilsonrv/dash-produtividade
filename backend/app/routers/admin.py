@@ -182,6 +182,7 @@ def pluggy_check(_: None = Depends(require_operator_key)) -> dict[str, Any]:
         "clientSecret": _impressao_do_segredo(cliente_secreto),
         "webhookUrl": settings.pluggy_webhook_url or "",
         "webhookSecretDefinido": bool(settings.pluggy_webhook_secret.strip()),
+        "oauthRedirectUri": settings.oauth_redirect_uri or "",
         "autenticacao": "nao testada",
         "connectToken": "nao testado",
     }
@@ -206,7 +207,10 @@ def pluggy_check(_: None = Depends(require_operator_key)) -> dict[str, Any]:
         return resultado
 
     try:
-        token = cliente.create_connect_token(client_user_id="diagnostico")
+        token = cliente.create_connect_token(
+            client_user_id="diagnostico",
+            oauth_redirect_uri=settings.oauth_redirect_uri or None,
+        )
         resultado["connectToken"] = "ok" if token else "vazio"
     except PluggyError as erro:
         resultado["connectToken"] = "erro"

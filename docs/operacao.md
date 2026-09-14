@@ -183,3 +183,31 @@ PLUGGY_WEBHOOK_SECRET=<SEGREDO>
 O endpoint do webhook é público, por isso o segredo vai na URL: sem ele, qualquer um poderia
 mexer no status das suas conexões. Ele nunca cria nada a partir do corpo da requisição —
 apenas localiza uma conexão que já é sua.
+
+### Fluxos OAuth (bancos que aprovam no app)
+
+Alguns conectores usam **OAuth**: depois que você aprova no aplicativo do banco, a Pluggy
+precisa **fechar a janela ou redirecionar** de volta. Para isso o connect token tem de levar o
+`oauthRedirectUri` — sem ele a janela fica presa e o widget termina em erro (*"ErrorCode: …"*)
+justamente depois da etapa de confirmação.
+
+O backend já envia esse campo: por padrão usa a **primeira origem HTTPS de `CORS_ORIGINS`**
+(em produção, o seu site no Pages). Se quiser um destino específico — por exemplo uma página
+`/openfinance/retorno` ou um deep link do app —, defina:
+
+```
+PLUGGY_OAUTH_REDIRECT_URI=https://seu-site.pages.dev
+```
+
+Regras da Pluggy: precisa ser **HTTPS ou deep link** (`myapp://...`); `http` e `localhost`
+são recusados. Em desenvolvimento (localhost) o campo simplesmente não é enviado — o fluxo
+OAuth só é testável com a aplicação publicada.
+
+Para conferir o que o servidor está enviando, use o diagnóstico (exige `X-Admin-Key`):
+
+```
+GET https://<sua-api>.onrender.com/api/admin/pluggy-check
+```
+
+Ele devolve `oauthRedirectUri`, além de testar credenciais, autenticação e a criação do
+connect token — com e sem o webhook — sem nunca expor segredo ou token.

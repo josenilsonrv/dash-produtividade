@@ -134,15 +134,22 @@ class PluggyClient:
         client_user_id: str,
         webhook_url: str | None = None,
         item_id: str | None = None,
+        oauth_redirect_uri: str | None = None,
     ) -> str:
         """Token do widget (vale 30 min, um por conexao), vinculado ao NOSSO usuario.
 
         `clientUserId` e o que liga o item da Pluggy ao usuario daqui, e `avoidDuplicates`
         evita criar um item repetido se a mesma conta for conectada duas vezes.
+
+        `oauthRedirectUri` e exigido pelos conectores que usam OAuth: e para onde a Pluggy
+        devolve o usuario (ou fecha a janela) depois da aprovacao no app do banco. Sem ele o
+        widget fica preso no fim do fluxo, com erro.
         """
         opcoes: dict[str, Any] = {"clientUserId": client_user_id, "avoidDuplicates": True}
         if webhook_url:
             opcoes["webhookUrl"] = webhook_url
+        if oauth_redirect_uri:
+            opcoes["oauthRedirectUri"] = oauth_redirect_uri
 
         corpo: dict[str, Any] = {"options": opcoes}
         if item_id:

@@ -91,6 +91,11 @@ class Settings(BaseSettings):
     # nao assina o corpo por padrao.
     pluggy_webhook_url: str = ""
     pluggy_webhook_secret: str = ""
+    # URI de retorno do fluxo OAuth de alguns conectores. A Pluggy EXIGE esse campo no
+    # connect token para conseguir fechar/redirecionar a janela depois da confirmação no app
+    # do banco (sem ele, o widget trava com erro apos a aprovacao). Precisa ser HTTPS ou um
+    # deep link — a Pluggy recusa http e localhost.
+    pluggy_oauth_redirect_uri: str = ""
 
     # App
     cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
@@ -161,6 +166,23 @@ class Settings(BaseSettings):
     def pluggy_configured(self) -> bool:
         """`True` quando as duas chaves da Pluggy estao preenchidas."""
         return bool(self.pluggy_client_id.strip() and self.pluggy_client_secret.strip())
+
+    @property
+    def oauth_redirect_uri(self) -> str:
+        """URI de retorno do OAuth aceita pela Pluggy (HTTPS ou deep link).
+
+        Prefere `PLUGGY_OAUTH_REDIRECT_URI`; sem ela, usa a primeira origem HTTPS do CORS —
+        que em producao e o proprio site (`https://...pages.dev`). Devolve vazio quando nao ha
+        nenhuma (ex.: desenvolvimento em localhost, que a Pluggy recusaria): ai o campo
+        simplesmente nao vai no connect token.
+        """
+        explicito = self.pluggy_oauth_redirect_uri.strip()
+        if explicito:
+            return explicito
+        for origem in self.cors_origin_list:
+            if origem.startswith("https://"):
+                return origem
+        return ""
 
     def missing_required_settings(self) -> list[str]:
         """Nomes das configuracoes obrigatorias que estao VAZIAS (nunca os valores).

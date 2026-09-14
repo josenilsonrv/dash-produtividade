@@ -12,7 +12,67 @@ from fastapi.testclient import TestClient
 from backend.app.config import settings
 from backend.app.domain import openfinance
 from backend.app.routers import openfinance as openfinance_router
-from backend.app.services.pluggy import PluggyError
+from backend.app.services.pluggy import PluggyClient, PluggyError
+
+
+def _cliente_capturando(
+    monkeypatch: pytest.MonkeyPatch,
+) -> tuple[dict[str, object], PluggyClient]:
+    """Cliente da Pluggy sem rede: `_pedir` guarda o corpo enviado e devolve um token."""
+    capturado: dict[str, object] = {}
+    cliente = PluggyClient("client-id", "client-secret", "https://api.pluggy.ai")
+    monkeypatch.setattr(cliente, "api_key", lambda: "chave-de-teste")
+
+    def falso_pedir(
+        metodo: str,
+        caminho: str,
+        *,
+        token: str,
+        json: dict[str, object] | None = None,
+        params: dict[str, object] | None = None,
+    ) -> dict[str, object]:
+        capturado["caminho"] = caminho
+        capturado["corpo"] = json
+        return {"accessToken": "token-falso"}
+
+    monkeypatch.setattr(cliente, "_pedir", falso_pedir)
+    return capturado, cliente
+
+
+def _opcoes_enviadas(capturado: dict[str, object]) -> dict[str, object]:
+    corpo = capturado["corpo"]
+    assert isinstance(corpo, dict)
+    opcoes = corpo["options"]
+    assert isinstance(opcoes, dict)
+    return opcoes
+
+
+def test_connect_token_envia_oauth_redirect_uri(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Sem `oauthRedirectUri` a janela do banco nao fecha/redireciona e o widget da erro.
+
+    A propria documentacao da Pluggy exige o campo nos conectores OAuth.
+    """
+    capturado, cliente = _cliente_capturando(monkeypatch)
+
+    token = cliente.create_connect_token(
+        "user-1", oauth_redirect_uri="https://meu-site.pages.dev"
+    )
+
+    assert token == "token-falso"
+    opcoes = _opcoes_enviadas(capturado)
+    assert opcoes["oauthRedirectUri"] == "https://meu-site.pages.dev"
+    assert opcoes["clientUserId"] == "user-1"
+
+
+def test_connect_token_sem_oauth_redirect_uri_nao_manda_o_campo(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Em desenvolvimento (localhost) nao ha URI valida: o campo fica de fora em vez de invalido."""
+    capturado, cliente = _cliente_capturando(monkeypatch)
+
+    cliente.create_connect_token("user-1")
+
+    assert "oauthRedirectUri" not in _opcoes_enviadas(capturado)
 
 
 # ============ mapeamento (puro) ============
@@ -202,7 +262,11 @@ class PluggyFalsa:
         self.erro: Exception | None = None
 
     def create_connect_token(
-        self, client_user_id: str, webhook_url: str | None = None, item_id: str | None = None
+        self,
+        client_user_id: str,
+        webhook_url: str | None = None,
+        item_id: str | None = None,
+        oauth_redirect_uri: str | None = None,
     ) -> str:
         return f"token-de-{client_user_id}"
 

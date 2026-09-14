@@ -50,6 +50,7 @@ navegador ──HTTPS──> Cloudflare Pages (dist/)  ──/api──> Render 
 | `ALLOWED_EMAILS` | o(s) seu(s) e-mail(s) — um token válido de conta fora da lista recebe **403** (veja [`operacao.md`](operacao.md) §1) |
 | `ALLOWED_HOSTS` | `<sua-api>.onrender.com` |
 | `PLUGGY_CLIENT_ID` / `PLUGGY_CLIENT_SECRET` | as credenciais da Pluggy |
+| `PLUGGY_OAUTH_REDIRECT_URI` | (opcional) retorno do fluxo OAuth — HTTPS ou deep link; vazio = a primeira origem HTTPS de `CORS_ORIGINS` (o site publicado) |
 | `PLUGGY_WEBHOOK_URL` / `PLUGGY_WEBHOOK_SECRET` | `https://<sua-api>.onrender.com/api/openfinance/webhook?secret=<SEGREDO>` e o mesmo segredo |
 
 > **`CORS_ORIGINS` não leva barra no fim.** O `Origin` que o navegador envia é sempre

@@ -123,3 +123,35 @@ def test_desenvolvimento_nao_cobra_a_lista_de_emails(monkeypatch: pytest.MonkeyP
     monkeypatch.setattr(settings, "allowed_emails", "")
 
     assert "ALLOWED_EMAILS" not in settings.missing_required_settings()
+
+
+# ============ Retorno do OAuth da Pluggy ============
+
+
+def test_oauth_redirect_uri_usa_a_origem_https_do_cors(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Sem configuracao explicita, vale o site publicado — nunca o localhost do dev.
+
+    A Pluggy recusa `http`/`localhost`: se mandassemos a origem de desenvolvimento, a criacao
+    do connect token falharia.
+    """
+    monkeypatch.setattr(settings, "pluggy_oauth_redirect_uri", "")
+    monkeypatch.setattr(
+        settings, "cors_origins", "http://localhost:5173,https://meu-site.pages.dev"
+    )
+
+    assert settings.oauth_redirect_uri == "https://meu-site.pages.dev"
+
+
+def test_oauth_redirect_uri_explicito_tem_prioridade(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(settings, "pluggy_oauth_redirect_uri", "myapp://retorno")
+    monkeypatch.setattr(settings, "cors_origins", "https://meu-site.pages.dev")
+
+    assert settings.oauth_redirect_uri == "myapp://retorno"
+
+
+def test_oauth_redirect_uri_fica_vazio_sem_https(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Só localhost (desenvolvimento): melhor omitir o campo do que enviar algo que a Pluggy recusa."""
+    monkeypatch.setattr(settings, "pluggy_oauth_redirect_uri", "")
+    monkeypatch.setattr(settings, "cors_origins", "http://localhost:5173,http://127.0.0.1:5173")
+
+    assert settings.oauth_redirect_uri == ""

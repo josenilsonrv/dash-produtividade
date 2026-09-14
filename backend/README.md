@@ -203,6 +203,13 @@ Para diagnosticar **de dentro do servidor** (o único ponto de vista que importa
 criação do connect token — com e sem `PLUGGY_WEBHOOK_URL`, para isolar um webhook inválido —
 e devolve apenas ok/erro, nunca segredo ou token.
 
+**Conectores OAuth** exigem `oauthRedirectUri` no connect token (HTTPS ou deep link): é para
+onde a Pluggy devolve o usuário — ou fecha a janela — depois da aprovação no app do banco.
+Sem esse campo o widget fica preso no fim do fluxo, com erro (`ErrorCode:`). O backend usa
+`PLUGGY_OAUTH_REDIRECT_URI` ou, na falta, a primeira origem **HTTPS** de `CORS_ORIGINS`
+(em produção, o site publicado); em localhost o campo é omitido, porque a Pluggy recusa
+`http` e `localhost`.
+
 Decisões que valem registro:
 
 | Decisão | Por quê |

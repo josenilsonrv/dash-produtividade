@@ -470,7 +470,11 @@ def test_pluggy_check_exige_chave_e_nao_vaza_token(
             return "chave-interna-nao-pode-vazar"
 
         def create_connect_token(
-            self, client_user_id: str, webhook_url: str | None = None, item_id: str | None = None
+            self,
+            client_user_id: str,
+            webhook_url: str | None = None,
+            item_id: str | None = None,
+            oauth_redirect_uri: str | None = None,
         ) -> str:
             return "token-secreto-nao-pode-vazar"
 

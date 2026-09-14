@@ -27,6 +27,7 @@ from ..security import (
 )
 from ..services.pluggy import PluggyError, pluggy_client
 from ..services.mercadopago import MercadoPagoError, formato_data, mercadopago_client
+from ..services.realtime import gerenciador
 
 router = APIRouter(prefix="/api", tags=["admin"])
 
@@ -126,7 +127,13 @@ def health() -> dict[str, Any]:
     boot = BOOT_TIME.isoformat(timespec="seconds")
 
     if settings.is_production:
-        resposta: dict[str, Any] = {"status": status_text, "boot": boot}
+        resposta: dict[str, Any] = {
+            "status": status_text,
+            "boot": boot,
+            # Quantas conexoes de tempo real (WebSocket) estao abertas. E so um numero: serve
+            # para saber se o canal esta funcionando, sem revelar dado nenhum.
+            "realtimeConnections": gerenciador.total(),
+        }
         if faltando:
             # Diagnostico so quando ha algo errado: o estado saudavel continua minimo.
             resposta["missing"] = faltando
@@ -141,6 +148,7 @@ def health() -> dict[str, Any]:
         "resources": len(RESOURCES),
         "missing": faltando,
         "envSeen": env_summary(),
+        "realtimeConnections": gerenciador.total(),
     }
 
 

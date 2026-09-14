@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { FormModal } from '../ui/FormModal.tsx';
 import { Field, Input, Select } from '../ui/Field.tsx';
-import { Icon, iconOptions } from '../../lib/icons.tsx';
+import { IconPicker } from '../ui/IconPicker.tsx';
 import type { IconName } from '../../lib/icons.tsx';
 import { useApp } from '../../context/AppContext.tsx';
 import { useWorkspaceConfig } from '../../hooks/useWorkspaceConfig.ts';
@@ -117,23 +117,7 @@ export const CategoryFormModal: React.FC<CategoryFormModalProps> = ({ isOpen, on
       </div>
 
       <Field label="Ícone">
-        <div className="flex flex-wrap gap-2">
-          {iconOptions.map((option) => (
-            <button
-              key={option.name}
-              type="button"
-              title={option.label}
-              onClick={() => set('icon', option.name)}
-              className={`w-9 h-9 rounded-xl flex items-center justify-center border transition-colors ${
-                form.icon === option.name
-                  ? 'border-indigo-500 bg-indigo-50 dark:bg-indigo-900/30 text-indigo-600 dark:text-indigo-300'
-                  : 'border-gray-200 dark:border-gray-600 text-gray-500 hover:border-gray-300'
-              }`}
-            >
-              <Icon name={option.name} size={18} />
-            </button>
-          ))}
-        </div>
+        <IconPicker value={form.icon} onChange={(icon) => set('icon', icon)} />
       </Field>
 
       <Field label="Cor">

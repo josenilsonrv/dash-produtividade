@@ -10,6 +10,15 @@ import {
   Sun, Moon, SlidersHorizontal, BadgeCheck, CircleAlert, LayoutDashboard,
   Pencil, Eye, Filter, ChartPie, Plug, ShieldAlert, CircleDollarSign,
   ChevronLeft, ChevronRight, ChevronDown, ChevronUp, PanelLeftClose, PanelLeftOpen,
+  Bus, Fuel, Bike, CarTaxiFront, CircleParking, Truck, Plane, Hotel, BedDouble, Ticket,
+  Coffee, Pizza, Sandwich, Salad, Cake, IceCream, Popcorn, Beer, Wine, Martini,
+  UtensilsCrossed, ShoppingBasket, ShoppingCart, Store, QrCode, Gift, PartyPopper,
+  Dumbbell, BicepsFlexed, Volleyball, Trophy, Dices, Music, Tv, Clapperboard,
+  Stethoscope, Pill, Cross, Activity, Brain, School, Book, BookOpen, Backpack,
+  Wifi, Zap, Droplets, Flame, Wrench, Hammer, Shirt, Gem, Watch, Scissors, Briefcase,
+  Calculator, Scale, HandCoins, DollarSign, BadgeDollarSign, FileBadge, FileCheck,
+  UserPlus, Handshake, HandHeart, Accessibility, Footprints, Baby, Dog, Cat, PawPrint,
+  Trees, Leaf, Flower2, Umbrella, Church, Cigarette, Smile,
 } from 'lucide-react';
 
 /**
@@ -29,7 +38,20 @@ export type IconName =
   | 'calendar' | 'clock' | 'percent' | 'coins' | 'logout' | 'sun' | 'moon'
   | 'sliders' | 'check' | 'badgeCheck' | 'circleAlert' | 'dashboard'
   | 'edit' | 'eye' | 'filter' | 'chartPie' | 'plug' | 'shieldAlert' | 'dollar'
-  | 'chevronLeft' | 'chevronRight' | 'chevronDown' | 'chevronUp' | 'panelClose' | 'panelOpen';
+  | 'chevronLeft' | 'chevronRight' | 'chevronDown' | 'chevronUp' | 'panelClose' | 'panelOpen'
+  // Catalogo ampliado: moradia, alimentacao, transporte, saude, lazer, compras, dinheiro,
+  // pessoas e pets — para as categorias de despesa E de receita terem icone proprio.
+  | 'bus' | 'fuel' | 'bike' | 'taxi' | 'parking' | 'truck' | 'plane' | 'hotel' | 'bed'
+  | 'ticket' | 'coffee' | 'pizza' | 'sandwich' | 'salad' | 'cake' | 'iceCream' | 'popcorn'
+  | 'beer' | 'wine' | 'martini' | 'utensilsCrossed' | 'basket' | 'cart' | 'store' | 'qrCode'
+  | 'gift' | 'party' | 'dumbbell' | 'biceps' | 'volleyball' | 'trophy' | 'dices' | 'music'
+  | 'tv' | 'clapperboard' | 'stethoscope' | 'pill' | 'cross' | 'activity' | 'brain'
+  | 'school' | 'book' | 'bookOpen' | 'backpack' | 'wifi' | 'zap' | 'droplets' | 'flame'
+  | 'wrench' | 'hammer' | 'shirt' | 'gem' | 'watch' | 'scissors' | 'briefcase'
+  | 'calculator' | 'scale' | 'handCoins' | 'dollarSign' | 'badgeDollar' | 'fileBadge'
+  | 'fileCheck' | 'userPlus' | 'handshake' | 'handHeart' | 'accessibility' | 'footprints'
+  | 'baby' | 'dog' | 'cat' | 'paw' | 'trees' | 'leaf' | 'flower' | 'umbrella' | 'church'
+  | 'cigarette' | 'smile';
 
 export interface IconProps {
   className?: string;
@@ -118,29 +140,227 @@ export const iconRegistry: Record<IconName, ComponentType<IconProps>> = {
   chevronUp: ChevronUp,
   panelClose: PanelLeftClose,
   panelOpen: PanelLeftOpen,
+  // Catalogo ampliado
+  bus: Bus,
+  fuel: Fuel,
+  bike: Bike,
+  taxi: CarTaxiFront,
+  parking: CircleParking,
+  truck: Truck,
+  plane: Plane,
+  hotel: Hotel,
+  bed: BedDouble,
+  ticket: Ticket,
+  coffee: Coffee,
+  pizza: Pizza,
+  sandwich: Sandwich,
+  salad: Salad,
+  cake: Cake,
+  iceCream: IceCream,
+  popcorn: Popcorn,
+  beer: Beer,
+  wine: Wine,
+  martini: Martini,
+  utensilsCrossed: UtensilsCrossed,
+  basket: ShoppingBasket,
+  cart: ShoppingCart,
+  store: Store,
+  qrCode: QrCode,
+  gift: Gift,
+  party: PartyPopper,
+  dumbbell: Dumbbell,
+  biceps: BicepsFlexed,
+  volleyball: Volleyball,
+  trophy: Trophy,
+  dices: Dices,
+  music: Music,
+  tv: Tv,
+  clapperboard: Clapperboard,
+  stethoscope: Stethoscope,
+  pill: Pill,
+  cross: Cross,
+  activity: Activity,
+  brain: Brain,
+  school: School,
+  book: Book,
+  bookOpen: BookOpen,
+  backpack: Backpack,
+  wifi: Wifi,
+  zap: Zap,
+  droplets: Droplets,
+  flame: Flame,
+  wrench: Wrench,
+  hammer: Hammer,
+  shirt: Shirt,
+  gem: Gem,
+  watch: Watch,
+  scissors: Scissors,
+  briefcase: Briefcase,
+  calculator: Calculator,
+  scale: Scale,
+  handCoins: HandCoins,
+  dollarSign: DollarSign,
+  badgeDollar: BadgeDollarSign,
+  fileBadge: FileBadge,
+  fileCheck: FileCheck,
+  userPlus: UserPlus,
+  handshake: Handshake,
+  handHeart: HandHeart,
+  accessibility: Accessibility,
+  footprints: Footprints,
+  baby: Baby,
+  dog: Dog,
+  cat: Cat,
+  paw: PawPrint,
+  trees: Trees,
+  leaf: Leaf,
+  flower: Flower2,
+  umbrella: Umbrella,
+  church: Church,
+  cigarette: Cigarette,
+  smile: Smile,
 };
 
-/** Lista de opções para seletores de ícone (ex.: cadastro de categoria/meta). */
+/**
+ * Lista de opções para seletores de ícone (categoria, conta e meta).
+ *
+ * Ordenada por tema para facilitar a busca: moradia → alimentação → transporte → saúde →
+ * estudo/trabalho → lazer → compras → dinheiro → pessoas/pets → outros. Ícones puramente de
+ * interface (lixeira, fechar, engrenagem...) ficam de fora de propósito.
+ */
 export const iconOptions: { name: IconName; label: string }[] = [
+  // Moradia e contas de casa
   { name: 'home', label: 'Casa' },
+  { name: 'building', label: 'Prédio' },
+  { name: 'bed', label: 'Moradia' },
+  { name: 'store', label: 'Comércio' },
+  { name: 'zap', label: 'Energia' },
+  { name: 'droplets', label: 'Água' },
+  { name: 'flame', label: 'Gás' },
+  { name: 'wifi', label: 'Internet' },
+  { name: 'phone', label: 'Telefone/Celular' },
+  { name: 'wrench', label: 'Manutenção' },
+  { name: 'hammer', label: 'Reforma' },
+  { name: 'trees', label: 'Área verde' },
+  { name: 'leaf', label: 'Sustentável' },
+  { name: 'flower', label: 'Jardim' },
+  { name: 'umbrella', label: 'Seguros' },
+  { name: 'church', label: 'Doações' },
+
+  // Alimentação
   { name: 'utensils', label: 'Alimentação' },
-  { name: 'car', label: 'Transporte' },
+  { name: 'utensilsCrossed', label: 'Restaurante' },
+  { name: 'coffee', label: 'Café' },
+  { name: 'pizza', label: 'Pizza' },
+  { name: 'sandwich', label: 'Lanche' },
+  { name: 'salad', label: 'Saudável' },
+  { name: 'cake', label: 'Doces/Festa' },
+  { name: 'iceCream', label: 'Sorvete' },
+  { name: 'popcorn', label: 'Cinema' },
+  { name: 'beer', label: 'Bar' },
+  { name: 'wine', label: 'Vinhos' },
+  { name: 'martini', label: 'Drinks' },
+  { name: 'basket', label: 'Supermercado' },
+  { name: 'cart', label: 'Compras do mês' },
+
+  // Transporte
+  { name: 'car', label: 'Carro' },
+  { name: 'taxi', label: 'Aplicativo/Táxi' },
+  { name: 'bus', label: 'Ônibus' },
+  { name: 'fuel', label: 'Combustível' },
+  { name: 'bike', label: 'Bicicleta' },
+  { name: 'parking', label: 'Estacionamento' },
+  { name: 'truck', label: 'Frete' },
+  { name: 'plane', label: 'Viagem' },
+  { name: 'ticket', label: 'Passagens/Ingressos' },
+  { name: 'hotel', label: 'Hotel' },
+
+  // Saúde
   { name: 'heart', label: 'Saúde' },
+  { name: 'stethoscope', label: 'Consulta' },
+  { name: 'pill', label: 'Farmácia' },
+  { name: 'cross', label: 'Hospital' },
+  { name: 'activity', label: 'Exames' },
+  { name: 'brain', label: 'Saúde mental' },
+  { name: 'accessibility', label: 'Acessibilidade' },
+  { name: 'footprints', label: 'Bem-estar' },
+
+  // Educação e trabalho
   { name: 'graduation', label: 'Educação' },
-  { name: 'gamepad', label: 'Lazer' },
-  { name: 'repeat', label: 'Assinaturas' },
-  { name: 'wallet', label: 'Carteira' },
-  { name: 'laptop', label: 'Trabalho' },
-  { name: 'trendingUp', label: 'Investimentos' },
+  { name: 'school', label: 'Escola/Faculdade' },
+  { name: 'book', label: 'Livros' },
+  { name: 'bookOpen', label: 'Estudo' },
+  { name: 'backpack', label: 'Material escolar' },
+  { name: 'laptop', label: 'Trabalho/Software' },
+  { name: 'briefcase', label: 'Freelance' },
+  { name: 'qrCode', label: 'Pix/Cobrança' },
+
+  // Lazer
+  { name: 'gamepad', label: 'Games' },
+  { name: 'dices', label: 'Diversão' },
+  { name: 'music', label: 'Música' },
+  { name: 'tv', label: 'Streaming/TV' },
+  { name: 'clapperboard', label: 'Cinema/Shows' },
+  { name: 'volleyball', label: 'Esporte' },
+  { name: 'dumbbell', label: 'Academia' },
+  { name: 'biceps', label: 'Musculação' },
+  { name: 'trophy', label: 'Conquista' },
+  { name: 'gift', label: 'Presentes' },
+  { name: 'party', label: 'Festa' },
+  { name: 'sparkles', label: 'Beleza/Estética' },
+
+  // Compras
   { name: 'shoppingBag', label: 'Compras' },
-  { name: 'receipt', label: 'Impostos' },
-  { name: 'piggyBank', label: 'Poupança' },
+  { name: 'shirt', label: 'Vestuário' },
+  { name: 'gem', label: 'Joias' },
+  { name: 'watch', label: 'Acessórios' },
+  { name: 'scissors', label: 'Cabelo/Estética' },
+  { name: 'receipt', label: 'Notas/Recibos' },
+
+  // Dinheiro, investimentos e impostos
+  { name: 'wallet', label: 'Carteira' },
   { name: 'banknote', label: 'Dinheiro' },
-  { name: 'landmark', label: 'Banco' },
-  { name: 'creditCard', label: 'Cartão' },
-  { name: 'target', label: 'Meta' },
   { name: 'coins', label: 'Moedas' },
+  { name: 'handCoins', label: 'Recebimentos' },
+  { name: 'piggyBank', label: 'Poupança' },
+  { name: 'dollar', label: 'Receita' },
+  { name: 'dollarSign', label: 'Salário' },
+  { name: 'badgeDollar', label: 'Comissão/Bônus' },
+  { name: 'percent', label: 'Juros/Taxas' },
+  { name: 'trendingUp', label: 'Investimentos' },
+  { name: 'trendingDown', label: 'Perdas' },
+  { name: 'chartColumn', label: 'Rendimentos' },
+  { name: 'chartPie', label: 'Dividendos' },
+  { name: 'chartLine', label: 'Análise' },
+  { name: 'landmark', label: 'Banco/Tributos' },
+  { name: 'creditCard', label: 'Cartão' },
+  { name: 'calculator', label: 'Contabilidade' },
+  { name: 'scale', label: 'Jurídico/Impostos' },
+  { name: 'fileBadge', label: 'Licenças' },
+  { name: 'fileCheck', label: 'Contratos' },
+
+  // Pessoas e pets
+  { name: 'users', label: 'Equipe' },
+  { name: 'userPlus', label: 'Novo cliente' },
+  { name: 'handshake', label: 'Parceria' },
+  { name: 'handHeart', label: 'Apoio' },
+  { name: 'baby', label: 'Filhos' },
+  { name: 'dog', label: 'Cachorro' },
+  { name: 'cat', label: 'Gato' },
+  { name: 'paw', label: 'Pet' },
+  { name: 'smile', label: 'Pessoal' },
+
+  // Outros
   { name: 'folder', label: 'Outros' },
+  { name: 'target', label: 'Meta' },
+  { name: 'repeat', label: 'Assinaturas' },
+  { name: 'calendar', label: 'Agenda' },
+  { name: 'clock', label: 'Horas' },
+  { name: 'info', label: 'Informação' },
+  { name: 'alert', label: 'Alerta' },
+  { name: 'shield', label: 'Proteção' },
+  { name: 'lock', label: 'Segurança' },
+  { name: 'globe', label: 'Internacional' },
 ];
 
 /** Componente único para renderizar qualquer ícone do sistema. */

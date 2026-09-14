@@ -102,7 +102,8 @@ def test_bootstrap_cria_workspace_com_o_nome_do_usuario(client: TestClient) -> N
         headers={"X-User-Id": "user-a", "X-User-Name": "Maria Silva"},
     ).json()
 
-    assert reivindicados == {"workspaces": 1}
+    assert reivindicados["workspaces"] == 1
+    assert reivindicados["categories"] == 12  # conjunto padrao de receitas e despesas
     workspaces = client.get("/api/workspaces", headers={"X-User-Id": "user-a"}).json()
     assert len(workspaces) == 1
     assert workspaces[0]["name"] == "Maria Silva"
@@ -130,3 +131,69 @@ def test_workspace_criado_no_bootstrap_aceita_escrita(client: TestClient) -> Non
     )
 
     assert resposta.status_code == 201, resposta.text
+
+
+# ============ Categorias padrao (ponto de partida, editaveis) ============
+
+
+def test_bootstrap_cria_categorias_padrao(client: TestClient) -> None:
+    """Conta nova sem nenhuma categoria ganha o conjunto de receitas e despesas.
+
+    Sem isso toda importacao (extrato ou Open Finance) entrava sem classificacao — era o que
+    acontecia na conta recem-criada, com o banco de categorias vazio.
+    """
+    reivindicados = client.post("/api/bootstrap", headers={"X-User-Id": "user-a"}).json()
+
+    assert reivindicados["categories"] == 12
+    categorias = client.get("/api/categories", headers={"X-User-Id": "user-a"}).json()
+    nomes = [categoria["name"] for categoria in categorias]
+    assert "Moradia" in nomes
+    assert "Alimentação" in nomes
+    assert "Salário" in nomes
+    assert any(categoria["type"] == "income" for categoria in categorias)
+    assert any(categoria["type"] == "expense" for categoria in categorias)
+    assert all(categoria["icon"] for categoria in categorias)
+    assert any(categoria["subcategories"] for categoria in categorias)
+
+
+def test_bootstrap_nao_duplica_categorias(client: TestClient) -> None:
+    client.post("/api/bootstrap", headers={"X-User-Id": "user-a"})
+    client.post("/api/bootstrap", headers={"X-User-Id": "user-a"})
+
+    categorias = client.get("/api/categories", headers={"X-User-Id": "user-a"}).json()
+    assert len(categorias) == 12
+
+
+def test_categoria_padrao_excluida_nao_volta(client: TestClient) -> None:
+    """As padrao sao um PONTO DE PARTIDA: renomear/excluir e para sempre.
+
+    O bootstrap so age no primeiro acesso (quando o usuario ainda nao tem workspace), entao
+    apagar uma categoria nao pode fazer ela reaparecer no proximo login.
+    """
+    client.post("/api/bootstrap", headers={"X-User-Id": "user-a"})
+    categoria = client.get("/api/categories", headers={"X-User-Id": "user-a"}).json()[0]
+
+    removida = client.delete(
+        f"/api/categories/{categoria['id']}", headers={"X-User-Id": "user-a"}
+    )
+    assert removida.status_code in (200, 204), removida.text
+
+    client.post("/api/bootstrap", headers={"X-User-Id": "user-a"})
+
+    restantes = client.get("/api/categories", headers={"X-User-Id": "user-a"}).json()
+    assert len(restantes) == 11
+    assert categoria["id"] not in [item["id"] for item in restantes]
+
+
+def test_bootstrap_preserva_categorias_do_usuario(client: TestClient) -> None:
+    """Quem ja tem categorias proprias nao recebe as padrao (nao mistura acervos)."""
+    client.post(
+        "/api/categories",
+        json={"id": "catMinha", "name": "Minha", "type": "expense", "subcategories": []},
+        headers={"X-User-Id": "user-a"},
+    )
+
+    client.post("/api/bootstrap", headers={"X-User-Id": "user-a"})
+
+    categorias = client.get("/api/categories", headers={"X-User-Id": "user-a"}).json()
+    assert [item["id"] for item in categorias] == ["catMinha"]

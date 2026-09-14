@@ -195,6 +195,17 @@ def demo_seed() -> dict[str, list[dict[str, Any]]]:
     }
 
 
+def categorias_padrao(user_id: str) -> list[dict[str, Any]]:
+    """Categorias iniciais de receita e despesa para uma conta nova.
+
+    Mesmo conteudo de `SEED_CATEGORIES` (nomes em pt-BR, que casam com o mapeamento das
+    categorias da Pluggy em `domain/openfinance.py`). Sao um PONTO DE PARTIDA: depois de
+    criadas sao categorias normais — podem ser renomeadas, ter o icone trocado ou ser
+    excluidas, e nao voltam (o bootstrap so as cria no primeiro acesso).
+    """
+    return [{**categoria, "userId": user_id} for categoria in SEED_CATEGORIES]
+
+
 def seed_database(db: Session, demo: bool = True) -> dict[str, int]:
     """Semeia apenas as tabelas VAZIAS (idempotente, nao sobrescreve dados reais)."""
     if not demo:

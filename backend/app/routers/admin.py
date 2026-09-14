@@ -13,8 +13,8 @@ from sqlalchemy.orm import Session
 
 from ..config import env_summary, settings
 from ..db import engine, get_db
-from ..domain.seed import insert_rows, seed_database
-from ..models import Account, Transaction, Workspace
+from ..domain.seed import categorias_padrao, insert_rows, seed_database
+from ..models import Account, Category, Transaction, Workspace
 from ..registry import RESOURCES
 from ..security import (
     CurrentUser,
@@ -82,6 +82,24 @@ def _scoped_insert(db: Session, name: str, rows: list[Any], user_id: str) -> int
 def _tem_dono_direto(model: Any) -> bool:
     """`True` quando o recurso tem a coluna `userId` (dono direto, não herdado)."""
     return "userId" in {column.name for column in model.__table__.columns}
+
+
+def _criar_categorias_padrao(db: Session, user_id: str) -> int:
+    """Cria o conjunto inicial de categorias de receita/despesa. Devolve quantas criou.
+
+    Se o id do seed (`cat1`, `cat2`...) ja existir — caso do banco com dados de demonstracao
+    — usa um id novo, para nao violar a chave primaria. As categorias sao linhas normais:
+    podem ser editadas ou excluidas depois, e nao sao recriadas (o bootstrap so passa por
+    aqui no primeiro acesso, quando o usuario ainda nao tem workspace).
+    """
+    criadas = 0
+    for modelo in categorias_padrao(user_id):
+        identificador = str(modelo["id"])
+        if db.get(Category, identificador) is not None:
+            identificador = f"cat_{uuid.uuid4().hex[:16]}"
+        db.add(Category(**{**modelo, "id": identificador}))
+        criadas += 1
+    return criadas
 
 
 @router.get("/health", tags=["infra"])
@@ -380,8 +398,8 @@ def bootstrap(
         )
         reivindicados[name] = int(resultado.rowcount or 0)
 
-    # Nada sem dono para adotar (banco novo, sem seed): o usuário ainda ficaria sem lugar
-    # para os dados. Cria o workspace inicial com o nome de quem entrou — renomeável depois.
+    # Sem workspace e sem nada sem dono para adotar (banco novo), cria o workspace inicial
+    # com o nome de quem entrou — renomeável depois.
     if not owned_workspace_ids(db, user_id):
         db.add(
             Workspace(
@@ -392,6 +410,17 @@ def bootstrap(
             )
         )
         reivindicados["workspaces"] = reivindicados.get("workspaces", 0) + 1
+
+    # Sem categoria nenhuma, toda importacao (extrato ou Open Finance) entraria sem
+    # classificacao. Cria o conjunto padrao de receitas e despesas APENAS quando o usuario
+    # nao tem nenhuma: quem ja adotou as do seed/demonstracao mantem as suas, e quem apagar
+    # depois nao recebe de volta (esta funcao so roda no primeiro acesso).
+    ja_tem_categoria = db.execute(
+        select(func.count()).select_from(Category).where(Category.userId == user_id)
+    ).scalar()
+    if not ja_tem_categoria:
+        criadas = _criar_categorias_padrao(db, user_id)
+        reivindicados["categories"] = reivindicados.get("categories", 0) + criadas
 
     db.commit()
     return {name: total for name, total in reivindicados.items() if total}

@@ -15,6 +15,7 @@ Duas decisoes que valem registro:
 """
 from __future__ import annotations
 
+import logging
 from datetime import date
 from typing import Any
 from uuid import uuid4
@@ -46,6 +47,8 @@ from ..services.pluggy import PluggyError, PluggyClient, pluggy_client
 
 router = APIRouter(prefix="/api/openfinance", tags=["openfinance"])
 
+logger = logging.getLogger(__name__)
+
 
 def _novo_id(prefixo: str) -> str:
     """Id local para registros criados pela sincronizacao (o id do provedor vai em `externalId`)."""
@@ -57,6 +60,21 @@ def _cliente() -> PluggyClient:
         return pluggy_client()
     except PluggyError as erro:
         raise HTTPException(503, str(erro)) from erro
+
+
+def _pluggy(chamada: Any, *args: Any, **kwargs: Any) -> Any:
+    """Executa uma chamada da Pluggy traduzindo falha em `502` com a mensagem real.
+
+    Sem isso, um erro da Pluggy (credencial, limite, timeout) escapava como excecao nao
+    tratada: o FastAPI respondia `500` **sem** os cabecalhos de CORS (o handler de erro do
+    Starlette fica fora do CORSMiddleware) e o navegador mostraria apenas
+    "Failed to fetch" — escondendo a causa tanto do usuario quanto do suporte.
+    """
+    try:
+        return chamada(*args, **kwargs)
+    except PluggyError as erro:
+        logger.warning("Open Finance: a Pluggy recusou a chamada (%s): %s", chamada, erro)
+        raise HTTPException(502, str(erro)) from erro
 
 
 def _conexao_do_usuario(
@@ -98,7 +116,9 @@ def create_connect_token(
     if workspace_id:
         _validar_workspace(db, workspace_id, user_id)
 
-    token = _cliente().create_connect_token(
+    cliente = _cliente()
+    token = _pluggy(
+        cliente.create_connect_token,
         client_user_id=user_id or "local",
         webhook_url=settings.pluggy_webhook_url or None,
     )
@@ -125,10 +145,7 @@ def create_connection(
         raise HTTPException(422, "Informe o workspace que recebera os dados.")
     _validar_workspace(db, workspace_id, user_id)
 
-    try:
-        item = _cliente().get_item(item_id)
-    except PluggyError as erro:
-        raise HTTPException(502, str(erro)) from erro
+    item = _pluggy(_cliente().get_item, item_id)
 
     dono_no_provedor = str(item.get("clientUserId") or "")
     if user_id is not None and dono_no_provedor and dono_no_provedor != user_id:
@@ -245,6 +262,9 @@ def sync_connection(
     except PluggyError as erro:
         conexao.status = "error"
         db.commit()
+        logger.warning(
+            "Open Finance: falha ao sincronizar a conexao %s: %s", connection_id, erro
+        )
         raise HTTPException(502, str(erro)) from erro
 
     conexao.status = status_da_conexao(item.get("status"))
@@ -264,7 +284,7 @@ def sync_connection(
         external_id = str(conta.get("id") or "")
         if not external_id:
             continue
-        lancamentos = cliente.list_transactions(external_id)
+        lancamentos = _pluggy(cliente.list_transactions, external_id)
 
         if tipo_da_conta(conta.get("subtype")) == "credit":
             cartao = db.execute(

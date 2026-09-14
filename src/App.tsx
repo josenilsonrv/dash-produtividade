@@ -41,12 +41,13 @@ import { EmptyState } from './components/ui/EmptyState.tsx';
 import { Field, Input, Select } from './components/ui/Field.tsx';
 import { Modal } from './components/ui/Modal.tsx';
 import { WorkspaceManagerModal } from './components/workspaces/WorkspaceManagerModal.tsx';
+import { Avatar } from './components/ui/Avatar.tsx';
 import { downloadJson } from './lib/download.ts';
 import { currentStatementForCard } from './lib/creditCardStatements.ts';
 import { buildDre } from './lib/dre.ts';
 import { buildPatrimony } from './lib/patrimony.ts';
 import { openCardAmount } from './lib/creditCardStatements.ts';
-import { loadProfile, saveProfile } from './services/settings.ts';
+import { loadProfile, saveProfile, temPerfilSalvo } from './services/settings.ts';
 import { exportAllData, importAllData, resetAllData } from './services/db.ts';
 import { formatDate, formatDateShort, formatMonthLabel, getCurrentMonth, lastMonths, todayISO } from './lib/format.ts';
 import { downloadText, openPrintableHtml, toCsv } from './lib/download.ts';
@@ -1215,12 +1216,20 @@ export const NotificationsPage: React.FC = () => {
 // Settings Page
 export const SettingsPage: React.FC = () => {
   const { theme, setTheme, categories, deleteCategory, pushToast } = useApp();
-  const [profile, setProfile] = useState<UserProfile>(() => loadProfile());
+  const { user } = useAuth();
+  const [profile, setProfile] = useState<UserProfile>(() => loadProfile(user));
   const [pwdOpen, setPwdOpen] = useState(false);
   const [pwd, setPwd] = useState({ current: '', next: '' });
   const [sessionsOpen, setSessionsOpen] = useState(false);
   const [resetOpen, setResetOpen] = useState(false);
   const importInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    // Sem perfil salvo, o formulário acompanha a sessão (nome/e-mail do Google) assim que ela
+    // chega. Com perfil salvo nada é sobrescrito: a escolha da pessoa manda.
+    if (temPerfilSalvo()) return;
+    setProfile(loadProfile(user));
+  }, [user]);
 
   const handleSaveProfile = () => {
     saveProfile(profile);
@@ -1283,10 +1292,17 @@ export const SettingsPage: React.FC = () => {
           <h3 className="text-lg font-semibold text-gray-900 dark:text-white mb-4">Perfil</h3>
           <div className="space-y-4">
             <div className="flex items-center gap-4">
-              <div className="w-16 h-16 rounded-full bg-indigo-100 dark:bg-indigo-900/30 flex items-center justify-center text-2xl"><Icon name="user" size={26} /></div>
+              <Avatar
+                src={user?.avatarUrl}
+                name={user?.name}
+                fallback={<Icon name="user" size={26} />}
+                className="w-16 h-16 rounded-full bg-indigo-100 dark:bg-indigo-900/30 flex items-center justify-center text-2xl"
+              />
               <div>
-                <p className="font-medium text-gray-900 dark:text-white">{profile.name} {profile.surname}</p>
-                <p className="text-sm text-gray-500">{profile.email}</p>
+                <p className="font-medium text-gray-900 dark:text-white">
+                  {`${profile.name} ${profile.surname}`.trim() || user?.name || 'Sem nome'}
+                </p>
+                <p className="text-sm text-gray-500">{profile.email || user?.email || ''}</p>
               </div>
             </div>
             <div className="grid grid-cols-2 gap-3">
@@ -2451,12 +2467,13 @@ export const MainLayout: React.FC = () => {
               <span className="absolute top-1 right-1 w-2 h-2 bg-red-500 rounded-full"></span>
             </button>
             <div className="flex items-center gap-2">
-              <div
+              <Avatar
+                src={authUser?.avatarUrl}
+                name={authUser?.name}
                 title={authUser?.email ?? undefined}
+                fallback={initials}
                 className="w-9 h-9 rounded-full bg-indigo-100 dark:bg-indigo-900/30 flex items-center justify-center text-sm font-bold text-indigo-600"
-              >
-                {initials}
-              </div>
+              />
               {authConfigured && (
                 <button
                   onClick={() => { void signOutUser(); }}

@@ -14,12 +14,37 @@ import {
   syncConnection,
 } from '../../services/openFinance.ts';
 import type { SyncSummary } from '../../services/openFinance.ts';
+import { pareceChunkDesatualizado } from '../../lib/chunkLoad.ts';
 import { formatDate } from '../../lib/format.ts';
 import type { OpenFinanceConnection } from '../../types/index.ts';
 
 export interface OpenFinanceModalProps {
   isOpen: boolean;
   onClose: () => void;
+}
+
+/** Marca de "já recarreguei por chunk desatualizado" — na sessão, para não virar loop. */
+const MARCA_DE_RECARGA = 'fincontrol:recarga-por-chunk';
+
+/** Recarrega a página UMA vez (retorna `true` se o reload foi disparado). */
+function recarregarUmaVez(): boolean {
+  try {
+    if (sessionStorage.getItem(MARCA_DE_RECARGA)) return false;
+    sessionStorage.setItem(MARCA_DE_RECARGA, '1');
+  } catch {
+    return false; // storage indisponível: não arrisca recarregar às cegas
+  }
+  window.location.reload();
+  return true;
+}
+
+/** O import deu certo: o bundle atual está completo, então a marca pode sair. */
+function limparMarcaDeRecarga(): void {
+  try {
+    sessionStorage.removeItem(MARCA_DE_RECARGA);
+  } catch {
+    /* ignora */
+  }
 }
 
 /**
@@ -87,7 +112,21 @@ export const OpenFinanceModal: React.FC<OpenFinanceModalProps> = ({ isOpen, onCl
     try {
       const dados = await createConnectToken(workspaceId);
       // Import dinâmico de propósito: o widget só é baixado quando alguém vai conectar.
-      const modulo = await import('react-pluggy-connect');
+      let modulo: typeof import('react-pluggy-connect');
+      try {
+        modulo = await import('react-pluggy-connect');
+        limparMarcaDeRecarga();
+      } catch (falha) {
+        // Um deploy novo troca o nome do chunk. Se esta aba ficou com o bundle antigo, o
+        // import pede um arquivo que não existe mais e falha ("Failed to fetch") — recarregar
+        // uma vez traz o bundle novo; se falhar de novo, avisamos em vez de insistir.
+        if (pareceChunkDesatualizado(falha)) {
+          if (recarregarUmaVez()) return;
+          setErro('O aplicativo foi atualizado. Recarregue a página e tente de novo.');
+          return;
+        }
+        throw falha;
+      }
       setWidget(() => modulo.PluggyConnect as unknown as PluggyConnectComponent);
       setSandbox(dados.includeSandbox);
       setToken(dados.connectToken);
@@ -234,8 +273,8 @@ export const OpenFinanceModal: React.FC<OpenFinanceModalProps> = ({ isOpen, onCl
           <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
             <p className="text-xs text-gray-400">
               {sandbox
-                ? 'Os conectores de teste (Sandbox) estão liberados no widget.'
-                : 'Conectores de teste desligados.'}
+                ? 'Conectores de teste (Sandbox) disponíveis no widget — senha password-ok, MFA 123456.'
+                : 'O widget lista as instituições reais. Os conectores de teste (Sandbox) ficam desligados em produção.'}
             </p>
             <Button onClick={() => { void abrirWidget(); }} disabled={ocupado !== null || !workspaceId}>
               <Icon name="plug" size={16} />

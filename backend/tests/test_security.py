@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import pytest
 from fastapi.testclient import TestClient
+from jwt import PyJWKClientConnectionError, PyJWKClientError
 
 from backend.app import security
 from backend.app.config import env_summary, settings, validate_runtime_settings
@@ -403,3 +404,46 @@ def test_conta_nao_autorizada_nao_reivindica_o_acervo_sem_dono(
     restantes = client.get("/api/workspaces").json()
     assert [w["id"] for w in restantes] == ["wSemDono"]
     assert restantes[0]["userId"] is None
+
+
+# ============ Validacao do token: instabilidade x token invalido ============
+
+
+def test_jwks_indisponivel_vira_503_e_nao_401(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Falha ao BUSCAR o JWKS (rede/Cloudflare, ex.: HTTP 525) nao e token invalido.
+
+    Se virasse 401, o app trataria como sessao quebrada e nao tentaria de novo (o retry do
+    frontend so repete em >= 500). Com 503 a oscilacao passa despercebida.
+    """
+    monkeypatch.setattr(settings, "auth_enabled", True)
+    monkeypatch.setattr(settings, "allowed_emails", "eu@exemplo.com")
+
+    class ClienteSemRede:
+        def get_signing_key_from_jwt(self, _token: str) -> object:
+            raise PyJWKClientConnectionError("HTTP Error 525")
+
+    monkeypatch.setattr(security, "_jwks_client", lambda: ClienteSemRede())
+
+    resposta = client.get("/api/workspaces", headers={"Authorization": "Bearer x"})
+
+    assert resposta.status_code == 503, resposta.text
+
+
+def test_token_assinado_com_chave_desconhecida_continua_401(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Erro de VALIDACAO (nao de rede) segue sendo 401 — o app nao deve repetir."""
+    monkeypatch.setattr(settings, "auth_enabled", True)
+    monkeypatch.setattr(settings, "allowed_emails", "eu@exemplo.com")
+
+    class ClienteComChaveErrada:
+        def get_signing_key_from_jwt(self, _token: str) -> object:
+            raise PyJWKClientError("Unable to find a signing key that matches")
+
+    monkeypatch.setattr(security, "_jwks_client", lambda: ClienteComChaveErrada())
+
+    resposta = client.get("/api/workspaces", headers={"Authorization": "Bearer x"})
+
+    assert resposta.status_code == 401, resposta.text

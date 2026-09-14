@@ -16,7 +16,7 @@ from typing import Annotated
 
 import jwt
 from fastapi import Depends, Header, HTTPException, status
-from jwt import PyJWKClient
+from jwt import PyJWKClient, PyJWKClientConnectionError
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -37,13 +37,31 @@ def _jwks_client() -> PyJWKClient:
             "SUPABASE_URL nao configurada para validar o token.",
         )
     url = f"{settings.supabase_url.rstrip('/')}/auth/v1/.well-known/jwks.json"
-    return PyJWKClient(url)
+    # Timeout curto: o default de 30 s ja e metade do que o navegador tolera antes de
+    # desistir, e uma oscilacao do Cloudflare (HTTP 525) travaria a requisicao inteira.
+    return PyJWKClient(url, timeout=10)
 
 
 def decode_token(token: str) -> dict:
     """Decodifica e valida o JWT do Supabase Auth (assinatura, emissor, publico e exp)."""
     try:
         signing_key = _jwks_client().get_signing_key_from_jwt(token).key
+    except PyJWKClientConnectionError as exc:
+        # Nao conseguimos buscar o JWKS (rede/Cloudflare, ex.: HTTP 525). Isso NAO e token
+        # invalido: responder 401 faria o app tratar como sessao quebrada e nao tentar de
+        # novo. Com 503 o frontend repete (`src/lib/retry.ts` repete >= 500) e o usuario
+        # nem percebe a oscilacao.
+        raise HTTPException(
+            status.HTTP_503_SERVICE_UNAVAILABLE,
+            "Nao foi possivel validar a sessao agora (JWKS do Supabase indisponivel). "
+            "Tente de novo.",
+        ) from exc
+    except HTTPException:
+        raise
+    except Exception as exc:  # chave desconhecida, token malformado...
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, f"Token invalido: {exc}") from exc
+
+    try:
         return jwt.decode(
             token,
             signing_key,
@@ -51,8 +69,6 @@ def decode_token(token: str) -> dict:
             audience="authenticated",
             issuer=f"{settings.supabase_url.rstrip('/')}/auth/v1",
         )
-    except HTTPException:
-        raise
     except Exception as exc:  # token invalido/expirado
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, f"Token invalido: {exc}") from exc
 

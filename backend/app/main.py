@@ -8,12 +8,14 @@ que regras como o ajuste de saldo tenham prioridade sobre a escrita generica.
 """
 from __future__ import annotations
 
+import logging
 from contextlib import asynccontextmanager
 from typing import AsyncIterator
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
+from fastapi.responses import JSONResponse
 
 from .config import settings, validate_runtime_settings
 from .db import SessionLocal, init_db
@@ -30,6 +32,9 @@ from .routers import (
     transactions,
     workspaces,
 )
+
+
+logger = logging.getLogger(__name__)
 
 
 @asynccontextmanager
@@ -90,6 +95,25 @@ async def cabecalhos_de_seguranca(request: Request, call_next):
     resposta.headers["Permissions-Policy"] = "geolocation=(), microphone=(), camera=()"
     if settings.is_production:
         resposta.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
+    return resposta
+
+
+@app.exception_handler(Exception)
+async def erro_inesperado(request: Request, exc: Exception) -> JSONResponse:
+    """Devolve um JSON para qualquer erro nao tratado, COM os cabecalhos de CORS.
+
+    O handler de erro do Starlette roda **fora** do `CORSMiddleware`. Sem isto, um `500`
+    saia sem `Access-Control-Allow-Origin` e o navegador mostrava apenas
+    "Failed to fetch" — escondendo a causa real do usuario e do suporte. Aqui repetimos os
+    cabecalhos para a origem permitida e registramos o traceback no log do servidor.
+    """
+    logger.exception("Erro nao tratado em %s %s", request.method, request.url.path)
+    resposta = JSONResponse(status_code=500, content={"detail": "Erro interno no servidor."})
+    origem = request.headers.get("origin")
+    if origem and origem in settings.cors_origin_list:
+        resposta.headers["Access-Control-Allow-Origin"] = origem
+        resposta.headers["Access-Control-Allow-Credentials"] = "true"
+        resposta.headers["Vary"] = "Origin"
     return resposta
 
 

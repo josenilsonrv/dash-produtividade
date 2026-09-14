@@ -22,6 +22,7 @@ from ..security import (
     require_operator_key,
     user_id_or_anonymous,
 )
+from ..services.pluggy import PluggyError, pluggy_client
 
 router = APIRouter(prefix="/api", tags=["admin"])
 
@@ -119,6 +120,64 @@ def health() -> dict[str, Any]:
         "missing": faltando,
         "envSeen": env_summary(),
     }
+
+
+@router.get("/admin/pluggy-check", tags=["infra"])
+def pluggy_check(_: None = Depends(require_operator_key)) -> dict[str, Any]:
+    """Diagnostico do Open Finance, executado **de dentro do servidor**.
+
+    Existe porque um erro da Pluggy chegava ao navegador apenas como "Failed to fetch" (o
+    `500` saia sem cabecalhos de CORS). Aqui cada passo e testado e reportado: credenciais,
+    autenticacao e a criacao do connect token — o mesmo caminho que o widget usa, com e sem
+    o webhook configurado (para isolar um `PLUGGY_WEBHOOK_URL` invalido).
+
+    Protegido por `X-Admin-Key`. **Nunca** devolve segredo nem token: apenas se o passo deu
+    certo e, em caso de erro, a mensagem da Pluggy.
+    """
+    resultado: dict[str, Any] = {
+        "apiUrl": settings.pluggy_api_url,
+        "clientIdDefinido": bool(settings.pluggy_client_id.strip()),
+        "clientSecretDefinido": bool(settings.pluggy_client_secret.strip()),
+        "webhookUrl": settings.pluggy_webhook_url or "",
+        "webhookSecretDefinido": bool(settings.pluggy_webhook_secret.strip()),
+        "autenticacao": "nao testada",
+        "connectToken": "nao testado",
+    }
+
+    try:
+        cliente = pluggy_client()
+    except PluggyError as erro:
+        resultado["autenticacao"] = "erro"
+        resultado["erro"] = str(erro)
+        return resultado
+
+    try:
+        cliente.api_key()
+        resultado["autenticacao"] = "ok"
+    except PluggyError as erro:
+        resultado["autenticacao"] = "erro"
+        resultado["erro"] = str(erro)
+        return resultado
+
+    try:
+        token = cliente.create_connect_token(client_user_id="diagnostico")
+        resultado["connectToken"] = "ok" if token else "vazio"
+    except PluggyError as erro:
+        resultado["connectToken"] = "erro"
+        resultado["erro"] = str(erro)
+
+    if settings.pluggy_webhook_url:
+        try:
+            token = cliente.create_connect_token(
+                client_user_id="diagnostico",
+                webhook_url=settings.pluggy_webhook_url or None,
+            )
+            resultado["connectTokenComWebhook"] = "ok" if token else "vazio"
+        except PluggyError as erro:
+            resultado["connectTokenComWebhook"] = "erro"
+            resultado["erroComWebhook"] = str(erro)
+
+    return resultado
 
 
 @router.post("/admin/seed")

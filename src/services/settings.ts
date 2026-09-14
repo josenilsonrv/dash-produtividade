@@ -1,20 +1,43 @@
 import { db } from './db.ts';
+import { partesDoNome } from '../lib/profile.ts';
 import type { UserProfile } from '../types/index.ts';
 
 /** Id fixo do registro único de perfil no recurso `userProfile` da API. */
 const PROFILE_ID = 'profile';
 
+/**
+ * Forma do perfil **sem identidade inventada**.
+ *
+ * Antes havia `'Demo' / 'User' / demo@fincontrol.com` aqui: como o registro só passa a
+ * existir quando a pessoa salva, o app abria mostrando "Demo User" para todo mundo. Os
+ * campos de identidade começam vazios e são preenchidos pela sessão do login.
+ */
 export const defaultProfile: UserProfile = {
   id: PROFILE_ID,
-  name: 'Demo',
-  surname: 'User',
-  email: 'demo@fincontrol.com',
+  name: '',
+  surname: '',
+  email: '',
   twoFactor: false,
 };
 
-export function loadProfile(): UserProfile {
-  const stored = db.userProfile.find(PROFILE_ID);
-  return stored ? { ...defaultProfile, ...stored } : defaultProfile;
+/** Perfil salvo no servidor (ou `undefined` quando ainda não existe). */
+function perfilSalvo(): UserProfile | undefined {
+  return db.userProfile.find(PROFILE_ID);
+}
+
+/** `true` quando existe perfil SALVO — a identidade da sessão só preenche a ausência. */
+export function temPerfilSalvo(): boolean {
+  return perfilSalvo() !== undefined;
+}
+
+/**
+ * Perfil a exibir: o **salvo** manda; sem ele, o que veio da sessão (nome/e-mail do Google)
+ * preenche o formulário. Nada é gravado sozinho — salvar continua sendo uma ação explícita.
+ */
+export function loadProfile(usuario?: { name?: string; email?: string } | null): UserProfile {
+  const salvo = perfilSalvo();
+  if (salvo) return { ...defaultProfile, ...salvo };
+  return { ...defaultProfile, ...partesDoNome(usuario?.name, usuario?.email) };
 }
 
 export function saveProfile(profile: UserProfile): void {
@@ -30,7 +53,6 @@ export function saveProfile(profile: UserProfile): void {
  * próprias coleções (antes havia uma lista `DATA_KEYS` escrita à mão que omitia 11
  * coleções do backup).
  *
- * Este módulo cuida apenas do PERFIL do usuário. Quando o Supabase Auth entrar
- * (Fase F), `name`/`email` vêm da sessão e o perfil passa a ser o recurso
- * `userProfile` da API.
+ * Este módulo cuida apenas do PERFIL do usuário: um registro único (`id: 'profile'`) no
+ * recurso `userProfile` da API, cuja identidade inicial vem da sessão do Supabase Auth.
  */

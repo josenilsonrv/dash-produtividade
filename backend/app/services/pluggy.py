@@ -43,7 +43,7 @@ class PluggyClient:
         client_id: str,
         client_secret: str,
         base_url: str,
-        timeout: float = 30.0,
+        timeout: float = 15.0,
     ) -> None:
         self._client_id = client_id
         self._client_secret = client_secret
@@ -90,7 +90,12 @@ class PluggyClient:
             raise PluggyError(self._mensagem_de_erro(resposta))
         if not resposta.content:
             return None
-        return resposta.json()
+        try:
+            return resposta.json()
+        except ValueError as erro:
+            # Corpo que nao e JSON (pagina de erro de proxy, por exemplo) nao pode virar
+            # excecao crua: ela sairia como 500 e o navegador so mostraria "Failed to fetch".
+            raise PluggyError("A Pluggy devolveu uma resposta inesperada.") from erro
 
     # ============ autenticacao ============
 
@@ -112,7 +117,12 @@ class PluggyClient:
         if resposta.status_code >= 400:
             raise PluggyError(self._mensagem_de_erro(resposta))
 
-        chave = str(resposta.json().get("apiKey") or "")
+        try:
+            corpo = resposta.json()
+        except ValueError as erro:
+            raise PluggyError("A Pluggy devolveu uma resposta inesperada no login.") from erro
+
+        chave = str(corpo.get("apiKey") or "")
         if not chave:
             raise PluggyError("A Pluggy nao devolveu a chave de API.")
 

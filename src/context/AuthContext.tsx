@@ -43,11 +43,14 @@ const CACHE_OWNER_KEY = 'cacheOwnerId';
 function toAuthUser(session: Session): AuthUser {
   const meta = (session.user.user_metadata ?? {}) as Record<string, unknown>;
   const nome = (meta.full_name ?? meta.name ?? '') as string;
+  // O Google manda `avatar_url` e `picture`; aceitar os dois evita ficar sem foto se o
+  // provedor (ou uma versão do Supabase) mudar qual deles popula.
+  const foto = (meta.avatar_url ?? meta.picture ?? '') as string;
   return {
     id: session.user.id,
     email: session.user.email ?? '',
     name: nome || (session.user.email ?? ''),
-    avatarUrl: (meta.avatar_url as string | undefined) ?? null,
+    avatarUrl: foto || null,
   };
 }
 

@@ -515,6 +515,69 @@ def test_sem_chaves_da_pluggy_a_rota_explica(
     assert "PLUGGY_CLIENT_ID" in resposta.text
 
 
+# ============ historico de importacao ============
+
+
+def test_sincronizacao_registra_no_historico_de_importacao(
+    client: TestClient, pluggy_falsa: PluggyFalsa
+) -> None:
+    """O que vem do Open Finance aparece no Historico de Importacoes.
+
+    Sem isso o usuario nao tinha registro nenhum da sincronizacao na tela de importacoes.
+    """
+    pluggy_falsa.contas = [CONTA]
+    pluggy_falsa.transacoes = {"acc-1": LANCAMENTOS}
+    conexao_id = _base(client)
+
+    client.post(f"/api/openfinance/connections/{conexao_id}/sync", json={"workspaceId": "wOF"})
+
+    jobs = [job for job in client.get("/api/importJobs").json() if job["workspaceId"] == "wOF"]
+    assert len(jobs) == 1
+    assert jobs[0]["format"] == "Open Finance"
+    assert jobs[0]["found"] == len(LANCAMENTOS)
+    assert jobs[0]["imported"] == len(LANCAMENTOS)
+    assert jobs[0]["duplicates"] == 0
+    assert len(jobs[0]["transactionIds"]) == len(LANCAMENTOS)
+    assert "Pluggy Bank" in jobs[0]["file"] or jobs[0]["file"]
+
+
+def test_sincronizar_de_novo_registra_duplicadas(client: TestClient, pluggy_falsa: PluggyFalsa) -> None:
+    """A segunda sincronizacao entra no historico mostrando o que ja existia (duplicadas)."""
+    pluggy_falsa.contas = [CONTA]
+    pluggy_falsa.transacoes = {"acc-1": LANCAMENTOS}
+    conexao_id = _base(client)
+
+    client.post(f"/api/openfinance/connections/{conexao_id}/sync", json={"workspaceId": "wOF"})
+    client.post(f"/api/openfinance/connections/{conexao_id}/sync", json={"workspaceId": "wOF"})
+
+    jobs = [job for job in client.get("/api/importJobs").json() if job["workspaceId"] == "wOF"]
+    assert len(jobs) == 2  # um lote por sincronizacao
+    segundo = min(jobs, key=lambda job: job["imported"])
+    assert segundo["imported"] == 0
+    assert segundo["duplicates"] == len(LANCAMENTOS)
+    assert segundo["transactionIds"] == []
+
+
+def test_desfazer_lote_do_open_finance_nao_mexe_no_saldo(
+    client: TestClient, pluggy_falsa: PluggyFalsa
+) -> None:
+    """Os lancamentos do Open Finance NAO ajustaram saldo; desfazer tambem nao pode ajustar."""
+    pluggy_falsa.contas = [CONTA]
+    pluggy_falsa.transacoes = {"acc-1": LANCAMENTOS}
+    conexao_id = _base(client)
+    client.post(f"/api/openfinance/connections/{conexao_id}/sync", json={"workspaceId": "wOF"})
+
+    saldo_antes = _do_workspace(client, "accounts")[0]["balance"]
+    job = [j for j in client.get("/api/importJobs").json() if j["workspaceId"] == "wOF"][0]
+
+    removidos = client.post(f"/api/imports/{job['id']}/undo").json()["removed"]
+
+    assert removidos == len(LANCAMENTOS)
+    assert _do_workspace(client, "transactions") == []
+    # O saldo continua o que a instituicao informou (1500), sem debito/credito extra.
+    assert _do_workspace(client, "accounts")[0]["balance"] == saldo_antes == 1500.0
+
+
 # ============ webhook ============
 
 

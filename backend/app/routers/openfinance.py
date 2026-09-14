@@ -39,6 +39,7 @@ from ..models import (
     Account,
     Category,
     CreditCard,
+    ImportJob,
     OpenFinanceConnection,
     Transaction,
 )
@@ -201,8 +202,8 @@ def _importar_lancamentos(
     card_id: str | None,
     categorias: list[dict[str, Any]],
     resumo: dict[str, int],
-) -> int:
-    """Insere so o que ainda nao existe (casando por `externalId`) e devolve quantos entraram."""
+) -> list[str]:
+    """Insere so o que ainda nao existe (casando por `externalId`) e devolve os ids criados."""
     existentes = {
         externo
         for externo in db.execute(
@@ -211,7 +212,7 @@ def _importar_lancamentos(
         if externo
     }
 
-    criados = 0
+    criados: list[str] = []
     for lancamento in lancamentos:
         external_id = str(lancamento.get("id") or "")
         if not external_id:
@@ -228,9 +229,10 @@ def _importar_lancamentos(
             card_id=card_id,
             category_id=categoria_por_nome(lancamento.get("category"), tipo, categorias),
         )
-        db.add(Transaction(id=_novo_id("t"), **campos))
+        identificador = _novo_id("t")
+        db.add(Transaction(id=identificador, **campos))
         existentes.add(external_id)
-        criados += 1
+        criados.append(identificador)
 
     return criados
 
@@ -284,6 +286,7 @@ def sync_connection(
         "transactionsSkipped": 0,
     }
     account_ids: list[str] = []
+    transaction_ids: list[str] = []
 
     for conta in contas:
         external_id = str(conta.get("id") or "")
@@ -307,7 +310,7 @@ def sync_connection(
                     setattr(cartao, chave, valor)
                 resumo["cardsUpdated"] += 1
             db.flush()
-            resumo["transactionsCreated"] += _importar_lancamentos(
+            criados = _importar_lancamentos(
                 db,
                 lancamentos,
                 workspace_id=workspace_id,
@@ -316,6 +319,8 @@ def sync_connection(
                 categorias=categorias,
                 resumo=resumo,
             )
+            transaction_ids.extend(criados)
+            resumo["transactionsCreated"] += len(criados)
             continue
 
         conta_local = db.execute(
@@ -334,7 +339,7 @@ def sync_connection(
             resumo["accountsUpdated"] += 1
         db.flush()
         account_ids.append(conta_local.id)
-        resumo["transactionsCreated"] += _importar_lancamentos(
+        criados = _importar_lancamentos(
             db,
             lancamentos,
             workspace_id=workspace_id,
@@ -342,6 +347,29 @@ def sync_connection(
             card_id=None,
             categorias=categorias,
             resumo=resumo,
+        )
+        transaction_ids.extend(criados)
+        resumo["transactionsCreated"] += len(criados)
+
+    # Registra a sincronizacao no HISTORICO de importacoes (mesma tela do extrato): o usuario
+    # ve o que veio da instituicao e pode desfazer o lote. O `format` e proprio para o
+    # "Desfazer" saber que este lote NAO mexeu no saldo (quem manda no saldo e a instituicao).
+    if resumo["transactionsCreated"] or resumo["transactionsSkipped"]:
+        hoje = date.today().isoformat()
+        db.add(
+            ImportJob(
+                id=_novo_id("job"),
+                workspaceId=workspace_id,
+                file=f"{instituicao or 'Open Finance'} — {hoje}",
+                format="Open Finance",
+                date=hoje,
+                found=resumo["transactionsCreated"] + resumo["transactionsSkipped"],
+                imported=resumo["transactionsCreated"],
+                duplicates=resumo["transactionsSkipped"],
+                errors=0,
+                possible=0,
+                transactionIds=transaction_ids,
+            )
         )
 
     conexao.accountIds = account_ids

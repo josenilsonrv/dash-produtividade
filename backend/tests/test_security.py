@@ -12,6 +12,8 @@ Cobre o que a auditoria apontou como brecha real:
 """
 from __future__ import annotations
 
+import json
+
 import pytest
 from fastapi.testclient import TestClient
 from jwt import PyJWKClientConnectionError, PyJWKClientError
@@ -447,3 +449,41 @@ def test_token_assinado_com_chave_desconhecida_continua_401(
     resposta = client.get("/api/workspaces", headers={"Authorization": "Bearer x"})
 
     assert resposta.status_code == 401, resposta.text
+
+
+# ============ Diagnostico da Pluggy (dono unico) ============
+
+
+def test_pluggy_check_exige_chave_e_nao_vaza_token(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """O relatorio so sai para quem tem a chave de operador — e nunca devolve o token."""
+    monkeypatch.setattr(settings, "admin_api_key", "segredo-operador")
+
+    sem_chave = client.get("/api/admin/pluggy-check")
+    assert sem_chave.status_code == 401, sem_chave.text
+
+    from backend.app.routers import admin
+
+    class ClienteFalso:
+        def api_key(self) -> str:
+            return "chave-interna-nao-pode-vazar"
+
+        def create_connect_token(
+            self, client_user_id: str, webhook_url: str | None = None, item_id: str | None = None
+        ) -> str:
+            return "token-secreto-nao-pode-vazar"
+
+    monkeypatch.setattr(admin, "pluggy_client", lambda: ClienteFalso())
+
+    resposta = client.get(
+        "/api/admin/pluggy-check", headers={"X-Admin-Key": "segredo-operador"}
+    )
+
+    assert resposta.status_code == 200, resposta.text
+    corpo = resposta.json()
+    assert corpo["autenticacao"] == "ok"
+    assert corpo["connectToken"] == "ok"
+    serializado = json.dumps(corpo)
+    assert "token-secreto" not in serializado
+    assert "chave-interna" not in serializado

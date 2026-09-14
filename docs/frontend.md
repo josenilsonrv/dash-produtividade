@@ -111,6 +111,13 @@ pertencia ao usuário (a API responde 403, visível no Open Finance como
 `Workspace nao pertence ao usuario.`). Sem nenhum workspace, as operações que dependem dele
 ficam bloqueadas em vez de gravar num id inválido.
 
+**Identidade do usuário (perfil e foto).** Nome, sobrenome e e-mail do Perfil saem da
+**sessão** quando ainda não há perfil salvo (`loadProfile(user)` em `src/services/settings.ts`,
+com `partesDoNome` em `src/lib/profile.ts`); salvar continua sendo ação explícita. A foto do
+Google chega em `user_metadata.avatar_url` (ou `picture`) e é renderizada pelo `Avatar`
+(`src/components/ui/Avatar.tsx`), com as iniciais como queda. Antes o campo era lido e nunca
+exibido, e o perfil caía num `"Demo User"` fixo — resquício dos dados de demonstração.
+
 **Leitura.** `all()`/`find()` leem do cache em memória (instantâneo).
 
 **Escrita.** `create`/`update`/`remove` atualizam o cache na hora (otimista), gravam um
@@ -125,6 +132,12 @@ ao usuário, com botão de tentar de novo. Nada falha em silêncio (era a pendê
 **Regras de negócio.** As regras que dependem de servidor (saldo das contas, fatura,
 recorrência, importação) rodam na API. O `AppContext` ainda mantém o cálculo otimista
 para a UI responder na hora, e converge no `sync()` seguinte.
+
+**Deploy novo com aba aberta.** O widget do Open Finance entra por import dinâmico, e o nome
+do chunk muda a cada build. Se a página ficar com o bundle antigo, o import pede um arquivo
+que não existe mais e falha ("Failed to fetch"). O `OpenFinanceModal` detecta isso
+(`src/lib/chunkLoad.ts`) e **recarrega a página uma vez** (marca em `sessionStorage`, sem
+loop); se falhar de novo, mostra uma mensagem clara em vez do erro cru.
 
 ## Inventário de serviços
 

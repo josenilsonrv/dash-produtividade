@@ -86,7 +86,8 @@ usado pelo `Collection.replace()` do frontend). Para os recursos com regra de ne
 | POST | `/api/admin/seed` | Semeia as tabelas vazias (idempotente) — **exige `X-Admin-Key`** |
 | POST | `/api/admin/import-all` | Restaura backup / migra o `localStorage` — **escopado ao dono**; em produção exige autenticação |
 | POST | `/api/admin/reset` | Apaga todos os dados do usuário — em produção exige autenticação |
-| POST | `/api/bootstrap` | Primeiro acesso: reivindica os registros sem dono (`userId IS NULL`) |
+| GET | `/api/admin/pluggy-check` | Diagnóstico do Open Finance feito **de dentro do servidor** (credenciais, autenticação e criação do connect token, com e sem webhook) — **exige `X-Admin-Key`** |
+| POST | `/api/bootstrap` | Primeiro acesso: reivindica os registros sem dono (`userId IS NULL`) e cria o workspace do usuário |
 | POST | `/api/openfinance/connect-token` | Emite o token do widget Pluggy Connect (escopo mínimo, vale 30 min e serve para uma conexão) |
 | POST | `/api/openfinance/connections` | Registra a conexão a partir do `itemId` — **verificado na Pluggy** antes de aceitar |
 | POST | `/api/openfinance/connections/{id}/sync` | Traz contas, cartões e lançamentos da instituição (idempotente) |
@@ -191,6 +192,16 @@ GET /items, /accounts, /transactions         (com a apiKey)                [back
 apenas o connect token, que tem escopo mínimo (a própria Pluggy rejeita com 403 tentativas de
 ler produtos com ele). A apiKey fica em memória e é renovada antes de expirar
 (`services/pluggy.py`).
+
+Erro da Pluggy vira **`502` com a mensagem** (em `_pluggy`, em `routers/openfinance.py`) —
+nunca um `500` cru, que sairia **sem** os cabeçalhos de CORS e chegaria ao navegador apenas
+como "Failed to fetch", escondendo a causa. O `main.py` também tem um handler global que
+devolve JSON em qualquer erro inesperado, repetindo os cabeçalhos de CORS da origem permitida.
+
+Para diagnosticar **de dentro do servidor** (o único ponto de vista que importa), existe
+`GET /api/admin/pluggy-check` com `X-Admin-Key`: ele testa credenciais, autenticação e a
+criação do connect token — com e sem `PLUGGY_WEBHOOK_URL`, para isolar um webhook inválido —
+e devolve apenas ok/erro, nunca segredo ou token.
 
 Decisões que valem registro:
 

@@ -18,6 +18,12 @@ export interface ConnectToken {
   connectToken: string;
   /** Liga os conectores de teste (Sandbox) no widget. Desligado em produção. */
   includeSandbox: boolean;
+  /**
+   * Abre o popup do OAuth no navegador do sistema em vez de dentro do iframe do widget.
+   * Necessário para provedores que recusam ser emoldurados (o fluxo morre com "connection
+   * error" sem isso).
+   */
+  forceOauthInBrowser: boolean;
 }
 
 /** O que a sincronização criou/atualizou — usado para dizer ao usuário o que aconteceu. */

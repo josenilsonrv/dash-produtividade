@@ -66,6 +66,8 @@ interface PluggyItem {
 interface PluggyConnectProps {
   connectToken: string;
   includeSandbox?: boolean;
+  /** Abre o OAuth no navegador do sistema (provedores que recusam iframe). */
+  forceOauthInBrowser?: boolean;
   onSuccess: (dados: { item: { id: string } }) => void;
   onError: (falha: { message?: string; data?: { item?: PluggyItem } }) => void;
   onClose: () => void;
@@ -100,6 +102,7 @@ export const OpenFinanceModal: React.FC<OpenFinanceModalProps> = ({ isOpen, onCl
   const [widget, setWidget] = useState<PluggyConnectComponent | null>(null);
   const [token, setToken] = useState<string | null>(null);
   const [sandbox, setSandbox] = useState(false);
+  const [forcarOauthNoNavegador, setForcarOauthNoNavegador] = useState(false);
   const [ocupado, setOcupado] = useState<'conectar' | 'sincronizar' | null>(null);
   const [erro, setErro] = useState<string | null>(null);
   const [resumo, setResumo] = useState<SyncSummary | null>(null);
@@ -147,6 +150,7 @@ export const OpenFinanceModal: React.FC<OpenFinanceModalProps> = ({ isOpen, onCl
       }
       setWidget(() => modulo.PluggyConnect as unknown as PluggyConnectComponent);
       setSandbox(dados.includeSandbox);
+      setForcarOauthNoNavegador(Boolean(dados.forceOauthInBrowser));
       setToken(dados.connectToken);
     } catch (falha) {
       setErro(describeOpenFinanceError(falha));
@@ -306,6 +310,7 @@ export const OpenFinanceModal: React.FC<OpenFinanceModalProps> = ({ isOpen, onCl
         <Widget
           connectToken={token}
           includeSandbox={sandbox}
+          forceOauthInBrowser={forcarOauthNoNavegador}
           onSuccess={({ item }) => {
             if (conexaoEmAndamento.current === item.id) return;
             conexaoEmAndamento.current = item.id;

@@ -187,6 +187,7 @@ def pluggy_check(
         "webhookSecretDefinido": bool(settings.pluggy_webhook_secret.strip()),
         "oauthRedirectUri": settings.oauth_redirect_uri or "",
         "includeSandbox": settings.include_sandbox,
+        "forceOauthInBrowser": settings.pluggy_force_oauth_in_browser,
         "autenticacao": "nao testada",
         "connectToken": "nao testado",
     }

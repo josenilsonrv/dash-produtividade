@@ -222,9 +222,14 @@ o widget nem chega a usar o `oauthRedirectUri`. O que fazer:
    `PLUGGY_INCLUDE_SANDBOX=true` e reinicie. No widget aparecem os conectores **Sandbox**
    (senha `password-ok`, MFA `123456`). Se o Sandbox completa o fluxo, o seu lado está certo e
    o problema é daquele banco/consentimento. **Remova a variável depois de testar.**
-2. **Testar outra instituição** — confirma se é específico do conector.
-3. **Falar com a Pluggy** (suporte) informando: o nome da instituição, o horário e a mensagem
-   acima. É a Pluggy quem tem o log do lado do banco.
+2. **Testar outro banco** — confirma se é específico do conector.
+3. **Se o banco usa OAuth** (ex.: Mercado Pago), defina
+   `PLUGGY_FORCE_OAUTH_BROWSER=true` e reinicie: isso abre o popup do OAuth no **navegador do
+   sistema** em vez de dentro do iframe do widget. Alguns provedores recusam ser emoldurados e o
+   fluxo morre exatamente com *"There was a connection error"*.
+4. **Falar com a Pluggy** (suporte) informando: o nome da instituição, o horário e a mensagem
+   acima. É a Pluggy quem tem o log do lado do banco — e, sem um `itemId`, eles não conseguem
+   analisar (o doc de *Reporting Issues* pede o código do erro ou um print da tela).
 
 O mesmo vale para o `ErrorCode:` genérico do widget: o erro real aparece no console e, quando
 o item chega a ser criado, em `GET /api/admin/pluggy-check?itemId=<id>` (`status`,

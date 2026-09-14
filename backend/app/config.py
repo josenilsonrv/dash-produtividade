@@ -100,6 +100,10 @@ class Settings(BaseSettings):
     # ponta a ponta sem abrir mao do `APP_ENV=production` (que e quem protege o resto).
     # `None` (padrao) = comportamento historico: ligado fora de producao, desligado em producao.
     pluggy_include_sandbox: bool | None = None
+    # Forca o popup do OAuth a abrir no NAVEGADOR do sistema, em vez de dentro do iframe do
+    # widget. Alguns provedores (ex.: Mercado Pago) recusam ser emoldurados, e o fluxo morre
+    # com "There was a connection error". Ligavel por ambiente para testar sem novo deploy.
+    pluggy_force_oauth_in_browser: bool = False
 
     # App
     cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173"

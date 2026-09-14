@@ -199,14 +199,14 @@ def test_bootstrap_preserva_categorias_do_usuario(client: TestClient) -> None:
     assert [item["id"] for item in categorias] == ["catMinha"]
 
 
-# ============ restaurar o conjunto padrao ============
+# ============ restaurar as configuracoes padrao ============
 
 
-def test_restaurar_categorias_padrao_recria_o_conjunto(client: TestClient) -> None:
+def test_restaurar_padroes_recria_o_conjunto(client: TestClient) -> None:
     """Saida para o caso "apaguei tudo e fiquei sem categoria".
 
     O bootstrap so age no primeiro acesso (ele SAI antes quando ja existe workspace), entao
-    depois de um "Excluir tudo" o usuario ficava sem nenhuma categoria e sem caminho de volta.
+    depois de apagar todas as categorias o usuario ficava sem nenhuma e sem caminho de volta.
     """
     cabecalhos = {"X-User-Id": "user-a"}
     client.post("/api/bootstrap", headers=cabecalhos)
@@ -214,30 +214,60 @@ def test_restaurar_categorias_padrao_recria_o_conjunto(client: TestClient) -> No
         client.delete(f"/api/categories/{categoria['id']}", headers=cabecalhos)
     assert client.get("/api/categories", headers=cabecalhos).json() == []
 
-    resposta = client.post("/api/bootstrap/categories", headers=cabecalhos).json()
+    resposta = client.post("/api/bootstrap/defaults", headers=cabecalhos).json()
 
-    assert resposta["created"] == 13
+    assert resposta["categories"] == 13
     assert len(client.get("/api/categories", headers=cabecalhos).json()) == 13
 
 
-def test_restaurar_categorias_padrao_nao_duplica_e_nao_insiste(client: TestClient) -> None:
-    """Recria so o que falta: a categoria apagada de proposito nao volta sem o usuario pedir..."""
+def test_restaurar_padroes_cria_workspace_para_quem_ficou_sem(client: TestClient) -> None:
+    """Depois do "Excluir tudo" o usuario fica sem workspace — e sem ele nada pode ser gravado."""
+    resposta = client.post("/api/bootstrap/defaults", headers={"X-User-Id": "user-novo"}).json()
+
+    assert resposta["workspaces"] == 1
+    assert resposta["categories"] == 13
+    assert client.get("/api/workspaces", headers={"X-User-Id": "user-novo"}).json() != []
+
+
+def test_restaurar_padroes_garante_dados_de_referencia_e_nao_duplica(
+    client: TestClient,
+) -> None:
+    """Instituicoes sao globais e nao existem com `SEED_DEMO_DATA=false`; e idempotente."""
+    cabecalhos = {"X-User-Id": "user-a"}
+
+    primeira = client.post("/api/bootstrap/defaults", headers=cabecalhos).json()
+    assert primeira["institutions"] == 10
+
+    # Nada novo na segunda vez (nem categoria duplicada, nem instituicao repetida).
+    assert client.post("/api/bootstrap/defaults", headers=cabecalhos).json() == {}
+
+
+def test_restaurar_padroes_respeita_categoria_renomeada(client: TestClient) -> None:
+    """Compara por NOME: renomear uma categoria nao faz a padrao voltar por cima."""
     cabecalhos = {"X-User-Id": "user-a"}
     client.post("/api/bootstrap", headers=cabecalhos)
     alvo = client.get("/api/categories", headers=cabecalhos).json()[0]
-    client.delete(f"/api/categories/{alvo['id']}", headers=cabecalhos)
+    client.put(
+        f"/api/categories/{alvo['id']}",
+        json={"name": "Meu nome"},
+        headers=cabecalhos,
+    )
 
-    resposta = client.post("/api/bootstrap/categories", headers=cabecalhos).json()
+    resposta = client.post("/api/bootstrap/defaults", headers=cabecalhos).json()
 
-    assert resposta["created"] == 1
+    # Só a que ficou sem nome equivalente volta (a renomeada nao corresponde mais).
     nomes = [item["name"] for item in client.get("/api/categories", headers=cabecalhos).json()]
-    assert alvo["name"] in nomes
-    assert len(nomes) == 13
-
-    # Chamar de novo nao cria nada (idempotente).
-    assert client.post("/api/bootstrap/categories", headers=cabecalhos).json()["created"] == 0
+    assert "Meu nome" in nomes
+    assert resposta["categories"] == 1
 
 
-def test_restaurar_categorias_padrao_exige_dono(client: TestClient) -> None:
+def test_restaurar_padroes_exige_dono(client: TestClient) -> None:
     """Sem usuario (chamada anonima em desenvolvimento) nao inventa dado para ninguem."""
-    assert client.post("/api/bootstrap/categories").json() == {"created": 0}
+    assert client.post("/api/bootstrap/defaults").json() == {}
+
+
+def test_caminho_antigo_continua_valendo(client: TestClient) -> None:
+    """Alias mantido para um frontend que ainda esteja em cache chamando o nome anterior."""
+    resposta = client.post("/api/bootstrap/categories", headers={"X-User-Id": "user-b"}).json()
+
+    assert resposta["categories"] == 13

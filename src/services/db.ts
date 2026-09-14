@@ -110,27 +110,28 @@ export async function importAllData(payload: Record<string, unknown>): Promise<v
 /** Apaga todos os dados no servidor e limpa o espelho local. */
 export async function resetAllData(): Promise<void> {
   await api.post('/admin/reset');
-  // O reset apaga TUDO do usuario — inclusive as CATEGORIAS, que sao dele (nao do workspace).
-  // O bootstrap nao as recria (ele so age no primeiro acesso), entao sem isto o app ficaria sem
-  // nenhuma categoria e sem caminho de volta. Restauramos o conjunto padrao aqui.
-  await restaurarCategoriasPadrao().catch((erro: unknown) => {
-    console.error('[FinControl] nao foi possivel restaurar as categorias padrao:', erro);
-  });
+  // Apagar tudo e uma escolha legitima do usuario — inclusive as categorias, que sao dele.
+  // A VOLTA e explicita: "Restaurar padrões" nas Configuracoes (nao forcamos nada de volta).
   RESOURCE_NAMES.forEach((resource) => remove(resource));
   save(MIGRATION_FLAG, true);
   await rehydrateAll();
 }
 
 /**
- * Recria as categorias PADRAO que estao faltando (o backend compara por nome).
+ * Recria as CONFIGURACOES PADRAO do sistema que estiverem faltando: workspace, conjunto padrao
+ * de categorias e dados de referencia (instituicoes). Devolve o que foi criado.
  *
- * Devolve quantas criou. E a saida para "apaguei tudo e fiquei sem categoria" — inclusive como
- * acao explicita nas Configuracoes.
+ * O backend compara por nome/id, entao nao duplica nem desfaz escolhas do usuario (categoria
+ * renomeada continua como ele deixou). E a volta depois de apagar tudo.
  */
-export async function restaurarCategoriasPadrao(): Promise<number> {
-  const resposta = await api.post<{ created: number }>('/bootstrap/categories');
-  await collections.categories.sync();
-  return resposta.created;
+export async function restaurarPadroes(): Promise<Record<string, number>> {
+  const criados = await api.post<Record<string, number>>('/bootstrap/defaults');
+  await Promise.all([
+    collections.categories.sync(),
+    collections.workspaces.sync(),
+    collections.institutions.sync(),
+  ]);
+  return criados;
 }
 
 /**

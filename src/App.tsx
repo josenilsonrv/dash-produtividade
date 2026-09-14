@@ -48,7 +48,7 @@ import { buildDre } from './lib/dre.ts';
 import { buildPatrimony } from './lib/patrimony.ts';
 import { openCardAmount } from './lib/creditCardStatements.ts';
 import { loadProfile, saveProfile, temPerfilSalvo } from './services/settings.ts';
-import { exportAllData, importAllData, resetAllData, restaurarCategoriasPadrao } from './services/db.ts';
+import { exportAllData, importAllData, resetAllData, restaurarPadroes } from './services/db.ts';
 import { avisarMudancaLocal } from './services/realtime.ts';
 import { formatDate, formatDateShort, formatMonthLabel, getCurrentMonth, lastMonths, todayISO } from './lib/format.ts';
 import { downloadText, openPrintableHtml, toCsv } from './lib/download.ts';
@@ -1238,24 +1238,33 @@ export const SettingsPage: React.FC = () => {
   };
 
   /**
-   * Recria as categorias PADRAO que estao faltando.
+   * Recria as configuracoes PADRAO do sistema que estiverem faltando: workspace, conjunto
+   * padrao de categorias e dados de referencia (instituicoes).
    *
-   * E a saida para quem apagou todas (ou passou por um "Excluir tudo"): o bootstrap so cria
-   * categorias no primeiro acesso, entao sem esta acao o app ficaria sem nenhuma e sem volta.
+   * Apagar tudo e um direito do usuario — esta e a VOLTA, sob demanda. O backend compara por
+   * nome/id, entao nao duplica nem desfaz o que a pessoa personalizou.
    */
-  const restaurarCategorias = async (): Promise<void> => {
+  const restaurarPadroesDoSistema = async (): Promise<void> => {
     try {
-      const criadas = await restaurarCategoriasPadrao();
-      avisarMudancaLocal(['categories']);
+      const criados = await restaurarPadroes();
+      avisarMudancaLocal(['categories', 'workspaces', 'institutions']);
+
+      const total = Object.values(criados).reduce((soma, valor) => soma + valor, 0);
+      const partes = [
+        criados.categories ? `${criados.categories} categoria(s)` : '',
+        criados.institutions ? `${criados.institutions} instituição(ões)` : '',
+        criados.workspaces ? '1 workspace' : '',
+      ].filter(Boolean);
+
       pushToast(
-        criadas > 0
-          ? `${criadas} categoria(s) padrão restaurada(s).`
-          : 'Nenhuma categoria estava faltando.',
-        criadas > 0 ? 'success' : 'info',
+        total > 0
+          ? `Padrões restaurados: ${partes.join(', ')}.`
+          : 'Nada estava faltando — o sistema já está completo.',
+        total > 0 ? 'success' : 'info',
       );
     } catch (erro) {
-      console.error('[FinControl] falha ao restaurar as categorias padrão:', erro);
-      pushToast('Não foi possível restaurar as categorias padrão.', 'error');
+      console.error('[FinControl] falha ao restaurar os padrões do sistema:', erro);
+      pushToast('Não foi possível restaurar os padrões do sistema.', 'error');
     }
   };
 
@@ -1511,8 +1520,8 @@ export const SettingsPage: React.FC = () => {
         <div className="flex items-center justify-between mb-4">
           <h3 className="text-lg font-semibold text-gray-900 dark:text-white">Categorias</h3>
           <div className="flex items-center gap-2">
-            <Button size="sm" variant="secondary" onClick={() => { void restaurarCategorias(); }}>
-              <Icon name="refresh" size={14} /> Restaurar padrão
+            <Button size="sm" variant="secondary" onClick={() => { void restaurarPadroesDoSistema(); }}>
+              <Icon name="refresh" size={14} /> Restaurar padrões
             </Button>
             <Button size="sm" onClick={() => { setEditingCat(null); setCatModal(true); }}>
               <Icon name="add" size={14} /> Nova Categoria
@@ -1520,9 +1529,10 @@ export const SettingsPage: React.FC = () => {
           </div>
         </div>
         <p className="text-xs text-gray-500 dark:text-gray-400 mb-4">
-          Se não houver nenhuma categoria (por exemplo, depois de apagar todas), use
-          <strong> Restaurar padrão</strong> para recriar o conjunto inicial. As categorias são
-          suas: renomeie, troque o ícone ou exclua quando quiser.
+          Você tem a liberdade de apagar tudo, inclusive as categorias. Se quiser o conjunto
+          inicial de volta, use <strong>Restaurar padrões</strong>: ele recria as categorias que
+          faltarem (sem duplicar nem desfazer as suas personalizações), garante um workspace e os
+          dados de referência do sistema.
         </p>
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
           {categories.map(cat => (

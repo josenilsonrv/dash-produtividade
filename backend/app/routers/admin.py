@@ -14,8 +14,8 @@ from sqlalchemy.orm import Session
 from ..config import env_summary, settings
 from ..db import engine, get_db
 from ..domain.mercadopago import direcao_do_pagamento, id_do_coletor, id_do_pagador
-from ..domain.seed import categorias_padrao, insert_rows, seed_database
-from ..models import Account, Category, Transaction, Workspace
+from ..domain.seed import SEED_INSTITUTIONS, categorias_padrao, insert_rows, seed_database
+from ..models import Account, Category, Institution, Transaction, Workspace
 from ..registry import RESOURCES
 from ..security import (
     CurrentUser,
@@ -555,32 +555,56 @@ def counts(
     return resultado
 
 
+@router.post("/bootstrap/defaults")
 @router.post("/bootstrap/categories")
-def restaurar_categorias_padrao(
+def restaurar_padroes(
     db: Session = Depends(get_db),
-    user_id: str | None = Depends(get_current_user_id),
+    user: CurrentUser | None = Depends(get_current_user),
 ) -> dict[str, int]:
-    """Recria as categorias PADRAO que estao FALTANDO (comparando por nome). Idempotente.
+    """Recria as **configuracoes padrao do sistema** que estiverem faltando. Idempotente.
 
-    Existe porque o bootstrap só cria categorias no primeiro acesso: depois de um
-    "Excluir tudo" (que apaga o usuario inteiro, inclusive as categorias) ou de apagar todas a
-    mao, o usuario ficava sem nenhuma categoria e **sem caminho de volta** — o bootstrap saia
-    antes, porque o workspace já existia.
+    O usuario tem a liberdade de apagar tudo ("Excluir tudo") — esta rota e a VOLTA, usada
+    quando ele quiser. Garante, sem duplicar nada e sem desfazer escolhas dele:
 
-    Nao devolve as que ja existem: categoria apagada de proposito continua apagada ate o
-    usuario pedir de novo por aqui.
+    1. um **workspace** (sem ele o app nao tem onde gravar: toda escrita carrega `workspaceId`);
+    2. o **conjunto padrao de categorias** que faltar (comparando por NOME — entao renomear
+       continua valendo e uma categoria apagada de proposito nao volta sozinha);
+    3. os **dados de referencia** (instituicoes), que sao globais e sem dono: o "Excluir tudo"
+       nao os toca, mas eles nao existem quando `SEED_DEMO_DATA=false` — garantir aqui mantem a
+       lista de instituicoes disponivel.
+
+    Existe porque o `bootstrap` **sai antes** quando o usuario ja tem workspace: sem esta rota,
+    quem apagava as categorias ficava sem nenhuma e sem caminho de volta.
+
+    A segunda rota e um alias do caminho anterior (`/bootstrap/categories`), mantido para um
+    frontend que ainda esteja em cache chamando o nome antigo.
     """
-    user_id = user_id_or_anonymous(user_id)
+    user_id = user.id if user else None
     if user_id is None:
-        return {"created": 0}
+        return {}
 
+    criados: dict[str, int] = {}
+
+    # 1) Workspace
+    if not owned_workspace_ids(db, user_id):
+        db.add(
+            Workspace(
+                id=str(uuid.uuid4()),
+                name=(user.name if user else "") or "Pessoal",
+                type="personal",
+                userId=user_id,
+            )
+        )
+        db.flush()
+        criados["workspaces"] = 1
+
+    # 2) Categorias padrao faltantes (por nome)
     existentes = {
         str(linha.name)
         for linha in db.execute(
             select(Category).where(Category.userId == user_id)
         ).scalars().all()
     }
-
     criadas = 0
     for modelo in categorias_padrao(user_id):
         if str(modelo["name"]) in existentes:
@@ -590,9 +614,21 @@ def restaurar_categorias_padrao(
             identificador = f"cat_{uuid.uuid4().hex[:16]}"
         db.add(Category(**{**modelo, "id": identificador}))
         criadas += 1
+    if criadas:
+        criados["categories"] = criadas
+
+    # 3) Dados de referencia (globais, sem dono)
+    existentes_inst = set(
+        db.execute(select(Institution.id)).scalars().all()
+    )
+    novas = [item for item in SEED_INSTITUTIONS if item["id"] not in existentes_inst]
+    for item in novas:
+        db.add(Institution(**item))
+    if novas:
+        criados["institutions"] = len(novas)
 
     db.commit()
-    return {"created": criadas}
+    return criados
 
 
 @router.post("/admin/seed")

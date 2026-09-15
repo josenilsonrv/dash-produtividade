@@ -1,0 +1,9 @@
+#!/bin/sh
+# Hook de git VERSIONADO (ative uma vez com: git config core.hooksPath .githooks).
+#
+# A logica fica em scripts/antes-do-push.mjs de proposito: assim roda igual no Windows e no
+# Linux/macOS, e o mesmo arquivo pode ser lido por quem for entender o que acontece aqui.
+#
+# Se a verificacao falhar, o push e bloqueado com uma mensagem legivel. Para empurrar mesmo
+# assim (conscientemente): git push --no-verify
+exec node scripts/antes-do-push.mjs

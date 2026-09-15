@@ -14,6 +14,8 @@ navegador ──HTTPS──> Cloudflare Pages (dist/)  ──/api──> Render 
 - [ ] Login e Open Finance funcionando **localmente** (com o Sandbox da Pluggy, se quiser).
 - [ ] Migrações aplicadas: `backend\.venv\Scripts\python.exe -m alembic -c backend/alembic.ini upgrade head`
 - [ ] `pytest` e `vitest` verdes, `npm run build` sem erro.
+- [ ] Hook de verificação ativo: `git config core.hooksPath .githooks` (roda as suítes antes de
+      qualquer push — ver § *Verificação que BLOQUEIA o deploy*).
 
 > **As migrações NÃO rodam no deploy.** Elas são aplicadas da sua máquina, pela conexão
 > direta (`SUPABASE_MIGRATION_DB_URL`). O Render nunca toca no schema — isso é de propósito.
@@ -38,6 +40,29 @@ máquina com `RUN_DB_TESTS=1`).
 > do build diz qual teste falhou — e a saída de emergência é ajustar o Build Command no painel
 > temporariamente. É o preço de não publicar às cegas, e é o que o histórico deste projeto
 > recomenda (um banco ficou 9 revisões atrás porque nada rodava sozinho).
+
+### O aviso ANTES de o push sair da máquina
+
+O gate do build é a garantia final, mas ele só aparece **depois** do push (no log do
+Render/Pages) — e nem uma pessoa nem um agente leem esse log na hora da decisão. Para o aviso
+aparecer no momento certo, existe o hook **versionado** em `.githooks/pre-push`:
+
+```powershell
+git config core.hooksPath .githooks   # ative uma vez por clone
+```
+
+Ele roda as **mesmas etapas** (`test:frontend`, `smoke`, `build` e `pytest`) e, se alguma falhar,
+**bloqueia o push** com uma mensagem dizendo qual etapa quebrou e que o deploy não publicaria.
+Os 5 testes de integração ficam de fora (precisam do banco real). Pular conscientemente:
+`git push --no-verify` — o que não ajuda em nada, porque o build vai barrar depois.
+
+### Resumo das três camadas
+
+| Camada | Quando | Bloqueia? |
+|---|---|---|
+| Hook `.githooks/pre-push` | antes de o push sair da sua máquina | sim (pulável com `--no-verify`) |
+| Build do Render / Pages | antes de publicar | **sim** (a produção fica na versão anterior) |
+| `/api/health` + log de boot | no ambiente rodando | não — informa (schema atrás) |
 
 ## 1. Backend no Render
 

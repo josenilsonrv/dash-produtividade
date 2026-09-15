@@ -9,8 +9,12 @@ Se `SUPABASE_DB_URL` nao estiver configurada, `engine` fica `None` e a API respo
 from __future__ import annotations
 
 from collections.abc import Iterator
+from pathlib import Path
 from typing import Any
 
+from alembic.config import Config
+from alembic.runtime.migration import MigrationContext
+from alembic.script import ScriptDirectory
 from fastapi import HTTPException, status
 from sqlalchemy import Engine, create_engine
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
@@ -48,10 +52,45 @@ SessionLocal = sessionmaker(bind=engine, autocommit=False, autoflush=False) if e
 
 
 def init_db() -> None:
-    """Cria as tabelas que ainda nao existem (idempotente)."""
-    if engine is None:
+    """Cria as tabelas que ainda nao existem (idempotente) — **apenas fora do Postgres**.
+
+    No banco real (Supabase) o schema e responsabilidade EXCLUSIVA do Alembic. O `create_all`
+    NAO altera tabela existente e, quando cria uma que falta, cria **sem historico de revisao
+    e sem RLS**. Foi assim que `categoryRules` e `ignoredMovements` nasceram fora das migracoes
+    em producao: o banco ficou 9 revisoes atras, as consultas a `categories`, `accounts`,
+    `transactions` e `userProfile` passaram a responder 500 (coluna inexistente) e o app
+    mostrou "Sem conexao com o servidor" — enquanto o proprio `create_all` "consertava" o que
+    faltava, escondendo a causa.
+
+    Em SQLite (testes e uso local sem Supabase) ele continua sendo a forma pratica de montar o
+    schema. Em Postgres, quem aplica e `alembic upgrade head` (ver `docs/migracoes.md`).
+    """
+    if engine is None or engine.dialect.name == "postgresql":
         return
     Base.metadata.create_all(bind=engine)
+
+
+def revisoes_do_banco() -> tuple[str | None, str | None]:
+    """`(revisao aplicada no banco, cabeca das migracoes)`.
+
+    `(None, None)` quando nao da para determinar (sem banco configurado, sem `alembic.ini`...):
+    diagnostico nunca derruba o boot nem o health.
+
+    Existe porque o `/api/health` testava apenas CONECTIVIDADE: um banco 9 revisoes atras
+    respondia `{"status": "ok"}` enquanto as colunas novas simplesmente nao existiam. Com este
+    par, o boot registra a causa no log e o health consegue dizer que o schema esta atrasado.
+    """
+    if engine is None:
+        return None, None
+
+    try:
+        caminho = Path(__file__).resolve().parent.parent / "alembic.ini"
+        cabeca = ScriptDirectory.from_config(Config(str(caminho))).get_current_head()
+        with engine.connect() as conexao:
+            atual = MigrationContext.configure(conexao).get_current_revision()
+        return atual, cabeca
+    except Exception:  # noqa: BLE001
+        return None, None
 
 
 def get_db() -> Iterator[Session]:

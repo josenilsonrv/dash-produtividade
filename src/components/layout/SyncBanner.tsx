@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { Icon } from '../../lib/icons.tsx';
 import { Spinner } from '../ui/Spinner.tsx';
 import { hydrateDb } from '../../services/db.ts';
+import { describeSyncError } from '../../lib/syncMessages.ts';
 import {
   clearSyncError,
   escritasPendentes,
@@ -13,13 +14,14 @@ import {
 /**
  * Faixa de estado da sincronização com o backend.
  *
- * Existe porque, sem ela, uma falha de rede ficava invisível: o app mostrava a alteração
+ * Existe porque, sem ela, uma falha ficava invisível: o app mostrava a alteração
  * (escrita otimista) e o usuário não tinha como saber que ela não chegou ao servidor.
  *
  * - **Acordando**: o backend gratuito hiberna por inatividade; enquanto insistimos, avisamos
- *   que é espera e não falha (sem isso o usuário veria erro na primeira visita do dia).
- * - Com erro: faixa vermelha explicando que as alterações podem não ter sido salvas, com
- *   botão para tentar de novo (re-hidrata tudo).
+ *   que é espera e não falha. Um erro de aplicação (500) não entra aqui.
+ * - Com erro: faixa vermelha com o MOTIVO REAL (rede, sessão vencida, acesso negado, erro do
+ *   servidor...) e o botão para tentar de novo (re-hidrata tudo). Antes, tudo virava "sem
+ *   conexão" — foi assim que um erro de schema passou por queda de rede.
  * - Sincronizando: aviso discreto enquanto há requisições em voo.
  */
 export const SyncBanner: React.FC = () => {
@@ -50,9 +52,12 @@ export const SyncBanner: React.FC = () => {
   }
 
   if (status.error) {
-    // O que ainda não subiu continua GUARDADO (fila durável) e é reenviado sozinho. Dizer o
-    // número de alterações pendentes é o que evita a leitura errada de "perdi meu trabalho".
+    // O motivo REAL vai para a tela: antes TUDO virava "sem conexão", inclusive um 500 de
+    // coluna inexistente, um 401 de sessão vencida ou um 403 de permissão. O que ainda não
+    // subiu continua GUARDADO (fila durável) e é reenviado sozinho — dizer o número de
+    // alterações pendentes é o que evita a leitura errada de "perdi meu trabalho".
     const pendentes = escritasPendentes();
+    const info = describeSyncError(status.errorStatus, status.errorResource, status.error);
     return (
       <div
         role="alert"
@@ -60,10 +65,13 @@ export const SyncBanner: React.FC = () => {
       >
         <Icon name="alert" size={16} />
         <span className="flex-1">
-          {pendentes > 0
-            ? `Sem conexão com o servidor — ${pendentes} alteração(ões) sua(s) ainda não foram salvas. ` +
-              'Elas estão guardadas neste dispositivo e são enviadas assim que a conexão voltar.'
-            : 'Sem conexão com o servidor — as últimas alterações podem não ter sido salvas.'}
+          <strong className="font-semibold">{info.titulo}</strong>
+          {' — '}
+          {info.rede
+            ? pendentes > 0
+              ? `${pendentes} alteração(ões) sua(s) ainda não foram salvas. Elas estão guardadas neste dispositivo e são enviadas assim que a conexão voltar.`
+              : 'as últimas alterações podem não ter sido salvas.'
+            : info.detalhe}
         </span>
         {retrying && <Spinner size={14} />}
         <button

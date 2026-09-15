@@ -5,7 +5,30 @@
  * Em desenvolvimento o Vite faz proxy de `/api` para `http://127.0.0.1:8000`.
  */
 
-const BASE_URL = (import.meta.env.VITE_API_URL as string | undefined) ?? '/api';
+/**
+ * Base da API, normalizada.
+ *
+ * `||` (e não `??`) de propósito: uma variável **definida e vazia** (`.env` com
+ * `VITE_API_URL=`) passava pelo `??`, virava `''` e mandava TODA requisição para a origem do
+ * site — o app mostrava "sem conexão" com o backend no ar e o `dist/` saía com a base vazia
+ * sem ninguém perceber. O `vite.config.ts` agora barra o build de produção sem esta variável.
+ */
+const baseBruta = (import.meta.env.VITE_API_URL as string | undefined)?.trim();
+
+/** Base da API **sem** barra no fim (`/api/` e `/api` são a mesma coisa). */
+export function apiBaseUrl(): string {
+  return (baseBruta && baseBruta.length > 0 ? baseBruta : '/api').replace(/\/+$/, '');
+}
+
+/**
+ * Teto por requisição.
+ *
+ * Sem ele, uma conexão que nunca responde deixa o app preso em "Sincronizando…" para sempre
+ * (o contador de requisições em voo nunca volta a zero) e a hidratação não conclui. O valor
+ * é maior que o cold start do Render justamente para não abortar quem só está acordando.
+ */
+const TIMEOUT_MS = 60_000;
+
 
 export class ApiError extends Error {
   status: number;
@@ -49,11 +72,27 @@ async function request<T>(
   if (body !== undefined && !isForm) headers['Content-Type'] = 'application/json';
   if (authToken) headers.Authorization = `Bearer ${authToken}`;
 
-  const response = await fetch(`${BASE_URL}${path}`, {
-    method,
-    headers,
-    body: body === undefined ? undefined : isForm ? (body as FormData) : JSON.stringify(body),
-  });
+  const controlador = new AbortController();
+  const relogio = setTimeout(() => controlador.abort(), TIMEOUT_MS);
+
+  let response: Response;
+  try {
+    response = await fetch(`${apiBaseUrl()}${path}`, {
+      method,
+      headers,
+      body: body === undefined ? undefined : isForm ? (body as FormData) : JSON.stringify(body),
+      signal: controlador.signal,
+    });
+  } catch (erro) {
+    // `AbortError` = estouro do nosso teto. Vale repetir (pode ser cold start), e a mensagem
+    // diz o que aconteceu em vez de um "Failed to fetch" genérico.
+    if (controlador.signal.aborted) {
+      throw new Error(`Tempo esgotado: o servidor não respondeu em ${TIMEOUT_MS / 1000} s.`);
+    }
+    throw erro;
+  } finally {
+    clearTimeout(relogio);
+  }
 
   const text = await response.text();
   const data: unknown = text ? JSON.parse(text) : null;

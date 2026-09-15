@@ -282,10 +282,19 @@ observável (`subscribeSyncStatus` em `collection.ts`), que conta as requisiçõ
 guarda o último erro. O componente **`SyncBanner`** (`src/components/layout/SyncBanner.tsx`),
 renderizado logo abaixo do cabeçalho, mostra:
 
-- **erro** → faixa vermelha: *"Sem conexão com o servidor — as últimas alterações podem não
-  ter sido salvas"*, com botão **Tentar de novo** (re-hidrata tudo);
+- **erro** → faixa vermelha com o **motivo real**: *"Sua sessão expirou"* (401), *"Acesso negado
+  pelo servidor"* (403), *"O servidor respondeu com erro (500)"* — e, aí sim, *"Sem conexão com
+  o servidor"* quando o `fetch` rejeitou (rede/CORS/tempo esgotado) —, com botão **Tentar de
+  novo** (re-hidrata tudo) e o número de alterações ainda não enviadas;
+- **servidor hibernando** → faixa *"Acordando o servidor…"* — só quando a falha *parece* cold
+  start (`pareceColdStart`); um `500` de aplicação **não** entra aqui;
 - **requisições em voo** → faixa discreta *"Sincronizando…"* (o indicador de salvamento);
 - **tudo certo** → nada é renderizado.
+
+> A tradução do erro mora em `src/lib/syncMessages.ts` (com teste). Antes, **qualquer** falha
+> virava "Sem conexão com o servidor": um erro de schema 500 passou por queda de rede e a
+> investigação foi parar em Render/Cloudflare/cron. Cada operação limpa apenas a **própria**
+> falha (`falhas` em `collection.ts`) — um sucesso não apaga mais o erro de outra coleção.
 
 ### 4. ✅ RESOLVIDO (Fase D) — Fim dos dados de demonstração como fallback
 

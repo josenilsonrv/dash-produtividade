@@ -101,6 +101,10 @@ def test_sem_jwt_o_banco_nao_entrega_linhas_e_o_dono_entrega() -> None:
     """Prova funcional: `authenticated`/`anon` veem 0; o dono (backend) ve as linhas.
 
     Cria e desfaz tudo em uma transacao, entao o banco fica como estava.
+
+    O alvo e o banco REAL, que ja pode ter dados do dono — por isso a contagem do dono e
+    RELATIVA (enxerga as linhas que acabamos de inserir); a de `authenticated`/`anon` e
+    absoluta (zero), que e o que este teste existe para provar.
     """
     with _conexao() as conexao:
         conexao.execute(
@@ -112,9 +116,10 @@ def test_sem_jwt_o_banco_nao_entrega_linhas_e_o_dono_entrega() -> None:
         conexao.execute(
             text(
                 "insert into public.accounts "
-                "(id, \"workspaceId\", name, type, institution, balance, color, icon, currency) "
+                "(id, \"workspaceId\", name, type, institution, balance, color, icon, currency, "
+                "\"balanceSource\") "
                 "values ('teste-rls-a1', 'teste-rls-w1', 'Conta', 'checking', 'Banco', 10, "
-                "'#000', 'wallet', 'BRL')"
+                "'#000', 'wallet', 'BRL', 'app')"
             )
         )
 
@@ -131,7 +136,9 @@ def test_sem_jwt_o_banco_nao_entrega_linhas_e_o_dono_entrega() -> None:
                     conexao.execute(text("reset role"))
 
         try:
-            assert contar(None) == (1, 1), "o dono das tabelas deveria enxergar tudo"
+            # RELATIVO de proposito: o alvo e o banco real, que ja pode ter linhas do dono.
+            dono = contar(None)
+            assert dono[0] >= 1 and dono[1] >= 1, "o dono deveria enxergar as linhas inseridas"
             assert contar("authenticated") == (0, 0), "authenticated viu linha sem JWT"
             assert contar("anon") == (0, 0), "anon viu linha com a chave publica"
         finally:

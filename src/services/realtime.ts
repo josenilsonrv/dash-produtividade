@@ -9,7 +9,7 @@
  * Reconecta sozinho com espera crescente: em produção o servidor hiberna (plano gratuito) e a
  * conexão cai — sem isso o app ficaria "surdo" até um F5.
  */
-import { getAuthToken } from './api.ts';
+import { apiBaseUrl, getAuthToken } from './api.ts';
 
 export interface EventoTempoReal {
   type: string;
@@ -81,10 +81,12 @@ export function avisarMudancaLocal(resources: string[]): void {
  * URL do canal, derivada da mesma base da API.
  *
  * `VITE_API_URL` aponta para a API (`https://.../api`); o endpoint do canal é `/api/ws`. Sem a
- * variável, usa a própria origem (o proxy do Vite em desenvolvimento).
+ * variável, usa a própria origem (o proxy do Vite em desenvolvimento). A base vem de
+ * `apiBaseUrl()`, que trata valor vazio e barra no fim — antes um `?`/`??` deixava passar
+ * `''` e o canal apontava para a origem do site.
  */
 export function urlDoTempoReal(): string {
-  const base = (import.meta.env.VITE_API_URL as string | undefined) ?? '/api';
+  const base = apiBaseUrl();
   const absoluta = base.startsWith('http') ? base : `${window.location.origin}${base}`;
   const url = new URL(`${absoluta.replace(/\/+$/, '')}/ws`);
   url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';

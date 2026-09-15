@@ -2,8 +2,18 @@
 
 O schema é versionado por **Alembic** e as migrações são a **fonte da verdade** — os modelos em
 `backend/app/models.py` dizem *o que* o schema deve ser, e as revisões levam o banco até lá.
-O `create_all` do boot **só cria o que não existe**: ele **não altera tabela existente**, então
-toda coluna nova exige uma revisão aqui. Nunca altere tabela direto no painel do Supabase.
+Nunca altere tabela direto no painel do Supabase.
+
+> **Por que isto é obrigatório (incidente real).** O `create_all` do boot **não altera tabela
+> existente**: em produção o banco ficou **9 revisões atrás**, as colunas novas não existiam e
+> `categories`, `accounts`, `transactions` e `userProfile` passaram a responder **500**. O app
+> exibia *"Sem conexão com o servidor"* porque o `/api/health` testava apenas conectividade e
+> dizia `ok`. Pior: as tabelas que faltavam eram criadas pelo próprio boot **sem RLS**, ficando
+> expostas à chave pública do projeto.
+>
+> Desde então: o `create_all` **não roda mais em Postgres** (`backend/app/db.py`), o boot
+> registra `SCHEMA ATRASADO` no log (`backend/app/main.py`) e o `/api/health` reporta
+> `schema: {current, head}` — a chave só aparece quando o banco está atrás.
 
 > Substitua `<backend>` pelas instruções do seu terminal. Todos os comandos rodam a partir da
 > pasta `backend/` (onde ficam `alembic.ini` e `.env`).
@@ -46,21 +56,42 @@ Isso aplica, **em ordem**, as revisões abaixo (as já aplicadas são puladas):
 
 | # | Revisão | O que cria |
 |---|---|---|
-| 1 | `f1a2b3c4d5e6` | `transactions.userEdited` — o lançamento que o usuário assumiu (§50) |
-| 2 | `a7b8c9d0e1f2` | `accounts.balanceAnchor`, `balanceAnchorDate`, `balanceCheckedAt`, `balanceDivergence` — diagnóstico de divergência (§51) |
-| 3 | `b2c3d4e5f6a7` | `transactions.transferGroupId`, `absorbedExternalIds` — pareamento das duas pontas (§52) |
-| 4 | `c3d4e5f6a7b8` | `transactions.originalDescription` — nome original (§53) |
-| 5 | `e5f6a7b8c9d0` | `ignoredMovements.kind` — motivo do registro: `undone` × `not_duplicate` (§56) |
+| 1 | `b7f4c1d92e08` | tabela `ignoredMovements` (+ RLS por workspace) — movimento externo que o usuário desfez |
+| 2 | `c9d1f0a4b2e7` | `transactions.counterparties`, `categorySource`, `source` (+ backfill da origem) e a tabela `categoryRules` (+ RLS por dono) |
+| 3 | `d4e7b2c9a1f3` | `accounts.balanceSource` (+ backfill) e `userProfile.defaultAccountId` |
+| 4 | `e8f1a3b6c2d9` | `categories.categoryKey` — chave estável das categorias padrão (§48) |
+| 5 | `f1a2b3c4d5e6` | `transactions.userEdited` — o lançamento que o usuário assumiu (§50) |
+| 6 | `a7b8c9d0e1f2` | `accounts.balanceAnchor`, `balanceAnchorDate`, `balanceCheckedAt`, `balanceDivergence` — diagnóstico de divergência (§51) |
+| 7 | `b2c3d4e5f6a7` | `transactions.transferGroupId`, `absorbedExternalIds` — pareamento das duas pontas (§52) |
+| 8 | `c3d4e5f6a7b8` | `transactions.originalDescription` — nome original (§53) |
+| 9 | `e5f6a7b8c9d0` | `ignoredMovements.kind` — motivo do registro: `undone` × `not_duplicate` (§56) |
+| 10 | `f2b3c4d5e6a7` | alinhamento de tipos/defaults com os modelos: `accounts.balanceAnchor`/`balanceDivergence` (`double precision` → `numeric(14,2)`), `transactions.absorbedExternalIds` (`json` → `jsonb`) e o `server_default` de `ignoredMovements.kind` |
+
+> As revisões 1 e 2 declaram `if_not_exists=True` de propósito: se o `create_all` de um boot
+> antigo já tiver criado a tabela, a revisão **não aborta** — ela segue e aplica o que importa
+> (RLS/policies e as colunas que faltarem).
 
 ## 3. Conferir
 
 ```powershell
-.venv\Scripts\python.exe -m alembic current   # deve mostrar e5f6a7b8c9d0 (head)
-.venv\Scripts\python.exe -m alembic heads     # deve mostrar UMA linha: e5f6a7b8c9d0 (head)
+.venv\Scripts\python.exe -m alembic current   # deve mostrar f2b3c4d5e6a7 (head)
+.venv\Scripts\python.exe -m alembic heads     # deve mostrar UMA linha: f2b3c4d5e6a7 (head)
+.venv\Scripts\python.exe -m alembic check     # deve dizer "No new upgrade operations detected."
 ```
+
+O `check` compara os **modelos** com o banco: se ele acusar qualquer operação pendente, existe
+divergência entre o código e o schema — resolva antes de seguir (foi ele que revelou o
+alinhamento de tipos da revisão 10).
 
 Confira também no SQL Editor do Supabase que as colunas existem (ex.):
 `select "originalDescription" from public.transactions limit 1;`
+
+E, pelo lado de fora, o health deve continuar **sem** a chave `schema`:
+
+```
+GET https://<sua-api>.onrender.com/api/health
+→ {"status":"ok","boot":"...","realtimeConnections":N}
+```
 
 ## 4. Reverter (rollback)
 

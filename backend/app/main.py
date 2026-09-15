@@ -19,7 +19,7 @@ from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.responses import JSONResponse
 
 from .config import settings, validate_runtime_settings
-from .db import SessionLocal, init_db
+from .db import SessionLocal, init_db, revisoes_do_banco
 from .domain.seed import seed_database
 from .routers import (
     admin,
@@ -45,9 +45,32 @@ from .services.realtime import gerenciador, recursos_do_caminho
 logger = logging.getLogger(__name__)
 
 
+def _avisar_schema_atrasado() -> None:
+    """Registra no LOG quando o banco esta atras da cabeca das migracoes.
+
+    Motivo concreto (incidente real): o banco ficou 9 revisoes atras, as colunas novas nao
+    existiam e as consultas respondiam 500 — mas o `/api/health` devolvia `{"status": "ok"}`
+    (ele testa conectividade) e o usuario via "Sem conexao com o servidor" na tela. O log do
+    boot e onde essa causa precisa aparecer para quem opera.
+
+    Nao derruba o servico de proposito: subir "quebrado" com o motivo no log e no health e
+    melhor do que tirar o app do ar sem ninguem saber por que.
+    """
+    atual, cabeca = revisoes_do_banco()
+    if atual is None or cabeca is None or atual == cabeca:
+        return
+
+    logger.error(
+        "SCHEMA ATRASADO: banco na revisao %s e codigo na %s. Rode `alembic upgrade head` "
+        "(ver docs/migracoes.md): consultas a colunas novas respondem 500 ate isso ser feito.",
+        atual,
+        cabeca,
+    )
+
+
 @asynccontextmanager
 async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
-    """Valida a configuracao, cria as tabelas que faltam e semeia o banco vazio.
+    """Valida a configuracao, confere o schema e semeia o banco vazio.
 
     `validate_runtime_settings` roda primeiro e de proposito: em producao com
     `AUTH_ENABLED=false` ou sem `ADMIN_API_KEY`, a API **nao sobe** — e melhor nao subir
@@ -55,6 +78,7 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
     """
     validate_runtime_settings()
     init_db()
+    _avisar_schema_atrasado()
     # O canal de tempo real precisa do loop do servidor para publicar a partir de rotas
     # SINCRONAS (webhook e syncs rodam na threadpool do FastAPI).
     gerenciador.definir_loop(asyncio.get_running_loop())

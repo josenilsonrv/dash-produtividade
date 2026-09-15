@@ -75,6 +75,20 @@ const resourceName = (key: string): string => API_RESOURCE[key] ?? key;
 export const RESOURCE_NAMES: string[] = Object.keys(collections).map(resourceName);
 
 /**
+ * Executa as sincronizações em lotes pequenos.
+ *
+ * O boot dispara uma requisição por coleção (~28). Todas de uma vez, um erro sistemático vira
+ * uma tempestade de tentativas em cima do backend do plano gratuito (foi o que o console
+ * mostrou: dezenas de chamadas repetindo o mesmo 500) e a primeira falha demora a aparecer.
+ * Em lotes, o servidor respira e o erro chega à faixa bem antes.
+ */
+async function emLotes<T>(tarefas: (() => Promise<T>)[], tamanho = 6): Promise<void> {
+  for (let inicio = 0; inicio < tarefas.length; inicio += tamanho) {
+    await Promise.all(tarefas.slice(inicio, inicio + tamanho).map((tarefa) => tarefa()));
+  }
+}
+
+/**
  * Carrega todas as coleções a partir do backend Python.
  *
  * É chamado uma única vez, no bootstrap do app (veja `AppProvider`): só depois disso
@@ -86,13 +100,13 @@ export const RESOURCE_NAMES: string[] = Object.keys(collections).map(resourceNam
  */
 export async function hydrateDb(): Promise<void> {
   await enviarEscritasPendentes();
-  await Promise.all(Object.values(collections).map((collection) => collection.sync()));
+  await emLotes(Object.values(collections).map((collection) => () => collection.sync()));
   await migrateLocalDataOnce();
 }
 
 /** Re-hidrata todas as coleções (usado após importar ou apagar tudo). */
 async function rehydrateAll(): Promise<void> {
-  await Promise.all(Object.values(collections).map((collection) => collection.sync()));
+  await emLotes(Object.values(collections).map((collection) => () => collection.sync()));
 }
 
 /**

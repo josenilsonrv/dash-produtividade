@@ -121,6 +121,12 @@ navegador ──HTTPS──> Cloudflare Pages (dist/)  ──/api──> Render 
 As variáveis acima são embutidas no bundle em tempo de **build**: depois de alterá-las é preciso
 disparar um deploy novo (não basta salvar).
 
+> **Sem `VITE_API_URL` o build FALHA de propósito.** Em produção a API fica em outro domínio; sem
+> a variável o bundle mandaria todas as requisições para o próprio site e o app mostraria
+> "sem conexão" com o backend no ar (foi o que apareceu num `dist/` local gerado com ela vazia).
+> Para usar a mesma origem de propósito — um proxy no mesmo domínio —, defina
+> `VITE_API_URL=/api` (`vite.config.ts`).
+
 4. **Headers do site** (arquivo `public/_headers`, copiado para a raiz do build): traz
    `X-Frame-Options`, `nosniff`, `Referrer-Policy`, HSTS, `X-Robots-Tag: noindex` e o cache
    correto para o `sw.js`/`index.html` (sem cache, para o app atualizar) e para `/assets/*`
@@ -157,7 +163,7 @@ está em modo *Testing*, então só as contas que você autorizar entram
 | 6 | Rotas destrutivas protegidas | em produção, `/api/admin/reset` e `/admin/import-all` exigem sessão |
 | 7 | Open Finance | Importar → Open Finance → conectar (Sandbox desligado em produção) |
 | 8 | PWA | instalar pelo celular (exige HTTPS ✅) |
-| 9 | Migrações em dia | `alembic -c backend/alembic.ini current`, da sua máquina |
+| 9 | Migrações em dia | `alembic -c backend/alembic.ini current` (deve dar `f2b3c4d5e6a7`) **ou** `GET /api/health` sem a chave `schema` — ela só aparece quando o banco está atrás |
 
 ## Notas do plano gratuito
 

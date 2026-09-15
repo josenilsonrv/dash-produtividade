@@ -40,12 +40,25 @@ def upgrade() -> None:
         sa.Column('source', sa.String(length=32), nullable=False),
         sa.Column('createdAt', sa.String(length=30), nullable=False),
         sa.PrimaryKeyConstraint('id'),
+        # IDEMPOTENTE: o `create_all` do boot roda antes das migracoes e cria a tabela
+        # (sem historico e sem RLS). Sem `if_not_exists` esta revisao abortaria com
+        # DuplicateTable nesse cenario — foi o que aconteceu em producao, onde a tabela
+        # existia mas o banco estava parado na revisao 8b170702408b.
+        if_not_exists=True,
     )
     op.create_index(
-        op.f('ix_ignoredMovements_workspaceId'), 'ignoredMovements', ['workspaceId'], unique=False
+        op.f('ix_ignoredMovements_workspaceId'),
+        'ignoredMovements',
+        ['workspaceId'],
+        unique=False,
+        if_not_exists=True,
     )
     op.create_index(
-        op.f('ix_ignoredMovements_externalId'), 'ignoredMovements', ['externalId'], unique=False
+        op.f('ix_ignoredMovements_externalId'),
+        'ignoredMovements',
+        ['externalId'],
+        unique=False,
+        if_not_exists=True,
     )
 
     # RLS por workspace (mesma regra das demais tabelas que herdam o dono do workspace).

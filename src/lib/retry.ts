@@ -15,6 +15,25 @@ export function valeTentarDeNovo(erro: unknown): boolean {
 }
 
 /**
+ * A falha tem cara de "servidor hibernando" (cold start do plano gratuito)?
+ *
+ * Serve só para ROTULAR o estado na UI (`waking` → "Acordando o servidor…"). Um `500` de
+ * aplicação é falha de verdade e não pode ser anunciado como "só uma espera": foi assim que um
+ * erro de schema passou por lentidão e, no passo seguinte, por "sem conexão".
+ *
+ * Quem decide se REPETE continua sendo `valeTentarDeNovo` (5xx ainda repete — decisão do
+ * projeto, coberta por teste).
+ */
+export function pareceColdStart(erro: unknown): boolean {
+  const status = (erro as { status?: unknown } | null)?.status;
+
+  // Sem status = o `fetch` rejeitou (servidor dormindo, rede, DNS, timeout).
+  if (typeof status !== 'number') return true;
+
+  return status === 408 || status === 429 || status === 502 || status === 503 || status === 504;
+}
+
+/**
  * Pausas entre as tentativas, em milissegundos (crescentes).
  *
  * A soma (~52 s) é escolhida para cobrir um **cold start do plano gratuito**: o serviço

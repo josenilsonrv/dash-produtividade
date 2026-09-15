@@ -104,16 +104,27 @@ def upgrade() -> None:
         sa.Column("createdAt", sa.String(length=30), nullable=False),
         sa.Column("updatedAt", sa.String(length=30), nullable=False),
         sa.PrimaryKeyConstraint("id"),
+        # IDEMPOTENTE pelo mesmo motivo de `b7f4c1d92e08`: o `create_all` do boot cria a
+        # tabela antes da migracao (foi o caso em producao). A POLICY/RLS logo abaixo continua
+        # sendo aplicada em qualquer cenario.
+        if_not_exists=True,
     )
-    op.create_index(op.f("ix_categoryRules_userId"), "categoryRules", ["userId"], unique=False)
     op.create_index(
-        op.f("ix_categoryRules_matchKey"), "categoryRules", ["matchKey"], unique=False
+        op.f("ix_categoryRules_userId"), "categoryRules", ["userId"], unique=False, if_not_exists=True
+    )
+    op.create_index(
+        op.f("ix_categoryRules_matchKey"),
+        "categoryRules",
+        ["matchKey"],
+        unique=False,
+        if_not_exists=True,
     )
     op.create_index(
         op.f("ix_categoryRules_counterpartyId"),
         "categoryRules",
         ["counterpartyId"],
         unique=False,
+        if_not_exists=True,
     )
 
     # RLS por dono (mesma regra de `categories`): sem isto a tabela nasceria exposta para a

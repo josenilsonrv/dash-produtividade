@@ -12,7 +12,7 @@ from sqlalchemy import delete, func, select, update
 from sqlalchemy.orm import Session
 
 from ..config import env_summary, settings
-from ..db import engine, get_db
+from ..db import engine, get_db, revisoes_do_banco
 from ..domain.mercadopago import direcao_do_pagamento, id_do_coletor, id_do_pagador
 from ..domain.seed import (
     SEED_INSTITUTIONS,
@@ -119,6 +119,10 @@ def health() -> dict[str, Any]:
     Em producao responde o minimo (sem contagem de recursos nem mensagem de erro do banco),
     **exceto** pelos NOMES das configuracoes que estao faltando: isso transforma um
     "degradado" opaco num diagnostico acionavel, sem revelar valor nenhum.
+
+    Alem da conexao, confere a REVISAO do schema: um banco atrasado responde `select 1` numa boa
+    e mesmo assim derruba as consultas as colunas novas (foi assim que o app passou a mostrar
+    "Sem conexao" com o banco 9 revisoes atras).
     """
     database = "nao configurado"
     if engine is not None:
@@ -129,7 +133,12 @@ def health() -> dict[str, Any]:
         except Exception as exc:  # noqa: BLE001
             database = f"erro: {exc}"
 
-    status_text = "ok" if database == "ok" else "degradado"
+    # Sem banco configurado nao ha o que comparar — e nao vale gastar outra conexao quando o
+    # proprio `select 1` ja falhou.
+    atual, cabeca = revisoes_do_banco() if database == "ok" else (None, None)
+    schema_atrasado = atual is not None and cabeca is not None and atual != cabeca
+
+    status_text = "ok" if (database == "ok" and not schema_atrasado) else "degradado"
     faltando = settings.missing_required_settings()
     boot = BOOT_TIME.isoformat(timespec="seconds")
 
@@ -145,6 +154,9 @@ def health() -> dict[str, Any]:
             # Diagnostico so quando ha algo errado: o estado saudavel continua minimo.
             resposta["missing"] = faltando
             resposta["envSeen"] = env_summary()
+        if schema_atrasado:
+            # Posicao do banco e posicao do codigo — sem nomes de coluna e sem dados.
+            resposta["schema"] = {"current": atual, "head": cabeca}
         return resposta
 
     return {
@@ -153,6 +165,7 @@ def health() -> dict[str, Any]:
         "database": database,
         "authEnabled": settings.auth_enabled,
         "resources": len(RESOURCES),
+        "schema": {"current": atual, "head": cabeca},
         "missing": faltando,
         "envSeen": env_summary(),
         "realtimeConnections": gerenciador.total(),

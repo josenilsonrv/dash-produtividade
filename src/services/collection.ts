@@ -1,6 +1,6 @@
 import { load, remove, save } from './storage.ts';
 import { api, ApiError } from './api.ts';
-import { ESPERAS_DE_RETENTATIVA, valeTentarDeNovo } from '../lib/retry.ts';
+import { ESPERAS_DE_RETENTATIVA, pareceColdStart, valeTentarDeNovo } from '../lib/retry.ts';
 
 export interface Identifiable {
   id: string;
@@ -78,13 +78,21 @@ const esperar = (ms: number): Promise<void> =>
 export interface SyncStatus {
   /** Escritas aguardando envio (fila durável) ou leituras em andamento. */
   pending: number;
-  /** Mensagem do último erro de rede (`null` quando está tudo certo). */
+  /** Mensagem do último erro (`null` quando está tudo certo). */
   error: string | null;
+  /**
+   * Status HTTP do erro, quando houve resposta (`null` = o `fetch` rejeitou: rede, CORS,
+   * tempo esgotado). É o que permite a UI dizer o MOTIVO em vez de chamar tudo de "sem conexão".
+   */
+  errorStatus: number | null;
+  /** Operação que falhou (ex.: `/transactions`), para localizar o problema. */
+  errorResource: string | null;
   /**
    * `true` enquanto estamos insistindo porque o backend parece estar acordando.
    *
    * O plano gratuito do Render hiberna por inatividade: a primeira requisição depois disso
-   * demora. A UI mostra "acordando o servidor" em vez de erro — é espera, não falha.
+   * demora. A UI mostra "acordando o servidor" em vez de erro — é espera, não falha. Um `500`
+   * de aplicação NÃO entra aqui (`pareceColdStart`): é erro de verdade.
    */
   waking: boolean;
 }
@@ -96,7 +104,13 @@ export interface SyncStatus {
  * o aviso vivia só na memória, então um recarregamento escondia justamente as alterações
  * que ainda não tinham chegado ao servidor.
  */
-let syncStatus: SyncStatus = { pending: outbox.length, error: null, waking: false };
+let syncStatus: SyncStatus = {
+  pending: outbox.length,
+  error: null,
+  errorStatus: null,
+  errorResource: null,
+  waking: false,
+};
 let syncListeners: ((status: SyncStatus) => void)[] = [];
 
 function publish(patch: Partial<SyncStatus>): void {
@@ -120,11 +134,48 @@ export function subscribeSyncStatus(listener: (status: SyncStatus) => void): () 
 
 /** Limpa o erro exibido (o banner usa antes de tentar de novo). */
 export function clearSyncError(): void {
-  publish({ error: null });
+  falhas.clear();
+  publish({ error: null, errorStatus: null, errorResource: null });
 }
 
 const describeError = (error: unknown): string =>
   error instanceof Error ? error.message : String(error);
+
+/**
+ * Falhas AINDA ABERTAS, por operação.
+ *
+ * Antes, qualquer requisição que desse certo apagava o erro de QUALQUER outra (`publish({
+ * error: null })`). Com as ~28 coleções sincronizando juntas no boot, o estado final dependia
+ * de quem terminava por último: uma falha persistente (um 500 de schema, por exemplo) aparecia
+ * e desaparecia da faixa, passando por instabilidade. Agora cada operação limpa só a PRÓPRIA
+ * falha, e a faixa só desaparece quando não sobra nenhuma.
+ */
+const falhas = new Map<string, { error: string; status: number | null }>();
+
+function registrarFalha(operacao: string, error: unknown): void {
+  falhas.set(operacao, {
+    error: describeError(error),
+    status: error instanceof ApiError ? error.status : null,
+  });
+
+  // A PRIMEIRA falha ainda aberta é a que aparece: é a ordem em que o usuário veria os
+  // problemas, e evita a faixa trocar de texto a cada resposta que chega.
+  const [primeiraOperacao, primeira] = falhas.entries().next().value as [
+    string,
+    { error: string; status: number | null },
+  ];
+  publish({
+    error: primeira.error,
+    errorStatus: primeira.status,
+    errorResource: primeiraOperacao,
+  });
+}
+
+/** Um sucesso limpa só a falha da PRÓPRIA operação (e a faixa some quando não sobra nenhuma). */
+function limparFalha(operacao: string): void {
+  if (!falhas.delete(operacao)) return;
+  if (falhas.size === 0) publish({ error: null, errorStatus: null, errorResource: null });
+}
 
 /**
  * Executa uma operação de rede contabilizando o estado.
@@ -132,15 +183,15 @@ const describeError = (error: unknown): string =>
  * Sem isso, uma falha ficava só no `console.error`: o usuário via a UI otimista e não
  * tinha como saber que nada foi salvo.
  */
-function track<T>(task: () => Promise<T>): Promise<T> {
+function track<T>(tarefa: () => Promise<T>, operacao: string): Promise<T> {
   publish({ pending: syncStatus.pending + 1 });
-  return task()
-    .then((result) => {
-      publish({ error: null });
-      return result;
+  return tarefa()
+    .then((resultado) => {
+      limparFalha(operacao);
+      return resultado;
     })
     .catch((error: unknown) => {
-      publish({ error: describeError(error) });
+      registrarFalha(operacao, error);
       throw error;
     })
     .finally(() => {
@@ -184,7 +235,9 @@ export async function tentarAteAcordar<T>(tarefa: () => Promise<T>): Promise<T> 
     } catch (erro) {
       ultimoErro = erro;
       if (!valeTentarDeNovo(erro) || tentativa === ESPERAS_DE_RETENTATIVA.length) break;
-      publish({ waking: true });
+      // Só anuncia "acordando o servidor" quando a falha PARECE hibernação: um 500 de
+      // aplicação é erro de verdade e não pode ser apresentado como espera.
+      publish({ waking: pareceColdStart(erro) });
       await esperar(ESPERAS_DE_RETENTATIVA[tentativa]);
     }
   }
@@ -244,7 +297,8 @@ export function escritasPendentes(): number {
 export function descartarEscritasPendentes(): void {
   outbox = [];
   persistirFila();
-  publish({ pending: 0, error: null });
+  falhas.clear();
+  publish({ pending: 0, error: null, errorStatus: null, errorResource: null });
 }
 
 /**
@@ -304,7 +358,7 @@ export function enviarEscritasPendentes(): Promise<void> {
     while (outbox.length > 0) {
       const operacao = outbox[0];
       try {
-        await track(() => enviar(operacao));
+        await track(() => enviar(operacao), `/${operacao.resource} (salvar)`);
         outbox = outbox.slice(1);
         persistirFila();
         publish({ pending: outbox.length });
@@ -410,7 +464,7 @@ export function createRemoteCollection<T extends Identifiable>(
         await enviarEscritasPendentes();
         // 2) Lê o servidor e 3) reaplica por cima o que ainda não foi confirmado — assim a
         //    alteração mais recente continua valendo na tela, mesmo sem ter chegado lá.
-        const fresh = await track(() => tentarAteAcordar(() => api.get<T[]>(path)));
+        const fresh = await track(() => tentarAteAcordar(() => api.get<T[]>(path)), path);
         commit(aplicarPendentes(resource, fresh));
       } catch (error) {
         console.error(`[FinControl] ${path} indisponivel; mantendo o cache local.`, error);

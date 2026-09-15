@@ -28,8 +28,16 @@ ela roda **dentro do build do deploy**.
 
 | Onde | Build Command | Se algum teste falhar |
 |---|---|---|
-| Render (backend) | `pip install -r backend/requirements-dev.txt && python -m pytest backend/tests -q` | o deploy **não publica** e a **versão anterior continua no ar** |
+| Render (backend) | `pip install -r backend/requirements-dev.txt && sh scripts/verificar-backend.sh` | o deploy **não publica** e a **versão anterior continua no ar** |
 | Cloudflare Pages | `npm run verify` (= `test:frontend` + `smoke` + `build`) | idem: a produção continua na versão anterior |
+
+> **Por que um script no backend, e não `python -m pytest` direto no painel:** (1) o motivo da
+> falha passa a ficar no **fim** do log de build, em português, em vez de exigir que alguém
+> interprete um traceback no meio de mil linhas de `pip install`; (2) não depende de `python`
+> estar no PATH do container de build — usa o `pytest` instalado pelo próprio `pip` (se o `pip`
+> funciona, ele existe); (3) a regra fica **versionada** no repositório. No fim da execução o
+> script imprime `VERIFICACAO: OK` ou `DEPLOY BLOQUEADO - a suite do backend falhou`, com o
+> motivo logo acima. O mesmo vale para o frontend: `npm run verify` roda `scripts` versionados.
 
 Assim um `git push` — feito por você ou por um agente — **só chega ao ar se as suítes
 passarem**. Os 5 testes de integração com o Postgres ficam de fora de propósito: no build não

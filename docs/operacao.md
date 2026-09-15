@@ -168,6 +168,40 @@ O `.gitignore` cobre `.env`, `.env.*` (exceto os `.example` e o `.env.smoke`, qu
 segredo), `*.pem`, `*.key`. A proteção dos dados **não** depende do sigilo da chave
 pública: depende do RLS ligado nas tabelas (migration `25ca75bea7cd`).
 
+### Conferir e depurar sem vazar
+
+Estas regras nasceram de um vazamento real: ao investigar um schema atrasado, a URL
+`postgresql+psycopg://usuario:senha@host` foi entregue crua ao `psycopg` e **o texto da
+exceção** reproduziu a conninfo inteira, senha incluída, no terminal. Não foi um `print` da
+senha — foi o erro carregando a URL.
+
+1. **Não entregue a URL crua a bibliotecas que ecoam.** Prefira `create_engine` (SQLAlchemy):
+   ele separa os parâmetros e mascara a senha (`***`) no `repr` e nos erros.
+   `psycopg.connect(<url>)` foi exatamente o caminho do vazamento.
+2. **Não imprima `str(exceção)` de conexão sem redigir.** Mostre só o tipo
+   (`type(e).__name__`) ou passe o texto por `backend/app/logs.py:sem_segredo`.
+3. **Nunca `Get-Content backend/.env`, `print(settings)` nem `git diff .env`.** Para conferir
+   se a variável chegou, mostre apenas o **nome** e o tamanho — é o padrão do `/api/health`
+   (que lista só nomes que faltam) e do `_impressao_do_segredo` em `admin.py`
+   (que publica `{tamanho, hash}`, nunca o valor).
+4. **Não coloque a senha na linha de comando**: ela fica no histórico do shell
+   (`ConsoleHost_history.txt`) e na lista de processos. Leia do `backend/.env` dentro do
+   script, ou use `.pgpass`/`PGPASSWORD`/`passfile`.
+5. **Redija antes de gravar** em arquivo, relatório, issue ou log — e feche o terminal ao
+   terminar (`Clear-Host` limpa a tela, não o scrollback).
+
+**Já protegido pelo código:** `backend/app/logs.py` instala, no logging do processo inteiro
+(raiz + handlers, o uvicorn incluso), um filtro que troca `esquema://usuario:senha@host` por
+`esquema://***:***@host` na mensagem, nos argumentos **e no traceback** — inclusive no
+`logger.exception` do handler de erro do FastAPI. `backend/tests/test_logs_sem_segredo.py`
+cobre os seis casos.
+
+**Se um segredo vazar, não existe "desfazer": rotacione** (ver `docs/deploy.md` § Rotação de
+segredos). A senha do banco se troca em Supabase → **Database → Reset database password**,
+atualizando `SUPABASE_DB_URL` e `SUPABASE_MIGRATION_DB_URL` no `backend/.env` **e** nas
+variáveis do Render (as duas pontas, senão a API para de autenticar no banco).
+
+
 ## 7. Configurar o Open Finance (Pluggy)
 
 1. Crie uma **Application** em <https://dashboard.pluggy.ai> e copie **Client ID** e

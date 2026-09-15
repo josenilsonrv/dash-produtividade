@@ -20,6 +20,7 @@ from fastapi.responses import JSONResponse
 
 from .config import settings, validate_runtime_settings
 from .db import SessionLocal, init_db, revisoes_do_banco
+from .logs import instalar_filtro_de_segredos
 from .domain.seed import seed_database
 from .routers import (
     admin,
@@ -43,6 +44,10 @@ from .services.realtime import gerenciador, recursos_do_caminho
 
 
 logger = logging.getLogger(__name__)
+
+# Antes de qualquer log de boot: credencial em log vira texto copiado para outros lugares.
+# Aplica em TODO o processo, inclusive nos handlers que o uvicorn ja configurou (ver logs.py).
+instalar_filtro_de_segredos()
 
 
 def _avisar_schema_atrasado() -> None:

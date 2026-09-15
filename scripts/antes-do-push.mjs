@@ -4,14 +4,17 @@
  *
  * Por que existe: o gate no build do deploy (`docs/deploy.md`) impede que algo quebrado chegue
  * ao ar, mas ele so avisa DEPOIS que o push saiu da maquina — no log do Render/Cloudflare. Nem
- * um humano nem um agente leem esse log no momento da decisao. Este script roda as MESMAS etapas
- * localmente e bloqueia o push com uma mensagem legivel.
+ * um humano nem um agente leem esse log no momento da decisao. Este script roda as etapas
+ * rapidas localmente e bloqueia o push com uma mensagem legivel.
  *
- * Etapas (as mesmas do build):
- *   1. npm run test:frontend  — unitarios
- *   2. npm run smoke          — as telas renderizam
- *   3. npm run build          — tipos (tsc) + bundle, com a guarda de VITE_API_URL
- *   4. pytest                 — o backend inteiro (o build do frontend nao roda isto)
+ * Etapas (rapidas de proposito: o push precisa continuar agradavel):
+ *   1. npm run test:frontend  - unitarios (~5 s)
+ *   2. npm run build          - tipos (tsc) + bundle, com a guarda de VITE_API_URL (~5 s)
+ *   3. pytest                 - o backend inteiro (~20 s)
+ *
+ * O `smoke` (as 33 telas) fica SO no build do deploy (`npm run verify`): ele leva ~45 s porque
+ * faz um build SSR completo, e no hook tornaria cada push um exercicio de paciencia. A garantia
+ * nao muda: ele continua barrando a PUBLICACAO.
  *
  * Os 5 testes de integracao com o Postgres ficam de fora de proposito: exigem o banco real e
  * continuam sendo rodados sob demanda (`RUN_DB_TESTS=1`, ver docs/migracoes.md).
@@ -39,7 +42,6 @@ function acharPython() {
 
 const ETAPAS = [
   { nome: 'frontend - unitarios', comando: 'npm', argumentos: ['run', 'test:frontend'] },
-  { nome: 'frontend - smoke das telas', comando: 'npm', argumentos: ['run', 'smoke'] },
   {
     nome: 'frontend - tipos + build',
     comando: 'npm',

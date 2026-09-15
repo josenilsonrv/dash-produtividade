@@ -51,10 +51,11 @@ aparecer no momento certo, existe o hook **versionado** em `.githooks/pre-push`:
 git config core.hooksPath .githooks   # ative uma vez por clone
 ```
 
-Ele roda as **mesmas etapas** (`test:frontend`, `smoke`, `build` e `pytest`) e, se alguma falhar,
-**bloqueia o push** com uma mensagem dizendo qual etapa quebrou e que o deploy não publicaria.
-Os 5 testes de integração ficam de fora (precisam do banco real). Pular conscientemente:
-`git push --no-verify` — o que não ajuda em nada, porque o build vai barrar depois.
+Ele roda as etapas rápidas (`test:frontend`, `build` e `pytest` — o `smoke` fica só no build, por
+levar ~45 s) e, se alguma falhar, **bloqueia o push** com uma mensagem dizendo qual etapa quebrou
+e que o deploy não publicaria. Os 5 testes de integração ficam de fora (precisam do banco real).
+Pular conscientemente: `git push --no-verify` — o que não ajuda em nada, porque o build vai
+barrar depois.
 
 ### Resumo das três camadas
 

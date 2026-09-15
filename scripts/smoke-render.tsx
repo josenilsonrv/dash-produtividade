@@ -2,21 +2,7 @@ import { renderToString } from 'react-dom/server';
 import App from '../src/App.tsx';
 import { AppProvider } from '../src/context/AppContext.tsx';
 import { AuthProvider } from '../src/context/AuthContext.tsx';
-import {
-  AccountsPage,
-  AIAssistantPage,
-  BudgetPage,
-  CashFlowPage,
-  ClientsPage,
-  Dashboard,
-  DREPage,
-  InvestmentsPage,
-  LoginScreen,
-  MainLayout,
-  NotificationsPage,
-  ReportsPage,
-  SettingsPage,
-} from '../src/App.tsx';
+import { MainLayout } from '../src/components/layout/MainLayout.tsx';
 
 import { ExpensesPage, FixedExpensesPage, VariableExpensesPage } from '../src/pages/ExpensesPage.tsx';
 import { RevenuesPage } from '../src/pages/RevenuesPage.tsx';
@@ -36,6 +22,18 @@ import { InstallmentsPage } from '../src/pages/InstallmentsPage.tsx';
 import { ReceivablesPage } from '../src/pages/ReceivablesPage.tsx';
 import { TaxPlanningPage } from '../src/pages/TaxPlanningPage.tsx';
 import { ImportPage } from '../src/pages/ImportPage.tsx';
+import { NotificationsPage } from '../src/pages/NotificationsPage.tsx';
+import { CashFlowPage } from '../src/pages/CashFlowPage.tsx';
+import { DREPage } from '../src/pages/DREPage.tsx';
+import { InvestmentsPage } from '../src/pages/InvestmentsPage.tsx';
+import { ReportsPage } from '../src/pages/ReportsPage.tsx';
+import { BudgetPage } from '../src/pages/BudgetPage.tsx';
+import { AccountsPage } from '../src/pages/AccountsPage.tsx';
+import { ClientsPage } from '../src/pages/ClientsPage.tsx';
+import { AIAssistantPage } from '../src/pages/AIAssistantPage.tsx';
+import { LoginPage } from '../src/pages/LoginPage.tsx';
+import { Dashboard } from '../src/pages/DashboardPage.tsx';
+import { SettingsPage } from '../src/pages/SettingsPage.tsx';
 
 /**
  * Smoke test de RENDER: monta cada tela em Node (SSR) para garantir que
@@ -62,8 +60,7 @@ const pages: Record<string, React.ComponentType> = {
   MainLayout,
   // Tela de login: sem Supabase configurado (o caso aqui) ela deve AVISAR que o login
   // não está configurado, em vez de renderizar um formulário que não autentica nada.
-  LoginScreen,
-  // Telas definidas em `src/App.tsx`
+  LoginPage,
   Dashboard,
   AccountsPage,
   BudgetPage,
@@ -179,7 +176,7 @@ guards.forEach(({ nome, html, proibido }) => {
 const exigidas: { nome: string; html: string; esperado: string }[] = [
   {
     nome: 'Login sem configuração avisa em vez de fingir',
-    html: rendered.get('LoginScreen') ?? '',
+    html: rendered.get('LoginPage') ?? '',
     esperado: 'Login não configurado',
   },
 ];

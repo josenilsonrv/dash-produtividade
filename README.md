@@ -56,7 +56,7 @@ src/                     # SPA React
   components/            # UI, formulários, gráficos, modais
   context/AppContext.tsx # estado global + bootstrap (hidrata do backend)
   lib/                   # regras puras (dedup, recorrência, faturas, DRE, impostos)
-  pages/                 # 18 telas (outras 12 + o shell vivem em App.tsx)
+  pages/                 # 30 arquivos / 32 telas (shell em components/layout/MainLayout.tsx)
   services/              # api.ts, collection.ts (cache + fila durável de escritas), db.ts
   types/index.ts         # contrato de dados (espelhado pelos modelos do backend)
 backend/                 # API FastAPI + Supabase (veja backend/README.md)
@@ -97,7 +97,7 @@ Os pontos em aberto estão documentados **por área**:
 - **Backend** → [`backend/README.md` § Pendências conhecidas](backend/README.md#pendências-conhecidas):
   a Fase 5 de parsing server-side (OFX/CSV/Excel/PDF+OCR).
 - **Frontend** → [`docs/frontend.md` § Pendências e dívidas técnicas](docs/frontend.md#pendências-e-dívidas-técnicas):
-  extração das telas do `App.tsx` (item 11), offline "de verdade" no PWA e relatórios
+  offline "de verdade" no PWA e relatórios
   detalhados por tipo. Backend e frontend já têm suíte de testes (88 + 35, mais 5 de
   integração com o Postgres real via `RUN_DB_TESTS=1`).
 - **Desativado de propósito** → o Assistente IA (`AI_ASSISTANT_ENABLED = false`) e o cadastro

@@ -1,0 +1,171 @@
+import type { Category, CostCenter, Transaction, Workspace } from '../types/index.ts';
+
+/**
+ * Configuração e agregações da seção de Relatórios.
+ *
+ * Cada painel expansível da `ReportsPage` tem um DONO ÚNICO de análise: a composição
+ * mora só em "Categorias", o gráfico de saldo só em "Fluxo de Caixa", etc. Os números
+ * aqui são DERIVADOS das transações — nada fixo, nada recalculado em paralelo às
+ * fontes únicas (`financialSeries`, `installments`, `patrimony`, `creditCardStatements`).
+ */
+
+export type ReportKind =
+  | 'income'
+  | 'expense'
+  | 'categories'
+  | 'cashflow'
+  | 'cards'
+  | 'patrimony'
+  | 'installments'
+  | 'custom';
+
+export interface ReportSection {
+  kind: ReportKind;
+  title: string;
+  icon: string;
+  desc: string;
+}
+
+/**
+ * Os 8 relatórios na ordem exibida. O título de saídas muda por ambiente
+ * (Pessoal = Despesas; Empresa = Custos) — mesma regra do restante do app.
+ */
+export function reportSections(context: Workspace['type']): ReportSection[] {
+  const business = context === 'business';
+  return [
+    { kind: 'income', title: 'Receitas', icon: 'trendingUp', desc: 'Status e concentração das entradas' },
+    { kind: 'expense', title: business ? 'Custos' : 'Despesas', icon: 'trendingDown', desc: 'Status e estrutura das saídas' },
+    { kind: 'categories', title: 'Categorias', icon: 'chartColumn', desc: 'Composição por categoria' },
+    { kind: 'cashflow', title: 'Fluxo de Caixa', icon: 'chartLine', desc: 'Liquidez e projeção de caixa' },
+    { kind: 'cards', title: 'Cartões', icon: 'creditCard', desc: 'Exposição de crédito' },
+    { kind: 'patrimony', title: 'Patrimônio', icon: 'landmark', desc: 'Riqueza líquida' },
+    { kind: 'installments', title: 'Parcelamentos', icon: 'list', desc: 'Dívida futura' },
+    { kind: 'custom', title: 'Personalizado', icon: 'settings', desc: 'Recorte sob demanda' },
+  ];
+}
+
+export function reportSection(context: Workspace['type'], kind: ReportKind): ReportSection {
+  return reportSections(context).find((section) => section.kind === kind) ?? reportSections(context)[0];
+}
+
+/** Quebra por situação de um tipo de lançamento (sem contar cancelados no total). */
+export interface StatusBreakdown {
+  paid: number;
+  pending: number;
+  overdue: number;
+  cancelled: number;
+  /** Previsto = pago + a receber/pagar + atrasado (cancelados ficam de fora). */
+  expected: number;
+}
+
+export function statusBreakdown(
+  transactions: Transaction[],
+  type: Transaction['type'],
+): StatusBreakdown {
+  const acc: StatusBreakdown = { paid: 0, pending: 0, overdue: 0, cancelled: 0, expected: 0 };
+  transactions
+    .filter((t) => t.type === type)
+    .forEach((t) => {
+      acc[t.status] += t.amount;
+    });
+  acc.expected = acc.paid + acc.pending + acc.overdue;
+  return acc;
+}
+
+/** Um item de composição (categoria ou centro de custo) com valor, contagem e participação. */
+export interface BreakdownItem {
+  id: string;
+  name: string;
+  value: number;
+  count: number;
+  /** Participação no total, em pontos percentuais (0–100). */
+  share: number;
+}
+
+function toBreakdown(
+  totals: Map<string, { value: number; count: number }>,
+  nameOf: (id: string) => string,
+): BreakdownItem[] {
+  const overall = Array.from(totals.values()).reduce((sum, item) => sum + item.value, 0);
+  return Array.from(totals.entries())
+    .map(([id, { value, count }]) => ({
+      id,
+      name: nameOf(id),
+      value,
+      count,
+      share: overall > 0 ? (value / overall) * 100 : 0,
+    }))
+    .sort((a, b) => b.value - a.value);
+}
+
+/** Composição por categoria, do maior para o menor. Cancelados ficam de fora. */
+export function categoryBreakdown(
+  transactions: Transaction[],
+  type: Transaction['type'],
+  categories: Category[],
+): BreakdownItem[] {
+  const totals = new Map<string, { value: number; count: number }>();
+  transactions
+    .filter((t) => t.type === type && t.status !== 'cancelled')
+    .forEach((t) => {
+      const current = totals.get(t.categoryId) ?? { value: 0, count: 0 };
+      totals.set(t.categoryId, { value: current.value + t.amount, count: current.count + 1 });
+    });
+  return toBreakdown(totals, (id) => categories.find((c) => c.id === id)?.name ?? 'Sem categoria');
+}
+
+/** Composição por centro de custo (dimensão gerencial do ambiente Empresa). */
+export function costCenterBreakdown(
+  transactions: Transaction[],
+  type: Transaction['type'],
+  costCenters: CostCenter[],
+): BreakdownItem[] {
+  const totals = new Map<string, { value: number; count: number }>();
+  transactions
+    .filter((t) => t.type === type && t.status !== 'cancelled')
+    .forEach((t) => {
+      const key = t.costCenterId ?? '__sem__';
+      const current = totals.get(key) ?? { value: 0, count: 0 };
+      totals.set(key, { value: current.value + t.amount, count: current.count + 1 });
+    });
+  return toBreakdown(totals, (id) =>
+    id === '__sem__' ? 'Sem centro de custo' : costCenters.find((c) => c.id === id)?.name ?? 'Sem centro de custo',
+  );
+}
+
+/** Ticket médio dos lançamentos do tipo informado (cancelados fora). */
+export function averageTicket(transactions: Transaction[], type: Transaction['type']): number {
+  const scope = transactions.filter((t) => t.type === type && t.status !== 'cancelled');
+  if (scope.length === 0) return 0;
+  return scope.reduce((sum, t) => sum + t.amount, 0) / scope.length;
+}
+
+const monthKey = (date: Date): string =>
+  `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`;
+
+/**
+ * Variação % do mês corrente contra o mês anterior para o tipo informado.
+ * Sem base de comparação (mês anterior zerado) devolve `0` — nunca `Infinity`.
+ */
+export function monthOverMonthVariation(
+  transactions: Transaction[],
+  type: Transaction['type'],
+  reference: Date = new Date(),
+): number {
+  const current = monthKey(reference);
+  const previous = monthKey(new Date(reference.getFullYear(), reference.getMonth() - 1, 1));
+  const sumOf = (key: string): number =>
+    transactions
+      .filter((t) => t.type === type && t.status !== 'cancelled' && t.date.startsWith(key))
+      .reduce((sum, t) => sum + t.amount, 0);
+  const before = sumOf(previous);
+  if (before === 0) return 0;
+  return ((sumOf(current) - before) / before) * 100;
+}
+
+/** Percentual de uso (0–100) de um limite; sem limite informado devolve `0`. */
+export function usageShare(used: number, limit: number): number {
+  if (limit <= 0) return 0;
+  return Math.min((used / limit) * 100, 100);
+}
+

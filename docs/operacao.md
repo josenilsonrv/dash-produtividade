@@ -140,7 +140,7 @@ o bootstrap só age no primeiro acesso, então categoria apagada **não volta so
 | Situação | O que fazer |
 |---|---|
 | **Perdeu o acesso ao Google** — o caso mais provável, porque o dono entra **só** por ele | Reabra o acesso por senha: *Authentication → Users* → sua conta → defina uma nova senha. Pela API: `PUT /auth/v1/admin/users/<id>` com `{"password":"..."}`, mandando a `sb_secret_...` no header `apikey`. Depois entre com e-mail/senha |
-| Quer o caminho de senha de volta em definitivo (o "outro momento") | Faça o mesmo da linha acima. A implementação nunca saiu do lugar: `signInWithPassword`/`sendPasswordReset` (`AuthContext`) e o formulário da `LoginScreen` estão intactos |
+| Quer o caminho de senha de volta em definitivo (o "outro momento") | Faça o mesmo da linha acima. A implementação nunca saiu do lugar: `signInWithPassword`/`sendPasswordReset` (`AuthContext`) e o formulário da `LoginPage` estão intactos |
 | "Esqueci minha senha" não resolve | Ele envia um link que **define** uma senha nova — funciona se o SMTP estiver configurado. Sem SMTP próprio, o limite de e-mail do Supabase (plano grátis) pode barrar: use o painel/API da linha acima |
 | Perdeu os dois | **Painel do Supabase** → *Authentication → Users* → selecione seu usuário → redefina a senha (ou troque o e-mail para um que você acesse) |
 | Quer uma conta nova | *Auth → Users → Add user*; depois religue os dados: `UPDATE workspaces SET "userId" = '<uuid-novo>' WHERE "userId" = '<uuid-antigo>';` (as colunas `userId` são texto **sem chave estrangeira**, de propósito: é o que permite religar sem perder nada) |

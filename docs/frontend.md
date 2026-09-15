@@ -26,17 +26,18 @@ Documentos relacionados: [`../README.md`](../README.md) (visão geral e como rod
 
 ## Inventário de telas
 
-São **31 telas distintas** (32 casos no roteador, sendo `costs` um alias de `ExpensesPage`).
-Elas vivem em **dois lugares diferentes** — ponto importante para quem for mexer no código:
+São **31 telas distintas** (32 casos no roteador, sendo `costs` um alias de `ExpensesPage`),
+**todas em `src/pages/`** — a extração das que viviam no `App.tsx` foi concluída (item 11):
 
-- `src/pages/` → 18 telas
-- `src/App.tsx` → 13 telas (+ `MainLayout`), dentro de um arquivo de ~2.390 linhas
+- `src/pages/` → 30 arquivos / 32 telas exportadas (`ExpensesPage.tsx` exporta 3; `LoginPage.tsx` é o portão de sessão)
+- `src/App.tsx` → 46 linhas, sem tela alguma: só `BootSplash`, `AuthGate` e o `App`
+- `src/components/layout/MainLayout.tsx` → o shell (sidebar, topbar, busca, tema, nav mobile)
 
 ### Pessoal (`workspace.type === 'personal'`)
 
 | Rota (`currentPage`) | Tela | Arquivo |
 |---|---|---|
-| `dashboard` | Dashboard (padrão/fallback) | `src/App.tsx` |
+| `dashboard` | Dashboard (padrão/fallback) | `src/pages/DashboardPage.tsx` |
 | `transactions` | Transações | `src/pages/TransactionsPage.tsx` |
 | `expenses` · `costs` | Despesas (fixas/variáveis) | `src/pages/ExpensesPage.tsx` |
 | `fixedExpenses` · `variableExpenses` | Despesas fixas / variáveis | `src/pages/ExpensesPage.tsx` |
@@ -45,24 +46,24 @@ Elas vivem em **dois lugares diferentes** — ponto importante para quem for mex
 | `recurring` | Recorrências | `src/pages/RecurringPage.tsx` |
 | `reconciliation` | Conciliação | `src/pages/ReconciliationPage.tsx` |
 | `installments` | Parcelamentos | `src/pages/InstallmentsPage.tsx` |
-| `accounts` | Contas | `src/App.tsx` |
+| `accounts` | Contas | `src/pages/AccountsPage.tsx` |
 | `cards` | Cartões e faturas | `src/pages/CreditCardsPage.tsx` |
-| `budget` | Orçamento | `src/App.tsx` |
+| `budget` | Orçamento | `src/pages/BudgetPage.tsx` |
 | `goals` | Metas / cofrinhos | `src/pages/GoalsPage.tsx` |
-| `investments` | Investimentos | `src/App.tsx` |
+| `investments` | Investimentos | `src/pages/InvestmentsPage.tsx` |
 | `patrimony` | Patrimônio | `src/pages/PatrimonyPage.tsx` |
 | `import` | Importação (OFX/CSV/Excel/Open Finance/PDF) | `src/pages/ImportPage.tsx` |
-| `reports` | Relatórios | `src/App.tsx` |
-| `notifications` | Notificações | `src/App.tsx` |
-| `settings` | Configurações (perfil, backup, reset) | `src/App.tsx` |
+| `reports` | Relatórios | `src/pages/ReportsPage.tsx` |
+| `notifications` | Notificações | `src/pages/NotificationsPage.tsx` |
+| `settings` | Configurações (perfil, backup, reset) | `src/pages/SettingsPage.tsx` |
 
 ### Empresarial (`workspace.type === 'business'`)
 
 | Rota | Tela | Arquivo |
 |---|---|---|
-| `cashflow` | Fluxo de Caixa | `src/App.tsx` |
-| `dre` | DRE | `src/App.tsx` |
-| `clients` | Clientes | `src/App.tsx` |
+| `cashflow` | Fluxo de Caixa | `src/pages/CashFlowPage.tsx` |
+| `dre` | DRE | `src/pages/DREPage.tsx` |
+| `clients` | Clientes | `src/pages/ClientsPage.tsx` |
 | `receivables` | Contas a Receber | `src/pages/ReceivablesPage.tsx` |
 | `costCenters` | Centros de custo | `src/pages/CostCentersPage.tsx` |
 | `collaborators` | Colaboradores | `src/pages/EmployeesPage.tsx` |
@@ -70,11 +71,11 @@ Elas vivem em **dois lugares diferentes** — ponto importante para quem for mex
 | `inventory` | Estoque | `src/pages/InventoryPage.tsx` |
 | `profitDistribution` | Distribuição de lucros | `src/pages/ProfitDistributionPage.tsx` |
 | `taxPlanning` | Planejamento tributário | `src/pages/TaxPlanningPage.tsx` |
-| `assistant` | Assistente IA — **desativado** (ver seção própria) | `src/App.tsx` |
+| `assistant` | Assistente IA — **desativado** (ver seção própria) | `src/pages/AIAssistantPage.tsx` |
 
 ## Navegação
 
-- `MainLayout` (`src/App.tsx`) é o shell: sidebar recolhível, topbar, busca global
+- `MainLayout` (`src/components/layout/MainLayout.tsx`) é o shell: sidebar recolhível, topbar, busca global
   (transações/contas/categorias), seletor de workspace, seletor de tema e nav inferior
   no mobile.
 - O menu muda conforme `currentWorkspace.type`: `menuItems` (pessoal) ou
@@ -179,10 +180,10 @@ com o catálogo grande, uma grade fixa empurraria o resto do modal para fora da 
 
 | Funcionalidade | Como está desativada | Como reativar |
 |---|---|---|
-| **Assistente IA ("FIN")** — `AIAssistantPage` | Flag `AI_ASSISTANT_ENABLED = false` em `src/App.tsx:68`; o item sai do menu, desktop e mobile (`:1981`) e a rota `assistant` cai no `Dashboard` (`:2084`). O componente segue no código e é **renderizado no smoke** (rede de segurança contra tela branca, não exposição) | Trocar o flag para `true` (o ícone `bot` já existe em `icons.tsx`) |
-| **Seção "Segurança"** das Configurações (alterar senha, 2FA, sessões ativas) | Flag `ACCOUNT_SECURITY_ENABLED = false` em `src/App.tsx` — a seção inteira não é renderizada, **mesmo com o login já integrado** | Só ligar depois de: **remover** o card "Sessões ativas" (o Supabase Auth não tem API de sessões), decidir o 2FA (MFA tem custo de bloqueio — exige códigos de recuperação) e definir se a troca de senha pela UI substitui o fluxo por e-mail que já funciona |
+| **Assistente IA ("FIN")** — `AIAssistantPage` | Flag `AI_ASSISTANT_ENABLED = false` em `src/lib/featureFlags.ts`: o item sai do menu (desktop e mobile) e a rota `assistant` cai no `Dashboard`. O componente segue no código e é **renderizado no smoke** (rede de segurança contra tela branca, não exposição) | Trocar o flag para `true` (o ícone `bot` já existe em `icons.tsx`) |
+| **Seção "Segurança"** das Configurações (alterar senha, 2FA, sessões ativas) | Flag `ACCOUNT_SECURITY_ENABLED = false` em `src/lib/featureFlags.ts` — a seção inteira não é renderizada, **mesmo com o login já integrado** | Só ligar depois de: **remover** o card "Sessões ativas" (o Supabase Auth não tem API de sessões), decidir o 2FA (MFA tem custo de bloqueio — exige códigos de recuperação) e definir se a troca de senha pela UI substitui o fluxo por e-mail que já funciona |
 | **Cadastro de novas contas** | Não existe formulário de cadastro. A conta é criada pelo **próprio provedor no primeiro login** (Google/Apple) ou pelo painel do Supabase (e-mail/senha) | Volta na fase de abertura para terceiros, junto com planos/pagamento e com **Termos de Uso + Política de Privacidade** — hoje esses documentos não existem, e um checkbox de consentimento apontando para página inexistente era pior que não ter cadastro |
-| **Login de demonstração** | **Removido**: `LoginScreen` agora autentica de verdade (sessão do Supabase Auth). O rodapé `"Demo: Clique em ent…"`, os botões Apple/Google inertes e o checkbox de termos falso saíram do código | — (concluído) |
+| **Login de demonstração** | **Removido**: `LoginPage` agora autentica de verdade (sessão do Supabase Auth). O rodapé `"Demo: Clique em ent…"`, os botões Apple/Google inertes e o checkbox de termos falso saíram do código | — (concluído) |
 | **Seletor de idioma** | **Removido** — era um `<select>` inerte (sem `onChange`, sem i18n). Internacionalização está no roadmap | Implementar i18n e reintroduzir o controle |
 
 > **Por que esconder em vez de deixar visível:** esses controles afirmavam coisas que não
@@ -351,13 +352,26 @@ quando o usuário navegasse até ela.
 
 **O que foi feito:** as 11 telas foram exportadas e incluídas no `scripts/smoke-render.tsx`.
 O smoke passou de **19 para 32 raízes de render** — a navegação inteira. A extração dessas
-telas para `src/pages/` continua prevista na Fase E (ver item 11).
+telas para `src/pages/` foi concluída na Fase E (ver item 11).
 
 ### 8. ✅ RESOLVIDO (Fase C) — Cards clicáveis sem ação
 
-Os 8 cards de tipo de relatório na `ReportsPage` perderam `cursor-pointer` e `hover:shadow`:
-agora são claramente informativos, sem prometer interação que não existe. (Transformá-los em
-relatórios de verdade está no roadmap.)
+**Como estava:** os 8 cards de tipo de relatório na `ReportsPage` tinham `cursor-pointer` e
+`hover:shadow` sem nenhuma ação — prometiam interação que não existia (a affordance falsa foi
+removida na Fase C, virando cards informativos).
+
+**O que foi feito agora:** cada card voltou a ser clicável, mas para abrir de verdade um painel
+expansível **inline**, logo abaixo da linha do card, revelado com sweep da esquerda para a
+direita (`clip-path`, respeitando `prefers-reduced-motion` via `useReducedMotion`). Um painel por
+vez; "Recolher" fecha. A acessibilidade é real: `<button>` com `aria-expanded`/`aria-controls`.
+
+Os 8 relatórios têm **dono único de análise** (nada se repete entre painéis nem com o gráfico do
+topo / Dashboard): Receitas (status e concentração das entradas), Despesas/Custos (status,
+fixo × variável e, na Empresa, centro de custo), Categorias (composição — único donut),
+Fluxo de Caixa (liquidez e projeção — único gráfico), Cartões (exposição de crédito),
+Patrimônio (riqueza líquida), Parcelamentos (dívida futura) e Personalizado (recorte + export
+própria). As agregações puras ficam em `src/lib/reportSections.ts`, com testes em
+`reportSections.test.ts`.
 
 ### 9. ✅ RESOLVIDO (Fase C) — Comentários desatualizados
 
@@ -375,25 +389,51 @@ relatórios de verdade está no roadmap.)
 
 ## Pendências abertas
 
-### ⏳ Extração das 12 telas que vivem no `App.tsx`
+### ✅ RESOLVIDO — Extração das telas que viviam no `App.tsx`
 
-`src/App.tsx` tem ~2.460 linhas e **12 telas** (`Dashboard`, `AccountsPage`, `BudgetPage`,
-`InvestmentsPage`, `ReportsPage`, `AIAssistantPage`, `NotificationsPage`, `SettingsPage`,
-`ClientsPage`, `CashFlowPage`, `DREPage`, `LoginScreen`) + `MainLayout`, enquanto outras 18
-telas vivem em `src/pages/`.
+Das 13 peças originais do `App.tsx` (12 telas + o shell), **todas foram extraídas** — uma por
+vez, cada passo validado por `tsc` + testes + smoke + build. Tela nasce em `src/pages/` e o
+shell em `src/components/layout/`:
 
-**Por que está aberta:** extrair é desejável, mas cada tela tem de 50 a 410 linhas e o
-movimento exige recortar/colar ~1.700 linhas em ~35 operações, **sem eu conseguir verificar o
-resultado visualmente**. Fica como uma mudança isolada e revisável, em vez de misturada com
-correções de comportamento.
+| Extraída | Arquivo | Smoke (bytes) |
+|---|---|---|
+| `NotificationsPage` | `src/pages/NotificationsPage.tsx` | 617 |
+| `CashFlowPage` | `src/pages/CashFlowPage.tsx` | 7636 |
+| `DREPage` | `src/pages/DREPage.tsx` | 2890 |
+| `InvestmentsPage` | `src/pages/InvestmentsPage.tsx` | 6688 |
+| `ReportsPage` | `src/pages/ReportsPage.tsx` | 14400 |
+| `BudgetPage` | `src/pages/BudgetPage.tsx` | 4811 |
+| `AccountsPage` | `src/pages/AccountsPage.tsx` | 6078 |
+| `ClientsPage` | `src/pages/ClientsPage.tsx` | 6982 |
+| `AIAssistantPage` | `src/pages/AIAssistantPage.tsx` | 2446 |
+| `LoginPage` | `src/pages/LoginPage.tsx` | 1005 |
+| `Dashboard` | `src/pages/DashboardPage.tsx` | 19600 |
+| `SettingsPage` | `src/pages/SettingsPage.tsx` | 11271 |
+| `MainLayout` (é layout, não tela) | `src/components/layout/MainLayout.tsx` | 39313 |
 
-**Até lá, a convenção é: tela nova vai para `src/pages/`.** Não há critério técnico que exija
-mover as antigas — é organização, não defeito.
+A extração da `LoginPage` exigiu mover antes as marcas dos provedores para
+`src/components/ui/ProviderMarks.tsx` (`GoogleMark`/`AppleMark`), que agora têm casa própria.
+As três últimas exigiriam que tela importasse do `App.tsx` (ciclo), então as constantes
+compartilhadas saíram antes para módulos neutros: `THEME_OPTIONS` → `src/lib/themeOptions.ts`
+e as flags → `src/lib/featureFlags.ts`.
 
-### ⏳ Relatórios detalhados por tipo
+`src/App.tsx` caiu de **2.872 → 46 linhas** (só `BootSplash`, `AuthGate` e o `App`) e
+`src/pages/` passou de **18 → 30 arquivos**.
 
-Os 8 cards da `ReportsPage` são informativos (a affordance falsa foi removida). Transformá-los
-em relatórios de fato (com filtros e exportação própria) ainda não foi feito.
+**Como verificar que cada extração não mudou nada:** o `npm run smoke` mede o HTML renderizado de
+cada tela. Numa extração correta, o tamanho em bytes **permanece idêntico** ao de antes (foi o que
+ocorreu nas 13 acima — os bytes do `MainLayout`/`Dashboard`/`SettingsPage` bateram exatamente com o
+baseline de antes do movimento). Qualquer divergência é sinal de que algo se perdeu no caminho — foi
+assim que um `ReportsPage (0)` denunciou um fechamento perdido durante o movimento.
+
+**Não há critério técnico que exija o movimento** — é organização. A regra vigente é: tela nova já
+nasce em `src/pages/` e layout em `src/components/layout/`.
+
+### ✅ RESOLVIDO — Relatórios detalhados por tipo
+
+Os 8 cards da `ReportsPage` agora abrem painéis expansíveis com a análise própria de cada tipo
+(ver §8). A composição mora só em "Categorias", o gráfico de saldo só em "Fluxo de Caixa" e o
+recorte com exportação própria em "Personalizado".
 
 ### ⏳ Offline "de verdade" no PWA
 
@@ -526,11 +566,11 @@ E uma guarda de **presença** (falha se o texto **não** existir):
 ├─ .env.example · .gitignore · README.md
 ├─ src/
 │  ├─ main.tsx                # bootstrap do React + registro do service worker
-│  ├─ App.tsx                 # shell (MainLayout) + 12 telas — ver pendência de extração
+│  ├─ App.tsx                 # boot: BootSplash + AuthGate + App (nenhuma tela)
 │  ├─ index.css               # tema (Tailwind 4, CSS-first), utilitários e área segura
 │  ├─ components/
 │  │  ├─ ui/                  # primitivos reutilizáveis (Button, Card, Modal, MiniStat…)
-│  │  ├─ layout/              # estrutura de página (PageMetrics, DataListPanel, SyncBanner…)
+│  │  ├─ layout/              # MainLayout (shell) + estrutura de página (PageMetrics, SyncBanner…)
 │  │  ├─ forms/               # um modal por entidade
 │  │  └─ cards/ · goals/ · charts/ · import/ · workspaces/   # por feature
 │  ├─ context/
@@ -538,7 +578,7 @@ E uma guarda de **presença** (falha se o texto **não** existir):
 │  │  └─ AuthContext.tsx      # sessão (Supabase Auth): login, refresh, logout, bootstrap
 │  ├─ hooks/                  # hooks reutilizáveis
 │  ├─ lib/                    # regras puras + teste ao lado (`x.test.ts`)
-│  ├─ pages/                  # 18 telas
+│  ├─ pages/                  # 30 arquivos / 32 telas
 │  ├─ services/               # acesso a dados (api, collection, db) e serviços
 │  └─ types/index.ts          # contrato de dados
 ├─ public/                    # assets servidos como estão (ícone, manifest, sw.js)
@@ -551,7 +591,8 @@ E uma guarda de **presença** (falha se o texto **não** existir):
 
 | Tipo | Lugar |
 |---|---|
-| Tela | `src/pages/` (o `App.tsx` está fechado para telas novas até a extração) |
+| Tela | `src/pages/` |
+| Layout/shell do app | `src/components/layout/` |
 | Componente reutilizável, sem regra de negócio | `src/components/ui/` |
 | Componente de uma feature | `src/components/<feature>/` |
 | Regra de negócio pura | `src/lib/` + teste ao lado |
@@ -587,8 +628,8 @@ co-localizados em `src/lib/` seguem a convenção do Vitest; `scripts/` misturar
 
 ---
 
-**Status das fases:** **A ✅, B ✅, C ✅, D ✅ e E ✅ (parcial) concluídas** · F pendente · G = roadmap documentado.
-Único item aberto da Fase E: extração das telas do `App.tsx` (item 11).
+**Status das fases:** **A ✅, B ✅, C ✅, D ✅ e E ✅ concluídas** · F pendente · G = roadmap documentado.
+O último item aberto da Fase E — extração das telas do `App.tsx` (item 11) — foi concluído.
 
 _Números de linha referem-se ao código no momento da revisão; ao corrigir um apontamento,
 atualize a seção correspondente._

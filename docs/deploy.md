@@ -44,6 +44,16 @@ passarem**. Os 5 testes de integração com o Postgres ficam de fora de propósi
 existe banco, então eles são **pulados automaticamente** (continuam sendo rodados da sua
 máquina com `RUN_DB_TESTS=1`).
 
+> **O build vê as variáveis do serviço.** O container que roda `scripts/verificar-backend.sh` no
+> Render traz o **ambiente de produção** (`MERCADOPAGO_ENABLED`, `PLUGGY_*`, `ALLOWED_EMAILS`…).
+> Um teste que **presuma** esse ambiente passa na sua máquina (onde o `backend/.env` é de
+> desenvolvimento) e quebra o deploy — foi exatamente o que aconteceu: com o Mercado Pago ligado
+> em produção, `test_sync_desligado_responde_404` recebeu **403** (gate do dono) em vez de **404**
+> (função desligada), e o log do build mostrou `assert 403 == 404`. Desde então o
+> `backend/tests/conftest.py` fixa as variáveis que mudam comportamento (as de Mercado Pago
+> incluídas) e cada teste **diz a própria precondição** com `monkeypatch`, em vez de contar com o
+> ambiente de quem roda.
+>
 > Contrapartida honesta: um teste instável passa a **barrar deploys**. Se isso acontecer, o log
 > do build diz qual teste falhou — e a saída de emergência é ajustar o Build Command no painel
 > temporariamente. É o preço de não publicar às cegas, e é o que o histórico deste projeto

@@ -527,8 +527,14 @@ def test_status_ligado_marca_o_dono(client: TestClient, mercadopago_ligado: None
     assert corpo["isOwner"] is True
 
 
-def test_sync_desligado_responde_404(client: TestClient) -> None:
+def test_sync_desligado_responde_404(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """Desligada, a funcao nem revela que existe."""
+    # A precondicao e DITA aqui (nao presumida do ambiente): no build do deploy a funcao pode
+    # estar ligada, e ai quem responde e o gate do dono (403) em vez do 404.
+    monkeypatch.setattr(settings, "mercadopago_enabled", False)
+
     resposta = client.post("/api/mercadopago/sync", json={"workspaceId": "wMP"})
     assert resposta.status_code == 404
 
@@ -1052,9 +1058,16 @@ def test_money_transfer_tambem_vira_transferencia(
 
 
 def test_webhook_importa_o_pagamento(
-    client: TestClient, mercadopago_ligado: None, mercadopago_falsa: MercadoPagoFalsa
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+    mercadopago_ligado: None,
+    mercadopago_falsa: MercadoPagoFalsa,
 ) -> None:
     """A notificacao traz o pagamento novo para o workspace sem esperar o proximo sync."""
+    # Este teste e sobre o PAYLOAD, nao sobre o segredo: sem zerar aqui, um
+    # `MERCADOPAGO_WEBHOOK_SECRET` vindo do host faria o POST abaixo virar 401 (o caso do
+    # segredo tem teste proprio: `test_webhook_exige_segredo_quando_configurado`).
+    monkeypatch.setattr(settings, "mercadopago_webhook_secret", "")
     _base(client)
     # O primeiro sync cria a conta (o webhook so atualiza conta ja sincronizada).
     mercadopago_falsa.pagamentos = []
@@ -1082,7 +1095,11 @@ def test_webhook_importa_o_pagamento(
     assert "mp-99" in lancamentos
 
 
-def test_webhook_desligado_responde_404(client: TestClient) -> None:
+def test_webhook_desligado_responde_404(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(settings, "mercadopago_enabled", False)
+
     resposta = client.post("/api/mercadopago/webhook", json={"data": {"id": 1}})
     assert resposta.status_code == 404
 
@@ -1107,9 +1124,14 @@ def test_webhook_exige_segredo_quando_configurado(
 
 
 def test_webhook_ignora_quando_nao_ha_conta_sincronizada(
-    client: TestClient, mercadopago_ligado: None, mercadopago_falsa: MercadoPagoFalsa
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+    mercadopago_ligado: None,
+    mercadopago_falsa: MercadoPagoFalsa,
 ) -> None:
     """Endpoint publico: nada e criado a partir do corpo sem uma conta que ja seja nossa."""
+    # Idem `test_webhook_importa_o_pagamento`: o alvo e o corpo, nao o segredo do host.
+    monkeypatch.setattr(settings, "mercadopago_webhook_secret", "")
     _base(client)
 
     resposta = client.post(

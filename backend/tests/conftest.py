@@ -6,6 +6,12 @@ autenticacao e desligada (`AUTH_ENABLED=false`) para exercitar as rotas direto.
 Todas as variaveis que mudam comportamento sao fixadas aqui: os testes nao podem
 depender do `backend/.env` de quem roda (que tem segredos como `ADMIN_API_KEY`).
 Variaveis de ambiente tem prioridade sobre o arquivo `.env` no pydantic-settings.
+
+Vale tambem para o BUILD DO DEPLOY: o container do Render roda com as variaveis do
+servico, entao o que esta ligado em producao chega aqui tambem. Foi por isso que a
+versao anterior desta lista deixou passar um `assert 403 == 404`: com o Mercado Pago
+ligado na implantacao, `test_sync_desligado_responde_404` recebia 403 (o gate do dono)
+em vez de 404 (funcao desligada) e o deploy do backend nao publicava.
 """
 from __future__ import annotations
 
@@ -18,6 +24,18 @@ os.environ["ADMIN_API_KEY"] = ""
 os.environ["SUPABASE_DB_URL"] = ""
 os.environ["SUPABASE_MIGRATION_DB_URL"] = ""
 os.environ["SUPABASE_URL"] = ""
+# Mercado Pago: recurso PESSOAL do dono, LIGADO na implantacao real. Sem fixar isto, os testes
+# que descrevem a funcao desligada passam na maquina de quem tem `MERCADOPAGO_ENABLED=false` no
+# `backend/.env` e quebram no build do deploy (que ve as variaveis do servico).
+# Os testes que querem a funcao ligada usam `monkeypatch.setattr(settings, ...)` — a lista de
+# donos tambem entra por dono proprio nesses casos.
+os.environ["MERCADOPAGO_ENABLED"] = "false"
+os.environ["MERCADOPAGO_CLIENT_ID"] = ""
+os.environ["MERCADOPAGO_CLIENT_SECRET"] = ""
+os.environ["MERCADOPAGO_ACCESS_TOKEN"] = ""
+os.environ["MERCADOPAGO_WEBHOOK_SECRET"] = ""
+os.environ["MERCADOPAGO_OWNER_USER_IDS"] = ""
+os.environ["MERCADOPAGO_OWNER_EMAILS"] = ""
 
 from collections.abc import Iterator  # noqa: E402
 

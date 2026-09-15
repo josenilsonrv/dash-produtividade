@@ -8,6 +8,7 @@
     "build": "tsc && vite build",
     "preview": "vite preview",
     "smoke": "vite build --ssr scripts/smoke-render.tsx --mode smoke --outDir .smoke --logLevel error && node .smoke/smoke-render.js",
+    "verify": "npm run test:frontend && npm run smoke && npm run build",
     "test:frontend": "vitest run",
     "start:backend": "backend/.venv/Scripts/python.exe -m uvicorn backend.app.main:app --reload --port 8000",
     "test:backend": "backend/.venv/Scripts/python.exe -m pytest backend/tests"

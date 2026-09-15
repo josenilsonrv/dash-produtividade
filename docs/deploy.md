@@ -18,6 +18,27 @@ navegador ──HTTPS──> Cloudflare Pages (dist/)  ──/api──> Render 
 > **As migrações NÃO rodam no deploy.** Elas são aplicadas da sua máquina, pela conexão
 > direta (`SUPABASE_MIGRATION_DB_URL`). O Render nunca toca no schema — isso é de propósito.
 
+## Verificação que BLOQUEIA o deploy
+
+O risco maior não é quebrar: é **subir quebrado sem ninguém saber**. Por isso a verificação não
+mora só na máquina de quem edita (nem num hook local, que dá para pular com `--no-verify`):
+ela roda **dentro do build do deploy**.
+
+| Onde | Build Command | Se algum teste falhar |
+|---|---|---|
+| Render (backend) | `pip install -r backend/requirements-dev.txt && python -m pytest backend/tests -q` | o deploy **não publica** e a **versão anterior continua no ar** |
+| Cloudflare Pages | `npm run verify` (= `test:frontend` + `smoke` + `build`) | idem: a produção continua na versão anterior |
+
+Assim um `git push` — feito por você ou por um agente — **só chega ao ar se as suítes
+passarem**. Os 5 testes de integração com o Postgres ficam de fora de propósito: no build não
+existe banco, então eles são **pulados automaticamente** (continuam sendo rodados da sua
+máquina com `RUN_DB_TESTS=1`).
+
+> Contrapartida honesta: um teste instável passa a **barrar deploys**. Se isso acontecer, o log
+> do build diz qual teste falhou — e a saída de emergência é ajustar o Build Command no painel
+> temporariamente. É o preço de não publicar às cegas, e é o que o histórico deste projeto
+> recomenda (um banco ficou 9 revisões atrás porque nada rodava sozinho).
+
 ## 1. Backend no Render
 
 1. Crie a conta em <https://render.com> e conecte o repositório do projeto.
@@ -27,7 +48,7 @@ navegador ──HTTPS──> Cloudflare Pages (dist/)  ──/api──> Render 
 |---|---|
 | Language | Python 3 |
 | Root Directory | *(vazio — a raiz do repositório)* |
-| Build Command | `pip install -r backend/requirements.txt` |
+| Build Command | `pip install -r backend/requirements-dev.txt && python -m pytest backend/tests -q` |
 | Start Command | `uvicorn backend.app.main:app --host 0.0.0.0 --port $PORT --proxy-headers` |
 | Health Check Path | `/api/health` |
 | Instance Type | Free |
@@ -107,7 +128,7 @@ navegador ──HTTPS──> Cloudflare Pages (dist/)  ──/api──> Render 
 | Campo | Valor |
 |---|---|
 | Framework preset | None (é Vite puro) |
-| Build command | `npm run build` |
+| Build command | `npm run verify` |
 | Build output directory | `dist` |
 
 3. **Variáveis de ambiente** (são de *build*: o Vite as embute no bundle — mude e re-deploy):

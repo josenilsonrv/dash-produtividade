@@ -426,6 +426,12 @@ ocorreu nas 13 acima — os bytes do `MainLayout`/`Dashboard`/`SettingsPage` bat
 baseline de antes do movimento). Qualquer divergência é sinal de que algo se perdeu no caminho — foi
 assim que um `ReportsPage (0)` denunciou um fechamento perdido durante o movimento.
 
+> Os bytes só são comparáveis porque o smoke tem **ambiente fixo**: o `.env.smoke` declara "sem
+> Supabase" e o `vite.config.ts` **descarta as `VITE_*` do host** no modo `smoke` (variável de
+> ambiente vence arquivo `.env` no Vite). Antes disso, o mesmo smoke media a tela de login como
+> **4912** bytes no build do Cloudflare Pages (formulário) e **1005** aqui (aviso) — e o deploy do
+> site foi barrado por causa disso.
+
 **Não há critério técnico que exija o movimento** — é organização. A regra vigente é: tela nova já
 nasce em `src/pages/` e layout em `src/components/layout/`.
 

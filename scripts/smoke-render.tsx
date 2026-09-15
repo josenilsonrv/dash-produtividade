@@ -34,6 +34,7 @@ import { AIAssistantPage } from '../src/pages/AIAssistantPage.tsx';
 import { LoginPage } from '../src/pages/LoginPage.tsx';
 import { Dashboard } from '../src/pages/DashboardPage.tsx';
 import { SettingsPage } from '../src/pages/SettingsPage.tsx';
+import { supabaseConfigured } from '../src/services/supabase.ts';
 
 /**
  * Smoke test de RENDER: monta cada tela em Node (SSR) para garantir que
@@ -119,6 +120,25 @@ Object.entries(pages).forEach(([name, Page]) => {
     console.error(`FAIL  ${name} ->`, error instanceof Error ? error.message : error);
   }
 });
+
+/*
+ * GUARDA DE AMBIENTE
+ *
+ * O smoke mede HTML e guarda decisões de produto, então ele exige ambiente PRÓPRIO (sem
+ * Supabase): é o que o `.env.smoke` declara e o que o `vite.config.ts` força no modo smoke.
+ * Sem esta checagem, uma variável do host que escapasse apareceria como "bytes diferentes" —
+ * foi o que aconteceu no build do Cloudflare Pages: a tela de login saiu como FORMULÁRIO
+ * (4912 bytes em vez de 1005) e a guarda "avisa em vez de fingir" reprovou o deploy do site.
+ */
+if (supabaseConfigured) {
+  failures += 1;
+  console.error(
+    'FAIL  Ambiente do smoke: Supabase configurado — uma VITE_* do host venceu o `.env.smoke`. ' +
+      'Assim o smoke deixa de ser comparável entre máquinas.',
+  );
+} else {
+  console.log('OK    Ambiente do smoke sem Supabase (login desligado, como o `.env.smoke` declara)');
+}
 
 /*
  * GUARDAS DE DECISÃO DE PRODUTO

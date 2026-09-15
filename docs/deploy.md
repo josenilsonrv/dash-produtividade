@@ -54,6 +54,14 @@ máquina com `RUN_DB_TESTS=1`).
 > incluídas) e cada teste **diz a própria precondição** com `monkeypatch`, em vez de contar com o
 > ambiente de quem roda.
 >
+> **Vale para os dois lados.** No Cloudflare Pages o build traz `VITE_SUPABASE_URL` /
+> `VITE_SUPABASE_ANON_KEY` de produção, e o smoke herdava isso: a tela de login saía como
+> **formulário** (4912 bytes em vez de 1005) e a guarda *"Login sem configuração avisa em vez de
+> fingir"* reprovou o deploy do site. O conserto foi o mesmo, do lado do build: no modo `smoke` o
+> `vite.config.ts` **descarta as `VITE_*` do host** (o `.env.smoke` sozinho não bastava — variável
+> de ambiente vence arquivo `.env` no Vite) e o `scripts/smoke-render.tsx` **acusa na hora** se
+> alguma chave escapar, em vez de o sintoma aparecer como "bytes diferentes".
+>
 > Contrapartida honesta: um teste instável passa a **barrar deploys**. Se isso acontecer, o log
 > do build diz qual teste falhou — e a saída de emergência é ajustar o Build Command no painel
 > temporariamente. É o preço de não publicar às cegas, e é o que o histórico deste projeto

@@ -191,10 +191,13 @@ senha — foi o erro carregando a URL.
    terminar (`Clear-Host` limpa a tela, não o scrollback).
 
 **Já protegido pelo código:** `backend/app/logs.py` instala, no logging do processo inteiro
-(raiz + handlers, o uvicorn incluso), um filtro que troca `esquema://usuario:senha@host` por
-`esquema://***:***@host` na mensagem, nos argumentos **e no traceback** — inclusive no
-`logger.exception` do handler de erro do FastAPI. `backend/tests/test_logs_sem_segredo.py`
-cobre os seis casos.
+(raiz + handlers, o uvicorn incluso), um redator que troca `esquema://usuario:senha@host` por
+`esquema://***:***@host` e parâmetros sensíveis (`?token=`, `&secret=`, `?api_key=`...) por
+`***` na mensagem, nos argumentos **e no traceback** — inclusive no `logger.exception` do
+handler de erro do FastAPI. Isso cobre um vazamento que passaria despercebido: o token do canal
+de tempo real vai na *query string* (o navegador não aceita header em WebSocket) e o uvicorn
+registra `"WebSocket /api/ws?token=..." [accepted]` a cada conexão.
+`backend/tests/test_logs_sem_segredo.py` cobre os casos.
 
 **Se um segredo vazar, não existe "desfazer": rotacione** (ver `docs/deploy.md` § Rotação de
 segredos). A senha do banco se troca em Supabase → **Database → Reset database password**,

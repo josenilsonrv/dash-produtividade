@@ -6,9 +6,15 @@ terminal. O vazamento nao veio de um `print` da senha: veio da mensagem de erro 
 URL. Enquanto isso depender da disciplina de quem debuga, vai acontecer de novo em um log do
 Render (que costuma ser copiado para outro lugar).
 
-O que este modulo faz: troca `esquema://usuario:senha@host` por `esquema://***:***@host` em
-TODA mensagem registrada — inclusive no traceback de `logger.exception`, que e por onde a URL
-costuma vazar (o traceback e montado pelo `Formatter`, nao pelos argumentos do registro).
+O que este modulo faz: troca `esquema://usuario:senha@host` por `esquema://***:***@host` e
+`?token=...`/`&secret=...` por `?token=***` em TODA mensagem registrada — inclusive no
+traceback de `logger.exception`, que e por onde a URL costuma vazar (o traceback e montado pelo
+`Formatter`, nao pelos argumentos do registro).
+
+O segundo padrao tem motivo proprio: o token do canal de tempo real vai na QUERY STRING (o
+navegador nao permite header `Authorization` em `new WebSocket`) e o uvicorn registra
+`"WebSocket /api/ws?token=..." [accepted]` a cada conexao — ou seja, o JWT do usuario cairia no
+log do Render em cada reconexao.
 """
 from __future__ import annotations
 
@@ -19,14 +25,23 @@ import re
 PADRAO_DE_CREDENCIAL = re.compile(r"([a-zA-Z][a-zA-Z0-9+.\-]*://)[^:@/\s]+:[^@/\s]+@")
 MASCARA = r"\1***:***@"
 
+# Parametro de URL que carrega credencial (`?token=`, `&secret=`, `?api_key=`...). A classe de
+# caracteres para na aspa de proposito: o uvicorn registra o caminho entre `"`.
+PADRAO_DE_PARAMETRO = re.compile(
+    r"(?i)([?&](?:token|access_token|refresh_token|secret|api_key|apikey|password|senha)=)[^&\s\"']+"
+)
+MASCARA_DE_PARAMETRO = r"\1***"
+
 
 def sem_segredo(texto: str) -> str:
-    """Troca a dupla `usuario:senha` de qualquer URL pelo marcador `***:***`.
+    """Redige credenciais da URL: a dupla `usuario:senha` e os parametros sensiveis.
 
     Idempotente: aplicar de novo em um texto ja mascarado nao muda nada. O resto da URL
-    (host, porta, banco) continua legivel de proposito — e o que ajuda a diagnosticar.
+    (host, porta, banco, caminho) continua legivel de proposito — e o que ajuda a diagnosticar.
     """
-    return PADRAO_DE_CREDENCIAL.sub(MASCARA, texto)
+    return PADRAO_DE_PARAMETRO.sub(
+        MASCARA_DE_PARAMETRO, PADRAO_DE_CREDENCIAL.sub(MASCARA, texto)
+    )
 
 
 def _limpar(valor: object) -> object:

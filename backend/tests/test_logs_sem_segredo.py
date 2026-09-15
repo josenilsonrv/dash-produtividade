@@ -49,6 +49,33 @@ def test_outros_esquemas_tambem_sao_mascarados() -> None:
         assert "senha" not in sem_segredo(texto)
 
 
+def test_token_em_query_string_sai_mascarado() -> None:
+    """O caminho real: o uvicorn registra `"WebSocket /api/ws?token=<JWT>" [accepted]`."""
+    jwt = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJ1c2VyLTEifQ.assinatura"
+    linha = f'127.0.0.1:5000 - "WebSocket /api/ws?token={jwt}" [accepted]'
+
+    limpa = sem_segredo(linha)
+
+    assert jwt not in limpa
+    assert "/api/ws?token=***" in limpa
+    # A aspa do log continua no lugar (senao a linha vira ruido ilegivel).
+    assert limpa.endswith('" [accepted]')
+
+
+def test_parametros_sensiveis_e_preserva_os_inofensivos() -> None:
+    for texto in (
+        "https://api.exemplo.com/retorno?secret=abc123&ok=1",
+        "https://api.exemplo.com/x?api_key=abc123",
+        "https://api.exemplo.com/x?a=1&password=abc123",
+    ):
+        assert "abc123" not in sem_segredo(texto)
+
+    # Parametro comum nao e mascarado — o log continua util para diagnosticar.
+    assert sem_segredo("GET /api/transactions?page=2&limit=50") == (
+        "GET /api/transactions?page=2&limit=50"
+    )
+
+
 def test_filtro_limpa_mensagem_e_argumentos() -> None:
     registro = logging.LogRecord(
         name="teste",

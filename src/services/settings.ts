@@ -46,6 +46,18 @@ export function saveProfile(profile: UserProfile): void {
 }
 
 /**
+ * Conta padrão para preencher formulários (§48).
+ *
+ * É a escolhida pelo usuário na tela de Contas — **se ela ainda existir**; caso contrário
+ * (nunca escolheu, ou a conta foi apagada) cai na primeira da lista, como era antes.
+ */
+export function contaPadrao(accounts: { id: string }[]): string {
+  const escolhida = loadProfile().defaultAccountId;
+  if (escolhida && accounts.some((account) => account.id === escolhida)) return escolhida;
+  return accounts[0]?.id ?? '';
+}
+
+/**
  * Backup, restauração e reset NÃO ficam mais aqui.
  *
  * Como os dados vivem no backend, essas operações são `exportAllData`,

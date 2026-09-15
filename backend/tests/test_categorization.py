@@ -142,6 +142,21 @@ def test_palavras_chave_compartilhadas_valem_para_os_dois() -> None:
     assert naming.categoria_por_palavra_chave("Salário mensal", "income", CATEGORIAS) == "c3"
 
 
+def test_palavra_chave_sobrevive_ao_rename_da_categoria() -> None:
+    """§48: a resolucao prefere a CHAVE estavel — renomear nao quebra o heuristico embutido."""
+    renomeada = [{"id": "c9", "name": "Comidas", "categoryKey": "alimentacao", "type": "expense"}]
+    assert naming.categoria_por_palavra_chave("Supermercado Extra", "expense", renomeada) == "c9"
+
+    # Categoria anterior a coluna (sem chave) continua resolvendo pelo NOME.
+    por_nome = [{"id": "c2", "name": "Alimentação", "type": "expense"}]
+    assert naming.categoria_por_palavra_chave("Supermercado Extra", "expense", por_nome) == "c2"
+
+    # E a categoria do BANCO (Open Finance) segue a mesma regra.
+    assert (
+        openfinance.categoria_do_banco("groceries", "expense", renomeada) == "c9"
+    )
+
+
 def test_descricao_do_of_usa_estabelecimento_e_cai_no_meio_de_pagamento() -> None:
     assert (
         openfinance.descricao_da_transacao(

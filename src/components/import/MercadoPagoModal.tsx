@@ -87,8 +87,9 @@ export const MercadoPagoModal: React.FC<MercadoPagoModalProps> = ({ isOpen, onCl
           <span>
             Traz os <strong>pagamentos</strong> em que você aparece como pagador (despesas)
             <strong> ou recebedor</strong> (receitas). Transferências entre as suas contas —
-            inclusive Pix para carregar a carteira — entram com a categoria
-            <strong> Transferências</strong>, que você pode trocar depois. Compra
+            inclusive Pix para carregar a carteira — entram como
+            <strong> transferência</strong>: não contam como receita nem despesa, mas movem o
+            saldo da carteira (você pode reclassificar depois, se quiser). Compra
             <strong> parcelada</strong> entra como um lançamento por parcela (as futuras ficam
             pendentes e aparecem em Parcelamentos).
           </span>

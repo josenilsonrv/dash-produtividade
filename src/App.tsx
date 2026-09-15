@@ -12,6 +12,7 @@ import { SyncBanner } from './components/layout/SyncBanner.tsx';
 import { FinancialTimeSeriesChart } from './components/charts/FinancialTimeSeriesChart.tsx';
 import { FinancialDonutChart } from './components/charts/FinancialDonutChart.tsx';
 import { useFinancialChartModel } from './hooks/useFinancialChartModel.ts';
+import { divergenceInfo } from './lib/divergence.ts';
 import { expectedTotals } from './lib/financialSeries.ts';
 import { installmentsRemaining } from './lib/installments.ts';
 import { TransactionsPage } from './pages/TransactionsPage.tsx';
@@ -56,7 +57,7 @@ import { avisarMudancaLocal } from './services/realtime.ts';
 import { formatDate, formatDateShort, formatMonthLabel, getCurrentMonth, lastMonths, todayISO } from './lib/format.ts';
 import { downloadText, openPrintableHtml, toCsv } from './lib/download.ts';
 import { Icon, resolveIcon, type IconName } from './lib/icons.tsx';
-import type { Account, Budget, Category, Client, Investment, Receivable, ThemeMode, UserProfile } from './types/index.ts';
+import type { Account, Budget, Category, Client, Investment, Receivable, ReprocessarResult, ThemeMode, UserProfile } from './types/index.ts';
 
 /** Opções do seletor de tema (usadas na barra superior e em Configurações). */
 const THEME_OPTIONS: { value: ThemeMode; label: string; icon: IconName }[] = [
@@ -544,6 +545,14 @@ export const AccountsPage: React.FC = () => {
   const monthIncome = accountStats.reduce((s, a) => s + a.income, 0);
   const monthExpenses = accountStats.reduce((s, a) => s + a.expenses, 0);
 
+  /** Conta padrão da importação/cadastro rápido (§48). */
+  const [contaPadrao, setContaPadrao] = useState(() => loadProfile().defaultAccountId ?? '');
+
+  const definirComoPadrao = (accountId: string) => {
+    saveProfile({ ...loadProfile(), defaultAccountId: accountId });
+    setContaPadrao(accountId);
+  };
+
   /** Cadastro rápido: cor e ícone ficam no modal de edição. */
   const handleCreate = () => {
     const next: Record<string, string> = {};
@@ -659,6 +668,24 @@ export const AccountsPage: React.FC = () => {
                     <p className="font-medium text-gray-900 dark:text-white truncate">{account.name}</p>
                     <p className="text-xs text-gray-500 dark:text-gray-400 truncate">
                       {account.institution} • {ACCOUNT_TYPE_LABEL[account.type]}
+                      {account.balanceSource === 'institution' && (
+                        <> • <span title="O saldo desta conta vem do banco (Open Finance)">saldo do banco</span></>
+                      )}
+                      {/*
+                        Diagnóstico de divergência (§51): o backend confere a cada sincronização
+                        o saldo do banco com o que o app reconstrói. Aqui só se mostra o
+                        resultado — inclusive "não conferido", que não é o mesmo que "confere".
+                      */}
+                      {(() => {
+                        const divergencia = divergenceInfo(account);
+                        if (!divergencia) return null;
+                        return (
+                          <>
+                            {' '}• <span className={divergencia.className} title={divergencia.title}>{divergencia.text}</span>
+                          </>
+                        );
+                      })()}
+                      {contaPadrao === account.id && <> • <span className="text-amber-600 dark:text-amber-400">padrão</span></>}
                     </p>
                   </div>
                 </div>
@@ -675,6 +702,18 @@ export const AccountsPage: React.FC = () => {
                 </div>
 
                 <div className="flex items-center gap-1 ml-2 flex-shrink-0">
+                  <button
+                    onClick={() => definirComoPadrao(account.id)}
+                    title={contaPadrao === account.id ? 'Esta é a conta padrão' : 'Definir como conta padrão'}
+                    aria-label="Definir como conta padrão"
+                    className={`p-1.5 rounded-lg transition-colors ${
+                      contaPadrao === account.id
+                        ? 'text-amber-500'
+                        : 'text-gray-400 hover:text-amber-500 hover:bg-amber-50 dark:hover:bg-amber-900/20'
+                    }`}
+                  >
+                    <Icon name={contaPadrao === account.id ? 'badgeCheck' : 'check'} size={16} />
+                  </button>
                   <button
                     onClick={() => { setEditing(account); setModalOpen(true); }}
                     title="Editar"
@@ -1001,7 +1040,7 @@ export const ReportsPage: React.FC = () => {
     openPrintableHtml(
       'Relatório Financeiro',
       `<h1>Relatório Financeiro</h1><p class="sub">Emitido em ${formatDate(todayISO())}</p>
-       <table><thead><tr><th>Mês</th><th>Receitas</th><th>Despesas</th><th>Saldo</th></tr></thead><tbody>${rowsHtml}</tbody></table>`,
+       <table><thead><tr><th>Mês</th><th>Receitas</th><th>${currentWorkspace.type === 'business' ? 'Custos' : 'Despesas'}</th><th>Saldo</th></tr></thead><tbody>${rowsHtml}</tbody></table>`,
     );
   };
 
@@ -1022,14 +1061,14 @@ export const ReportsPage: React.FC = () => {
       <FinancialTimeSeriesChart
         context={currentWorkspace.type}
         months={12}
-        title="Visão Anual — Receitas × Despesas"
+        title={currentWorkspace.type === 'business' ? 'Visão Anual — Receitas × Custos' : 'Visão Anual — Receitas × Despesas'}
       />
 
       {/* Report Types */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         {[
           { title: 'Receitas', icon: 'trendingUp', desc: 'Análise de entradas' },
-          { title: 'Despesas', icon: 'trendingDown', desc: 'Análise de saídas' },
+          { title: currentWorkspace.type === 'business' ? 'Custos' : 'Despesas', icon: 'trendingDown', desc: 'Análise de saídas' },
           { title: 'Categorias', icon: 'chartColumn', desc: 'Distribuição por categoria' },
           { title: 'Fluxo de Caixa', icon: 'chartLine', desc: 'Entradas e saídas' },
           { title: 'Cartões', icon: 'creditCard', desc: 'Gastos por cartão' },
@@ -1241,14 +1280,50 @@ export const NotificationsPage: React.FC = () => {
 
 // Settings Page
 export const SettingsPage: React.FC = () => {
-  const { theme, setTheme, categories, deleteCategory, pushToast } = useApp();
+  const { theme, setTheme, categories, deleteCategory, pushToast, reprocessarLancamentos } = useApp();
   const { user } = useAuth();
   const [profile, setProfile] = useState<UserProfile>(() => loadProfile(user));
   const [pwdOpen, setPwdOpen] = useState(false);
   const [pwd, setPwd] = useState({ current: '', next: '' });
   const [sessionsOpen, setSessionsOpen] = useState(false);
   const [resetOpen, setResetOpen] = useState(false);
+  // Reprocessamento (§R5): mostra a prévia antes de confirmar.
+  const [reprocessOpen, setReprocessOpen] = useState(false);
+  const [reprocessPreview, setReprocessPreview] = useState<ReprocessarResult | null>(null);
+  const [reprocessing, setReprocessing] = useState(false);
   const importInputRef = useRef<HTMLInputElement>(null);
+
+  /** Calcula a prévia no servidor (savepoint: nada é gravado) e abre o diálogo. */
+  const abrirReprocessamento = async (): Promise<void> => {
+    try {
+      const previa = await reprocessarLancamentos({ preview: true });
+      setReprocessPreview(previa);
+      setReprocessOpen(true);
+    } catch (error) {
+      console.error('[FinControl] falha ao pré-visualizar o reprocessamento:', error);
+      pushToast('Não foi possível calcular a prévia. Nada foi alterado.', 'error');
+    }
+  };
+
+  const confirmarReprocessamento = async (): Promise<void> => {
+    setReprocessing(true);
+    try {
+      const resultado = await reprocessarLancamentos({ preview: false });
+      const mudancas = resultado.pareados + resultado.recategorizados;
+      pushToast(
+        mudancas > 0
+          ? `Reprocessado: ${resultado.pareados} par(es) de transferência e ${resultado.recategorizados} categoria(s).`
+          : 'Nada a reprocessar — os lançamentos já estão atualizados.',
+        mudancas > 0 ? 'success' : 'info',
+      );
+      setReprocessOpen(false);
+    } catch (error) {
+      console.error('[FinControl] falha ao reprocessar:', error);
+      pushToast('Não foi possível reprocessar. Nada foi alterado.', 'error');
+    } finally {
+      setReprocessing(false);
+    }
+  };
 
   useEffect(() => {
     // Sem perfil salvo, o formulário acompanha a sessão (nome/e-mail do Google) assim que ela
@@ -1496,6 +1571,23 @@ export const SettingsPage: React.FC = () => {
             </div>
           </div>
         </Card>
+
+        {/* Manutenção (§R5): reprocessar o histórico com prévia */}
+        <Card className="p-6">
+          <h3 className="text-lg font-semibold text-gray-900 dark:text-white mb-4">Manutenção</h3>
+          <div className="space-y-4">
+            <p className="text-sm text-gray-500 dark:text-gray-400">
+              Reprocesse os lançamentos antigos: junta as duas pontas das transferências e reaplica
+              as regras de categoria ao histórico — <strong>sem</strong> tocar no que você editou ou
+              categorizou à mão.
+            </p>
+            <div className="flex justify-end">
+              <Button size="sm" variant="secondary" onClick={() => { void abrirReprocessamento(); }}>
+                <Icon name="refresh" size={14} /> Reprocessar lançamentos
+              </Button>
+            </div>
+          </div>
+        </Card>
       </div>
 
       <Modal isOpen={pwdOpen} onClose={() => setPwdOpen(false)} title="Alterar senha" size="sm">
@@ -1531,6 +1623,42 @@ export const SettingsPage: React.FC = () => {
               )}
             </div>
           ))}
+        </div>
+      </Modal>
+
+      <Modal
+        isOpen={reprocessOpen}
+        onClose={() => setReprocessOpen(false)}
+        title="Reprocessar lançamentos"
+        size="sm"
+      >
+        <div className="space-y-4">
+          {reprocessPreview && (
+            <>
+              <p className="text-sm text-gray-600 dark:text-gray-300">
+                <strong>{reprocessPreview.pareados}</strong> par(es) de transferência para juntar e{' '}
+                <strong>{reprocessPreview.recategorizados}</strong> lançamento(s) para reclassificar
+                pelas regras.
+              </p>
+              <p className="text-xs text-gray-400 dark:text-gray-500">
+                Nada foi alterado ainda. O que você editou ou categorizou à mão fica como está.
+              </p>
+            </>
+          )}
+          <div className="flex justify-end gap-3 pt-2">
+            <Button variant="secondary" onClick={() => setReprocessOpen(false)}>Cancelar</Button>
+            <Button
+              onClick={() => { void confirmarReprocessamento(); }}
+              disabled={
+                reprocessing ||
+                !reprocessPreview ||
+                reprocessPreview.pareados + reprocessPreview.recategorizados === 0
+              }
+            >
+              <Icon name="check" size={14} />
+              {reprocessing ? 'Reprocessando…' : 'Confirmar'}
+            </Button>
+          </div>
         </div>
       </Modal>
 
@@ -1867,7 +1995,7 @@ export const CashFlowPage: React.FC = () => {
 
 // Business - DRE Page
 export const DREPage: React.FC = () => {
-  const { transactions, categories, formatCurrency } = useApp();
+  const { transactions, categories, costCenters, formatCurrency } = useApp();
   const latestMonth = useMemo(() => {
     const months = transactions.map((t) => t.date.slice(0, 7)).sort();
     return months[months.length - 1] ?? getCurrentMonth();
@@ -1876,7 +2004,10 @@ export const DREPage: React.FC = () => {
   const month = selectedMonth || latestMonth;
 
   // DRE derivada dos lançamentos — nenhum valor fixo (ver src/lib/dre.ts).
-  const dre = useMemo(() => buildDre(month, transactions, categories), [month, transactions, categories]);
+  const dre = useMemo(
+    () => buildDre(month, transactions, categories, costCenters),
+    [month, transactions, categories, costCenters],
+  );
   const dreLines = dre.lines;
 
   const handleExport = () => {
@@ -1924,6 +2055,28 @@ export const DREPage: React.FC = () => {
           </div>
         )}
       </Card>
+
+      {/*
+        Rateio GERENCIAL por centro de custo (§49): responde "onde o custo foi consumido".
+        NÃO altera nenhuma linha do resultado acima — quem não tem centro de custo fica fora.
+      */}
+      {dre.costCenters.length > 0 && (
+        <Card className="p-6">
+          <h3 className="text-sm font-semibold text-gray-900 dark:text-white mb-3">
+            Custos por centro de custo <span className="font-normal text-gray-400">(gerencial — não altera o resultado)</span>
+          </h3>
+          <div className="space-y-2">
+            {dre.costCenters.map((linha) => (
+              <div key={linha.costCenterId} className="flex items-center justify-between gap-3 text-sm">
+                <span className="text-gray-600 dark:text-gray-300 truncate">{linha.name}</span>
+                <span className="font-medium text-gray-900 dark:text-white whitespace-nowrap">
+                  {formatCurrency(linha.expenses)}
+                </span>
+              </div>
+            ))}
+          </div>
+        </Card>
+      )}
     </div>
   );
 };

@@ -244,6 +244,41 @@ def rotulo_do_metodo(metodo: Any) -> str:
     return ROTULOS_DE_METODO.get(str(metodo or "").strip().lower(), "")
 
 
+# Nome canonico da categoria padrao -> chave ESTAVEL (§48).
+#
+# O de/para de palavras-chave continua escrito com os nomes (legivel), mas a resolucao
+# prefere a CHAVE — assim RENOMEAR a categoria padrao nao quebra o heuristico embutido.
+# As regras do usuario nao dependem disto (apontam para o `id`).
+CHAVE_POR_NOME = {
+    "Moradia": "moradia",
+    "Alimentação": "alimentacao",
+    "Transporte": "transporte",
+    "Saúde": "saude",
+    "Educação": "educacao",
+    "Lazer": "lazer",
+    "Assinaturas": "assinaturas",
+    "Salário": "salario",
+    "Freelance": "freelance",
+    "Investimentos": "investimentos",
+    "Compras": "compras",
+    "Impostos": "impostos",
+    "Transferências": "transferencias",
+}
+
+
+def id_da_categoria(nome: str, categorias: list[dict[str, Any]]) -> str:
+    """Nome canonico -> id da nossa categoria, preferindo a CHAVE estavel (§48)."""
+    chave = CHAVE_POR_NOME.get(nome)
+    if chave:
+        for item in categorias:
+            if str(item.get("categoryKey") or "") == chave:
+                return str(item.get("id") or "")
+    for item in categorias:
+        if str(item.get("name")) == nome:
+            return str(item.get("id") or "")
+    return ""
+
+
 def categoria_por_palavra_chave(
     descricao: str | None,
     tipo: str,
@@ -259,10 +294,7 @@ def categoria_por_palavra_chave(
                 break
     if not alvo:
         return ""
-    for item in categorias:
-        if str(item.get("name")) == alvo:
-            return str(item.get("id") or "")
-    return ""
+    return id_da_categoria(alvo, categorias)
 
 
 def primeira_do_tipo(tipo: str, categorias: list[dict[str, Any]]) -> str:

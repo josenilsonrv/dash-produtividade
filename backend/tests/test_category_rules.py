@@ -8,6 +8,7 @@ from __future__ import annotations
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
+from backend.app.domain.categorization import registrar_aliases
 from backend.app.models import Budget, Category, CategoryRule, Transaction, Workspace
 
 
@@ -63,6 +64,40 @@ def _criar_regra(client: TestClient, **overrides: object) -> object:
     }
     payload.update(overrides)
     return client.post("/api/categoryRules", json=payload)
+
+
+def test_registrar_aliases_aprende_a_variante_e_persiste(db_session: Session) -> None:
+    """O match melhora com o tempo: a variante vista fica guardada na regra (§45)."""
+    db_session.add(
+        CategoryRule(
+            id="r1",
+            userId=None,
+            kind="merchant",
+            pattern="Uber do Brasil",
+            matchKey="uber do brasil",
+            aliases=[],
+            categoryId="cat1",
+            type="expense",
+            source="",
+            active=True,
+            createdAt="",
+            updatedAt="",
+        )
+    )
+    db_session.commit()
+
+    regra = {"id": "r1", "kind": "merchant", "matchKey": "uber do brasil", "aliases": []}
+    fator = [{"kind": "merchant", "name": "UBER *TRIP BRASIL"}]
+
+    assert registrar_aliases(db_session, regra, fator) is True
+    assert regra["aliases"] == ["uber trip brasil"]
+    assert db_session.get(CategoryRule, "r1").aliases == ["uber trip brasil"]
+
+    # Idempotente: rodar de novo com a mesma legenda nao muda nada.
+    assert registrar_aliases(db_session, regra, fator) is False
+
+    # Fator de OUTRO tipo nao entra no alias (a instituicao nao polui a regra de loja).
+    assert registrar_aliases(db_session, regra, [{"kind": "institution", "name": "Nubank"}]) is False
 
 
 def test_criar_regra_reclassifica_o_historico(client: TestClient, db_session: Session) -> None:

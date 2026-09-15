@@ -1,17 +1,27 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useApp } from '../context/AppContext.tsx';
 import { Button } from '../components/ui/Button.tsx';
 import { ConfirmDialog } from '../components/ui/ConfirmDialog.tsx';
 import { EmptyState } from '../components/ui/EmptyState.tsx';
-import { Field, Input } from '../components/ui/Field.tsx';
+import { Field, Input, Select } from '../components/ui/Field.tsx';
 import { SegmentedControl } from '../components/ui/SegmentedControl.tsx';
+import { Modal } from '../components/ui/Modal.tsx';
 import { OperationalPageLayout } from '../components/layout/OperationalPageLayout.tsx';
 import { QuickEntryPanel } from '../components/layout/QuickEntryPanel.tsx';
 import { DataListPanel } from '../components/layout/DataListPanel.tsx';
 import { PageMetrics } from '../components/layout/PageMetrics.tsx';
 import { Icon } from '../lib/icons.tsx';
 import { todayISO } from '../lib/format.ts';
-import type { InventoryMovementType, InventoryProduct } from '../types/index.ts';
+import { naturezaDoMovimento, valorDoMovimento } from '../lib/inventoryFlow.ts';
+import { CHAVE_ESTOQUE, categoriaDeSistema } from '../lib/systemCategories.ts';
+import { contaPadrao } from '../services/settings.ts';
+import type { InventoryMovement, InventoryMovementType, InventoryProduct } from '../types/index.ts';
+
+/** Situação financeira de uma movimentação: dá para lançar, já foi lançada ou não mexe no caixa. */
+type StatusFinanceiro =
+  | { estado: 'lancado' }
+  | { estado: 'sem_dinheiro' }
+  | { estado: 'lancavel'; natureza: 'income' | 'expense'; valor: number };
 
 interface ProductForm {
   name: string;
@@ -35,6 +45,7 @@ export const InventoryPage: React.FC = () => {
   const {
     inventoryProducts, inventoryMovements, addInventoryProduct, updateInventoryProduct,
     deleteInventoryProduct, addInventoryMovement, deleteInventoryMovement, formatCurrency, formatDate,
+    transactions, accounts, categories, lancarMovimentoDeEstoque, pushToast,
   } = useApp();
 
   const [form, setForm] = useState<ProductForm>(emptyForm);
@@ -43,6 +54,96 @@ export const InventoryPage: React.FC = () => {
   const [toDelete, setToDelete] = useState<InventoryProduct | null>(null);
   const [movingId, setMovingId] = useState<string | null>(null);
   const [move, setMove] = useState<{ type: InventoryMovementType; quantity: string }>({ type: 'in', quantity: '' });
+  // Lançamento no financeiro: qual movimentação está com o painel aberto e o que já está lançado.
+  const [launchingId, setLaunchingId] = useState<string | null>(null);
+  const [launchAccountId, setLaunchAccountId] = useState('');
+  const [launchCategoryId, setLaunchCategoryId] = useState('');
+  const [showBatch, setShowBatch] = useState(false);
+
+  /** Ids externos já lançados — a chave de idempotência do estoque é `estoque:<id>`. */
+  const chavesLancadas = useMemo(
+    () => new Set(transactions.map((t) => t.externalId).filter((id): id is string => Boolean(id))),
+    [transactions],
+  );
+
+  /**
+   * Situação financeira da movimentação: já lançada, sem dinheiro (perda/ajuste) ou lançável.
+   * Espelha a regra do backend — a natureza vem de PARA ONDE o dinheiro foi, não da tela.
+   */
+  const statusDoMovimento = (movimentacao: InventoryMovement): StatusFinanceiro => {
+    if (chavesLancadas.has(`estoque:${movimentacao.id}`)) return { estado: 'lancado' };
+    const produto = inventoryProducts.find((p) => p.id === movimentacao.productId);
+    if (!produto) return { estado: 'sem_dinheiro' };
+    const natureza = naturezaDoMovimento(movimentacao);
+    const valor = valorDoMovimento(produto, movimentacao);
+    if (natureza === null || valor <= 0) return { estado: 'sem_dinheiro' };
+    return { estado: 'lancavel', natureza, valor };
+  };
+
+  /** Movimentações que ainda podem ir para o financeiro (base do lote). */
+  const pendentes = inventoryMovements
+    .map((movimentacao) => ({ movimentacao, status: statusDoMovimento(movimentacao) }))
+    .filter(
+      (
+        item,
+      ): item is {
+        movimentacao: InventoryMovement;
+        status: { estado: 'lancavel'; natureza: 'income' | 'expense'; valor: number };
+      } => item.status.estado === 'lancavel',
+    );
+  const totalCustos = pendentes
+    .filter((item) => item.status.natureza === 'expense')
+    .reduce((soma, item) => soma + item.status.valor, 0);
+  const totalReceitas = pendentes
+    .filter((item) => item.status.natureza === 'income')
+    .reduce((soma, item) => soma + item.status.valor, 0);
+
+  const startLaunch = (movimentacao: InventoryMovement) => {
+    setLaunchingId(movimentacao.id);
+    setLaunchAccountId(contaPadrao(accounts));
+    setLaunchCategoryId(categoriaDeSistema(categories, CHAVE_ESTOQUE)?.id ?? '');
+  };
+
+  /** Traduz a recusa do lançamento em uma mensagem acionável. */
+  const avisar = (resultado: { created: boolean; reason: string }) => {
+    if (resultado.created) {
+      pushToast('Lançamento criado no financeiro!', 'success');
+      return;
+    }
+    const MENSAGENS: Record<string, string> = {
+      ja_lancado: 'Este movimento já está no financeiro.',
+      movimento_sem_dinheiro: 'Perda, quebra e ajuste não movem dinheiro: nada a lançar.',
+      sem_conta: 'Crie uma conta ou defina a conta padrão antes de lançar.',
+      movimento_sem_produto: 'Movimento sem produto: não há valor a lançar.',
+    };
+    pushToast(MENSAGENS[resultado.reason] ?? 'Não foi possível lançar este movimento.', 'info');
+  };
+
+  const confirmLaunch = (movimentacao: InventoryMovement) => {
+    avisar(
+      lancarMovimentoDeEstoque(movimentacao.id, {
+        accountId: launchAccountId || undefined,
+        categoryId: launchCategoryId || undefined,
+      }),
+    );
+    setLaunchingId(null);
+  };
+
+  const confirmBatch = () => {
+    let criados = 0;
+    pendentes.forEach(({ movimentacao }) => {
+      const resultado = lancarMovimentoDeEstoque(movimentacao.id, {
+        accountId: launchAccountId || undefined,
+        categoryId: launchCategoryId || undefined,
+      });
+      if (resultado.created) criados += 1;
+    });
+    pushToast(
+      criados > 0 ? `${criados} lançamento(s) criado(s) no financeiro.` : 'Nada novo para lançar.',
+      criados > 0 ? 'success' : 'info',
+    );
+  };
+
 
   const stockValue = inventoryProducts.reduce((s, p) => s + p.cost * p.quantity, 0);
   const saleValue = inventoryProducts.reduce((s, p) => s + p.price * p.quantity, 0);
@@ -110,6 +211,20 @@ export const InventoryPage: React.FC = () => {
     <OperationalPageLayout
       title="Estoque"
       description={`${inventoryProducts.length} produto(s) • ${lowStock.length} abaixo do mínimo`}
+      actions={
+        <Button
+          size="sm"
+          variant="secondary"
+          disabled={pendentes.length === 0}
+          onClick={() => {
+            setLaunchAccountId(contaPadrao(accounts));
+            setLaunchCategoryId(categoriaDeSistema(categories, CHAVE_ESTOQUE)?.id ?? '');
+            setShowBatch(true);
+          }}
+        >
+          <Icon name="dollar" size={14} /> Lançar pendentes{pendentes.length > 0 ? ` (${pendentes.length})` : ''}
+        </Button>
+      }
       aside={
         <QuickEntryPanel
           title={editing ? 'Editar Produto' : 'Novo Produto'}
@@ -260,26 +375,84 @@ export const InventoryPage: React.FC = () => {
                             .filter((m) => m.productId === product.id)
                             .sort((a, b) => b.date.localeCompare(a.date))
                             .slice(0, 5)
-                            .map((m) => (
-                              <div key={m.id} className="flex items-center justify-between gap-3 text-xs text-gray-500 dark:text-gray-400">
-                                <span className="truncate">
-                                  {formatDate(m.date)} • {MOVEMENT_LABEL[m.type]}
-                                </span>
-                                <span className="flex items-center gap-2">
-                                  <span className={`font-medium ${m.type === 'out' ? 'text-red-500' : 'text-green-600 dark:text-green-400'}`}>
-                                    {m.type === 'out' ? '-' : m.type === 'in' ? '+' : '='} {m.quantity}
-                                  </span>
-                                  <button
-                                    onClick={() => deleteInventoryMovement(m.id)}
-                                    title="Excluir movimento"
-                                    aria-label="Excluir movimento"
-                                    className="p-1 rounded-lg text-gray-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-900/20 transition-colors"
-                                  >
-                                    <Icon name="trash" size={12} />
-                                  </button>
-                                </span>
-                              </div>
-                            ))}
+                            .map((m) => {
+                              const status = statusDoMovimento(m);
+                              const isLaunching = launchingId === m.id;
+                              return (
+                                <div key={m.id}>
+                                  <div className="flex items-center justify-between gap-3 text-xs text-gray-500 dark:text-gray-400">
+                                    <span className="truncate">
+                                      {formatDate(m.date)} • {MOVEMENT_LABEL[m.type]}
+                                    </span>
+                                    <span className="flex items-center gap-2">
+                                      <span className={`font-medium ${m.type === 'out' ? 'text-red-500' : 'text-green-600 dark:text-green-400'}`}>
+                                        {m.type === 'out' ? '-' : m.type === 'in' ? '+' : '='} {m.quantity}
+                                      </span>
+                                      {status.estado === 'lancado' && (
+                                        <span className="text-[10px] uppercase tracking-wide text-green-600 dark:text-green-400">No financeiro</span>
+                                      )}
+                                      {status.estado === 'sem_dinheiro' && (
+                                        <span className="text-[10px] text-gray-400">Não mexe no dinheiro</span>
+                                      )}
+                                      {status.estado === 'lancavel' && (
+                                        <button
+                                          onClick={() => startLaunch(m)}
+                                          title="Lançar no financeiro"
+                                          aria-label="Lançar no financeiro"
+                                          aria-expanded={isLaunching}
+                                          className="px-2 py-1 rounded-lg text-[11px] font-medium text-indigo-600 hover:bg-indigo-50 dark:text-indigo-400 dark:hover:bg-indigo-900/20 transition-colors"
+                                        >
+                                          Lançar {formatCurrency(status.valor)}
+                                        </button>
+                                      )}
+                                      <button
+                                        onClick={() => deleteInventoryMovement(m.id)}
+                                        title="Excluir movimento"
+                                        aria-label="Excluir movimento"
+                                        className="p-1 rounded-lg text-gray-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-900/20 transition-colors"
+                                      >
+                                        <Icon name="trash" size={12} />
+                                      </button>
+                                    </span>
+                                  </div>
+
+                                  {isLaunching && (
+                                    <div className="mt-2 p-3 rounded-lg border border-gray-200 dark:border-gray-600 bg-white dark:bg-gray-800 space-y-3">
+                                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                        <Field label="Conta">
+                                          <Select value={launchAccountId} onChange={(e) => setLaunchAccountId(e.target.value)}>
+                                            <option value="">Selecione</option>
+                                            {accounts.map((account) => (
+                                              <option key={account.id} value={account.id}>{account.name}</option>
+                                            ))}
+                                          </Select>
+                                        </Field>
+                                        <Field label="Categoria">
+                                          <Select value={launchCategoryId} onChange={(e) => setLaunchCategoryId(e.target.value)}>
+                                            <option value="">Estoque (usar/criar)</option>
+                                            {categories
+                                              .filter((c) => c.type === 'expense' || c.type === 'both')
+                                              .map((categoria) => (
+                                                <option key={categoria.id} value={categoria.id}>{categoria.name}</option>
+                                              ))}
+                                          </Select>
+                                        </Field>
+                                      </div>
+                                      <p className="text-xs text-gray-500 dark:text-gray-400">
+                                        {status.estado === 'lancavel' && status.natureza === 'expense' ? 'Compra vira custo' : 'Venda vira receita'}
+                                        {' de '}{formatCurrency(status.estado === 'lancavel' ? status.valor : 0)} — lançamento pago.
+                                      </p>
+                                      <div className="flex justify-end gap-2">
+                                        <Button size="sm" variant="secondary" onClick={() => setLaunchingId(null)}>Cancelar</Button>
+                                        <Button size="sm" onClick={() => confirmLaunch(m)}>
+                                          <Icon name="check" size={14} /> Confirmar lançamento
+                                        </Button>
+                                      </div>
+                                    </div>
+                                  )}
+                                </div>
+                              );
+                            })}
                         </div>
                       )}
                     </div>
@@ -302,6 +475,55 @@ export const InventoryPage: React.FC = () => {
         }}
         onClose={() => setToDelete(null)}
       />
+
+      <Modal
+        isOpen={showBatch}
+        onClose={() => setShowBatch(false)}
+        title="Lançar pendentes no financeiro"
+        size="sm"
+      >
+        <div className="space-y-4">
+          <p className="text-sm text-gray-600 dark:text-gray-300">
+            {pendentes.length} movimentação(ões) ainda sem lançamento.
+            {totalCustos > 0 && <> Custos: <strong>{formatCurrency(totalCustos)}</strong>.</>}
+            {totalReceitas > 0 && <> Receitas: <strong>{formatCurrency(totalReceitas)}</strong>.</>}
+          </p>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <Field label="Conta">
+              <Select value={launchAccountId} onChange={(e) => setLaunchAccountId(e.target.value)}>
+                <option value="">Selecione</option>
+                {accounts.map((account) => (
+                  <option key={account.id} value={account.id}>{account.name}</option>
+                ))}
+              </Select>
+            </Field>
+            <Field label="Categoria">
+              <Select value={launchCategoryId} onChange={(e) => setLaunchCategoryId(e.target.value)}>
+                <option value="">Estoque (usar/criar)</option>
+                {categories
+                  .filter((c) => c.type === 'expense' || c.type === 'both')
+                  .map((categoria) => (
+                    <option key={categoria.id} value={categoria.id}>{categoria.name}</option>
+                  ))}
+              </Select>
+            </Field>
+          </div>
+          <p className="text-xs text-gray-400 dark:text-gray-500">
+            Perda, quebra e ajuste ficam de fora: não movem dinheiro.
+          </p>
+          <div className="flex justify-end gap-3 pt-2">
+            <Button variant="secondary" onClick={() => setShowBatch(false)}>Cancelar</Button>
+            <Button
+              onClick={() => {
+                confirmBatch();
+                setShowBatch(false);
+              }}
+            >
+              <Icon name="check" size={14} /> Confirmar
+            </Button>
+          </div>
+        </div>
+      </Modal>
 
     </OperationalPageLayout>
   );

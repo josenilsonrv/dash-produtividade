@@ -338,6 +338,20 @@ avisa — uma regra por "Pix" pegaria todos os Pix.
   **normalizado** + aliases já vistos + similaridade — por isso sobrevive à mudança da legenda;
 - vale nos dois provedores (`source` vazio); dá para restringir a um provedor.
 
+### O mesmo tratamento em qualquer origem
+O casamento das regras é o MESMO no Mercado Pago, no Open Finance e no arquivo:
+
+- mesma ordem (regra → categoria do provedor, no OF → palavras-chave → primeira do tipo);
+- mesma chave normalizada, mesmos aliases e mesma similaridade (≥ 0,6);
+- regra com `source` só vale para aquela origem; sem `source`, vale para todas;
+- o **aprendizado de aliases** roda na sincronização: a variante de legenda que casou fica
+  guardada na regra (só fatores do mesmo tipo — a instituição não entra no alias da loja).
+
+Como o arquivo **não tem** campo estruturado (não há CNPJ nem nome de pagador num OFX/CSV), o
+fator dele é sempre `unknown` (a descrição): o tratamento é o mesmo, o dado é que é mais pobre.
+O import por arquivo também grava o **rastro da categoria** — `rule`, `learned`, `keyword`,
+`fallback` ou `manual` —, igual ao que o backend grava na sincronização.
+
 ### Efeito no histórico
 Ao marcar a opção, o usuário escolhe se aplica também aos lançamentos anteriores. A
 reclassificação **nunca sobrescreve** uma categoria definida à mão (`categorySource=manual`).
@@ -355,10 +369,395 @@ O objetivo é **mitigar** a ambiguidade, não eliminá-la: a API do Mercado Pago
 do banco em todo Pix, e a categoria do banco na Pluggy depende do plano Pro. Nesses casos a
 regra cai para a legenda, e o usuário decide.
 
-Outro ponto: o **de/para embutido de palavras-chave** (`naming.PALAVRAS_POR_CATEGORIA`) aponta
-para o NOME das categorias padrão. Se uma categoria padrão for renomeada, esse heurístico
-embutido deixa de casar para ela — as **regras do usuário não são afetadas** (apontam para o
-`categoryId`). Fazer o heurístico embutido seguir o rename exige uma chave estável na categoria
-(uma coluna `categoryKey`, preenchida no seed), que fica como melhoria se for necessária.
+Outro ponto (**resolvido na §48**): o de/para embutido de palavras-chave
+(`naming.PALAVRAS_POR_CATEGORIA`) aponta para o **nome** das categorias padrão — e renomear
+uma delas "quebrava" o heurístico embutido. Agora a resolução prefere a **chave estável**
+(`categories.categoryKey`, ex.: `alimentacao`), preenchida no seed e migrada por backfill:
+renomear a categoria **não** afeta mais o heurístico. Categorias criadas pelo usuário ficam com
+a chave vazia e continuam resolvendo pelo nome (quando houver correspondência).
+
+## 10. Origem e rastreabilidade do lançamento (§46)
+
+Todo lançamento guarda **de onde veio** em `Transaction.source`: `manual`, `ofx`, `csv`,
+`xlsx`, `pdf`, `mercadopago`, `openfinance` ou `recurrence`. Com isso:
+
+- o filtro **"Importadas"** e a **Conciliação** passam a enxergar também o que vem do
+  Mercado Pago e do Open Finance. Antes isso dependia de uma tag (`importado`) e do
+  `importJobId`, que **só o import por arquivo** gravava — as sincronizações não;
+- o **lote** (`importJobId`) agora é gravado por todas as origens, inclusive pelo **webhook**
+  do Mercado Pago (que cria o próprio lote em tempo real). Assim o *Desfazer* e o Histórico
+  rastreiam qualquer lançamento, tenha ele vindo de arquivo, de sincronização ou de webhook;
+- todo lançamento importado nasce `reconciled = false`, ou seja, entra na fila de conferência;
+- o mapa formato → origem é **único** (`domain/ignored.ORIGEM_POR_FORMATO`), usado tanto pelo
+  lançamento quanto pelo registro de "desfeitos".
+
+### Migração obrigatória
+O `create_all` do boot **não altera tabela existente** — as colunas novas só existem depois
+de aplicar a migração:
+
+```
+alembic upgrade head
+```
+
+A revisão `c9d1f0a4b2e7` cria a coluna `source` (+ `counterparties` e `categorySource`, §9),
+cria a tabela `categoryRules` **com RLS por dono** e faz o **backfill** da origem dos
+lançamentos que já existem: lote → formato do lote; `externalId` começando com `mp-` →
+mercadopago; demais ids externos → openfinance; `recurrenceId` → recurrence; o resto fica
+`manual`.
+
+## 11. Transferência entre contas próprias (§47)
+
+Movimentação entre contas do **mesmo titular** (Pix para outro banco seu, carga da carteira).
+O tratamento depende de quantas pontas o app conhece:
+
+| Pontas conhecidas | Tratamento | Entra em Receitas/Despesas? |
+|---|---|---|
+| **Duas** (as duas contas estão no app — pareamento) | `transfer` | **Não** — o dinheiro só mudou de lugar |
+| **Uma só** (o outro banco não está no app) | **receita** (entrou) ou **despesa** (saiu), com a categoria "Transferências" como marca | **Sim** — não há como anular a entrada/saída |
+
+O pareamento das duas pernas (`transferGroupId`) ainda **não** existe, então hoje os
+lançamentos de provedor entram pelo segundo caso: o valor aparece nos totais e fica
+identificável/reclassificável. Quando o pareamento entrar, as duas pontas passam a ser
+`transfer` automaticamente.
+
+- o usuário pode **reclassificar** quando quiser (trocar tipo e categoria);
+- o saldo da conta **sempre** reflete o lado conhecido.
+
+### Como a direção é representada (transferência de uma ponta)
+O provedor conhece só **um lado**:
+
+| Situação | `accountId` (origem) | `toAccountId` (destino) |
+|---|---|---|
+| **Saiu** da conta (ex.: Pix do MP para o seu banco) | preenchido | vazio |
+| **Entrou** na conta (ex.: carga da carteira) | vazio | preenchido |
+
+O `apply_effect` (backend e frontend) ajusta os dois lados, e o saldo da carteira do Mercado
+Pago (`_saldo_das_movimentacoes`) considera origem **e** destino — o que é obrigatório para
+uma transferência ganhar saldo no lado do destino.
+
+
+> Sem a outra conta conectada, a soma **global** parece variar nesse valor (o app ainda não
+> conhece o outro lado). Quando o banco for conectado, o valor passa a fechar sozinho.
+
+### E quando o outro lado não está em nenhuma conta do app?
+Decisão (§47): nesse caso a movimentação **não** é tratada como `transfer`. Ela é
+classificada pela **direção** — **receita** quando o dinheiro entrou, **despesa** quando
+saiu —, identificada pela categoria **"Transferências"** para o usuário reconhecer e
+reclassificar. (A subcategoria dedicada "Transferência" é o passo seguinte, no mesmo lugar
+onde a categoria é criada.)
+
+Exemplo: a carteira recebe um Pix de R$ 200 de um banco que **não** está conectado no app:
+
+| Onde | Efeito |
+|---|---|
+| **Saldo da carteira** | +R$ 200 |
+| **Receitas** | +R$ 200 (com a subcategoria "Transferência") |
+| **Soma global das contas do app** | +R$ 200 |
+
+Faz sentido: sem as duas pontas não há como anular a entrada, então o valor é uma receita
+que o usuário identifica como transferência — e pode reclassificar quando quiser.
+
+### Como o sistema sabe se é "uma ponta" ou "duas"?
+A **natureza** (é transferência) vem do provedor: `money_transfer` / Pix de carga no Mercado
+Pago, pagador = recebedor no Open Finance.
+
+Já a existência da **outra ponta** só dá para afirmar **pareando as pernas** — mesmo valor,
+direção oposta, datas próximas e contas diferentes (`transferGroupId`). Com as duas pontas
+conhecidas (os dois bancos conectados), a movimentação é `transfer` e **não** entra em
+receita/despesa: o dinheiro apenas mudou de conta.
+
+> Enquanto o pareamento não existir, o padrão é o de **uma ponta**: receita/despesa
+> identificada pela categoria "Transferências". Conectar o banco no Open Finance é o que faz
+> o sistema reconhecer as duas pontas e passar a tratá-las como transferência.
+
+## 12. Quem manda no saldo de cada conta (§48)
+
+Para o fluxo ser **um só** em qualquer origem, a conta diz de quem é o saldo
+(`balanceSource`):
+
+| `balanceSource` | Contas | Efeito dos lançamentos no saldo |
+|---|---|---|
+| `app` (padrão) | manual, arquivo (OFX/CSV/Excel/PDF), Mercado Pago, recorrência | o app **soma** (entra/sai) |
+| `institution` | contas do **Open Finance** | o app **não** soma — quem manda é o banco |
+
+Isso é o que permite:
+- **mover** um lançamento de uma conta para outra (mudando a conta na edição) sem corromper o saldo;
+- **editar/excluir** um lançamento importado sem o saldo desandar até a próxima sincronização;
+- **importar um arquivo para uma conta conectada** sem contar o saldo duas vezes — as compras
+  entram no extrato e nos totais, mas o saldo continua sendo o do banco.
+
+> O Mercado Pago é `app` **calculado**: a API não informa o saldo, então o app refaz a soma
+> das movimentações a cada sincronização.
+
+### Conta padrão
+Em **Contas**, o botão de marcar define a **conta padrão**. Ela é usada como valor inicial na
+**importação por arquivo** e nos cadastros rápidos (antes o app sempre caía na primeira conta
+da lista) e fica guardada no perfil do usuário.
+
+### Migração
+A revisão `d4e7b2c9a1f3` cria as duas colunas (`accounts.balanceSource` e
+`userProfile.defaultAccountId`) e faz o backfill do `balanceSource`: contas com `externalId`
+começando com `mp:` ficam `app`; as demais com `externalId` (Open Finance) ficam
+`institution`; o resto é `app`.
+
+A revisão `e8f1a3b6c2d9` cria `categories.categoryKey` (a chave estável do heurístico de
+palavras-chave) e faz o backfill pelos nomes canônicos do seed.
+
+## 13. Contas a Receber entram no fluxo (§49)
+
+Marcar um recebível como **recebido** agora **lança a receita** — antes ele só mudava de
+status e o dinheiro entrava "pela porta dos fundos": o extrato, as receitas, o DRE, o
+dashboard e o saldo não sabiam de nada.
+
+- A receita entra na **conta padrão** (§48) e na primeira categoria de receita;
+- o `externalId` é `recv:<id do recebível>` — é a **chave de idempotência**: marcar como
+  recebido duas vezes **não duplica** o lançamento;
+- a origem do lançamento é `receivable` ("Conta a Receber"), então o painel **Origem** (§46)
+  mostra de onde ele veio e a lista de Transações não o trata como importado.
+
+> O caminho inverso (desmarcar "recebido") **não** apaga o lançamento automaticamente: ele é
+> um lançamento normal a partir dali e pode ser editado/excluído à mão.
+
+### Custos por centro de custo na DRE (§49)
+A DRE passou a exibir o **rateio gerencial** das despesas do mês por **centro de custo**
+(da maior para a menor). Ele **não altera nenhuma linha do resultado** — o total de despesas
+continua o mesmo; serve para responder "onde o custo foi consumido". Lançamento **sem** centro
+de custo fica fora do rateio, e um centro excluído aparece como "Centro removido".
+
+### Distribuição de lucros também entra no fluxo (§49)
+Registrar uma distribuição agora **lança a retirada**: pergunta a **conta de origem**, exige a
+**categoria** e oferece a **subcategoria** — o **submotivo** (custo, pró-labore, retirada...).
+
+Como só conhecemos **uma ponta** (a conta do sócio não está no app), o lançamento entra como
+**despesa**: afeta o saldo, aparece nos totais e na DRE. Quando as **duas pontas** forem
+conhecidas, continua sendo `transfer` — a mesma lógica da área pessoal. O `externalId`
+`profit:<id>` é a chave de idempotência (registrar duas vezes **não** duplica).
+
+### §50 — Dado importado é FATO (vale no Pessoal e na Empresa)
+Um lançamento que veio de fora (OFX/CSV/Excel/PDF, Mercado Pago, Open Finance) **aconteceu**.
+Depois de importado, só duas coisas podem ser ajustadas:
+
+| Pode alterar | Não pode alterar (fato) |
+|---|---|
+| **Título** (descrição) | Valor |
+| **Categorização** (categoria, subcategoria, centro de custo) | Data |
+| Anotações (tags, observações, Fixa/Recorrente) | Tipo (receita/custo/transferência) |
+| Conciliação (conferido/a conferir) | Conta/cartão de origem e situação (pago/pendente) |
+
+O backend **recusa** a alteração de um fato com `409` e a recusa acontece **antes** de mexer no
+saldo (para nada ficar pela metade). A tela aplica a mesma regra: o `TransactionFormModal`
+devolve os fatos originais ao gravar e avisa no painel *Origem*.
+
+**Por que isso importa:** é o que permite reprocessar lançamentos antigos — pareamento de
+transferências, deduplicação cruzada, reaplicação de uma regra de categorização — sem reescrever
+a história nem desfazer a sua escolha. O lançamento em que você mexeu no título/categoria é
+marcado com **`userEdited`** e passa a ser intocável por qualquer reprocesso.
+
+Implementação: `backend/app/domain/provenance.py` (`is_imported`, `fact_changes`,
+`assert_editable`, `mark_user_edited`) e, no frontend, `src/lib/transactionSource.ts`
+(`FACT_FIELDS`, `isLockedFact`, `keepFacts`). Migração: `f1a2b3c4d5e6` (coluna
+`transactions.userEdited`).
+
+### §51 — Diagnóstico de divergência de saldo
+O saldo de uma conta conectada vem do **banco**. O app guarda a última foto que ele mandou (a
+**âncora**) e, a cada foto nova, reconstrói o que esperava:
+
+```
+esperado    = âncora + efeito dos lançamentos PAGOS com data depois da âncora
+divergência = saldo novo do banco − esperado
+```
+
+Zero (tolerância de um centavo) = **confere**. Diferente de zero = **diferença de R$ X**, com a
+data da conferência. Antes isso era **invisível**: a tela mostrava o saldo do banco e ninguém
+sabia que o extrato do app não fechava.
+
+Na tela de Contas, o selo ao lado de *saldo do banco* diz: **confere**, **diferença de R$ X** ou
+**não conferido** — e "não conferido" **não** é o mesmo que "está certo".
+
+Dois cuidados que valem registro:
+1. **O dia da âncora fica de fora:** o saldo que o banco mandou já inclui o movimento daquele
+   dia; somar de novo contaria duas vezes.
+2. **Só vale em conta `institution`:** nas contas `app` o saldo é a própria soma dos lançamentos,
+   então ela fecha por construção — conferir seria comparar o app com ele mesmo.
+
+Implementação: `backend/app/domain/divergence.py` (`movimentos_apos_a_ancora`, `saldo_esperado`,
+`conciliar`, `fecha`), colunas `balanceAnchor`/`balanceAnchorDate`/`balanceCheckedAt`/
+`balanceDivergence` em `accounts` (migração `a7b8c9d0e1f2`, sem backfill: conta nunca conferida
+não ganha um zero que passaria por "está tudo certo") e o rótulo em `src/lib/divergence.ts`.
+
+### §52 — Pareamento das duas pontas
+Uma transferência entre **duas contas conectadas** chega do banco como **duas linhas soltas**: a
+saída numa conta e a entrada na outra. Soltas, as duas inflam receitas e despesas — na tela de
+Contas um Pix entre contas próprias aparece como gasto **e** como ganho, embora nada tenha saído
+do patrimônio.
+
+O pareamento **funde o par em UM lançamento `transfer`**, que o modelo já sabe tratar (conta de
+origem + destino):
+
+| Antes | Depois |
+|---|---|
+| `expense` de R$ 100 na conta A | `transfer` de R$ 100, A → B |
+| `income` de R$ 100 na conta B | (perna absorvida — sai da tabela) |
+
+O **saldo não precisa de ajuste**: antes o par aplicava `−100` em A e `+100` em B; depois, a
+transferência aplica exatamente os mesmos dois efeitos. O que muda é o **total**: para de contar
+saída e entrada do mesmo dinheiro.
+
+**Três cuidados de segurança (todos testados):**
+1. **Ambígua não pareia.** Se houver mais de um candidato igualmente bom, o app **não escolhe** —
+   quem decide é você (na Conciliação). Trocar número inflado por número errado seria pior.
+2. **Lançamento assumido pelo usuário (`userEdited`) não pareia** (§50): a sua escolha vence.
+3. **Só perna importada com perna importada**: um lançamento digitado à mão e um do extrato com o
+   mesmo valor não têm relação comprovada.
+
+**Regras do casamento:** valor igual (tolerância de 1 centavo), tipos opostos (saída × entrada),
+contas diferentes, ambos pagos e **até 3 dias** de distância.
+
+**Idempotência:** ao absorver uma perna, o `externalId` dela fica em `absorbedExternalIds` na
+linha canônica, e a sincronização passa a considerá-lo "já existente" — **sem isso a perna
+fundida voltaria a ser importada** a cada sincronização (o id continua no provedor).
+
+**Desfazer:** basta voltar a linha para receita/despesa e remover o id absorvido; o banco
+reimporta a perna na próxima sincronização — os fatos vêm do banco, que é a fonte da verdade.
+
+Implementação: `backend/app/domain/matching.py` (`candidatos_de_pareamento`, `parear`,
+`parear_workspace`), colunas `transferGroupId`/`absorbedExternalIds` em `transactions` (migração
+`b2c3d4e5f6a7`) e a chamada no fim da sincronização do Open Finance (§`routers/openfinance.py`),
+que também reporta `transfersPaired` no resumo.
+
+### §53 — Nome original e Restaurar
+O que veio de fora é **fato** (§50) e não se reescreve. Duas coisas, porém, são **do usuário** — e
+por isso podem mudar e podem ser devolvidas:
+
+1. **O título** (a descrição). Renomear é permitido e não apaga de onde o texto veio: a legenda do
+   provedor/arquivo é guardada em **`originalDescription`** (migração `c3d4e5f6a7b8`), gravada uma
+   vez e **nunca** alterada. No lançamento digitado, o "original" é o próprio título digitado.
+   A janela de edição mostra **"Nome original: …"** quando o título foi trocado.
+2. **A categoria.** A escolha manual continua valendo (marca `categorySource: manual`).
+
+**Restaurar**, no painel *Origem*, com duas opções:
+
+| Opção | O que devolve |
+|---|---|
+| **Restaurar categorias** | desfaz a escolha manual e volta à **categorização automática**, pelo mesmo caminho da importação: regra permanente > categoria aprendida > palavras-chave > primeira do tipo |
+| **Resetar dados** | devolve o **título original** e reclassifica **pelo nome de origem** (a regra é casada com o nome) |
+
+Valor, data, tipo e conta **nunca** são tocados — o menu diz isso na cara do usuário. Se não há
+nada a restaurar, o app **não grava** e avisa (nada de sujeira no histórico). Transferência fica
+fora: o par é identificado pelo grupo (§52).
+
+**Excluir** um lançamento importado é livre, por qualquer motivo — não há trava.
+
+Implementação: `originalDescription` (+ `userEdited`) em `transactions`, o carimbo do nome
+original no `POST /api/transactions` e nos mapeadores de Mercado Pago e Open Finance, a paridade
+no ponto único de escrita local (`AppContext.addTransaction`/`updateTransaction`) e
+`src/lib/restore.ts` (`restoredTransaction`), aplicado pelo `TransactionFormModal`.
+
+### §54 — Estoque entra no fluxo (regra de rastreio)
+A natureza de um lançamento não vem da tela de origem: vem de **para onde o dinheiro foi**.
+
+| Movimentação | O que o dinheiro fez | Resultado |
+|---|---|---|
+| **Entrada / compra** | saiu para um fornecedor **fora** do app | **custo** (`custo unitário × quantidade`) |
+| **Saída / venda** | entrou de um cliente **fora** do app | **receita** (`preço de venda × quantidade`) |
+| **Perda, quebra, ajuste, inventário** | **não moveu dinheiro** | **nenhum lançamento** |
+
+O último caso é a regra que evita lançamento fantasma: mexeu na *quantidade*, não mexe no
+resultado. A DRE é documento e fica na **forma padrão** — nada de competência/CMV.
+
+**Ação:** `POST /api/transactions/from-inventory/{movimentacao}` com `{accountId, categoryId,
+subcategoryId?, costCenterId?}`. É **idempotente** pela chave `estoque:<id da movimentação>`
+(chamar de novo devolve o lançamento existente, `created: false`), a compra **afeta o saldo** da
+conta informada e, quando a movimentação não mexe no dinheiro, a resposta traz `created: false` +
+`reason: movimento_sem_dinheiro` em vez de gravar. Sem produto (ou sem conta/categoria) o app
+**recusa** (422/`None`) — prefere não gravar a gravar errado.
+
+Como a origem é `stock` (fonte do próprio app, ao lado de `receivable`/`profit`), o lançamento
+**cai fora da trava de dado importado** (§50): é calculado pelo app e continua editável.
+
+Implementação: `backend/app/domain/inventory.py` (`natureza_do_movimento`, `valor_do_movimento`,
+`lancamento_do_movimento`, `chave_do_lancamento`), a ação em `routers/transactions.py` e
+`INTERNAL_SOURCES` atualizado em `domain/provenance.py`.
+
+**Entregue (R2):** `accountId` e `categoryId` passaram a ser **opcionais** — sem eles o app usa a
+**conta padrão** (§48) e a **categoria de sistema "Estoque"** (criada na primeira vez). Sem conta
+padrão a resposta é `422` com mensagem clara. O **modo local** tem paridade (`inventoryFlow.ts` +
+`inventoryLaunch.ts`) e a **tela de Estoque** ganhou a ação **"Lançar no financeiro"** em cada
+movimentação (com conta, categoria e prévia do valor) e **"Lançar pendentes"** (lote com prévia).
+
+**Lote:** `POST /api/inventory/movements/financeiro/lote` com `{preview, accountId?, categoryId?}`.
+Com `preview: true` devolve `{quantidade, totalPorNatureza, itens}` **sem gravar** (nem a categoria
+de sistema — o savepoint desfaz); sem prévia grava todas, idempotente. Perda/quebra/ajuste ficam de
+fora: não movem dinheiro.
+
+### §55 — Folha de pagamento sob demanda
+Salário é um **ato deliberado**: o usuário gera a folha quando fecha a competência. Não há geração
+automática (diferente do Pró-labore, que já é recorrência mensal).
+
+**Ação:** `POST /api/payroll/{competencia}/gerar` com `{preview, vencimento, accountId?,
+categoryId?, workspaceId?}`. Um lançamento **por colaborador ativo** (decisão 6 da tabela de
+produto), com:
+
+- **encargo por vínculo**: só o **CLT** usa o `payrollBurden` do perfil tributário. **MEI, autônomo,
+  PJ, pró-labore e estágio não têm encargo patronal** (`VINCULOS_SEM_ENCARGO`, no back e no front) —
+  o valor pago é o do serviço (ou da bolsa). O cadastro de colaborador oferece os seis vínculos;
+- **idempotência** por `folha:<competência>:<colaborador>`: gerar duas vezes não paga em dobro;
+- conta padrão e categoria de sistema **"Folha de pagamento"** quando não vierem no corpo;
+- a **conta aberta** nas observações (`Salário 2000.00 + encargos 560.00 = 2560.00`) — o usuário
+  confere o número em vez de confiar nele.
+
+Colaborador inativo ou sem salário fica de fora; sem conta, `422`. `preview: true` devolve
+`{quantidade, total, itens}` sem gravar. No front, o porte local é `src/lib/payrollFlow.ts` e a
+tela de **Colaboradores** tem o botão **"Gerar folha do mês"** (competência, vencimento, conta e
+categoria, com prévia por colaborador + total).
+
+### §56 — Deduplicação entre contas (MP × banco × arquivo)
+O comparador de duplicatas exigia a **mesma conta** — e por isso o Mercado Pago, o extrato do banco
+e o arquivo nunca se enxergavam, mesmo sendo o mesmo dinheiro saindo duas vezes. Agora existe a
+detecção **entre contas**: mesmo workspace + valor igual (±1 centavo) + data a até 3 dias +
+descrição compatível. A própria conta **não** entra nessa regra (isso continua sendo o dedup
+normal).
+
+Fluxo (decisões 9 e 10):
+
+| Ação | O que acontece |
+|---|---|
+| **Detecção** | a linha **não** entra sozinha: fica em `ImportJob.possibleItems` e aparece na Conciliação (as duas origens lado a lado). Vale para Open Finance, Mercado Pago e import por arquivo |
+| **Confirmar duplicata** | descarta a linha e registra o `externalId` como ignorado. A linha **nunca foi importada**, então **não há efeito no saldo** — e ela não volta na próxima sincronização |
+| **Não é duplicata** | importa a linha (pelo servidor) e registra a decisão, para a detecção **não voltar** a perguntar |
+
+A memória das duas decisões usa `ignoredMovements`, agora com a coluna **`kind`**:
+`undone` (desfeito → a sincronização pula o id) e `not_duplicate` (não é duplicata → a
+sincronização importa normalmente). Implementação: `domain/dedup.py`
+(`find_duplicate_entre_contas`, `classificar_candidatos`, `possiveis_entre_contas`),
+`domain/ignored.py`, os routers de importação/sincronização e, no front, `importDedup.ts`
+(`findDuplicateEntreContas`, `classifyCandidatesCruzado`) + `ReconciliationPage`.
+
+### §57 — Reprocessar lançamentos (com prévia)
+O que já estava na base nem sempre passou pelas regras de hoje: as regras de categoria foram
+aprendidas depois e o pareamento de transferências (§52) também. **Reprocessar** reaplica as duas
+coisas ao histórico:
+
+**Ação:** `POST /api/maintenance/reprocess` com `{workspaceId, preview}`. Devolve
+`{pareados, recategorizados, detalhes}`. Com `preview: true` roda tudo dentro de um **savepoint** e
+desfaz — **nada muda**.
+
+Duas travas: `userEdited` nunca é tocado (§50 — o que o usuário assumiu vence) e
+`categorySource == "manual"` nunca é sobrescrito. Reprocessar duas vezes não muda nada na segunda.
+Na tela: **Configurações → Manutenção → "Reprocessar lançamentos"**, com o diálogo de prévia
+("X pares, Y categorias") antes de confirmar.
+
+### Ainda são REGISTROS (não geram lançamento sozinhos)
+Estoque e Colaboradores continuam sendo cadastros: eles **não** criam receita/despesa sozinhos,
+porque isso exige uma decisão de produto (qual conta, qual categoria). O que existe agora é a
+**ação explícita** — "Lançar no financeiro" (Estoque) e "Gerar folha do mês" (Colaboradores) — com
+conta padrão, categoria de sistema e prévia.
+
+
+
+
+
+
+
 
 

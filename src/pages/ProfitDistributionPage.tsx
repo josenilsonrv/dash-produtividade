@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useApp } from '../context/AppContext.tsx';
 import { ConfirmDialog } from '../components/ui/ConfirmDialog.tsx';
 import { EmptyState } from '../components/ui/EmptyState.tsx';
-import { Field, Input } from '../components/ui/Field.tsx';
+import { Field, Input, Select } from '../components/ui/Field.tsx';
 import { OperationalPageLayout } from '../components/layout/OperationalPageLayout.tsx';
 import { QuickEntryPanel } from '../components/layout/QuickEntryPanel.tsx';
 import { DataListPanel } from '../components/layout/DataListPanel.tsx';
@@ -10,33 +10,49 @@ import { PageMetrics } from '../components/layout/PageMetrics.tsx';
 import { Icon } from '../lib/icons.tsx';
 import { buildDre } from '../lib/dre.ts';
 import { formatMonthLabel, getCurrentMonth, todayISO } from '../lib/format.ts';
-import type { ProfitDistribution } from '../types/index.ts';
+import { generateId } from '../lib/id.ts';
+import { contaPadrao } from '../services/settings.ts';
+import type { ProfitDistribution, Transaction } from '../types/index.ts';
 
 interface DistributionForm {
   partner: string;
   amount: string;
   date: string;
   competence: string;
+  /** Conta de onde saiu o valor (§49) — perguntada na hora, decisão 1B. */
+  accountId: string;
+  /** Categoria e subcategoria: o "submotivo" da retirada (custo, pró-labore...). */
+  categoryId: string;
+  subcategoryId: string;
 }
 
-const emptyForm = (): DistributionForm => ({
+const emptyForm = (accounts: { id: string }[]): DistributionForm => ({
   partner: '',
   amount: '',
   date: todayISO(),
   competence: getCurrentMonth(),
+  accountId: contaPadrao(accounts),
+  categoryId: '',
+  subcategoryId: '',
 });
 
 /**
- * Distribuição de Lucros (§36).
- * NÃO é despesa operacional da DRE — é rateio do resultado, registrado à parte.
+ * Distribuição de Lucros (§36/§49).
+ *
+ * A retirada entra como **despesa** (decisão do usuário): com UMA ponta só (a conta de
+ * destino do sócio não está no app) o sistema **não** pode tratar como transferência — o
+ * valor saiu da conta, afeta o saldo e precisa aparecer nos totais. Duas pontas conhecidas
+ * continuam sendo `transfer` (como na área pessoal).
+ *
+ * A **categoria + subcategoria** guardam o submotivo (custo, pró-labore, retirada...).
  */
 export const ProfitDistributionPage: React.FC = () => {
   const {
-    profitDistributions, transactions, categories,
-    addProfitDistribution, deleteProfitDistribution, formatCurrency, formatDate,
+    profitDistributions, transactions, categories, accounts,
+    addProfitDistribution, addTransaction, deleteProfitDistribution, formatCurrency, formatDate,
   } = useApp();
 
-  const [form, setForm] = useState<DistributionForm>(emptyForm);
+  const [form, setForm] = useState<DistributionForm>(() => emptyForm(accounts));
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [toDelete, setToDelete] = useState<ProfitDistribution | null>(null);
 
@@ -54,6 +70,10 @@ export const ProfitDistributionPage: React.FC = () => {
   const dre = buildDre(currentMonth, transactions, categories);
   const partners = new Set(profitDistributions.map((d) => d.partner.toLowerCase()));
 
+  /** Categorias de saída (custo/despesa ou ambas) — a subcategoria é o "submotivo". */
+  const categoriasDeSaida = categories.filter((c) => c.type === 'expense' || c.type === 'both');
+  const subcategorias = categoriasDeSaida.find((c) => c.id === form.categoryId)?.subcategories ?? [];
+
   const handleSubmit = () => {
     const next: Record<string, string> = {};
     if (!form.partner.trim()) next.partner = 'Informe o sócio.';
@@ -61,15 +81,44 @@ export const ProfitDistributionPage: React.FC = () => {
     if (!amount || amount <= 0) next.amount = 'Informe um valor maior que zero.';
     if (!form.date) next.date = 'Informe a data.';
     if (!form.competence) next.competence = 'Informe a competência.';
+    if (!form.accountId) next.accountId = 'Informe a conta de onde saiu o valor.';
+    if (!form.categoryId) next.categoryId = 'Escolha a categoria (o submotivo da retirada).';
     setErrors(next);
     if (Object.keys(next).length > 0) return;
 
-    addProfitDistribution({
+    const distribuicao = addProfitDistribution({
       partner: form.partner.trim(),
       amount,
       date: form.date,
       competence: form.competence,
     });
+
+    /*
+     * Lançamento da RETIRADA (§49): como só conhecemos UMA ponta (a conta de destino do
+     * sócio não está no app), o valor sai da conta e entra nos totais como despesa — não
+     * como transferência. O `externalId` é a chave de idempotência: registrar duas vezes o
+     * mesmo recebível não duplica o lançamento.
+     */
+    const externalId = `profit:${distribuicao.id}`;
+    if (!transactions.some((t) => t.externalId === externalId)) {
+      const lancamento: Transaction = {
+        id: generateId(),
+        type: 'expense',
+        description: `Distribuição de lucros — ${form.partner.trim()}`,
+        amount,
+        date: form.date,
+        categoryId: form.categoryId,
+        subcategoryId: form.subcategoryId || undefined,
+        accountId: form.accountId,
+        status: 'paid',
+        tags: ['distribuição de lucros'],
+        isFixed: false,
+        externalId,
+        source: 'profit',
+      };
+      addTransaction(lancamento);
+    }
+
     setForm((prev) => ({ ...prev, partner: '', amount: '' }));
     setErrors({});
   };
@@ -92,6 +141,36 @@ export const ProfitDistributionPage: React.FC = () => {
           <Field label="Competência" error={errors.competence}>
             <Input type="month" value={form.competence} onChange={(e) => setForm((p) => ({ ...p, competence: e.target.value }))} invalid={!!errors.competence} />
           </Field>
+          <Field label="Conta (origem da retirada)" error={errors.accountId}>
+            <Select value={form.accountId} onChange={(e) => setForm((p) => ({ ...p, accountId: e.target.value }))} invalid={!!errors.accountId}>
+              <option value="">Selecione...</option>
+              {accounts.map((a) => (
+                <option key={a.id} value={a.id}>{a.name} - {a.institution}</option>
+              ))}
+            </Select>
+          </Field>
+          <Field label="Categoria (submotivo)" error={errors.categoryId}>
+            <Select
+              value={form.categoryId}
+              onChange={(e) => setForm((p) => ({ ...p, categoryId: e.target.value, subcategoryId: '' }))}
+              invalid={!!errors.categoryId}
+            >
+              <option value="">Selecione...</option>
+              {categoriasDeSaida.map((c) => (
+                <option key={c.id} value={c.id}>{c.name}</option>
+              ))}
+            </Select>
+          </Field>
+          {subcategorias.length > 0 && (
+            <Field label="Subcategoria">
+              <Select value={form.subcategoryId} onChange={(e) => setForm((p) => ({ ...p, subcategoryId: e.target.value }))}>
+                <option value="">Sem subcategoria</option>
+                {subcategorias.map((s) => (
+                  <option key={s.id} value={s.id}>{s.name}</option>
+                ))}
+              </Select>
+            </Field>
+          )}
         </QuickEntryPanel>
       }
     >

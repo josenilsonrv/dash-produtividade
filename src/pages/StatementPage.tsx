@@ -31,16 +31,17 @@ export const StatementPage: React.FC = () => {
   const signedAmount = (t: Transaction): number => {
     if (t.type === 'income') return t.amount;
     if (t.type === 'expense') return -t.amount;
-    return accountId && t.toAccountId === accountId ? t.amount : -t.amount;
+    // Transferência (§47): positiva quando a conta consultada é o DESTINO. Sem filtro de
+    // conta, positiva quando só existe o destino (o dinheiro entrou; o outro banco é externo).
+    if (accountId) return t.toAccountId === accountId ? t.amount : -t.amount;
+    return t.toAccountId && !t.accountId ? t.amount : -t.amount;
   };
 
   const rows = useMemo(() => {
     const asc = [...filtered].sort((a, b) => a.date.localeCompare(b.date));
     let running = 0;
     return asc.map((t) => {
-      if (t.type === 'income') running += t.amount;
-      else if (t.type === 'expense') running -= t.amount;
-      else running += accountId && t.toAccountId === accountId ? t.amount : -t.amount;
+      running += signedAmount(t);
       return { t, running };
     });
   }, [filtered, accountId]);

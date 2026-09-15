@@ -1,0 +1,95 @@
+"""Categorias de SISTEMA — as que o proprio app cria para si (§R1).
+
+Nem toda categoria nasce do usuario: o Estoque precisa de onde lancar a compra/venda, e a Folha
+precisa de onde lancar o salario. Criar isso a mao, no meio da acao, seria pedir a pessoa que
+inventasse um nome antes de conseguir usar o recurso.
+
+O que NAO fazer aqui:
+
+- **Nunca casar por nome.** O usuario pode ter uma categoria chamada "Estoque" que nao e a de
+  sistema. A identidade e a **chave estavel** (`categoryKey`), como no heuristico de palavras-
+  chave (§48). Nome parecido nao e a mesma categoria.
+- **Nunca sobrescrever** uma categoria existente. Se a de sistema ja existe, ela e devolvida como
+  esta — mesmo que o usuario tenha renomeado/recriado. O que ja foi gravado fica.
+
+As categorias sao PER-USER (nao por workspace): a busca e sempre pelo par (`categoryKey`, `userId`).
+"""
+from __future__ import annotations
+
+from uuid import uuid4
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from ..models import Category
+
+# Chaves estaveis das categorias de sistema. Sao a identidade — o nome pode mudar.
+CHAVE_ESTOQUE = "estoque"
+CHAVE_FOLHA = "folha"
+
+
+def garantir_categoria_sistema(
+    db: Session,
+    *,
+    user_id: str | None,
+    chave: str,
+    nome: str,
+    tipo: str,
+    icon: str = "folder",
+    color: str = "#6366f1",
+) -> Category:
+    """Devolve a categoria de sistema do usuario — criando-a na primeira vez.
+
+    Procura pelo par (`categoryKey`, `userId`) do MESMO usuario. Nao casa por nome: se existir uma
+    categoria do usuario com nome igual, ela e ignorada (nao e a categoria de sistema).
+    """
+    existente = db.execute(
+        select(Category).where(
+            Category.categoryKey == chave,
+            Category.userId == user_id,
+        )
+    ).scalars().first()
+    if existente is not None:
+        return existente
+
+    nova = Category(
+        id=f"cat_{uuid4().hex[:20]}",
+        userId=user_id,
+        name=nome,
+        icon=icon,
+        color=color,
+        type=tipo,
+        categoryKey=chave,
+        subcategories=[],
+    )
+    db.add(nova)
+    # Flush (nao commit): quem chamou decide quando a transacao fecha. Assim a categoria ja aparece
+    # na propria sessao (a segunda chamada devolve a mesma) sem gravar se o fluxo abortar.
+    db.flush()
+    return nova
+
+
+def garantir_categoria_estoque(db: Session, *, user_id: str | None) -> Category:
+    """Categoria de sistema para os lancamentos gerados pelo Estoque (§54)."""
+    return garantir_categoria_sistema(
+        db,
+        user_id=user_id,
+        chave=CHAVE_ESTOQUE,
+        nome="Estoque",
+        tipo="expense",
+        icon="basket",
+        color="#f97316",
+    )
+
+
+def garantir_categoria_folha(db: Session, *, user_id: str | None) -> Category:
+    """Categoria de sistema para os lancamentos gerados pela Folha de pagamento (§55)."""
+    return garantir_categoria_sistema(
+        db,
+        user_id=user_id,
+        chave=CHAVE_FOLHA,
+        nome="Folha de pagamento",
+        tipo="expense",
+        icon="users",
+        color="#0ea5e9",
+    )

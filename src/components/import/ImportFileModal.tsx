@@ -8,8 +8,10 @@ import { useApp } from '../../context/AppContext.tsx';
 import { parseAmount, parseCsv, parseDate } from '../../lib/csv.ts';
 import { parseOfx } from '../../lib/ofx.ts';
 import { classifyCandidates } from '../../lib/importDedup.ts';
-import { bestCategoryId } from '../../lib/categorizer.ts';
+import { resolveCategory } from '../../lib/categorizer.ts';
 import { listTemplates } from '../../services/importTemplates.ts';
+import { contaPadrao } from '../../services/settings.ts';
+import { sourceFromFormat } from '../../lib/transactionSource.ts';
 import { previewPdf } from '../../services/importPdf.ts';
 import { Spinner } from '../ui/Spinner.tsx';
 import type { ImportTemplate } from '../../types/index.ts';
@@ -80,7 +82,8 @@ export const ImportFileModal: React.FC<ImportFileModalProps> = ({ isOpen, onClos
     setCategoryOverrides({});
     setErroLeitura(null);
     setLendo(false);
-    setAccountId(accounts[0]?.id ?? '');
+    // Conta padrão escolhida pelo usuário (§48).
+    setAccountId(contaPadrao(accounts));
   }, [isOpen, accounts]);
 
   const accept =
@@ -196,11 +199,28 @@ export const ImportFileModal: React.FC<ImportFileModalProps> = ({ isOpen, onClos
     return matched.length;
   }, [parsedRows, transactions, accountId]);
 
-  const resolvedCategories = useMemo(
-    () => parsedRows.map((row, index) =>
-      categoryOverrides[index] ?? bestCategoryId(row.description, row.type, categories, transactions, categoryRules)),
-    [parsedRows, categoryOverrides, categories, transactions, categoryRules],
+  /**
+   * Categoria E origem da decisão por linha (§46): a sobreposição do usuário é `manual`;
+   * o resto segue a MESMA ordem do backend (regra → aprendizado → palavras-chave).
+   */
+  const decisions = useMemo(
+    () =>
+      parsedRows.map((row, index) => {
+        const escolhida = categoryOverrides[index];
+        if (escolhida) return { categoryId: escolhida, source: 'manual' as const };
+        return resolveCategory(
+          row.description,
+          row.type,
+          categories,
+          transactions,
+          categoryRules,
+          sourceFromFormat(format),
+        );
+      }),
+    [parsedRows, categoryOverrides, categories, transactions, categoryRules, format],
   );
+
+  const resolvedCategories = useMemo(() => decisions.map((item) => item.categoryId), [decisions]);
 
   const availableCategories = useMemo(
     () => categories.filter((c) => c.type === 'expense' || c.type === 'income' || c.type === 'both'),
@@ -214,6 +234,7 @@ export const ImportFileModal: React.FC<ImportFileModalProps> = ({ isOpen, onClos
       amount: r.amount,
       date: r.date,
       categoryId: resolvedCategories[i],
+      categorySource: decisions[i]?.source,
       accountId,
       status: 'paid',
       tags: ['importado'],

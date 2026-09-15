@@ -16,7 +16,16 @@ from sqlalchemy.orm import Session
 from ..db import get_db
 from ..domain.balances import apply_effect
 from ..domain.dates import today_iso
-from ..models import Transaction
+from ..domain.defaults import conta_padrao
+from ..domain.inventory import (
+    chave_do_lancamento,
+    lancamento_do_movimento,
+    natureza_do_movimento,
+    valor_do_movimento,
+)
+from ..domain.provenance import assert_editable, mark_user_edited
+from ..domain.system_categories import garantir_categoria_estoque
+from ..models import InventoryMovement, InventoryProduct, Transaction
 from ..schemas import SCHEMAS_BY_TABLE
 from ..security import get_current_user_id, owned_workspace_ids
 
@@ -91,6 +100,10 @@ def create_transaction(
 ) -> dict[str, Any]:
     data = _validate(payload)
     data.setdefault("id", payload.get("id") or str(uuid.uuid4()))
+    # §53: o NOME ORIGINAL nasce junto com o lancamento e nunca mais muda. Em lancamento
+    # importado e a legenda do provedor/arquivo; no digitado a mao, o proprio titulo digitado.
+    # E o que a janela de edicao mostra e o que o "Restaurar > resetar dados" devolve.
+    data.setdefault("originalDescription", str(data.get("description") or ""))
     if user_id is not None and data.get("workspaceId"):
         if data["workspaceId"] not in owned_workspace_ids(db, user_id):
             raise HTTPException(403, "Workspace nao pertence ao usuario autenticado.")
@@ -119,11 +132,19 @@ def update_transaction(
     if user_id is not None and row.workspaceId not in owned_workspace_ids(db, user_id):
         raise HTTPException(403, "Acesso negado.")
 
+    data = _validate(payload)
+    data.pop("id", None)
+
+    # §50: lancamento IMPORTADO e FATO — so o titulo e a categorizacao mudam. A checagem vem
+    # ANTES de reverter o efeito no saldo, senao uma recusa deixaria o saldo pela metade.
+    try:
+        assert_editable(row, data)
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
+
     apply_effect(db, row.to_dict(), -1)  # reverte o efeito anterior
 
     categoria_anterior = row.categoryId
-    data = _validate(payload)
-    data.pop("id", None)
     for key, value in data.items():
         setattr(row, key, value)
 
@@ -132,6 +153,10 @@ def update_transaction(
     if "categoryId" in data and row.categoryId != categoria_anterior:
         if "categorySource" not in data:
             row.categorySource = "manual"
+
+    # §50: daqui em diante o titulo/categoria/anotacoes deste lancamento sao do usuario —
+    # nenhum reprocesso (pareamento, dedup) pode sobrescrever.
+    mark_user_edited(row, data)
 
     db.flush()
     apply_effect(db, row.to_dict(), 1)  # aplica o efeito novo
@@ -188,4 +213,77 @@ def mark_pending_as_reconciled(
         row.reconciled = True
     db.commit()
     return {"reconciled": len(rows)}
+
+
+@router.post("/from-inventory/{movement_id}")
+def lancar_movimentacao_de_estoque(
+    movement_id: str,
+    payload: dict[str, Any] = Body(...),
+    db: Session = Depends(get_db),
+    user_id: str | None = Depends(get_current_user_id),
+) -> dict[str, Any]:
+    """§54: grava o lancamento que uma movimentacao de estoque gera.
+
+    Compra (o dinheiro saiu para fora do sistema) vira **custo**; venda vira **receita**. Perda,
+    quebra e ajuste mexem na QUANTIDADE, nao no caixa — nesses casos a resposta traz
+    `created: false` e o motivo, em vez de criar um lancamento fantasma.
+
+    Idempotente pela chave `estoque:<id>`: chamar de novo devolve o lancamento que ja existe.
+    Quem informa a conta e a categoria (a tela usa a conta padrao e sugere uma de estoque).
+    """
+    movimento = db.get(InventoryMovement, movement_id)
+    if movimento is None:
+        raise HTTPException(404, "Movimentacao de estoque nao encontrada.")
+    if user_id is not None and movimento.workspaceId not in owned_workspace_ids(db, user_id):
+        raise HTTPException(403, "Acesso negado.")
+
+    produto = db.get(InventoryProduct, movimento.productId)
+    if produto is None:
+        raise HTTPException(422, "Movimentacao sem produto: nao ha valor a lancar.")
+
+    # Idempotencia: a chave e a propria movimentacao de estoque.
+    existente = db.execute(
+        select(Transaction).where(Transaction.externalId == chave_do_lancamento(movimento))
+    ).scalars().first()
+    if existente is not None:
+        return {"created": False, "reason": "ja_lancado", "transaction": existente.to_dict()}
+
+    # Perda, quebra e ajuste mexem na QUANTIDADE, nao no caixa: nem criam lancamento fantasma,
+    # nem a categoria de sistema (nao ha o que lancar).
+    if natureza_do_movimento(movimento) is None or valor_do_movimento(produto, movimento) <= 0:
+        return {"created": False, "reason": "movimento_sem_dinheiro", "transaction": None}
+
+    # Conta: a informada ou a PADRAO do perfil (§48). Sem nenhuma delas nao ha o que lancar —
+    # melhor recusar com mensagem clara do que gravar na conta errada.
+    account_id = str(payload.get("accountId") or conta_padrao(db) or "")
+    if not account_id:
+        raise HTTPException(
+            422,
+            "Informe a conta do lancamento ou defina uma conta padrao nas Configuracoes.",
+        )
+
+    # Categoria: a informada ou a categoria de sistema "Estoque", criada na primeira vez (R1).
+    category_id = str(payload.get("categoryId") or "")
+    if not category_id:
+        category_id = str(garantir_categoria_estoque(db, user_id=user_id).id)
+
+    proposta = lancamento_do_movimento(
+        produto,
+        movimento,
+        workspace_id=movimento.workspaceId or "",
+        account_id=account_id,
+        category_id=category_id,
+        subcategory_id=payload.get("subcategoryId"),
+        cost_center_id=payload.get("costCenterId"),
+    )
+    if proposta is None:
+        return {"created": False, "reason": "movimento_sem_dinheiro", "transaction": None}
+
+    row = Transaction(**_validate(proposta))
+    db.add(row)
+    db.flush()  # aplica os defaults da coluna antes de mexer no saldo
+    apply_effect(db, row.to_dict(), 1)
+    db.commit()
+    db.refresh(row)
+    return {"created": True, "reason": "", "transaction": row.to_dict()}
 

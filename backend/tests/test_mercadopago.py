@@ -649,6 +649,68 @@ def test_regra_persistente_categoriza_a_proxima_compra(
     assert novo["counterparties"][0]["name"] == "Uber do Brasil * Viagem"
 
 
+def test_sincronizacao_grava_a_origem_e_o_lote(
+    client: TestClient, mercadopago_ligado: None, mercadopago_falsa: MercadoPagoFalsa
+) -> None:
+    """Trilha de ponta a ponta (§46): origem, lote e pendencia de conferencia no lancamento."""
+    _base(client)
+    mercadopago_falsa.pagamentos = [
+        {
+            "id": 60,
+            "transaction_amount": 40,
+            "date_created": "2026-07-13T00:00:00.000-03:00",
+            "status": "approved",
+            "payer_id": 12345,
+            "collector": {"id": 999},
+            "payment_type_id": "credit_card",
+            "description": "Padaria",
+        }
+    ]
+
+    client.post("/api/mercadopago/sync", json={"workspaceId": "wMP"})
+
+    jobs = [j for j in client.get("/api/importJobs").json() if j["workspaceId"] == "wMP"]
+    lancamento = client.get("/api/transactions").json()[0]
+
+    assert lancamento["source"] == "mercadopago"
+    assert lancamento["importJobId"] == jobs[0]["id"]
+    assert lancamento["reconciled"] is False
+    assert "importado" in lancamento["tags"]
+    assert jobs[0]["transactionIds"] == [lancamento["id"]]
+
+
+def test_carga_de_carteira_e_receita_e_soma_no_saldo(
+    client: TestClient, mercadopago_ligado: None, mercadopago_falsa: MercadoPagoFalsa
+) -> None:
+    """Ponta unica (§47): o Pix que carrega a carteira e RECEITA e soma no saldo.
+
+    O outro lado e um banco externo que o app nao conhece — sem as duas pontas nao ha como
+    tratar como `transfer` (o que anularia a entrada). O valor entra e fica identificavel
+    pela categoria "Transferências".
+    """
+    _base(client)
+    mercadopago_falsa.pagamentos = [
+        {
+            "id": 81,
+            "transaction_amount": 200,
+            "date_created": "2026-07-11T00:00:00.000-03:00",
+            "status": "approved",
+            "payer_id": 999,
+            "collector": 12345,
+            "payment_type_id": "bank_transfer",
+        }
+    ]
+
+    client.post("/api/mercadopago/sync", json={"workspaceId": "wMP"})
+
+    lancamento = client.get("/api/transactions").json()[0]
+    conta = [a for a in client.get("/api/accounts").json() if a["workspaceId"] == "wMP"][0]
+
+    assert lancamento["type"] == "income"
+    assert lancamento["accountId"] == conta["id"]
+    assert conta["balance"] == 200.0
+
+
 def test_desfazer_importacao_nao_deixa_o_extrato_voltar(
     client: TestClient, mercadopago_ligado: None, mercadopago_falsa: MercadoPagoFalsa
 ) -> None:
@@ -947,10 +1009,17 @@ def test_carga_de_carteira_entra_como_transferencia(
     categorias = client.get("/api/categories").json()
     transferencia = [c for c in categorias if c["name"] == "Transferências"]
     assert len(transferencia) == 1, categorias
+    # Criada pelo sync, também nasce com a chave estável (§48).
+    assert transferencia[0]["categoryKey"] == "transferencias"
 
     lancamento = client.get("/api/transactions").json()[0]
-    assert lancamento["type"] == "income"  # o dinheiro ENTROU na conta
+    conta = [a for a in client.get("/api/accounts").json() if a["workspaceId"] == "wMP"][0]
+    # §47: com UMA ponta so, o lancamento e RECEITA (nao `transfer`) e a categoria
+    # "Transferências" serve de marca para o usuario identificar e reclassificar.
+    assert lancamento["type"] == "income"
+    assert lancamento["accountId"] == conta["id"]
     assert lancamento["categoryId"] == transferencia[0]["id"]
+    assert conta["balance"] == 500.0
 
 
 def test_money_transfer_tambem_vira_transferencia(

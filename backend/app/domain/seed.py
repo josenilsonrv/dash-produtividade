@@ -18,19 +18,19 @@ SEED_WORKSPACES = [
 ]
 
 SEED_CATEGORIES = [
-    {"id": "cat1", "name": "Moradia", "icon": "home", "color": "#6366f1", "type": "expense", "subcategories": [{"id": "sub1", "name": "Aluguel"}, {"id": "sub2", "name": "Condomínio"}, {"id": "sub3", "name": "Manutenção"}]},
-    {"id": "cat2", "name": "Alimentação", "icon": "utensils", "color": "#f59e0b", "type": "expense", "subcategories": [{"id": "sub4", "name": "Supermercado"}, {"id": "sub5", "name": "Restaurante"}, {"id": "sub6", "name": "Delivery"}]},
-    {"id": "cat3", "name": "Transporte", "icon": "car", "color": "#3b82f6", "type": "expense", "subcategories": [{"id": "sub7", "name": "Combustível"}, {"id": "sub8", "name": "Uber/99"}, {"id": "sub9", "name": "Estacionamento"}]},
-    {"id": "cat4", "name": "Saúde", "icon": "heart", "color": "#ef4444", "type": "expense", "subcategories": [{"id": "sub10", "name": "Plano de saúde"}, {"id": "sub11", "name": "Farmácia"}, {"id": "sub12", "name": "Consultas"}]},
-    {"id": "cat5", "name": "Educação", "icon": "graduation", "color": "#8b5cf6", "type": "expense", "subcategories": [{"id": "sub13", "name": "Curso"}, {"id": "sub14", "name": "Livros"}]},
-    {"id": "cat6", "name": "Lazer", "icon": "gamepad", "color": "#ec4899", "type": "expense", "subcategories": [{"id": "sub15", "name": "Streaming"}, {"id": "sub16", "name": "Cinema"}, {"id": "sub17", "name": "Viagem"}]},
-    {"id": "cat7", "name": "Assinaturas", "icon": "repeat", "color": "#14b8a6", "type": "expense", "subcategories": [{"id": "sub18", "name": "Streaming"}, {"id": "sub19", "name": "Software"}]},
-    {"id": "cat8", "name": "Salário", "icon": "wallet", "color": "#22c55e", "type": "income", "subcategories": [{"id": "sub20", "name": "Salário líquido"}]},
-    {"id": "cat9", "name": "Freelance", "icon": "laptop", "color": "#06b6d4", "type": "income", "subcategories": [{"id": "sub21", "name": "Projeto"}, {"id": "sub22", "name": "Consultoria"}]},
-    {"id": "cat10", "name": "Investimentos", "icon": "trendingUp", "color": "#10b981", "type": "both", "subcategories": [{"id": "sub23", "name": "Renda fixa"}, {"id": "sub24", "name": "Renda variável"}]},
-    {"id": "cat11", "name": "Compras", "icon": "shoppingBag", "color": "#f97316", "type": "expense", "subcategories": [{"id": "sub25", "name": "Roupas"}, {"id": "sub26", "name": "Eletrônicos"}]},
-    {"id": "cat12", "name": "Impostos", "icon": "receipt", "color": "#64748b", "type": "expense", "subcategories": [{"id": "sub27", "name": "IR"}, {"id": "sub28", "name": "IPTU"}]},
-    {"id": "cat13", "name": "Transferências", "icon": "switch", "color": "#64748b", "type": "both", "subcategories": [{"id": "sub29", "name": "Entre contas próprias"}, {"id": "sub30", "name": "Carteira"}]},
+    {"id": "cat1", "name": "Moradia", "categoryKey": "moradia", "icon": "home", "color": "#6366f1", "type": "expense", "subcategories": [{"id": "sub1", "name": "Aluguel"}, {"id": "sub2", "name": "Condomínio"}, {"id": "sub3", "name": "Manutenção"}]},
+    {"id": "cat2", "name": "Alimentação", "categoryKey": "alimentacao", "icon": "utensils", "color": "#f59e0b", "type": "expense", "subcategories": [{"id": "sub4", "name": "Supermercado"}, {"id": "sub5", "name": "Restaurante"}, {"id": "sub6", "name": "Delivery"}]},
+    {"id": "cat3", "name": "Transporte", "categoryKey": "transporte", "icon": "car", "color": "#3b82f6", "type": "expense", "subcategories": [{"id": "sub7", "name": "Combustível"}, {"id": "sub8", "name": "Uber/99"}, {"id": "sub9", "name": "Estacionamento"}]},
+    {"id": "cat4", "name": "Saúde", "categoryKey": "saude", "icon": "heart", "color": "#ef4444", "type": "expense", "subcategories": [{"id": "sub10", "name": "Plano de saúde"}, {"id": "sub11", "name": "Farmácia"}, {"id": "sub12", "name": "Consultas"}]},
+    {"id": "cat5", "name": "Educação", "categoryKey": "educacao", "icon": "graduation", "color": "#8b5cf6", "type": "expense", "subcategories": [{"id": "sub13", "name": "Curso"}, {"id": "sub14", "name": "Livros"}]},
+    {"id": "cat6", "name": "Lazer", "categoryKey": "lazer", "icon": "gamepad", "color": "#ec4899", "type": "expense", "subcategories": [{"id": "sub15", "name": "Streaming"}, {"id": "sub16", "name": "Cinema"}, {"id": "sub17", "name": "Viagem"}]},
+    {"id": "cat7", "name": "Assinaturas", "categoryKey": "assinaturas", "icon": "repeat", "color": "#14b8a6", "type": "expense", "subcategories": [{"id": "sub18", "name": "Streaming"}, {"id": "sub19", "name": "Software"}]},
+    {"id": "cat8", "name": "Salário", "categoryKey": "salario", "icon": "wallet", "color": "#22c55e", "type": "income", "subcategories": [{"id": "sub20", "name": "Salário líquido"}]},
+    {"id": "cat9", "name": "Freelance", "categoryKey": "freelance", "icon": "laptop", "color": "#06b6d4", "type": "income", "subcategories": [{"id": "sub21", "name": "Projeto"}, {"id": "sub22", "name": "Consultoria"}]},
+    {"id": "cat10", "name": "Investimentos", "categoryKey": "investimentos", "icon": "trendingUp", "color": "#10b981", "type": "both", "subcategories": [{"id": "sub23", "name": "Renda fixa"}, {"id": "sub24", "name": "Renda variável"}]},
+    {"id": "cat11", "name": "Compras", "categoryKey": "compras", "icon": "shoppingBag", "color": "#f97316", "type": "expense", "subcategories": [{"id": "sub25", "name": "Roupas"}, {"id": "sub26", "name": "Eletrônicos"}]},
+    {"id": "cat12", "name": "Impostos", "categoryKey": "impostos", "icon": "receipt", "color": "#64748b", "type": "expense", "subcategories": [{"id": "sub27", "name": "IR"}, {"id": "sub28", "name": "IPTU"}]},
+    {"id": "cat13", "name": "Transferências", "categoryKey": "transferencias", "icon": "switch", "color": "#64748b", "type": "both", "subcategories": [{"id": "sub29", "name": "Entre contas próprias"}, {"id": "sub30", "name": "Carteira"}]},
 ]
 
 SEED_ACCOUNTS = [

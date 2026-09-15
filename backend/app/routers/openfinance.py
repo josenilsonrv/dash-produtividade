@@ -29,9 +29,13 @@ from ..db import get_db
 from ..domain.categorization import (
     FONTE_OPENFINANCE,
     categoria_por_regra,
+    registrar_aliases,
     regras_do_usuario,
 )
-from ..domain.ignored import external_ids_ignorados
+from ..domain.divergence import conciliar
+from ..domain.ignored import chaves_nao_duplicata, external_ids_ignorados
+from ..domain.dedup import item_de_conciliacao, possiveis_entre_contas
+from ..domain.matching import parear_workspace
 from ..domain.naming import categoria_de_fallback
 from ..domain.openfinance import (
     categoria_do_banco,
@@ -212,6 +216,7 @@ def _importar_lancamentos(
     categorias: list[dict[str, Any]],
     regras: list[dict[str, Any]],
     resumo: dict[str, int],
+    job_id: str,
     instituicao: str = "",
 ) -> list[str]:
     """Insere so o que ainda nao existe (casando por `externalId`) e devolve os ids criados.
@@ -225,6 +230,16 @@ def _importar_lancamentos(
             select(Transaction.externalId).where(Transaction.workspaceId == workspace_id)
         ).scalars().all()
         if externo
+    }
+    # §52: as pernas ABSORVIDAS pelo pareamento tambem contam como "ja existentes" — sem isso a
+    # perna fundida voltaria a ser importada a cada sincronizacao (o id segue no provedor).
+    existentes |= {
+        absorvido
+        for ids in db.execute(
+            select(Transaction.absorbedExternalIds).where(Transaction.workspaceId == workspace_id)
+        ).scalars().all()
+        for absorvido in (ids or [])
+        if absorvido
     }
     desfeitos = external_ids_ignorados(db, workspace_id)
 
@@ -241,10 +256,13 @@ def _importar_lancamentos(
         contrapartes = contrapartes_da_transacao(lancamento, instituicao)
 
         # 1) Regra persistida do usuario (aprendida uma vez, vale para MP e Open Finance).
-        category_id, _regra = categoria_por_regra(
+        category_id, regra_usada = categoria_por_regra(
             regras, contrapartes, tipo, FONTE_OPENFINANCE
         )
         category_source = "rule" if category_id else ""
+        if regra_usada is not None:
+            # Aprende as variantes de legenda que casaram (§45).
+            registrar_aliases(db, regra_usada, contrapartes)
 
         if not category_id:
             # 2) Categoria que o BANCO mandou; 3) palavras-chave compartilhadas com o MP.
@@ -268,7 +286,7 @@ def _importar_lancamentos(
             category_source=category_source,
         )
         identificador = _novo_id("t")
-        db.add(Transaction(id=identificador, **campos))
+        db.add(Transaction(id=identificador, importJobId=job_id, **campos))
         existentes.add(external_id)
         criados.append(identificador)
 
@@ -316,6 +334,9 @@ def sync_connection(
     instituicao = _nome_da_instituicao(item) or conexao.institutionName
     categorias = _categorias(db, user_id)
     regras = regras_do_usuario(db, user_id)
+    # O lote e criado ANTES da importacao para que cada lancamento saia com o `importJobId`
+    # (§46) — e a Conciliação passe a enxergar o que veio do Open Finance.
+    job_id = _novo_id("job")
     resumo: dict[str, int] = {
         "accountsCreated": 0,
         "accountsUpdated": 0,
@@ -358,6 +379,7 @@ def sync_connection(
                 categorias=categorias,
                 regras=regras,
                 resumo=resumo,
+                job_id=job_id,
                 instituicao=instituicao,
             )
             transaction_ids.extend(criados)
@@ -368,15 +390,23 @@ def sync_connection(
             select(Account).where(Account.externalId == external_id)
         ).scalars().first()
         campos_conta = mapear_conta(conta, workspace_id, instituicao)
+        hoje = date.today().isoformat()
         if conta_local is None:
             conta_local = Account(id=_novo_id("acc"), **campos_conta)
+            # §51: a primeira foto do banco ja nasce como ancora — nao ha o que comparar ainda.
+            conciliar(db, conta_local, campos_conta["balance"], hoje)
             db.add(conta_local)
             resumo["accountsCreated"] += 1
         else:
             if not _posso_usar(db, conta_local.workspaceId, user_id):
                 continue
+            # §51: o `balance` NAO entra no setattr: `conciliar` confere a foto NOVA contra a
+            # ancora ANTERIOR + os lancamentos que o app registrou desde ela, e so entao grava.
+            # E o que revela o furo (lancamento faltando ou duplicado) em vez de esconde-lo.
             for chave, valor in campos_conta.items():
-                setattr(conta_local, chave, valor)
+                if chave != "balance":
+                    setattr(conta_local, chave, valor)
+            conciliar(db, conta_local, campos_conta["balance"], hoje)
             resumo["accountsUpdated"] += 1
         db.flush()
         account_ids.append(conta_local.id)
@@ -389,19 +419,50 @@ def sync_connection(
             categorias=categorias,
             regras=regras,
             resumo=resumo,
+            job_id=job_id,
             instituicao=instituicao,
         )
         transaction_ids.extend(criados)
         resumo["transactionsCreated"] += len(criados)
 
+    # §52: pareia as duas pontas das transferencias entre CONTAS PROPRIAS. Roda depois de
+    # importar — e agora que as duas pernas existem no app. Funde o par em uma transferencia
+    # (os totais param de contar saida e entrada do mesmo dinheiro), sem mexer no saldo e sem
+    # tocar em lancamento que o usuario assumiu (§50).
+    pareadas = parear_workspace(db, workspace_id)
+    if pareadas:
+        resumo["transfersPaired"] = pareadas
+
+    # §R4: o que acabou de entrar e comparado com o que ja existe em OUTRAS contas (banco x MP x
+    # arquivo). As duvidas vao para o lote e aparecem na Conciliacao; nada e decidido sozinho.
+    possiveis: list[tuple[dict[str, Any], dict[str, str]]] = []
+    if transaction_ids:
+        base = [
+            row.to_dict()
+            for row in db.execute(
+                select(Transaction).where(Transaction.workspaceId == workspace_id)
+            ).scalars().all()
+        ]
+        novas = [
+            row.to_dict()
+            for row in (
+                db.get(Transaction, identificador) for identificador in transaction_ids
+            )
+            if row is not None
+        ]
+        possiveis = possiveis_entre_contas(
+            novas, base, ignorados=frozenset(chaves_nao_duplicata(db, workspace_id))
+        )
+        resumo["possible"] = len(possiveis)
+
     # Registra a sincronizacao no HISTORICO de importacoes (mesma tela do extrato): o usuario
     # ve o que veio da instituicao e pode desfazer o lote. O `format` e proprio para o
     # "Desfazer" saber que este lote NAO mexeu no saldo (quem manda no saldo e a instituicao).
-    if resumo["transactionsCreated"] or resumo["transactionsSkipped"]:
+    if resumo["transactionsCreated"] or resumo["transactionsSkipped"] or possiveis:
         hoje = date.today().isoformat()
         db.add(
             ImportJob(
-                id=_novo_id("job"),
+                id=job_id,
                 workspaceId=workspace_id,
                 file=f"{instituicao or 'Open Finance'} — {hoje}",
                 format="Open Finance",
@@ -410,7 +471,8 @@ def sync_connection(
                 imported=resumo["transactionsCreated"],
                 duplicates=resumo["transactionsSkipped"],
                 errors=0,
-                possible=0,
+                possible=len(possiveis),
+                possibleItems=[item_de_conciliacao(dict(item)) for item, _ in possiveis],
                 transactionIds=transaction_ids,
             )
         )

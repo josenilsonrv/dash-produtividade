@@ -7,6 +7,8 @@ import { ConfirmDialog } from '../components/ui/ConfirmDialog.tsx';
 import { TransactionFormModal } from '../components/forms/TransactionFormModal.tsx';
 import { Icon, resolveIcon } from '../lib/icons.tsx';
 import { fatorPreferencial, ROTULO_DO_FATOR } from '../lib/categorizer.ts';
+import { isImported, sourceLabel } from '../lib/transactionSource.ts';
+import { useWorkspaceConfig } from '../hooks/useWorkspaceConfig.ts';
 import type { Transaction } from '../types/index.ts';
 
 export const TransactionsPage: React.FC = () => {
@@ -18,6 +20,11 @@ export const TransactionsPage: React.FC = () => {
   const [selected, setSelected] = useState<string[]>([]);
   const [bulkCategory, setBulkCategory] = useState('');
   const [bulkPermanente, setBulkPermanente] = useState(false);
+  /*
+   * Padronização de vocabulário (§48): na Empresa **não existe despesa** — a saída é CUSTO.
+   * O rótulo sai da configuração do ambiente, a mesma fonte das telas de Custos/Receitas.
+   */
+  const despesaLabel = useWorkspaceConfig().expenses.title;
 
   const filteredTransactions = useMemo(() => {
     return transactions
@@ -27,7 +34,7 @@ export const TransactionsPage: React.FC = () => {
         if (filter.account && t.accountId !== filter.account) return false;
         if (filter.status && t.status !== filter.status) return false;
         if (filter.search && !t.description.toLowerCase().includes(filter.search.toLowerCase())) return false;
-        if (filter.origin === 'imported' && !t.tags.includes('importado')) return false;
+        if (filter.origin === 'imported' && !isImported(t)) return false;
         return true;
       })
       .sort((a, b) => b.date.localeCompare(a.date));
@@ -124,7 +131,7 @@ export const TransactionsPage: React.FC = () => {
           <select value={filter.type} onChange={(e) => setFilter({ ...filter, type: e.target.value })} className={inputClass}>
             <option value="">Todos os tipos</option>
             <option value="income">Receitas</option>
-            <option value="expense">Despesas</option>
+            <option value="expense">{despesaLabel}</option>
             <option value="transfer">Transferências</option>
           </select>
           <select value={filter.category} onChange={(e) => setFilter({ ...filter, category: e.target.value })} className={inputClass}>
@@ -210,7 +217,9 @@ export const TransactionsPage: React.FC = () => {
             <tbody className="divide-y divide-gray-100 dark:divide-gray-700">
               {filteredTransactions.slice(0, 20).map((t) => {
                 const cat = categories.find((c) => c.id === t.categoryId);
-                const acc = accounts.find((a) => a.id === t.accountId);
+                // Transferência de um lado só (§47): sem origem, a conta exibida é o destino.
+                const acc = accounts.find((a) => a.id === t.accountId)
+                  ?? accounts.find((a) => a.id === t.toAccountId);
                 return (
                   <tr key={t.id} className="hover:bg-gray-50 dark:hover:bg-gray-700/30 transition-colors">
                     <td className="px-4 py-3">
@@ -228,13 +237,17 @@ export const TransactionsPage: React.FC = () => {
                         <span className="text-gray-400"><Icon name={resolveIcon(cat?.icon || 'wallet')} size={18} /></span>
                         <div>
                           <p className="text-sm font-medium text-gray-900 dark:text-white">{t.description}</p>
-                          {t.tags.length > 0 && (
-                            <div className="flex gap-1 mt-0.5">
-                              {t.tags.map((tag) => (
-                                <span key={tag} className="px-1.5 py-0.5 text-xs bg-gray-100 dark:bg-gray-700 text-gray-500 rounded">{tag}</span>
-                              ))}
-                            </div>
-                          )}
+                          <div className="flex flex-wrap items-center gap-1 mt-0.5">
+                            {/* Rótulo da ORIGEM (§46): dá a trilha sem depender da tag. */}
+                            {isImported(t) && (
+                              <span className="px-1.5 py-0.5 text-xs bg-indigo-50 dark:bg-indigo-950/40 text-indigo-600 dark:text-indigo-300 rounded">
+                                {sourceLabel(t.source)}
+                              </span>
+                            )}
+                            {t.tags.filter((tag) => tag !== 'importado').map((tag) => (
+                              <span key={tag} className="px-1.5 py-0.5 text-xs bg-gray-100 dark:bg-gray-700 text-gray-500 rounded">{tag}</span>
+                            ))}
+                          </div>
                         </div>
                       </div>
                     </td>

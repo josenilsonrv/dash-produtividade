@@ -1,19 +1,25 @@
 import { useState } from 'react';
 import { useApp } from '../context/AppContext.tsx';
+import { Button } from '../components/ui/Button.tsx';
 import { ConfirmDialog } from '../components/ui/ConfirmDialog.tsx';
 import { EmptyState } from '../components/ui/EmptyState.tsx';
 import { Field, Input, Select } from '../components/ui/Field.tsx';
+import { Modal } from '../components/ui/Modal.tsx';
 import { OperationalPageLayout } from '../components/layout/OperationalPageLayout.tsx';
 import { QuickEntryPanel } from '../components/layout/QuickEntryPanel.tsx';
 import { DataListPanel } from '../components/layout/DataListPanel.tsx';
 import { PageMetrics } from '../components/layout/PageMetrics.tsx';
 import { Icon } from '../lib/icons.tsx';
-import { todayISO } from '../lib/format.ts';
+import { getCurrentMonth, todayISO } from '../lib/format.ts';
+import { CHAVE_FOLHA, categoriaDeSistema } from '../lib/systemCategories.ts';
+import { contaPadrao } from '../services/settings.ts';
 import type { Employee, EmployeeType } from '../types/index.ts';
 
 const EMPLOYEE_TYPE_LABEL: Record<EmployeeType, string> = {
   clt: 'CLT',
   pj: 'PJ',
+  mei: 'MEI',
+  autonomo: 'Autônomo',
   intern: 'Estágio',
   other: 'Outro',
 };
@@ -41,15 +47,64 @@ const emptyForm = (): EmployeeForm => ({
  * O painel da esquerda também serve como edição (sem modal).
  */
 export const EmployeesPage: React.FC = () => {
-  const { employees, costCenters, addEmployee, updateEmployee, deleteEmployee, formatCurrency, formatDate } = useApp();
+  const {
+    employees, costCenters, addEmployee, updateEmployee, deleteEmployee, formatCurrency, formatDate,
+    accounts, categories, gerarFolhaDaCompetencia, pushToast,
+  } = useApp();
   const [form, setForm] = useState<EmployeeForm>(emptyForm);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [editing, setEditing] = useState<Employee | null>(null);
   const [toDelete, setToDelete] = useState<Employee | null>(null);
+  // Folha do mês (§55/R3): competência, vencimento, conta/categoria e a prévia por colaborador.
+  const [folhaOpen, setFolhaOpen] = useState(false);
+  const [competencia, setCompetencia] = useState(() => getCurrentMonth());
+  const [vencimento, setVencimento] = useState(() => todayISO());
+  const [folhaAccountId, setFolhaAccountId] = useState('');
+  const [folhaCategoryId, setFolhaCategoryId] = useState('');
 
   const active = employees.filter((e) => e.active);
   const monthlyPayroll = active.reduce((s, e) => s + e.salary, 0);
   const averageSalary = active.length > 0 ? monthlyPayroll / active.length : 0;
+
+  /** Abre o diálogo com a conta padrão e a categoria de sistema já pré-selecionadas. */
+  const abrirFolha = () => {
+    setFolhaAccountId(contaPadrao(accounts));
+    setFolhaCategoryId(categoriaDeSistema(categories, CHAVE_FOLHA)?.id ?? '');
+    setCompetencia(getCurrentMonth());
+    setVencimento(todayISO());
+    setFolhaOpen(true);
+  };
+
+  // PRÉVIA: calcula o que aconteceria sem gravar nada (nem cria a categoria de sistema).
+  const previa = folhaOpen
+    ? gerarFolhaDaCompetencia({
+        competencia,
+        vencimento,
+        accountId: folhaAccountId || undefined,
+        categoryId: folhaCategoryId || undefined,
+        preview: true,
+      })
+    : null;
+
+  const confirmarFolha = () => {
+    const resultado = gerarFolhaDaCompetencia({
+      competencia,
+      vencimento,
+      accountId: folhaAccountId || undefined,
+      categoryId: folhaCategoryId || undefined,
+    });
+    if (resultado.semConta) {
+      pushToast('Crie uma conta ou defina a conta padrão antes de gerar a folha.', 'error');
+      return;
+    }
+    pushToast(
+      resultado.quantidade > 0
+        ? `Folha gerada: ${resultado.quantidade} lançamento(s).`
+        : 'Nada novo para lançar nesta competência.',
+      resultado.quantidade > 0 ? 'success' : 'info',
+    );
+    setFolhaOpen(false);
+  };
 
   const costCenterName = (id?: string) => costCenters.find((c) => c.id === id)?.name ?? '—';
 
@@ -98,6 +153,11 @@ export const EmployeesPage: React.FC = () => {
     <OperationalPageLayout
       title="Colaboradores"
       description={`${employees.length} cadastrados • ${active.length} ativos`}
+      actions={
+        <Button size="sm" variant="secondary" disabled={active.length === 0} onClick={abrirFolha}>
+          <Icon name="dollar" size={14} /> Gerar folha do mês
+        </Button>
+      }
       aside={
         <QuickEntryPanel
           title={editing ? 'Editar Colaborador' : 'Novo Colaborador'}
@@ -233,6 +293,69 @@ export const EmployeesPage: React.FC = () => {
         }}
         onClose={() => setToDelete(null)}
       />
+
+      <Modal isOpen={folhaOpen} onClose={() => setFolhaOpen(false)} title="Gerar folha do mês">
+        <div className="space-y-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <Field label="Competência">
+              <Input type="month" value={competencia} onChange={(e) => setCompetencia(e.target.value)} />
+            </Field>
+            <Field label="Vencimento">
+              <Input type="date" value={vencimento} onChange={(e) => setVencimento(e.target.value)} />
+            </Field>
+            <Field label="Conta">
+              <Select value={folhaAccountId} onChange={(e) => setFolhaAccountId(e.target.value)}>
+                <option value="">Selecione</option>
+                {accounts.map((account) => (
+                  <option key={account.id} value={account.id}>{account.name}</option>
+                ))}
+              </Select>
+            </Field>
+            <Field label="Categoria">
+              <Select value={folhaCategoryId} onChange={(e) => setFolhaCategoryId(e.target.value)}>
+                <option value="">Folha de pagamento (usar/criar)</option>
+                {categories
+                  .filter((c) => c.type === 'expense' || c.type === 'both')
+                  .map((categoria) => (
+                    <option key={categoria.id} value={categoria.id}>{categoria.name}</option>
+                  ))}
+              </Select>
+            </Field>
+          </div>
+
+          {previa && previa.itens.length > 0 ? (
+            <div className="space-y-2">
+              <p className="text-sm text-gray-600 dark:text-gray-300">
+                {previa.quantidade} lançamento(s) • total <strong>{formatCurrency(previa.total)}</strong>
+              </p>
+              <div className="max-h-56 overflow-y-auto divide-y divide-gray-100 dark:divide-gray-700/50">
+                {previa.itens.map((item) => (
+                  <div key={item.id} className="flex items-center justify-between gap-3 py-2 text-xs">
+                    <span className="text-gray-700 dark:text-gray-300 truncate">{item.description}</span>
+                    <span className="text-gray-900 dark:text-white font-medium whitespace-nowrap">
+                      {formatCurrency(item.amount)}
+                    </span>
+                  </div>
+                ))}
+              </div>
+              <p className="text-xs text-gray-400 dark:text-gray-500">
+                Cada lançamento abre a conta nas observações: salário + encargos = total.
+              </p>
+            </div>
+          ) : (
+            <p className="text-sm text-gray-500 dark:text-gray-400">
+              Nada novo para lançar nesta competência.
+            </p>
+          )}
+
+          <div className="flex justify-end gap-3 pt-2">
+            <Button variant="secondary" onClick={() => setFolhaOpen(false)}>Cancelar</Button>
+            <Button onClick={confirmarFolha} disabled={!previa || previa.itens.length === 0}>
+              <Icon name="check" size={14} /> Gerar folha
+            </Button>
+          </div>
+        </div>
+      </Modal>
     </OperationalPageLayout>
   );
 };

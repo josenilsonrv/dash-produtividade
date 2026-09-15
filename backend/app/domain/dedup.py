@@ -156,3 +156,112 @@ def add_days(iso: str, days: int) -> str:
     from .dates import add_days_iso
 
     return add_days_iso(iso, days)
+
+
+def find_duplicate_entre_contas(
+    candidate: Mapping[str, Any],
+    existing: Sequence[Mapping[str, Any]],
+    *,
+    ignorados: frozenset[str] = frozenset(),
+) -> dict[str, str] | None:
+    """Duplicata entre CONTAS diferentes (§R4).
+
+    O comparador normal exige a MESMA conta — e por isso o Mercado Pago e o extrato do banco
+    (ou o arquivo e a conta conectada) nunca se enxergavam, mesmo sendo o mesmo dinheiro saindo
+    duas vezes. Aqui a comparacao ignora a conta:
+
+    - mesmo `workspaceId`;
+    - valor igual (±1 centavo);
+    - data a ate 3 dias;
+    - descricao compativel (mesma similaridade do dedup normal).
+
+    Duas coisas NAO entram: a propria conta (isso e o dedup normal) e os `externalId` que o
+    usuario ja marcou como "nao e duplicata" (`ignorados`).
+    """
+    chave = str(candidate.get("externalId") or "")
+    if chave and chave in ignorados:
+        return None
+
+    candidate_date = str(candidate.get("date") or "")
+    if not candidate_date:
+        return None
+    candidate_amount = float(candidate.get("amount") or 0)
+    from_date = add_days(candidate_date, -SIMILARITY_WINDOW_DAYS)
+    to_date = add_days(candidate_date, SIMILARITY_WINDOW_DAYS)
+
+    best: tuple[str, str, float] | None = None
+    for item in existing:
+        if not _same_workspace(item, candidate):
+            continue
+        # Mesma conta: quem cuida e o dedup normal (nao e duplicata CRUZADA).
+        if str(item.get("accountId") or "") == str(candidate.get("accountId") or ""):
+            continue
+        item_date = str(item.get("date") or "")
+        if item_date < from_date or item_date > to_date:
+            continue
+        if abs(float(item.get("amount") or 0) - candidate_amount) >= 0.01:
+            continue
+        score = description_similarity(
+            str(item.get("description") or ""), str(candidate.get("description") or "")
+        )
+        if score >= SIMILARITY_THRESHOLD and (best is None or score > best[2]):
+            best = ("similar", str(item.get("id", "")), score)
+
+    if best is None:
+        return None
+    return {"level": best[0], "transactionId": best[1]}
+
+
+def classificar_candidatos(
+    candidates: Sequence[Mapping[str, Any]],
+    existing: Sequence[Mapping[str, Any]],
+    *,
+    ignorados: frozenset[str] = frozenset(),
+) -> tuple[list[Mapping[str, Any]], list[tuple[Mapping[str, Any], dict[str, str]]]]:
+    """`classify_candidates` + a duplicata ENTRE CONTAS (§R4).
+
+    Primeiro roda o dedup normal (externalId/fitid/hash/similaridade na mesma conta); o que
+    sobra e comparado com as outras contas. As decisoes de "nao e duplicata" (`ignorados`)
+    entram apenas na etapa cruzada — o dedup normal continua valendo para o que e fato.
+    """
+    unique, duplicates = classify_candidates(candidates, existing)
+    novos: list[Mapping[str, Any]] = []
+    for candidate in unique:
+        match = find_duplicate_entre_contas(candidate, existing, ignorados=ignorados)
+        if match:
+            duplicates.append((candidate, match))
+        else:
+            novos.append(candidate)
+    return novos, duplicates
+
+
+def possiveis_entre_contas(
+    criados: Sequence[Mapping[str, Any]],
+    existentes: Sequence[Mapping[str, Any]],
+    *,
+    ignorados: frozenset[str] = frozenset(),
+) -> list[tuple[Mapping[str, Any], dict[str, str]]]:
+    """Pares (criado, match) entre lancamentos RECEM-importados e o resto da base (§R4).
+
+    Usado ao fim das sincronizacoes (Mercado Pago / Open Finance): o que entrou agora e comparado
+    com o que ja existia em OUTRAS contas. Mesma conta nao conta (o dedup normal ja cuidou).
+    """
+    achados: list[tuple[Mapping[str, Any], dict[str, str]]] = []
+    for candidate in criados:
+        match = find_duplicate_entre_contas(candidate, existentes, ignorados=ignorados)
+        if match:
+            achados.append((candidate, match))
+    return achados
+
+
+def item_de_conciliacao(transaction: Mapping[str, Any]) -> dict[str, Any]:
+    """Linha de conciliacao: o lancamento sem os campos de IDENTIDADE do registro local.
+
+    O item separado ainda NAO e um lancamento da base (vai ganhar id na decisao do usuario), mas
+    carrega tudo o que o provedor mandou — inclusive o `externalId`, que e a chave da decisao.
+    """
+    return {
+        chave: valor
+        for chave, valor in transaction.items()
+        if chave not in ("id", "workspaceId", "importJobId")
+    }

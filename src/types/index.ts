@@ -39,6 +39,17 @@ export interface Transaction {
   externalId?: string;
   /** FITID do OFX — segunda prioridade na deduplicação. */
   fitid?: string;
+  /**
+   * NOME ORIGINAL (§53): a legenda que veio do provedor/arquivo — ou o próprio título, quando o
+   * lançamento foi digitado. Gravado uma vez e **nunca** alterado: renomear o título não apaga de
+   * onde o texto veio. É o que a janela de edição mostra e o que o "Restaurar" devolve.
+   */
+  originalDescription?: string;
+  /**
+   * O usuário assumiu o título/categoria/anotações deste lançamento (§50). Daqui em diante
+   * nenhum reprocesso (pareamento, dedup, reaplicação de regras) sobrescreve a escolha dele.
+   */
+  userEdited?: boolean;
   /** Conciliação (§44): `false` = importado e ainda não conferido. */
   reconciled?: boolean;
   /**
@@ -48,8 +59,32 @@ export interface Transaction {
    */
   counterparties?: Counterparty[];
   /** De onde veio a categoria: `manual` é escolha do usuário e nunca é sobrescrita. */
-  categorySource?: 'provider' | 'keyword' | 'rule' | 'manual' | '';
+  categorySource?: 'provider' | 'keyword' | 'rule' | 'learned' | 'fallback' | 'manual' | '';
+  /**
+   * ORIGEM do lançamento (§46) — a base da rastreabilidade de ponta a ponta:
+   * digitado à mão, importado de arquivo ou sincronizado de um provedor.
+   */
+  source?: TransactionSource;
 }
+
+/** Origem de um lançamento (§46). */
+export type TransactionSource =
+  | 'manual'
+  | 'ofx'
+  | 'csv'
+  | 'xlsx'
+  | 'pdf'
+  | 'mercadopago'
+  | 'openfinance'
+  | 'recurrence'
+  /** Gerado pelo recebimento de uma Conta a Receber (§49). */
+  | 'receivable'
+  /** Gerado pelo registro de uma Distribuição de Lucros (§49). */
+  | 'profit'
+  // Calculados pelo PRÓPRIO app a partir de um cadastro (não vieram de fora): estoque (§54) e
+  // folha (§55). Ficam fora da trava de dado importado (§50).
+  | 'stock'
+  | 'payroll';
 
 /** Fator de contraparte de um lançamento (contrato canônico MP ↔ Open Finance). */
 export interface Counterparty {
@@ -105,6 +140,24 @@ export interface Account {
   color: string;
   icon: IconName;
   currency: string;
+  /**
+   * QUEM MANDA NO SALDO (§48): `app` (o app soma os lançamentos) ou `institution` (o banco
+   * informa o saldo, no Open Finance). Contas do banco não são ajustadas por edição/movimento.
+   */
+  balanceSource?: 'app' | 'institution';
+  /**
+   * DIAGNÓSTICO DE DIVERGÊNCIA (§51) — só em conta `institution`.
+   *
+   * `balanceAnchor`/`balanceAnchorDate`: a última foto que o banco mandou. A cada nova foto o
+   * backend reconstrói o esperado (âncora + lançamentos pagos depois dela) e guarda:
+   * `balanceDivergence` (`banco - esperado`) e `balanceCheckedAt` (quando conferiu).
+   *
+   * `null`/ausente = **ainda não conferido**, que é diferente de "está certo".
+   */
+  balanceAnchor?: number | null;
+  balanceAnchorDate?: string | null;
+  balanceCheckedAt?: string | null;
+  balanceDivergence?: number | null;
 }
 
 export interface CreditCard {
@@ -127,6 +180,11 @@ export interface Category {
   icon: IconName;
   color: string;
   type: 'income' | 'expense' | 'both';
+  /**
+   * Chave ESTÁVEL das categorias padrão (§48) — o de/para de palavras-chave resolve por ela,
+   * então renomear a categoria não quebra o heurístico embutido. Vazia nas criadas pelo usuário.
+   */
+  categoryKey?: string;
   subcategories: Subcategory[];
 }
 
@@ -315,7 +373,13 @@ export interface PatrimonyItem {
 
 // ============ COLABORADORES (§33) ============
 
-export type EmployeeType = 'clt' | 'pj' | 'intern' | 'other';
+/**
+ * Vínculo do colaborador (§33).
+ *
+ * `clt` é o único que paga encargo patronal; `pj`, `mei`, `autonomo` e `intern` (estágio) não
+ * geram encargo — o valor pago é o do serviço/bolsa. "Outro" continua usando o encargo do perfil.
+ */
+export type EmployeeType = 'clt' | 'pj' | 'mei' | 'autonomo' | 'intern' | 'other';
 
 /** Controle financeiro gerencial da equipe (não é folha contábil completa). */
 export interface Employee {
@@ -374,6 +438,58 @@ export interface InventoryMovement {
   date: string;
   unitCost?: number;
   notes?: string;
+}
+
+/**
+ * Resultado de lançar uma movimentação de estoque no financeiro (§54/R2).
+ *
+ * Mesma forma da resposta do backend: `created=false` com um `reason` explica a recusa
+ * (`ja_lancado`, `movimento_sem_dinheiro`, `sem_conta`, ...) em vez de criar lançamento fantasma.
+ */
+export interface LancamentoDeEstoqueResult {
+  created: boolean;
+  reason: string;
+  transaction?: Transaction;
+}
+
+/** Entrada da geração de folha no modo local (§55/R3). */
+export interface GerarFolhaInput {
+  /** Competência `YYYY-MM`. */
+  competencia: string;
+  /** Data de vencimento (`YYYY-MM-DD`). */
+  vencimento: string;
+  accountId?: string;
+  categoryId?: string;
+  /** `true` devolve a prévia sem gravar nada. */
+  preview?: boolean;
+}
+
+export interface GerarFolhaResult {
+  quantidade: number;
+  total: number;
+  itens: Transaction[];
+  preview: boolean;
+  /** `true` quando falta a conta: o chamador avisa em vez de gravar errado. */
+  semConta?: boolean;
+}
+
+/** Entrada do reprocessamento de lançamentos (§R5). */
+export interface ReprocessarInput {
+  /** Workspace a reprocessar; sem ele, o workspace ativo. */
+  workspaceId?: string;
+  /** `true` devolve a prévia sem gravar nada. */
+  preview?: boolean;
+}
+
+/**
+ * Resultado do reprocessamento (§R5): quantos pares de transferência foram fundidos e quantos
+ * lançamentos foram reclassificados pelas regras.
+ */
+export interface ReprocessarResult {
+  pareados: number;
+  recategorizados: number;
+  detalhes: { transactionId: string; ruleId: string; categoryId: string }[];
+  preview: boolean;
 }
 
 // ============ DISTRIBUIÇÃO DE LUCROS (§36) ============
@@ -482,6 +598,8 @@ export interface UserProfile {
   surname: string;
   email: string;
   twoFactor: boolean;
+  /** Conta padrão da importação/cadastro rápido (§48); vazia = a primeira da lista. */
+  defaultAccountId?: string;
 }
 
 // ============ IMPORT HISTORY ============
@@ -631,9 +749,31 @@ export interface AppContextType {
   /** Registra entrada/saída/ajuste e recalcula a quantidade do produto. */
   addInventoryMovement: (input: Omit<InventoryMovement, 'id'>) => void;
   deleteInventoryMovement: (id: string) => void;
+  /**
+   * Lança no financeiro a movimentação de estoque (§54/R2). Idempotente pela chave
+   * `estoque:<id>`; sem conta informada usa a padrão, e sem categoria usa a de sistema "Estoque"
+   * (criada na primeira vez). Devolve a recusa no `reason` quando não há o que lançar.
+   */
+  lancarMovimentoDeEstoque: (
+    movimentoId: string,
+    opcoes?: { accountId?: string; categoryId?: string },
+  ) => LancamentoDeEstoqueResult;
+
+  /**
+   * Gera a folha da competência (§55/R3) para os colaboradores ATIVOS do workspace atual.
+   * Idempotente por `folha:<competência>:<colaborador>`; com `preview` devolve o que aconteceria
+   * sem gravar.
+   */
+  gerarFolhaDaCompetencia: (input: GerarFolhaInput) => GerarFolhaResult;
+
+  /**
+   * Reprocessa os lançamentos do workspace (§R5): pareia transferências e reaplica as regras de
+   * categoria ao histórico. Com `preview`, devolve o que aconteceria sem gravar.
+   */
+  reprocessarLancamentos: (input?: ReprocessarInput) => Promise<ReprocessarResult>;
 
   profitDistributions: ProfitDistribution[];
-  addProfitDistribution: (input: Omit<ProfitDistribution, 'id'>) => void;
+  addProfitDistribution: (input: Omit<ProfitDistribution, 'id'>) => ProfitDistribution;
   deleteProfitDistribution: (id: string) => void;
 
   /** Perfil tributário do workspace ativo (`null` enquanto não configurado). */
@@ -657,10 +797,16 @@ export interface AppContextType {
     list: (Omit<Transaction, 'id'> & DedupCandidate)[],
     meta: { file: string; format: ImportJob['format'] },
   ) => ImportJob;
-  /** Importa uma "possível correspondência" separada para conciliação. */
-  confirmPossibleItem: (jobId: string, index: number) => void;
-  /** Descarta uma "possível correspondência" (era duplicata). */
-  dismissPossibleItem: (jobId: string, index: number) => void;
+  /**
+   * "NÃO é duplicata" (§R4): importa a linha separada e registra a decisão no SERVIDOR, para a
+   * detecção não voltar a perguntar a mesma coisa.
+   */
+  confirmPossibleItem: (jobId: string, index: number) => Promise<void>;
+  /**
+   * "É duplicata" (§R4): descarta a linha e registra o `externalId` como ignorado no SERVIDOR.
+   * A linha nunca foi importada — não há efeito no saldo.
+   */
+  dismissPossibleItem: (jobId: string, index: number) => Promise<void>;
   /** Marca/desmarca um lançamento como conciliado (§44). */
   setTransactionReconciliation: (id: string, reconciled: boolean) => void;
 

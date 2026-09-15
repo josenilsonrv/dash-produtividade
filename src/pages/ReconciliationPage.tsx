@@ -5,7 +5,7 @@ import { Card } from '../components/ui/Card.tsx';
 import { EmptyState } from '../components/ui/EmptyState.tsx';
 import { PageMetrics } from '../components/layout/PageMetrics.tsx';
 import { Icon } from '../lib/icons.tsx';
-import { DUPLICATE_LEVEL_LABEL } from '../lib/importDedup.ts';
+import { DUPLICATE_LEVEL_LABEL, findDuplicateEntreContas } from '../lib/importDedup.ts';
 import { ImportFileModal } from '../components/import/ImportFileModal.tsx';
 import type { ImportFormat } from '../components/import/ImportFileModal.tsx';
 
@@ -18,7 +18,7 @@ import type { ImportFormat } from '../components/import/ImportFileModal.tsx';
 export const ReconciliationPage: React.FC = () => {
   const {
     transactions, accounts, importJobs, confirmPossibleItem, dismissPossibleItem,
-    setTransactionReconciliation, formatCurrency, formatDate,
+    setTransactionReconciliation, formatCurrency, formatDate, currentWorkspace,
   } = useApp();
 
   const [showReconciled, setShowReconciled] = useState(false);
@@ -82,35 +82,64 @@ export const ReconciliationPage: React.FC = () => {
         <Card className="p-5">
           <h3 className="font-semibold text-gray-900 dark:text-white mb-1">Possíveis correspondências</h3>
           <p className="text-sm text-gray-500 dark:text-gray-400 mb-4">
-            Encontradas por <strong>{DUPLICATE_LEVEL_LABEL.similar}</strong> na importação. Elas <strong>não</strong> entraram
-            na base — decida uma a uma.
+            Encontradas por <strong>{DUPLICATE_LEVEL_LABEL.similar}</strong> na importação — inclusive entre
+            <strong> contas diferentes</strong> (Mercado Pago × banco × arquivo). Elas <strong>não</strong> entraram
+            na base: confirme a duplicata ou diga que é um lançamento diferente.
           </p>
 
           <div className="space-y-4">
             {pendingJobs.map((job) => (
               <div key={job.id} className="space-y-2">
                 <p className="text-xs uppercase tracking-wide text-gray-400">{job.file}</p>
-                {(job.possibleItems ?? []).map((item, index) => (
-                  <div
-                    key={`${job.id}-${index}`}
-                    className="flex flex-wrap items-center justify-between gap-3 px-3 py-2 rounded-inner border border-amber-200 dark:border-amber-900/40 bg-amber-50 dark:bg-amber-900/10"
-                  >
-                    <span className="min-w-0">
-                      <span className="text-sm text-gray-900 dark:text-white block truncate">{item.description}</span>
-                      <span className="text-xs text-gray-500 dark:text-gray-400">
-                        {formatDate(item.date)} • {formatCurrency(item.amount)}
-                      </span>
-                    </span>
-                    <span className="flex items-center gap-2">
-                      <Button size="sm" onClick={() => confirmPossibleItem(job.id, index)}>
-                        <Icon name="check" size={14} /> Importar
-                      </Button>
-                      <Button size="sm" variant="secondary" onClick={() => dismissPossibleItem(job.id, index)}>
-                        <Icon name="close" size={14} /> É duplicata
-                      </Button>
-                    </span>
-                  </div>
-                ))}
+                {(job.possibleItems ?? []).map((item, index) => {
+                  // O PAR: a correspondência que a deduplicação cruzada encontrou (§R4). O item
+                  // separado chega sem `workspaceId` (a linha ainda não é da base), então o lote
+                  // empresta o dele para a comparação.
+                  const par = findDuplicateEntreContas(
+                    { ...item, workspaceId: job.workspaceId ?? currentWorkspace.id },
+                    transactions,
+                  );
+                  const original = par ? transactions.find((t) => t.id === par.transactionId) : undefined;
+                  return (
+                    <div
+                      key={`${job.id}-${index}`}
+                      className="flex flex-col gap-3 px-3 py-3 rounded-inner border border-amber-200 dark:border-amber-900/40 bg-amber-50 dark:bg-amber-900/10"
+                    >
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 min-w-0">
+                        <div className="min-w-0">
+                          <p className="text-[10px] uppercase tracking-wide text-gray-400">{job.format}</p>
+                          <p className="text-sm text-gray-900 dark:text-white truncate">{item.description}</p>
+                          <p className="text-xs text-gray-500 dark:text-gray-400">
+                            {formatDate(item.date)} • {formatCurrency(item.amount)} •{' '}
+                            {accounts.find((a) => a.id === item.accountId)?.name ?? '—'}
+                          </p>
+                        </div>
+                        <div className="min-w-0">
+                          <p className="text-[10px] uppercase tracking-wide text-gray-400">Já existe</p>
+                          {original ? (
+                            <>
+                              <p className="text-sm text-gray-900 dark:text-white truncate">{original.description}</p>
+                              <p className="text-xs text-gray-500 dark:text-gray-400">
+                                {formatDate(original.date)} • {formatCurrency(original.amount)} •{' '}
+                                {accounts.find((a) => a.id === original.accountId)?.name ?? '—'}
+                              </p>
+                            </>
+                          ) : (
+                            <p className="text-xs text-gray-500 dark:text-gray-400">correspondência não localizada</p>
+                          )}
+                        </div>
+                      </div>
+                      <div className="flex flex-wrap items-center justify-end gap-2">
+                        <Button size="sm" variant="secondary" onClick={() => { void dismissPossibleItem(job.id, index); }}>
+                          <Icon name="close" size={14} /> Confirmar duplicata
+                        </Button>
+                        <Button size="sm" onClick={() => { void confirmPossibleItem(job.id, index); }}>
+                          <Icon name="check" size={14} /> Não é duplicata
+                        </Button>
+                      </div>
+                    </div>
+                  );
+                })}
               </div>
             ))}
           </div>

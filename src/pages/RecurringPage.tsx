@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { useApp } from '../context/AppContext.tsx';
+import { contaPadrao } from '../services/settings.ts';
 import { Button } from '../components/ui/Button.tsx';
 import { Card } from '../components/ui/Card.tsx';
 import { EmptyState } from '../components/ui/EmptyState.tsx';
@@ -48,7 +49,7 @@ export const RecurringPage: React.FC = () => {
     description: '',
     amount: '',
     categoryId: '',
-    accountId: accounts[0]?.id ?? '',
+    accountId: contaPadrao(accounts),
     frequency: 'monthly',
     dueDay: '',
     startDate: todayISO(),

@@ -218,6 +218,32 @@ def test_mapear_cartao_usa_o_ciclo_do_banco() -> None:
     assert campos["externalId"] == "card-1"
 
 
+def test_mapear_transacao_de_contas_proprias_e_ponta_unica() -> None:
+    """Pix entre contas do mesmo titular: por ora e ponta unica (§47).
+
+    A NATUREZA (pagador = recebedor) e detectada por `eh_transferencia_propria`, que e o
+    sinal do pareamento futuro. Como o app ainda nao pareia as duas pernas, o lancamento
+    entra como despesa/receita — nao como `transfer` (o que anularia a saida).
+    """
+    transacao = {
+        "id": "t-9",
+        "amount": -500,
+        "date": "2026-07-20T00:00:00.000Z",
+        "description": "Pix enviado",
+        "paymentData": {
+            "payer": {"name": "Eu Mesmo", "documentNumber": {"value": "111"}},
+            "receiver": {"name": "Eu Mesmo", "documentNumber": {"value": "111"}},
+        },
+    }
+
+    campos = openfinance.mapear_transacao(
+        transacao, workspace_id="w1", account_id="acc1", category_id="cat2"
+    )
+
+    assert campos["type"] == "expense"
+    assert openfinance.eh_transferencia_propria(transacao) is True
+
+
 def test_mapear_transacao_guarda_o_id_do_provedor() -> None:
     campos = openfinance.mapear_transacao(
         {

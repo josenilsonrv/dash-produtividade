@@ -73,15 +73,50 @@ export function bestCategoryId(
   categories: Category[],
   transactions: Transaction[],
   rules: CategoryRule[] = [],
+  source?: string,
 ): string {
-  const byRule = ruleCategoryId(description, type, rules);
-  if (byRule) return byRule;
+  return resolveCategory(description, type, categories, transactions, rules, source).categoryId;
+}
+
+/**
+ * Como a categoria foi decidida — o rastro gravado em `Transaction.categorySource`.
+ *
+ * `learned` é o reaproveitamento por descrição idêntica (exclusivo do import por arquivo);
+ * `fallback` é a última opção (primeira categoria do tipo).
+ */
+export type CategoryDecisionSource = 'rule' | 'learned' | 'keyword' | 'fallback';
+
+export interface CategoryDecision {
+  categoryId: string;
+  source: CategoryDecisionSource;
+}
+
+/**
+ * Mesma ordem de `bestCategoryId`, mas devolvendo TAMBÉM **como** se chegou lá.
+ *
+ * Existe para o import por arquivo gravar o mesmo rastro que o backend grava na
+ * sincronizacao (`rule`/`keyword`) — sem isso, o lançamento por arquivo ficava sem
+ * "de onde veio a categoria".
+ */
+export function resolveCategory(
+  description: string,
+  type: Transaction['type'],
+  categories: Category[],
+  transactions: Transaction[],
+  rules: CategoryRule[] = [],
+  source?: string,
+): CategoryDecision {
+  const byRule = ruleCategoryId(description, type, rules, source);
+  if (byRule) return { categoryId: byRule, source: 'rule' };
+
   const learned = learnCategoryId(description, type, transactions);
-  if (learned) return learned;
+  if (learned) return { categoryId: learned, source: 'learned' };
+
   const suggested = suggestCategoryId(description, type, categories);
-  if (suggested) return suggested;
+  if (suggested) return { categoryId: suggested, source: 'keyword' };
+
   const fallback = categories.find((c) => (type === 'income' ? c.type === 'income' : c.type === 'expense'));
-  return fallback?.id ?? (type === 'income' ? 'cat8' : 'cat2');
+  return { categoryId: fallback?.id ?? (type === 'income' ? 'cat8' : 'cat2'), source: 'fallback' };
 }
 
 // ============ categorização persistente por contraparte (§45) ============
@@ -154,11 +189,20 @@ export function ruleCategoryId(
   description: string,
   type: Transaction['type'],
   rules: CategoryRule[] = [],
+  source?: string,
 ): string | undefined {
   const texto = normalizarNome(description);
   if (!texto) return undefined;
   const candidatas = rules
-    .filter((regra) => regra.active && regra.categoryId && (regra.type === 'both' || regra.type === type))
+    .filter(
+      (regra) =>
+        regra.active &&
+        regra.categoryId &&
+        (regra.type === 'both' || regra.type === type) &&
+        // Mesma regra do backend (§45): regra sem `source` vale para todos; com `source`,
+        // só para a origem dela. Sem isto, uma regra restrita ao MP vazaria para o arquivo.
+        (!regra.source || !source || regra.source === source),
+    )
     .sort((a, b) => (PESO_DO_FATOR[a.kind as Counterparty['kind']] ?? 9) - (PESO_DO_FATOR[b.kind as Counterparty['kind']] ?? 9));
   for (const regra of candidatas) {
     if (casaTexto(regra, texto)) return regra.categoryId;

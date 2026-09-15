@@ -149,6 +149,39 @@ def aprender_alias(regra: dict[str, Any], nomes: list[Any]) -> list[str]:
     return aliases[:LIMITE_DE_ALIASES]
 
 
+def registrar_aliases(
+    db: Session, regra: dict[str, Any], contrapartes: list[dict[str, Any]]
+) -> bool:
+    """Persiste as variantes de nome vistas para a regra (§45). Devolve `True` se mudou.
+
+    E o que faz o casamento MELHORAR com o tempo: a legenda muda, a variante fica guardada
+    em `aliases` e a proxima vez casa sem depender da similaridade. So considera os fatores
+    do MESMO tipo da regra (ou `unknown`) — assim o nome da instituicao nao entra no alias de
+    uma regra de estabelecimento.
+    """
+    kind = str(regra.get("kind") or "")
+    nomes = [
+        str(fator.get("name") or "")
+        for fator in contrapartes
+        if not kind
+        or kind == str(fator.get("kind") or "")
+        or str(fator.get("kind") or "") == "unknown"
+    ]
+
+    atuais = [str(a) for a in (regra.get("aliases") or []) if a]
+    novos = aprender_alias(regra, nomes)
+    if novos == atuais:
+        return False
+
+    linha = db.get(CategoryRule, str(regra.get("id") or ""))
+    if linha is None:
+        return False
+    linha.aliases = novos
+    # Mantem a lista em memoria coerente para os proximos pagamentos do mesmo lote.
+    regra["aliases"] = novos
+    return True
+
+
 def regras_do_usuario(db: Session, user_id: str | None) -> list[dict[str, Any]]:
     """Regras do usuario (base da categorizacao automatica na sincronizacao)."""
     consulta = select(CategoryRule)

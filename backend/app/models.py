@@ -48,6 +48,29 @@ class Account(Base):
     # Id na instituicao de origem (Open Finance). E o que torna a sincronizacao
     # idempotente: a conta da Pluggy e criada uma vez e depois apenas atualizada.
     externalId: Mapped[str | None] = mapped_column("externalId", String(128), nullable=True, index=True)
+    # QUEM MANDA NO SALDO (§48): `app` (o app soma os lancamentos) ou `institution`
+    # (o banco informa o saldo, no Open Finance). E o que permite mover/editar/apagar um
+    # lancamento sem corromper uma conta cujo valor nao e calculado aqui.
+    balanceSource: Mapped[str] = mapped_column(
+        "balanceSource", String(16), nullable=False, default="app"
+    )
+    # DIAGNOSTICO DE DIVERGENCIA (§51): o saldo de uma conta do Open Finance vem do banco, e o
+    # app guarda a ULTIMA foto que ele mandou (`balanceAnchor`/`balanceAnchorDate`). A cada nova
+    # foto, o app reconstroi o que esperava (ancora + lancamentos pagos depois dela) e guarda a
+    # diferenca encontrada. E o que transforma "confio que fecha" em "confere" ou
+    # "diferenca de R$ X em <data>".
+    balanceAnchor: Mapped[float | None] = mapped_column(
+        "balanceAnchor", Money, nullable=True
+    )
+    balanceAnchorDate: Mapped[str | None] = mapped_column(
+        "balanceAnchorDate", String(10), nullable=True
+    )
+    balanceCheckedAt: Mapped[str | None] = mapped_column(
+        "balanceCheckedAt", String(10), nullable=True
+    )
+    balanceDivergence: Mapped[float | None] = mapped_column(
+        "balanceDivergence", Money, nullable=True
+    )
 
 
 class CreditCard(Base):
@@ -91,6 +114,12 @@ class Category(Base):
     icon: Mapped[str] = mapped_column(String(64), nullable=False, default="folder")
     color: Mapped[str] = mapped_column(String(32), nullable=False, default="#6366f1")
     type: Mapped[str] = mapped_column(String(16), nullable=False, default="expense")
+    # Chave ESTAVEL das categorias padrao (§48): o de/para de palavras-chave aponta para ela,
+    # entao RENOMEAR a categoria nao quebra o heuristico embutido (as regras do usuario nao
+    # dependem disso — apontam para o `id`). Vazia nas categorias criadas pelo usuario.
+    categoryKey: Mapped[str] = mapped_column(
+        "categoryKey", String(32), nullable=False, default=""
+    )
     subcategories: Mapped[list[dict[str, Any]]] = mapped_column(JsonType, nullable=False, default=list)
 
 
@@ -297,6 +326,12 @@ class Transaction(Base):
     workspaceId: Mapped[str | None] = mapped_column("workspaceId", String(64), index=True)
     type: Mapped[str] = mapped_column(String(16), nullable=False, default="expense")
     description: Mapped[str] = mapped_column(String(500), nullable=False, default="")
+    # NOME ORIGINAL (§53): a legenda que veio do provedor/arquivo, guardada no momento da
+    # importacao e NUNCA alterada — mesmo quando o usuario renomeia o lancamento. E o que
+    # permite mostrar "de onde veio este texto" na edicao e devolver o original no Restaurar.
+    originalDescription: Mapped[str] = mapped_column(
+        "originalDescription", String(500), nullable=False, default=""
+    )
     amount: Mapped[float] = mapped_column(Money, nullable=False, default=0)
     date: Mapped[str] = mapped_column(String(10), nullable=False, default="", index=True)
     categoryId: Mapped[str] = mapped_column("categoryId", String(64), nullable=False, default="")
@@ -330,6 +365,31 @@ class Transaction(Base):
     # (escolha do usuario). Uma regra nunca sobrescreve `manual`.
     categorySource: Mapped[str] = mapped_column(
         "categorySource", String(16), nullable=False, default=""
+    )
+    # O usuario assumiu a autoria do lancamento (§50): ele ajustou o TITULO, a CATEGORIA ou uma
+    # anotacao. Dai em diante nenhum reprocesso (regra retroativa, pareamento, dedup cruzada)
+    # pode sobrescrever essas escolhas. Os FATOS (valor, data, tipo, conta) nunca sao tocados
+    # em lancamento importado — ver `domain/provenance.py`.
+    userEdited: Mapped[bool] = mapped_column(
+        "userEdited", Boolean, nullable=False, default=False
+    )
+    # PAREAMENTO DAS DUAS PONTAS (§52). Uma transferencia entre duas contas conectadas chega do
+    # banco como DUAS linhas soltas (saida numa, entrada na outra) e as duas inflam os totais.
+    # O pareamento funde o par em UM lancamento `transfer` (que o modelo ja sabe tratar: conta
+    # de origem + destino) e guarda aqui os `externalId` das pernas ABSORVIDAS — sem isso a
+    # sincronizacao seguinte reimportaria a perna que sumiu.
+    transferGroupId: Mapped[str | None] = mapped_column(
+        "transferGroupId", String(64), nullable=True, index=True
+    )
+    absorbedExternalIds: Mapped[list[str]] = mapped_column(
+        "absorbedExternalIds", JsonType, nullable=False, default=list
+    )
+    # ORIGEM do lancamento (§46): `manual`, `ofx`, `csv`, `xlsx`, `pdf`, `mercadopago`,
+    # `openfinance` ou `recurrence`. Da rastreabilidade de ponta a ponta: e por ela que a
+    # Conciliação, o filtro "Importadas" e o rotulo da tela funcionam — sem depender de
+    # heuristica por tag. O id externo/lote continuam em `externalId`/`importJobId`.
+    source: Mapped[str] = mapped_column(
+        String(16), nullable=False, default="manual", index=True
     )
 
 
@@ -449,6 +509,11 @@ class UserProfile(Base):
     surname: Mapped[str] = mapped_column(String(255), nullable=False, default="")
     email: Mapped[str] = mapped_column(String(255), nullable=False, default="")
     twoFactor: Mapped[bool] = mapped_column("twoFactor", Boolean, nullable=False, default=False)
+    # Conta usada como PADRAO na importacao/cadastro rapido (§48). Quando vazia, o app
+    # continua caindo na primeira conta da lista.
+    defaultAccountId: Mapped[str | None] = mapped_column(
+        "defaultAccountId", String(64), nullable=True
+    )
 
 
 class IgnoredMovement(Base):
@@ -471,6 +536,12 @@ class IgnoredMovement(Base):
     externalId: Mapped[str] = mapped_column("externalId", String(128), nullable=False, index=True)
     # Origem do movimento (`mercadopago`, `openfinance`, ...) — diagnostico e desempate.
     source: Mapped[str] = mapped_column(String(32), nullable=False, default="")
+    # MOTIVO do registro (R4): `undone` = o usuario DESFEZ a importacao (a sincronizacao deve
+    # PULAR este id); `not_duplicate` = o usuario decidiu que a linha NAO e duplicata (a
+    # sincronizacao pode importa-la; serve so para a deteccao nao perguntar de novo).
+    kind: Mapped[str] = mapped_column(
+        "kind", String(16), nullable=False, default="undone", server_default="undone"
+    )
     createdAt: Mapped[str] = mapped_column("createdAt", String(30), nullable=False, default="")
 
 

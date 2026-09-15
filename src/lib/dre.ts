@@ -1,4 +1,4 @@
-import type { Category, Transaction } from '../types/index.ts';
+import type { Category, CostCenter, Transaction } from '../types/index.ts';
 
 /**
  * DRE derivada dos lançamentos (§37) — nenhum valor fixo.
@@ -36,6 +36,13 @@ export interface DreTotals {
   netResult: number;
 }
 
+/** Despesa do mês por centro de custo (§49) — visão GERENCIAL, fora do resultado. */
+export interface DreCostCenterLine {
+  costCenterId: string;
+  name: string;
+  expenses: number;
+}
+
 export interface DreResult {
   month: string;
   lines: DreLine[];
@@ -43,26 +50,49 @@ export interface DreResult {
   /** Falso quando não há nenhum lançamento no período (a tela mostra estado vazio). */
   hasData: boolean;
   totals: DreTotals;
+  /**
+   * Despesas do mês por centro de custo (§49), da maior para a menor.
+   *
+   * É visão GERENCIAL: **não** entra em nenhuma linha do resultado (o total continua sendo a
+   * soma de todas as despesas) — serve para responder "onde o custo foi consumido".
+   */
+  costCenters: DreCostCenterLine[];
 }
 
 const TAX_PATTERN = /imposto|tribut|\bdas\b|\bir\b|irrf|\biss\b|simples|inss|fgts|taxa/i;
 const FINANCIAL_PATTERN = /investiment|rendiment|dividend|juros|aplica/i;
 
-const categoryName = (categories: Category[], id: string): string =>
-  categories.find((c) => c.id === id)?.name ?? '';
+/**
+ * Texto que classifica a categoria na DRE: a **chave estável** (§48) + o nome.
+ *
+ * A chave vem primeiro porque ela não muda quando o usuário renomeia a categoria — sem ela,
+ * renomear "Impostos" para algo sem a palavra "imposto" tirava a despesa de "Deduções" e
+ * mexia no resultado apresentado. Categorias sem chave (criadas pelo usuário) continuam
+ * classificando pelo nome, como antes.
+ */
+const categoryHint = (categories: Category[], id: string): string => {
+  const category = categories.find((c) => c.id === id);
+  if (!category) return '';
+  return `${category.categoryKey ?? ''} ${category.name}`;
+};
 
 const isTax = (categories: Category[], t: Transaction): boolean =>
-  TAX_PATTERN.test(categoryName(categories, t.categoryId));
+  TAX_PATTERN.test(categoryHint(categories, t.categoryId));
 
 const isFinancialIncome = (categories: Category[], t: Transaction): boolean =>
-  FINANCIAL_PATTERN.test(categoryName(categories, t.categoryId));
+  FINANCIAL_PATTERN.test(categoryHint(categories, t.categoryId));
 
 /** Soma as despesas do mês conforme o predicado. */
 const sumExpenses = (monthTx: Transaction[], predicate: (t: Transaction) => boolean): number =>
   monthTx.filter((t) => t.type === 'expense' && predicate(t)).reduce((s, t) => s + t.amount, 0);
 
 /** Monta a DRE de um mês (`YYYY-MM`). */
-export function buildDre(month: string, transactions: Transaction[], categories: Category[]): DreResult {
+export function buildDre(
+  month: string,
+  transactions: Transaction[],
+  categories: Category[],
+  costCenters: CostCenter[] = [],
+): DreResult {
   const monthTx = transactions.filter((t) => t.date.startsWith(month));
 
   const financialIncome = monthTx
@@ -100,11 +130,28 @@ export function buildDre(month: string, transactions: Transaction[], categories:
     { label: '= Receita Líquida', value: netRevenue, bold: true, indent: false, highlight: true, final: false },
     { label: '(-) Custos (variáveis)', value: -costs, bold: false, indent: true, highlight: false, final: false },
     { label: '= Lucro Bruto', value: grossProfit, bold: true, indent: false, highlight: true, final: false },
-    { label: '(-) Despesas Operacionais (fixas)', value: -operatingExpenses, bold: false, indent: true, highlight: false, final: false },
+    // A DRE é uma tela da EMPRESA: aqui não existe "despesa", existe CUSTO (§48).
+    { label: '(-) Custos Operacionais (fixos)', value: -operatingExpenses, bold: false, indent: true, highlight: false, final: false },
     { label: '= Resultado Operacional', value: operatingResult, bold: true, indent: false, highlight: true, final: false },
     { label: '(+/-) Resultado Financeiro', value: financialIncome, bold: false, indent: true, highlight: false, final: false },
     { label: '= Resultado Líquido', value: netResult, bold: true, indent: false, highlight: true, final: true },
   ];
 
-  return { month, lines, netResult, hasData: monthTx.length > 0, totals };
+  // ===== Rateio GERENCIAL das despesas por centro de custo (§49) =====
+  // Não entra em nenhuma linha do resultado: o total das despesas continua o mesmo. Serve
+  // para responder "onde o custo foi consumido". Lançamento SEM centro de custo fica fora.
+  const porCentro = new Map<string, number>();
+  for (const item of monthTx) {
+    if (item.type !== 'expense' || !item.costCenterId) continue;
+    porCentro.set(item.costCenterId, (porCentro.get(item.costCenterId) ?? 0) + item.amount);
+  }
+  const costCenterLines: DreCostCenterLine[] = [...porCentro.entries()]
+    .map(([costCenterId, expenses]) => ({
+      costCenterId,
+      name: costCenters.find((c) => c.id === costCenterId)?.name ?? 'Centro removido',
+      expenses,
+    }))
+    .sort((a, b) => b.expenses - a.expenses);
+
+  return { month, lines, netResult, hasData: monthTx.length > 0, totals, costCenters: costCenterLines };
 }

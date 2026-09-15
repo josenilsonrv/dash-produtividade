@@ -9,7 +9,7 @@ from __future__ import annotations
 from typing import Any
 
 from .categorization import FONTE_OPENFINANCE, contraparte, contrapartes_unicas
-from .naming import instituicao_por_codigo, rotulo_do_metodo, texto_limpo
+from .naming import id_da_categoria, instituicao_por_codigo, rotulo_do_metodo, texto_limpo
 
 # subtype da Pluggy -> `type` do nosso Account
 TIPOS_DE_CONTA = {
@@ -137,6 +137,8 @@ def mapear_conta(
         "icon": "wallet",
         "currency": str(conta.get("currencyCode") or "BRL"),
         "externalId": external_id,
+        # §48: o saldo desta conta vem da INSTITUICAO — o app nao soma lancamentos nela.
+        "balanceSource": "institution",
     }
 
 
@@ -190,12 +192,20 @@ def mapear_transacao(
 
     A `description` passa pelo MESMO tratamento do Mercado Pago (`descricao_da_transacao`):
     nome do estabelecimento, legenda do provedor e rotulo do meio de pagamento.
+
+    Movimentacao entre contas do proprio titular NAO vira `transfer` aqui: o app ainda nao
+    pareia as duas pernas (§47), entao o padrao e o de PONTA UNICA — receita/despesa,
+    identificavel pela categoria. O pareamento (`eh_transferencia_propria` +
+    `transferGroupId`) e o passo que transforma as duas pernas em `transfer`.
     """
     valor, tipo = valor_e_tipo(transacao.get("amount"))
     return {
         "workspaceId": workspace_id,
         "type": tipo,
         "description": descricao_da_transacao(transacao, instituicao),
+        # §53: a legenda ORIGINAL do banco fica guardada — o titulo pode mudar, o nome de
+        # origem nao (serve para exibir na edicao e para o "Restaurar").
+        "originalDescription": descricao_da_transacao(transacao, instituicao),
         "amount": valor,
         "date": data_iso_para_date(transacao.get("date")),
         "categoryId": category_id,
@@ -203,10 +213,13 @@ def mapear_transacao(
         "cardId": card_id,
         "status": STATUS_DA_TRANSACAO.get(str(transacao.get("status") or "").upper(), "paid"),
         "externalId": str(transacao.get("id") or ""),
-        "tags": [],
+        "tags": ["importado"],
         "isFixed": False,
         "counterparties": counterparties or [],
         "categorySource": category_source,
+        # Trilha de ponta a ponta (§46): a origem do lancamento.
+        "source": "openfinance",
+        "reconciled": False,
     }
 
 
@@ -293,6 +306,17 @@ def _lado_contrario(transacao: dict[str, Any]) -> dict[str, Any]:
     return lado if isinstance(lado, dict) else {}
 
 
+def eh_transferencia_propria(transacao: dict[str, Any]) -> bool:
+    """Movimentacao entre contas do PROPRIO titular (§47).
+
+    O pagador e o recebedor sao a mesma pessoa (documento ou nome), entao nao e receita
+    nem despesa: o dinheiro apenas mudou de conta. Aqui o saldo NAO depende disso (quem
+    manda no saldo de uma conta sincronizada e a instituicao), mas os TOTAIS sim — sem esta
+    marcacao, uma transferencia entre contas proprias inflaria receita e despesa.
+    """
+    return _mesmo_titular(_dados_de_pagamento(transacao))
+
+
 def contrapartes_da_transacao(
     transacao: dict[str, Any], instituicao: str = ""
 ) -> list[dict[str, Any]]:
@@ -373,8 +397,6 @@ def categoria_do_banco(
     """
     alvo = CATEGORIAS_POR_NOME.get((categoria or "").strip().lower())
     if alvo:
-        for item in categorias:
-            if str(item.get("name")) == alvo:
-                return str(item.get("id") or "")
+        return id_da_categoria(alvo, categorias)
     return ""
 

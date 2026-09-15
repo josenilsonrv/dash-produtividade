@@ -8,16 +8,37 @@ import { generateId } from '../lib/id.ts';
 import { escolherWorkspace } from '../lib/workspace.ts';
 import { formatCurrency, formatDate, todayISO } from '../lib/format.ts';
 import { referenceMonthForDate } from '../lib/creditCardStatements.ts';
-import { classifyCandidates, summarizeLevels } from '../lib/importDedup.ts';
+import { classifyCandidatesCruzado, summarizeLevels } from '../lib/importDedup.ts';
 import type { DedupCandidate } from '../lib/importDedup.ts';
-import { undoImportJob } from '../services/imports.ts';
-import { createCategoryRule } from '../services/categoryRules.ts';
+import {
+  confirmPossibleItemRequest,
+  dismissPossibleItemRequest,
+  undoImportJob,
+} from '../services/imports.ts';
+import { createCategoryRule, removeCategoryRule, updateCategoryRule } from '../services/categoryRules.ts';
+import { sourceFromFormat } from '../lib/transactionSource.ts';
+import {
+  PRECISA_CATEGORIA,
+  PRECISA_CONTA,
+  decidirLancamentoDeEstoque,
+} from '../lib/inventoryLaunch.ts';
+import {
+  CHAVE_ESTOQUE,
+  CHAVE_FOLHA,
+  DEFINICAO_ESTOQUE,
+  DEFINICAO_FOLHA,
+  categoriaDeSistema,
+  novaCategoriaDeSistema,
+} from '../lib/systemCategories.ts';
+import { chaveDaFolha, detalheDoCusto, lancamentoDaFolha } from '../lib/payrollFlow.ts';
+import { contaPadrao } from '../services/settings.ts';
+import { reprocessarRequest } from '../services/maintenance.ts';
 import { assinarMudanca, conectarTempoReal } from '../services/realtime.ts';
 import { Toast } from '../components/ui/Toast.tsx';
 import { Spinner } from '../components/ui/Spinner.tsx';
 import type {
   Account, AppContextType, Budget, CardStatementPayment, Category, Client, CostCenter, CreditCard, Employee, Goal, GoalMovement, GoalMovementInput, ImportJob,
-  InventoryMovement, InventoryProduct, Investment,
+  InventoryMovement, InventoryProduct, Investment, LancamentoDeEstoqueResult, GerarFolhaInput, GerarFolhaResult, ReprocessarInput, ReprocessarResult,
   Notification, PatrimonyItem, ProLabore, ProfitDistribution, Receivable, RecurrenceRule, TaxProfile, ThemeMode, ToastType, Transaction, Workspace,
 } from '../types/index.ts';
 
@@ -220,6 +241,9 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
     if (!accountId || delta === 0) return;
     const account = db.accounts.find(accountId);
     if (!account) return;
+    // Conta cujo saldo vem da INSTITUIÇÃO (§48): quem manda é o banco — o app não soma
+    // lançamentos nela (senão o saldo divergiria até a próxima sincronização).
+    if (account.balanceSource === 'institution') return;
     db.accounts.update(accountId, { balance: account.balance + delta });
   }, []);
 
@@ -235,17 +259,43 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
   }, [adjustAccount]);
 
   const addTransaction = useCallback((t: Transaction) => {
-    transactions.create({ ...t, workspaceId: currentWorkspace.id });
-    applyEffect(t, 1);
+    /*
+     * §53: o NOME ORIGINAL nasce aqui, no ponto ÚNICO de escrita local — paridade com o backend
+     * (`POST /api/transactions`). Em lançamento importado é a legenda do provedor/arquivo; no
+     * digitado à mão, o próprio título. Depois disso não muda mais.
+     */
+    const comNomeOriginal: Transaction = {
+      ...t,
+      originalDescription: t.originalDescription ?? t.description ?? '',
+    };
+    transactions.create({ ...comNomeOriginal, workspaceId: currentWorkspace.id });
+    applyEffect(comNomeOriginal, 1);
     accounts.refresh();
     pushToast('Transação adicionada com sucesso!', 'success');
   }, [transactions, applyEffect, accounts, pushToast, currentWorkspace]);
 
   const updateTransaction = useCallback((t: Transaction) => {
     const previous = db.transactions.find(t.id);
+    /*
+     * §50/§53: o NOME ORIGINAL nunca é apagado, mesmo que a tela mande outro valor — e mexer no
+     * título, na categoria ou nas anotações marca o lançamento como assumido pelo usuário
+     * (`userEdited`), para nenhum reprocesso desfazer a escolha dele (paridade com o backend).
+     */
+    const nomeOriginal = previous?.originalDescription ?? previous?.description ?? t.description ?? '';
+    const assumiu = previous != null && (
+      previous.description !== t.description
+      || previous.categoryId !== t.categoryId
+      || previous.subcategoryId !== t.subcategoryId
+      || previous.notes !== t.notes
+    );
+    const salvar: Transaction = {
+      ...t,
+      originalDescription: nomeOriginal,
+      userEdited: previous?.userEdited || assumiu,
+    };
     if (previous) applyEffect(previous, -1);
-    transactions.update(t.id, t);
-    applyEffect(t, 1);
+    transactions.update(salvar.id, salvar);
+    applyEffect(salvar, 1);
     accounts.refresh();
     pushToast('Transação atualizada!', 'success');
   }, [transactions, applyEffect, accounts, pushToast]);
@@ -404,6 +454,141 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
   }, [inventoryMovements, inventoryProducts, pushToast]);
 
   /**
+   * Lança no financeiro a movimentação de estoque (§54/R2) — porte local do endpoint
+   * `POST /api/transactions/from-inventory/{id}`.
+   *
+   * A regra vem de para onde o dinheiro foi: compra (saiu) vira custo; venda (entrou) vira
+   * receita; perda/quebra/ajuste mexem só na QUANTIDADE e não geram lançamento. É idempotente
+   * pela chave `estoque:<id>`; a conta padrão entra sozinha (o usuário pode trocar) e a
+   * categoria de sistema "Estoque" é criada na primeira vez que faltar.
+   */
+  const lancarMovimentoDeEstoque = useCallback((
+    movimentoId: string,
+    opcoes: { accountId?: string; categoryId?: string } = {},
+  ): LancamentoDeEstoqueResult => {
+    const movimentacao = db.inventoryMovements.find(movimentoId);
+    if (!movimentacao) return { created: false, reason: 'movimento_nao_encontrado' };
+
+    const produto = db.inventoryProducts.find(movimentacao.productId);
+    const chaves = new Set(
+      db.transactions
+        .all()
+        .map((t) => t.externalId)
+        .filter((id): id is string => Boolean(id)),
+    );
+
+    let contaId = opcoes.accountId ?? '';
+    let categoriaId = opcoes.categoryId ?? '';
+    const decidir = (): LancamentoDeEstoqueResult =>
+      decidirLancamentoDeEstoque(
+        produto,
+        movimentacao,
+        { workspaceId: currentWorkspace.id, accountId: contaId, categoryId: categoriaId },
+        chaves,
+      );
+
+    let decisao = decidir();
+
+    // Sem conta informada, cai na padrão do perfil (§48) — e só então segue.
+    if (!decisao.created && decisao.reason === PRECISA_CONTA) {
+      contaId = contaPadrao(accounts.items);
+      if (!contaId) return { created: false, reason: 'sem_conta' };
+      decisao = decidir();
+    }
+
+    // Sem categoria informada, usa a de sistema "Estoque" (criada na primeira vez que faltar).
+    if (!decisao.created && decisao.reason === PRECISA_CATEGORIA) {
+      const sistema = categoriaDeSistema(categories.items, CHAVE_ESTOQUE);
+      categoriaId = sistema
+        ? sistema.id
+        : categories.create({ ...novaCategoriaDeSistema(DEFINICAO_ESTOQUE), id: generateId() }).id;
+      decisao = decidir();
+    }
+
+    if (!decisao.created) return decisao;
+
+    // O ponto ÚNICO de escrita local (§53/§50): aplica o efeito no saldo e carimba o nome original.
+    addTransaction(decisao.transaction!);
+    return decisao;
+  }, [accounts.items, categories, currentWorkspace.id, addTransaction]);
+
+  /**
+   * Gera a folha da competência (§55/R3) — porte local de `POST /api/payroll/{c}/gerar`.
+   *
+   * Um lançamento por colaborador ATIVO do workspace atual, com o encargo do vínculo (CLT usa o
+   * `payrollBurden` do perfil; MEI/autônomo/PJ = 0). Idempotente por
+   * `folha:<competência>:<colaborador>`. Com `preview`, devolve o que aconteceria SEM gravar
+   * (nem a categoria de sistema é criada).
+   */
+  const gerarFolhaDaCompetencia = useCallback((input: GerarFolhaInput): GerarFolhaResult => {
+    const preview = Boolean(input.preview);
+    const perfil = taxProfiles.items.find((p) => p.workspaceId === currentWorkspace.id) ?? null;
+    const chaves = new Set(
+      db.transactions
+        .all()
+        .map((t) => t.externalId)
+        .filter((id): id is string => Boolean(id)),
+    );
+
+    const lancaveis = employees.items.filter((colaborador) => {
+      if (colaborador.workspaceId !== currentWorkspace.id) return false;
+      if (colaborador.active === false) return false;
+      if (chaves.has(chaveDaFolha(input.competencia, colaborador.id))) return false;
+      return detalheDoCusto(colaborador, perfil).total > 0;
+    });
+
+    const vazio: GerarFolhaResult = { quantidade: 0, total: 0, itens: [], preview };
+    if (lancaveis.length === 0) return vazio;
+
+    const conta = input.accountId || contaPadrao(accounts.items);
+    if (!conta) return { ...vazio, semConta: true };
+
+    // Categoria de sistema "Folha de pagamento": usa a existente ou cria na primeira vez.
+    // Na prévia NÃO criamos — usamos a chave como referência de exibição.
+    const sistema = categoriaDeSistema(categories.items, CHAVE_FOLHA);
+    let categoriaId = input.categoryId || sistema?.id || '';
+    if (!categoriaId && !preview) {
+      categoriaId = categories.create({ ...novaCategoriaDeSistema(DEFINICAO_FOLHA), id: generateId() }).id;
+    }
+    if (!categoriaId && preview) categoriaId = CHAVE_FOLHA;
+
+    const itens: Transaction[] = [];
+    for (const colaborador of lancaveis) {
+      const lancamento = lancamentoDaFolha(colaborador, perfil, {
+        competencia: input.competencia,
+        vencimento: input.vencimento,
+        workspaceId: currentWorkspace.id,
+        accountId: conta,
+        categoryId: categoriaId,
+      });
+      if (lancamento) itens.push(lancamento);
+    }
+
+    const total = Math.round(itens.reduce((soma, item) => soma + item.amount, 0) * 100) / 100;
+    if (preview) return { quantidade: itens.length, total, itens, preview: true };
+
+    // O ponto ÚNICO de escrita local: aplica o efeito no saldo e carimba o nome original.
+    itens.forEach((item) => addTransaction(item));
+    return { quantidade: itens.length, total, itens, preview: false };
+  }, [employees.items, taxProfiles.items, currentWorkspace.id, accounts.items, categories, addTransaction]);
+
+  /**
+   * Reprocessa os lançamentos (§R5): pareia transferências e reaplica as regras de categoria ao
+   * histórico. Passa pelo SERVIDOR (operação atômica sobre o histórico inteiro) — com `preview`,
+   * nada é gravado e a resposta diz o que aconteceria.
+   */
+  const reprocessarLancamentos = useCallback(async (
+    input: ReprocessarInput = {},
+  ): Promise<ReprocessarResult> => {
+    const workspaceId = input.workspaceId ?? currentWorkspace.id;
+    const resultado = await reprocessarRequest(workspaceId, Boolean(input.preview));
+    if (!input.preview) {
+      await Promise.all([transactions.refresh(), accounts.refresh()]);
+    }
+    return resultado;
+  }, [currentWorkspace.id, transactions, accounts]);
+
+  /**
    * Gera as ocorrências vencidas das regras ativas (§15) NO SERVIDOR.
    *
    * Antes isso rodava no navegador; agora o backend faz o mesmo cálculo idempotente
@@ -448,7 +633,7 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
   ): ImportJob => {
     const jobId = generateId();
     const candidates = list.map((item) => ({ ...item, workspaceId: currentWorkspace.id }));
-    const { unique, duplicates: matched } = classifyCandidates(candidates, db.transactions.all());
+    const { unique, duplicates: matched } = classifyCandidatesCruzado(candidates, db.transactions.all());
 
     const ids: string[] = [];
     let errors = 0;
@@ -461,6 +646,19 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
           workspaceId: currentWorkspace.id,
           importJobId: jobId,
           reconciled: false,
+          source: sourceFromFormat(meta.format),
+          // Mesmo contrato do Mercado Pago / Open Finance (§45): quando o provedor não tem
+          // campo estruturado, o fator é `unknown` com a descrição. Aqui o arquivo também
+          // não tem — então o lançamento sai com a MESMA forma, e a regra persistida casa
+          // pelo mesmo caminho.
+          counterparties: [
+            {
+              kind: 'unknown',
+              name: String(data.description ?? ''),
+              source: sourceFromFormat(meta.format),
+              confidence: 'low',
+            },
+          ],
         };
         db.transactions.create(item);
         applyEffect(item, 1);
@@ -502,49 +700,39 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
     return job;
   }, [applyEffect, transactions, accounts, importJobs, pushToast, currentWorkspace]);
 
-  /** Importa uma linha que ficou separada para conciliação. */
-  const confirmPossibleItem = useCallback((jobId: string, index: number) => {
-    const job = db.importJobs.find(jobId);
-    const data = job?.possibleItems?.[index];
-    if (!job || !data) return;
+  /**
+   * "NÃO é duplicata" (§R4): importa a linha separada e REGISTRA a decisão no servidor.
+   *
+   * Vai pelo backend porque a decisão precisa ser durável — sem isso a varredura seguinte voltaria
+   * a perguntar a mesma coisa. O servidor é o ponto único de escrita (cria o lançamento, aplica o
+   * efeito no saldo e grava o `not_duplicate`).
+   */
+  const confirmPossibleItem = useCallback(async (jobId: string, index: number): Promise<void> => {
+    try {
+      await confirmPossibleItemRequest(jobId, index);
+      await Promise.all([transactions.refresh(), accounts.refresh(), importJobs.refresh()]);
+      pushToast('Linha importada e marcada como "não é duplicata".', 'success');
+    } catch (error) {
+      console.error('[FinControl] falha ao confirmar a linha:', error);
+      pushToast('Não foi possível importar a linha. Nada foi alterado.', 'error');
+    }
+  }, [transactions, accounts, importJobs, pushToast]);
 
-    const item: Transaction = {
-      ...data,
-      id: generateId(),
-      workspaceId: currentWorkspace.id,
-      importJobId: jobId,
-      reconciled: false,
-    };
-    db.transactions.create(item);
-    applyEffect(item, 1);
-
-    const remaining = (job.possibleItems ?? []).filter((_, i) => i !== index);
-    db.importJobs.update(jobId, {
-      possibleItems: remaining,
-      possible: remaining.length,
-      imported: job.imported + 1,
-      transactionIds: [...(job.transactionIds ?? []), item.id],
-    });
-
-    transactions.refresh();
-    accounts.refresh();
-    importJobs.refresh();
-    pushToast('Lançamento importado.', 'success');
-  }, [applyEffect, transactions, accounts, importJobs, currentWorkspace, pushToast]);
-
-  /** Descarta uma linha separada (era duplicata). */
-  const dismissPossibleItem = useCallback((jobId: string, index: number) => {
-    const job = db.importJobs.find(jobId);
-    if (!job?.possibleItems) return;
-
-    const remaining = job.possibleItems.filter((_, i) => i !== index);
-    db.importJobs.update(jobId, {
-      possibleItems: remaining,
-      possible: remaining.length,
-      duplicates: job.duplicates + 1,
-    });
-    importJobs.refresh();
-    pushToast('Linha descartada.', 'info');
+  /**
+   * "É duplicata" (§R4): descarta a linha e registra o `externalId` como ignorado no servidor.
+   *
+   * A linha separada NUNCA foi importada, então não há efeito no saldo — o que fica é a garantia
+   * de que aquele movimento externo não volta (a sincronização do provedor passa a ignorá-lo).
+   */
+  const dismissPossibleItem = useCallback(async (jobId: string, index: number): Promise<void> => {
+    try {
+      await dismissPossibleItemRequest(jobId, index);
+      await importJobs.refresh();
+      pushToast('Duplicata confirmada: esta linha não volta mais.', 'info');
+    } catch (error) {
+      console.error('[FinControl] falha ao descartar a linha:', error);
+      pushToast('Não foi possível descartar a linha. Nada foi alterado.', 'error');
+    }
   }, [importJobs, pushToast]);
 
   /** Marca/desmarca a conciliação de um lançamento (§44). */
@@ -707,8 +895,8 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
       await transactions.refresh();
       return resultado;
     },
-    updateCategoryRule: (rule) => { categoryRules.update(rule.id, rule); },
-    deleteCategoryRule: (id) => { categoryRules.remove(id); },
+    updateCategoryRule: (rule) => { updateCategoryRule(rule); },
+    deleteCategoryRule: (id) => { removeCategoryRule(id); },
 
     addCostCenter: (input: Omit<CostCenter, 'id'>) => costCenters.create({ ...input, id: generateId(), workspaceId: currentWorkspace.id }),
     updateCostCenter: (costCenter: CostCenter) => { costCenters.update(costCenter.id, costCenter); pushToast('Centro de custo atualizado!', 'success'); },
@@ -731,6 +919,8 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
     addEmployee: (input: Omit<Employee, 'id'>) => employees.create({ ...input, id: generateId(), workspaceId: currentWorkspace.id }),
     updateEmployee: (employee: Employee) => { employees.update(employee.id, employee); pushToast('Colaborador atualizado!', 'success'); },
     deleteEmployee: (id: string) => { employees.remove(id); pushToast('Colaborador excluído.', 'info'); },
+    gerarFolhaDaCompetencia,
+    reprocessarLancamentos,
 
     proLaboreList: proLaboreList.items.filter((p) => p.workspaceId === currentWorkspace.id),
     addProLabore: (input: Omit<ProLabore, 'id'>) => {
@@ -748,6 +938,7 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
     inventoryMovements: inventoryMovements.items.filter((m) => m.workspaceId === currentWorkspace.id),
     addInventoryMovement,
     deleteInventoryMovement,
+    lancarMovimentoDeEstoque,
 
     profitDistributions: profitDistributions.items.filter((p) => p.workspaceId === currentWorkspace.id),
     addProfitDistribution: (input: Omit<ProfitDistribution, 'id'>) => profitDistributions.create({ ...input, id: generateId(), workspaceId: currentWorkspace.id }),
@@ -820,7 +1011,7 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
     confirmPossibleItem, dismissPossibleItem, setTransactionReconciliation, refreshAfterSync,
     adjustAccount, accounts, cards, cardStatementPayments, payCardStatement, categories, costCenters, budgets, goals, investments, clients, receivables, notifications,
     recurrenceRules, runRecurrences, patrimonyItems, goalMovements, addGoalMovement, deleteGoalMovement,
-    employees, proLaboreList, inventoryProducts, inventoryMovements, addInventoryMovement, deleteInventoryMovement, profitDistributions,
+    employees, proLaboreList, inventoryProducts, inventoryMovements, addInventoryMovement, deleteInventoryMovement, lancarMovimentoDeEstoque, gerarFolhaDaCompetencia, reprocessarLancamentos, profitDistributions,
   ]);
 
   return (

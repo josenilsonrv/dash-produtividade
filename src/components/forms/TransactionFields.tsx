@@ -3,6 +3,7 @@ import { Field, Input, Select, Textarea } from '../ui/Field.tsx';
 import { Icon } from '../../lib/icons.tsx';
 import type { IconName } from '../../lib/icons.tsx';
 import { useApp } from '../../context/AppContext.tsx';
+import { useWorkspaceConfig } from '../../hooks/useWorkspaceConfig.ts';
 import type { TransactionFormState } from '../../lib/transactionForm.ts';
 import type { Transaction } from '../../types/index.ts';
 
@@ -27,6 +28,11 @@ export interface TransactionFieldsProps {
   layout?: 'grid' | 'stack';
   /** Rótulo do campo de data (ex.: "Vencimento" para despesas fixas). */
   dateLabel?: string;
+  /**
+   * Trava os FATOS (§50): valor, data, tipo, conta/cartão e situação. Usado ao editar um
+   * lançamento IMPORTADO — que aconteceu e não se reescreve.
+   */
+  lockFacts?: boolean;
 }
 
 /**
@@ -43,8 +49,15 @@ export const TransactionFields: React.FC<TransactionFieldsProps> = ({
   showFixedFlags = true,
   layout = 'grid',
   dateLabel = 'Data',
+  lockFacts = false,
 }) => {
   const { categories, accounts, cards, costCenters } = useApp();
+  /*
+   * Na EMPRESA não existe "despesa": o lançamento de saída é CUSTO (§48). O rótulo vem da
+   * configuração do ambiente — a mesma fonte das telas de Custos/Receitas.
+   */
+  const config = useWorkspaceConfig();
+  const despesaLabel = config.expenses.itemSingular === 'custo' ? 'Custo' : 'Despesa';
 
   const availableCategories = useMemo(
     () => categories.filter((c) => c.type === form.type || c.type === 'both'),
@@ -62,6 +75,8 @@ export const TransactionFields: React.FC<TransactionFieldsProps> = ({
             <button
               key={tab.value}
               type="button"
+              disabled={lockFacts}
+              title={lockFacts ? 'O tipo veio do extrato: não muda.' : undefined}
               onClick={() => onChange('type', tab.value)}
               className={`px-4 py-2 rounded-xl text-sm font-medium inline-flex items-center gap-1.5 transition-colors ${
                 form.type === tab.value
@@ -70,9 +85,20 @@ export const TransactionFields: React.FC<TransactionFieldsProps> = ({
               }`}
             >
               <Icon name={tab.icon} size={14} />
-              {tab.label}
+              {tab.value === 'expense' ? despesaLabel : tab.label}
             </button>
           ))}
+        </div>
+      )}
+
+      {/* §50: o que veio do extrato é FATO — a tela trava e explica, em vez de aceitar e recusar depois. */}
+      {lockFacts && (
+        <div className="flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:border-amber-900/60 dark:bg-amber-950/30 dark:text-amber-200">
+          <span>
+            <strong>Dados importados.</strong> Valor, data, tipo e conta não mudam: isso
+            aconteceu. Você pode ajustar o <strong>título</strong>, a <strong>categoria</strong>{' '}
+            e as anotações.
+          </span>
         </div>
       )}
 
@@ -90,6 +116,7 @@ export const TransactionFields: React.FC<TransactionFieldsProps> = ({
             type="number"
             step="0.01"
             min="0"
+            disabled={lockFacts}
             value={form.amount}
             onChange={(e) => onChange('amount', e.target.value)}
             placeholder="0,00"
@@ -99,6 +126,7 @@ export const TransactionFields: React.FC<TransactionFieldsProps> = ({
         <Field label={dateLabel} error={errors.date}>
           <Input
             type="date"
+            disabled={lockFacts}
             value={form.date}
             onChange={(e) => onChange('date', e.target.value)}
             invalid={!!errors.date}
@@ -148,6 +176,7 @@ export const TransactionFields: React.FC<TransactionFieldsProps> = ({
           <Select
             value={form.accountId}
             onChange={(e) => onChange('accountId', e.target.value)}
+            disabled={lockFacts}
             invalid={!!errors.accountId}
           >
             <option value="">Selecione...</option>
@@ -162,6 +191,7 @@ export const TransactionFields: React.FC<TransactionFieldsProps> = ({
             <Select
               value={form.toAccountId}
               onChange={(e) => onChange('toAccountId', e.target.value)}
+              disabled={lockFacts}
               invalid={!!errors.toAccountId}
             >
               <option value="">Selecione...</option>
@@ -178,6 +208,7 @@ export const TransactionFields: React.FC<TransactionFieldsProps> = ({
             hint={form.cardId ? 'Compra no cartão fica pendente até o pagamento da fatura.' : undefined}
           >
             <Select
+              disabled={lockFacts}
               value={form.cardId}
               onChange={(e) => {
                 onChange('cardId', e.target.value);
@@ -194,7 +225,7 @@ export const TransactionFields: React.FC<TransactionFieldsProps> = ({
         )}
 
         <Field label="Status">
-          <Select value={form.status} onChange={(e) => onChange('status', e.target.value as Transaction['status'])}>
+          <Select disabled={lockFacts} value={form.status} onChange={(e) => onChange('status', e.target.value as Transaction['status'])}>
             <option value="paid">Pago/Recebido</option>
             <option value="pending">Pendente</option>
             <option value="overdue">Atrasado</option>

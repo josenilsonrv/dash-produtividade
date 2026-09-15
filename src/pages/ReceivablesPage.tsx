@@ -10,7 +10,9 @@ import { DataListPanel } from '../components/layout/DataListPanel.tsx';
 import { PageMetrics } from '../components/layout/PageMetrics.tsx';
 import { Icon } from '../lib/icons.tsx';
 import { todayISO } from '../lib/format.ts';
-import type { Receivable } from '../types/index.ts';
+import { generateId } from '../lib/id.ts';
+import { contaPadrao } from '../services/settings.ts';
+import type { Receivable, Transaction } from '../types/index.ts';
 
 type EffectiveStatus = 'open' | 'received' | 'overdue' | 'cancelled';
 
@@ -31,7 +33,8 @@ const statusBadge: Record<EffectiveStatus, string> = {
 /** Contas a Receber: carteira de recebíveis do workspace ativo (padrão compacto). */
 export const ReceivablesPage: React.FC = () => {
   const {
-    clients, receivables, addReceivable, updateReceivable, deleteReceivable, formatCurrency, formatDate,
+    clients, receivables, accounts, categories, transactions,
+    addTransaction, updateReceivable, deleteReceivable, addReceivable, formatCurrency, formatDate, pushToast,
   } = useApp();
 
   const [statusFilter, setStatusFilter] = useState<'' | EffectiveStatus>('');
@@ -70,6 +73,45 @@ export const ReceivablesPage: React.FC = () => {
 
   const sum = (status: EffectiveStatus) =>
     withStatus.filter((row) => row.status === status).reduce((s, row) => s + row.receivable.amount, 0);
+
+  /**
+   * Recebimento de uma conta a receber (§49): além de mudar o status, **lança a receita no
+   * fluxo** — sem isso o recebível ficava "recebido" e o extrato, as receitas, o DRE e o
+   * saldo não sabiam de nada.
+   *
+   * O `externalId` `recv:<id>` é a chave de idempotência: marcar duas vezes não duplica.
+   */
+  const receber = (receivable: Receivable) => {
+    const externalId = `recv:${receivable.id}`;
+    const contaId = contaPadrao(accounts);
+
+    if (!contaId) {
+      pushToast('Crie uma conta antes de marcar como recebido.', 'error');
+      return;
+    }
+
+    if (!transactions.some((t) => t.externalId === externalId)) {
+      const categoria = categories.find((c) => c.type === 'income');
+      const lancamento: Transaction = {
+        id: generateId(),
+        type: 'income',
+        description: receivable.description,
+        amount: receivable.amount,
+        date: today,
+        categoryId: categoria?.id ?? '',
+        accountId: contaId,
+        status: 'paid',
+        tags: ['recebível'],
+        isFixed: false,
+        externalId,
+        source: 'receivable',
+      };
+      addTransaction(lancamento);
+    }
+
+    updateReceivable({ ...receivable, status: 'received' });
+    pushToast('Recebimento lançado no extrato.', 'success');
+  };
 
   const handleCreate = () => {
     const next: Record<string, string> = {};
@@ -217,8 +259,8 @@ export const ReceivablesPage: React.FC = () => {
                       <div className="flex items-center justify-end gap-1">
                         {status !== 'received' && (
                           <button
-                            onClick={() => updateReceivable({ ...r, status: 'received' })}
-                            title="Marcar como recebido"
+                            onClick={() => receber(r)}
+                            title="Marcar como recebido (lança a receita)"
                             aria-label="Marcar como recebido"
                             className="p-1.5 hover:bg-green-50 dark:hover:bg-green-900/20 rounded-lg text-gray-400 hover:text-green-600 transition-colors"
                           >

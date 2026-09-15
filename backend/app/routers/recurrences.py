@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 from ..db import get_db
 from ..domain.balances import apply_effect
 from ..domain.dates import today_iso
+from ..domain.ignored import ORIGEM_RECORRENCIA
 from ..domain.recurrence import occurrence_to_transaction, pending_occurrences
 from ..models import RecurrenceRule, Transaction
 from ..security import get_current_user_id, owned_workspace_ids
@@ -65,6 +66,8 @@ def run_recurrences(
         row = Transaction(
             id=str(uuid.uuid4()),
             workspaceId=rule_data.get("workspaceId"),
+            # Origem (§46): a ocorrencia foi GERADA pela regra de recorrencia.
+            source=ORIGEM_RECORRENCIA,
             **data_row,
         )
         db.add(row)

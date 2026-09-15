@@ -23,7 +23,7 @@ from typing import Any
 from uuid import uuid4
 
 from fastapi import APIRouter, Body, Depends, HTTPException
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from ..config import settings
@@ -31,6 +31,7 @@ from ..db import get_db
 from ..domain.categorization import (
     FONTE_MERCADOPAGO,
     categoria_por_regra,
+    registrar_aliases,
     regras_do_usuario,
 )
 from ..domain.mercadopago import (
@@ -47,8 +48,9 @@ from ..domain.mercadopago import (
     transacoes_do_pagamento,
     valor_do_pagamento,
 )
-from ..domain.ignored import external_ids_ignorados
+from ..domain.ignored import chaves_nao_duplicata, external_ids_ignorados
 from ..domain.dates import today_iso
+from ..domain.dedup import item_de_conciliacao, possiveis_entre_contas
 from ..models import Account, Category, ImportJob, Transaction, Workspace
 from ..security import CurrentUser, get_current_user, owned_workspace_ids
 from ..services.mercadopago import MercadoPagoClient, MercadoPagoError, mercadopago_client
@@ -171,6 +173,9 @@ def _categoria_de_transferencia(
         id=_novo_id("cat"),
         userId=dono_id,
         name=CATEGORIA_TRANSFERENCIA,
+        # Chave estavel (§48): recriada pelo sync, ela tambem tem de ser reconhecida pelo
+        # heuristico de palavras-chave mesmo se o usuario renomear.
+        categoryKey="transferencias",
         icon="switch",
         color="#64748b",
         type="both",
@@ -194,6 +199,7 @@ def _importar_pagamentos(
     regras: list[dict[str, Any]],
     dono_id: str | None,
     hoje: str,
+    job_id: str,
 ) -> tuple[list[str], int, int]:
     """Insere so o que ainda nao existe (casando por `externalId`).
 
@@ -240,10 +246,14 @@ def _importar_pagamentos(
         # 1) Regra persistida do usuario: aprendida uma vez, vale para MP e Open Finance.
         tipo = direcao_do_pagamento(pagamento, user_id)
         contrapartes = contrapartes_do_pagamento(pagamento, user_id)
-        category_id, _regra = categoria_por_regra(
+        category_id, regra_usada = categoria_por_regra(
             regras, contrapartes, tipo, FONTE_MERCADOPAGO
         )
         category_source = "rule" if category_id else ""
+        if regra_usada is not None:
+            # Aprende as variantes de legenda que casaram (§45): na proxima vez o match
+            # deixa de depender da similaridade.
+            registrar_aliases(db, regra_usada, contrapartes)
 
         if not category_id:
             # 2) Transferencia entre contas do usuario ganha a categoria propria (criada na
@@ -293,7 +303,7 @@ def _importar_pagamentos(
             if chave in existentes or chave in desfeitos:
                 continue
             identificador = _novo_id("t")
-            db.add(Transaction(id=identificador, **item))
+            db.add(Transaction(id=identificador, importJobId=job_id, **item))
             existentes[chave] = identificador
             criados.append(identificador)
 
@@ -309,16 +319,27 @@ def _saldo_das_movimentacoes(db: Session, account_id: str) -> float:
 
     Entram apenas as PAGAS: pendente/atrasado ainda nao saiu da carteira — e, com o
     parcelamento, isso e o que separa "parcela que ja venceu" de "parcela futura".
+
+    Transferencia entre contas do proprio usuario (§47) conta pelos DOIS lados: se a conta
+    e a ORIGEM, o valor sai; se e o DESTINO, entra. Sem isso, uma carga de carteira ficaria
+    negativa no extrato (o dinheiro entrou e o saldo cairia).
     """
     linhas = db.execute(
-        select(Transaction).where(Transaction.accountId == account_id)
+        select(Transaction).where(
+            or_(Transaction.accountId == account_id, Transaction.toAccountId == account_id)
+        )
     ).scalars().all()
     total = 0.0
     for linha in linhas:
         if linha.status != "paid":
             continue
         valor = float(linha.amount or 0)
-        total += valor if linha.type == "income" else -valor
+        if linha.type == "income":
+            total += valor
+        elif linha.type == "expense":
+            total -= valor
+        elif linha.type == "transfer":
+            total += valor if linha.toAccountId == account_id else -valor
     return round(total, 2)
 
 
@@ -377,6 +398,9 @@ def sync(
         conta_criada = False
     db.flush()  # garante os defaults da coluna antes de referenciar o id
 
+    # O lote e criado ANTES da importacao para que cada lancamento ja saia com o
+    # `importJobId` (§46) — e a Conciliação passa a enxergar o que veio do Mercado Pago.
+    job_id = _novo_id("job")
     criados, pulados, ignorados = _importar_pagamentos(
         db,
         pagamentos,
@@ -387,6 +411,7 @@ def sync(
         regras=regras_do_usuario(db, user_id),
         dono_id=user_id,
         hoje=hoje.isoformat(),
+        job_id=job_id,
     )
 
     # O saldo da conta e a soma das movimentacoes importadas (a API nao devolve o saldo da
@@ -394,13 +419,34 @@ def sync(
     db.flush()
     conta.balance = _saldo_das_movimentacoes(db, conta.id)
 
+    # §R4: o que acabou de entrar e comparado com o que ja existe em OUTRAS contas (MP x banco).
+    # As duvidas vao para o lote e aparecem na Conciliacao; nada e decidido sozinho.
+    possiveis: list[tuple[dict[str, Any], dict[str, str]]] = []
+    if criados:
+        base = [
+            row.to_dict()
+            for row in db.execute(
+                select(Transaction).where(Transaction.workspaceId == workspace_id)
+            ).scalars().all()
+        ]
+        novas = [
+            row.to_dict()
+            for row in (
+                db.get(Transaction, identificador) for identificador in criados
+            )
+            if row is not None
+        ]
+        possiveis = possiveis_entre_contas(
+            novas, base, ignorados=frozenset(chaves_nao_duplicata(db, workspace_id))
+        )
+
     # Registra a sincronizacao no HISTORICO de importacoes (mesma tela do extrato): assim o
     # dono ve o que veio e pode desfazer o lote.
-    if criados or pulados or ignorados:
+    if criados or pulados or ignorados or possiveis:
         data_hoje = hoje.isoformat()
         db.add(
             ImportJob(
-                id=_novo_id("job"),
+                id=job_id,
                 workspaceId=workspace_id,
                 file=f"Mercado Pago — {data_hoje}",
                 format="Mercado Pago",
@@ -409,7 +455,8 @@ def sync(
                 imported=len(criados),
                 duplicates=pulados + ignorados,
                 errors=0,
-                possible=0,
+                possible=len(possiveis),
+                possibleItems=[item_de_conciliacao(dict(item)) for item, _ in possiveis],
                 transactionIds=criados,
             )
         )
@@ -473,6 +520,9 @@ def webhook(
     dono_id = workspace.userId if workspace else None
 
     pagamento = _mp(cliente.get_payment, payment_id)
+    # O lote tambem e criado aqui (§46): sem ele o lancamento ficaria com um `importJobId`
+    # orfao — e a Conciliação nao teria como rastrear/desfazer o que chegou por webhook.
+    job_id = _novo_id("job")
     criados, pulados, ignorados = _importar_pagamentos(
         db,
         [pagamento],
@@ -483,7 +533,26 @@ def webhook(
         regras=regras_do_usuario(db, dono_id),
         dono_id=dono_id,
         hoje=today_iso(),
+        job_id=job_id,
     )
+
+    if criados:
+        data_hoje = today_iso()
+        db.add(
+            ImportJob(
+                id=job_id,
+                workspaceId=conta.workspaceId or "",
+                file=f"Mercado Pago (tempo real) — {data_hoje}",
+                format="Mercado Pago",
+                date=data_hoje,
+                found=len(criados),
+                imported=len(criados),
+                duplicates=pulados + ignorados,
+                errors=0,
+                possible=0,
+                transactionIds=criados,
+            )
+        )
 
     db.flush()
     conta.balance = _saldo_das_movimentacoes(db, conta.id)

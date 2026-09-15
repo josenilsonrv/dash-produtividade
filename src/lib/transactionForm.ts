@@ -72,12 +72,17 @@ export function validateTransactionForm(form: TransactionFormState): Record<stri
   const amount = Number(form.amount.replace(',', '.'));
   if (!amount || amount <= 0) next.amount = 'Informe um valor maior que zero.';
   if (!form.date) next.date = 'Informe a data.';
-  if (!form.accountId) next.accountId = 'Selecione a conta.';
   if (form.type === 'transfer') {
-    if (!form.toAccountId) next.toAccountId = 'Selecione a conta de destino.';
-    else if (form.toAccountId === form.accountId) next.toAccountId = 'A conta de destino deve ser diferente.';
-  } else if (!form.categoryId) {
-    next.categoryId = 'Selecione a categoria.';
+    // Transferencia importada tem UM lado so: o outro banco nao e conhecido (§47). Por
+    // isso basta informar uma das contas — e, quando as duas vierem, nao podem ser iguais.
+    if (!form.accountId && !form.toAccountId) {
+      next.accountId = 'Informe a conta de origem ou de destino.';
+    } else if (form.accountId && form.toAccountId && form.toAccountId === form.accountId) {
+      next.toAccountId = 'A conta de destino deve ser diferente.';
+    }
+  } else {
+    if (!form.accountId) next.accountId = 'Selecione a conta.';
+    if (!form.categoryId) next.categoryId = 'Selecione a categoria.';
   }
   return next;
 }
@@ -98,7 +103,7 @@ export function formToTransaction(
     subcategoryId: form.subcategoryId || undefined,
     costCenterId: form.costCenterId || undefined,
     accountId: form.accountId,
-    toAccountId: form.type === 'transfer' ? form.toAccountId : undefined,
+    toAccountId: form.type === 'transfer' ? form.toAccountId || undefined : undefined,
     cardId: form.type === 'expense' ? form.cardId || undefined : undefined,
     status: form.status,
     tags: form.tags.split(',').map((tag) => tag.trim()).filter(Boolean),

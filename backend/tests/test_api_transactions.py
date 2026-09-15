@@ -22,6 +22,43 @@ def _create_account(client: TestClient, account_id: str = "acc1", balance: float
     assert response.status_code == 201, response.text
 
 
+def test_saldo_de_conta_do_banco_nao_e_ajustado_por_lancamento(client: TestClient) -> None:
+    """§48: quem manda no saldo de uma conta do Open Finance e o banco.
+
+    O lancamento entra (aparece no extrato e nos totais), mas NAO soma/subtrai do saldo —
+    senao o app ajustaria um valor que ele nao calcula e a conta divergiria ate a proxima
+    sincronizacao.
+    """
+    _create_account(client, "accBanco", 1000)
+    # O Open Finance marca a conta assim ao sincronizar.
+    marcada = client.put("/api/accounts/accBanco", json={"balanceSource": "institution"})
+    assert marcada.status_code == 200, marcada.text
+    _create_account(client, "accApp", 1000)
+
+    for acc in ("accBanco", "accApp"):
+        resposta = client.post(
+            "/api/transactions",
+            json={
+                "id": f"t-{acc}",
+                "workspaceId": "w1",
+                "type": "expense",
+                "description": "Compra",
+                "amount": 100,
+                "date": "2026-07-01",
+                "categoryId": "cat1",
+                "accountId": acc,
+                "status": "paid",
+                "tags": [],
+                "isFixed": False,
+            },
+        )
+        assert resposta.status_code == 201, resposta.text
+
+    saldos = {item["id"]: item["balance"] for item in client.get("/api/accounts").json()}
+    assert saldos["accBanco"] == 1000.0  # o banco manda
+    assert saldos["accApp"] == 900.0  # o app soma
+
+
 def test_health_indica_banco_nao_configurado_no_ambiente_de_teste(client: TestClient) -> None:
     body = client.get("/api/health").json()
     assert body["status"] == "degradado"

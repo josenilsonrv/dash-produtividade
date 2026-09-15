@@ -347,11 +347,20 @@ def mapear_pagamento(
 
     `cardId` continua `None` de proposito: o saldo da conta do Mercado Pago e a soma das
     movimentacoes, entao marcar a compra num cartao contaria a mesma despesa duas vezes.
+
+    Movimentacao entre contas do PROPRIO usuario NAO vira `transfer`: o outro lado e um banco
+    externo que o app nao conhece (ponta unica, §47). Sem as duas pontas nao ha como anular a
+    entrada/saida, entao o lancamento entra como receita/despesa com a categoria
+    "Transferências" — identificavel pelo usuario e reclassificavel. `transfer` fica para
+    quando as DUAS pontas forem conhecidas (pareamento, `transferGroupId`).
     """
     return {
         "workspaceId": workspace_id,
         "type": direcao_do_pagamento(pagamento, user_id),
         "description": descricao_do_pagamento(pagamento),
+        # §53: a legenda ORIGINAL do provedor fica guardada. O usuario pode reescrever o titulo
+        # a vontade; o nome de origem nao se perde (serve para exibir e para o "Restaurar").
+        "originalDescription": descricao_do_pagamento(pagamento),
         "amount": valor_do_pagamento(pagamento),
         # `date_approved` e quando o dinheiro andou de verdade; sem ele, a criacao e, na
         # falta das duas, a ultima atualizacao (pagamento ainda em processo).
@@ -362,13 +371,17 @@ def mapear_pagamento(
         ),
         "categoryId": category_id,
         "accountId": account_id,
+        "toAccountId": None,
         "cardId": None,
         "status": status_do_pagamento(pagamento.get("status")) or "paid",
         "externalId": external_id_do_pagamento(pagamento),
-        "tags": [],
+        "tags": ["importado"],
         "isFixed": False,
         "counterparties": counterparties or [],
         "categorySource": category_source,
+        # Trilha de ponta a ponta (§46): a origem do lancamento.
+        "source": "mercadopago",
+        "reconciled": False,
     }
 
 

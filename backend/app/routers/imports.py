@@ -12,8 +12,13 @@ from sqlalchemy.orm import Session
 from ..db import get_db
 from ..domain.balances import apply_effect
 from ..domain.dates import today_iso
-from ..domain.dedup import classify_candidates, summarize_levels
-from ..domain.ignored import origem_do_formato, registrar_desfeitos
+from ..domain.dedup import classificar_candidatos, summarize_levels
+from ..domain.ignored import (
+    chaves_nao_duplicata,
+    origem_do_formato,
+    registrar_desfeitos,
+    registrar_nao_duplicata,
+)
 from ..domain.pdf import extrair_texto, parse_linhas
 from ..models import ImportJob, Transaction
 from ..security import get_current_user_id, owned_workspace_ids
@@ -44,6 +49,15 @@ def _clean_row(candidate: dict[str, Any]) -> dict[str, Any]:
     return data
 
 
+def _chave_do_item(item: dict[str, Any]) -> str:
+    """Chave durável de uma linha separada (§R4): o `externalId`, quando existe.
+
+    Sem `externalId` nao ha como lembrar a decisao entre sincronizacoes — nesse caso a linha
+    continua sendo decidida a cada vez (melhor perguntar de novo do que gravar errado).
+    """
+    return str(item.get("externalId") or "").strip()
+
+
 @router.post("", status_code=201)
 def import_transactions(
     payload: dict[str, Any] = Body(...),
@@ -68,9 +82,16 @@ def import_transactions(
     existing = [row.to_dict() for row in db.execute(existing_statement).scalars().all()]
 
     candidates = [{**item, "workspaceId": workspace_id} for item in items]
-    unique, duplicates = classify_candidates(candidates, existing)
+    # §R4: alem do dedup normal (mesma conta), compara ENTRE CONTAS (MP x banco x arquivo) e
+    # respeita as decisoes de "nao e duplicata" ja tomadas pelo usuario.
+    unique, duplicates = classificar_candidatos(
+        candidates,
+        existing,
+        ignorados=frozenset(chaves_nao_duplicata(db, workspace_id)),
+    )
 
     job_id = str(uuid.uuid4())
+    formato = str(meta.get("format") or "OFX")
     ids: list[str] = []
     errors = 0
     for candidate in unique:
@@ -81,6 +102,8 @@ def import_transactions(
                 workspaceId=workspace_id,
                 importJobId=job_id,
                 reconciled=False,
+                # Origem do lancamento (§46) — derivada do formato do lote.
+                source=origem_do_formato(formato),
                 **data,
             )
             db.add(row)
@@ -97,7 +120,7 @@ def import_transactions(
         id=job_id,
         workspaceId=workspace_id,
         file=str(meta.get("file") or "importacao"),
-        format=str(meta.get("format") or "OFX"),
+        format=formato,
         date=today_iso(),
         found=len(items),
         imported=len(unique),
@@ -169,7 +192,11 @@ def confirm_possible_item(
     db: Session = Depends(get_db),
     user_id: str | None = Depends(get_current_user_id),
 ) -> dict[str, Any]:
-    """Importa uma linha que ficou separada para conciliacao."""
+    """Importa uma linha que o usuario decidiu NAO ser duplicata (§R4).
+
+    A decisao fica registrada por `externalId` (`not_duplicate`), para a deteccao nao voltar a
+    perguntar a mesma coisa na proxima varredura.
+    """
     job = db.get(ImportJob, job_id)
     if job is None:
         raise HTTPException(404, "Importacao nao encontrada.")
@@ -180,12 +207,20 @@ def confirm_possible_item(
     if index < 0 or index >= len(possible_items):
         raise HTTPException(404, "Item de conciliacao nao encontrado.")
 
+    registrar_nao_duplicata(
+        db,
+        job.workspaceId,
+        [_chave_do_item(dict(possible_items[index]))],
+        origem_do_formato(job.format),
+    )
+
     data = _clean_row(dict(possible_items[index]))
     row = Transaction(
         id=str(uuid.uuid4()),
         workspaceId=job.workspaceId,
         importJobId=job.id,
         reconciled=False,
+        source=origem_do_formato(job.format),
         **data,
     )
     db.add(row)
@@ -210,7 +245,11 @@ def dismiss_possible_item(
     db: Session = Depends(get_db),
     user_id: str | None = Depends(get_current_user_id),
 ) -> dict[str, Any]:
-    """Descarta uma linha separada (era duplicata)."""
+    """Confirma que a linha separada E duplicata: descarta e lembra o `externalId` (§R4).
+
+    A linha separada NUNCA foi importada, entao nao ha efeito no saldo — o que fica registrado e
+    que aquele movimento externo nao deve voltar (a sincronizacao do provedor passa a ignora-lo).
+    """
     job = db.get(ImportJob, job_id)
     if job is None:
         raise HTTPException(404, "Importacao nao encontrada.")
@@ -220,6 +259,13 @@ def dismiss_possible_item(
     possible_items = list(job.possibleItems or [])
     if index < 0 or index >= len(possible_items):
         raise HTTPException(404, "Item de conciliacao nao encontrado.")
+
+    registrar_desfeitos(
+        db,
+        job.workspaceId,
+        [_chave_do_item(dict(possible_items[index]))],
+        origem_do_formato(job.format),
+    )
 
     remaining = [item for position, item in enumerate(possible_items) if position != index]
     job.possibleItems = remaining

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { bestCategoryId, fatorPreferencial, ruleCategoryId } from './categorizer.ts';
+import { bestCategoryId, fatorPreferencial, resolveCategory, ruleCategoryId } from './categorizer.ts';
 import type { Category, CategoryRule } from '../types/index.ts';
 
 const CATEGORIAS = [
@@ -40,6 +40,24 @@ describe('categorização persistente (§45)', () => {
 
   it('casamento por alias aprendido', () => {
     expect(ruleCategoryId('UBER *TRIP 9931', 'expense', [{ ...REGRA, aliases: ['uber trip'] }])).toBe('c1');
+  });
+
+  it('regra restrita a um provedor não vaza para o arquivo (§45)', () => {
+    const doMp: CategoryRule = { ...REGRA, source: 'mercadopago' };
+
+    expect(ruleCategoryId('Uber do Brasil', 'expense', [doMp], 'csv')).toBeUndefined();
+    expect(ruleCategoryId('Uber do Brasil', 'expense', [doMp], 'mercadopago')).toBe('c1');
+    // Sem origem na regra, vale para todos — inclusive o arquivo.
+    expect(ruleCategoryId('Uber do Brasil', 'expense', [REGRA], 'csv')).toBe('c1');
+  });
+
+  it('resolveCategory devolve o RASTRO da decisão (§46)', () => {
+    expect(resolveCategory('UBER *TRIP BRASIL', 'expense', CATEGORIAS, [], [REGRA], 'csv')).toEqual({
+      categoryId: 'c1',
+      source: 'rule',
+    });
+    expect(resolveCategory('Uber do Brasil', 'expense', CATEGORIAS, [], []).source).toBe('keyword');
+    expect(resolveCategory('Descrição sem palavra-chave', 'expense', CATEGORIAS, [], []).source).toBe('fallback');
   });
 
   it('fator preferencial é estabelecimento > pessoa > instituição', () => {

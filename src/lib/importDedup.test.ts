@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
   classifyCandidates,
+  classifyCandidatesCruzado,
   descriptionSimilarity,
   findDuplicate,
+  findDuplicateEntreContas,
   hashString,
   normalizeText,
   summarizeLevels,
@@ -176,5 +178,73 @@ describe('importDedup — escopo por workspace', () => {
       level: 'externalId',
       transactionId: 't1',
     });
+  });
+});
+
+describe('importDedup — duplicata ENTRE CONTAS (§R4)', () => {
+  const existente = tx({
+    id: 't1',
+    workspaceId: 'w1',
+    accountId: 'acc1',
+    date: '2025-01-05',
+    amount: 100,
+    description: 'Supermercado Pão de Açúcar',
+  });
+
+  it('detecta a mesma compra em contas diferentes', () => {
+    const candidato = row({
+      workspaceId: 'w1',
+      accountId: 'acc2',
+      date: '2025-01-06',
+      amount: 100,
+      description: 'Supermercado Pão de Açúcar Centro',
+    });
+
+    expect(findDuplicateEntreContas(candidato, [existente])).toEqual({
+      level: 'similar',
+      transactionId: 't1',
+    });
+  });
+
+  it('a própria conta NÃO é duplicata cruzada (isso é o dedup normal)', () => {
+    const candidato = row({
+      workspaceId: 'w1',
+      accountId: 'acc1',
+      date: '2025-01-06',
+      amount: 100,
+      description: 'Supermercado Pão de Açúcar',
+    });
+
+    expect(findDuplicateEntreContas(candidato, [existente])).toBeNull();
+  });
+
+  it('valor fora da tolerância ou data distante não casa', () => {
+    expect(
+      findDuplicateEntreContas(
+        row({ workspaceId: 'w1', accountId: 'acc2', date: '2025-01-06', amount: 150, description: 'Supermercado Pão de Açúcar' }),
+        [existente],
+      ),
+    ).toBeNull();
+    expect(
+      findDuplicateEntreContas(
+        row({ workspaceId: 'w1', accountId: 'acc2', date: '2025-03-06', amount: 100, description: 'Supermercado Pão de Açúcar' }),
+        [existente],
+      ),
+    ).toBeNull();
+  });
+
+  it('o dedup cruzado separa a linha para conciliação', () => {
+    const candidato = row({
+      workspaceId: 'w1',
+      accountId: 'acc2',
+      date: '2025-01-06',
+      amount: 100,
+      description: 'Supermercado Pão de Açúcar Centro',
+    });
+
+    const resultado = classifyCandidatesCruzado([candidato], [existente]);
+
+    expect(resultado.unique).toHaveLength(0);
+    expect(resultado.duplicates).toHaveLength(1);
   });
 });

@@ -15,6 +15,7 @@ import { Icon } from '../lib/icons.tsx';
 import { downloadText, toCsv } from '../lib/download.ts';
 import { formatMonthLabel, getCurrentMonth, monthsFromDates } from '../lib/format.ts';
 import { emptyTransactionForm, formToTransaction, validateTransactionForm } from '../lib/transactionForm.ts';
+import { contaPadrao } from '../services/settings.ts';
 import type { TransactionFormState } from '../lib/transactionForm.ts';
 
 const inputClass =
@@ -35,7 +36,7 @@ export const RevenuesPage: React.FC = () => {
   const [categoryModalOpen, setCategoryModalOpen] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [form, setForm] = useState<TransactionFormState>(() =>
-    emptyTransactionForm({ type: 'income', accountId: accounts[0]?.id ?? '' }),
+    emptyTransactionForm({ type: 'income', accountId: contaPadrao(accounts) }),
   );
 
   const income = useMemo(

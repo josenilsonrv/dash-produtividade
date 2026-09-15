@@ -17,11 +17,19 @@ from ..models import Account
 
 
 def adjust_account(db: Session, account_id: str | None, delta: float) -> None:
-    """Ajusta o saldo de uma conta somando `delta`."""
+    """Ajusta o saldo de uma conta somando `delta`.
+
+    Conta cujo saldo vem da INSTITUICAO (Open Finance) NAO e ajustada por aqui (§48): quem
+    manda no valor e o banco. Sem esta trava, mover/editar/apagar um lancamento de uma conta
+    sincronizada mexia num saldo que o app nao calcula — e a conta divergia ate a proxima
+    sincronizacao.
+    """
     if not account_id or delta == 0:
         return
     account = db.get(Account, account_id)
     if account is None:
+        return
+    if getattr(account, "balanceSource", "app") == "institution":
         return
     account.balance = float(account.balance or 0) + delta
 

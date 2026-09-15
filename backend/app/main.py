@@ -29,8 +29,10 @@ from .routers import (
     goals,
     imports,
     inventory,
+    maintenance,
     mercadopago,
     openfinance,
+    payroll,
     realtime,
     recurrences,
     statements,
@@ -170,6 +172,8 @@ for _module in (
     category_rules,
     openfinance,
     mercadopago,
+    payroll,
+    maintenance,
 ):
     app.include_router(_module.router)
 

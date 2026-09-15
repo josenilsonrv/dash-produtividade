@@ -25,9 +25,14 @@ export async function createCategoryRule(input: CategoryRuleInput): Promise<Cate
   return resposta;
 }
 
-/** Pausa/reativa a regra (a categoria e os lançamentos ficam como estão). */
-export function setCategoryRuleActive(rule: CategoryRule, active: boolean): void {
-  db.categoryRules.update(rule.id, { active });
+/**
+ * Atualiza a regra na coleção (write-through).
+ *
+ * Usada para mudar a categoria, o tipo, a origem ou o estado ativa/pausada. Note que editar
+ * NÃO reaplica a regra ao histórico: os lançamentos já categorizados ficam como estão.
+ */
+export function updateCategoryRule(rule: CategoryRule): void {
+  db.categoryRules.update(rule.id, rule);
 }
 
 /** Remove a regra (não mexe na categoria nem nos lançamentos já feitos). */

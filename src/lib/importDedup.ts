@@ -185,3 +185,56 @@ export const summarizeLevels = (duplicates: { match: DuplicateMatch }[]): Record
   });
   return base;
 };
+
+/**
+ * Duplicata ENTRE CONTAS (§R4) — porte de `domain/dedup.py::find_duplicate_entre_contas`.
+ *
+ * O comparador normal (`findDuplicate`) exige a MESMA conta — e é por isso que Mercado Pago,
+ * banco (Open Finance) e arquivo nunca se enxergavam, mesmo sendo o mesmo dinheiro. Aqui a
+ * comparação ignora a conta: mesmo workspace, valor igual (±1 centavo), data a até 3 dias e
+ * descrição compatível.
+ *
+ * A própria conta NÃO entra: isso é o dedup normal.
+ */
+export function findDuplicateEntreContas(
+  candidate: DedupSource & DedupCandidate,
+  existing: Transaction[],
+): DuplicateMatch | null {
+  const from = addDays(candidate.date, -SIMILARITY_WINDOW_DAYS);
+  const to = addDays(candidate.date, SIMILARITY_WINDOW_DAYS);
+
+  let best: { transactionId: string; score: number } | null = null;
+  for (const t of existing) {
+    if (!sameWorkspace(t, candidate)) continue;
+    if (t.accountId === candidate.accountId) continue;
+    if (t.date < from || t.date > to) continue;
+    if (Math.abs(t.amount - candidate.amount) >= 0.01) continue;
+    const score = descriptionSimilarity(t.description, candidate.description);
+    if (score >= SIMILARITY_THRESHOLD && (!best || score > best.score)) {
+      best = { transactionId: t.id, score };
+    }
+  }
+
+  return best ? { level: 'similar', transactionId: best.transactionId } : null;
+}
+
+/**
+ * `classifyCandidates` + a duplicata ENTRE CONTAS (§R4).
+ *
+ * Primeiro roda o dedup normal (mesma conta); o que sobra é comparado com as outras contas.
+ */
+export function classifyCandidatesCruzado<T extends DedupSource & DedupCandidate>(
+  candidates: T[],
+  existing: Transaction[],
+): DedupResult<T> {
+  const { unique, duplicates } = classifyCandidates(candidates, existing);
+  const novos: T[] = [];
+
+  unique.forEach((candidate) => {
+    const match = findDuplicateEntreContas(candidate, existing);
+    if (match) duplicates.push({ item: candidate, match });
+    else novos.push(candidate);
+  });
+
+  return { unique: novos, duplicates };
+}

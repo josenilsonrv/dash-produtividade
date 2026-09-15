@@ -15,6 +15,7 @@ import { Icon } from '../lib/icons.tsx';
 import { downloadText, toCsv } from '../lib/download.ts';
 import { formatMonthLabel, getCurrentMonth, monthsFromDates } from '../lib/format.ts';
 import { emptyTransactionForm, formToTransaction, validateTransactionForm } from '../lib/transactionForm.ts';
+import { contaPadrao } from '../services/settings.ts';
 import { addMonthsISO } from '../lib/recurrence.ts';
 import type { TransactionFormState } from '../lib/transactionForm.ts';
 
@@ -39,7 +40,7 @@ export const ExpensesPage: React.FC<{ initialTab?: ExpenseTab }> = ({ initialTab
   const [categoryModalOpen, setCategoryModalOpen] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [form, setForm] = useState<TransactionFormState>(() =>
-    emptyTransactionForm({ accountId: accounts[0]?.id ?? '' }),
+    emptyTransactionForm({ accountId: contaPadrao(accounts) }),
   );
 
   const expenses = useMemo(

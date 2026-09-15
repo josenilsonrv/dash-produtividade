@@ -20,6 +20,10 @@
  * continuam sendo rodados sob demanda (`RUN_DB_TESTS=1`, ver docs/migracoes.md).
  *
  * Para empurrar conscientemente sem a verificacao: `git push --no-verify`.
+ *
+ * Contrato da saida (pensado para agentes): o progresso vai todo para `stdout`, e a mensagem
+ * final e uma linha que comeca com `VERIFICACAO: OK` ou `VERIFICACAO: FALHOU em <etapa>`; o
+ * processo sai com 0 (pode empurrar) ou 1 (push cancelado pelo git).
  */
 import { spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
@@ -60,19 +64,23 @@ const ETAPAS = [
 const LINHA = '='.repeat(72);
 
 function avisarFalha(etapa, linha) {
-  console.error('');
-  console.error(LINHA);
-  console.error('  PUSH BLOQUEADO - a verificacao falhou');
-  console.error(LINHA);
-  console.error(`  Etapa:    ${etapa.nome}`);
-  console.error(`  Comando:  ${linha}`);
-  console.error('');
-  console.error('  O erro esta na saida acima (role a tela). Corrija e tente de novo.');
-  console.error('  Enquanto estiver vermelho, o deploy NAO publica (gate no build): a versao');
-  console.error('  anterior continua no ar - ninguem ve o app quebrado.');
-  console.error('  Para empurrar mesmo assim, conscientemente: git push --no-verify');
-  console.error(LINHA);
-  console.error('');
+  // TUDO em `stdout` de proposito: no PowerShell, a saida de processo nativo em `stderr` vira
+  // `NativeCommandError` e pode chegar truncada a quem le o comando - aconteceu neste projeto.
+  // A PRIMEIRA linha e "grepavel" para um agente: `VERIFICACAO: FALHOU em <etapa>`.
+  console.log('');
+  console.log(`VERIFICACAO: FALHOU em ${etapa.nome}`);
+  console.log(LINHA);
+  console.log('  PUSH BLOQUEADO - a verificacao falhou');
+  console.log(LINHA);
+  console.log(`  Etapa:    ${etapa.nome}`);
+  console.log(`  Comando:  ${linha}`);
+  console.log('');
+  console.log('  O erro esta na saida acima (role a tela). Corrija e tente de novo.');
+  console.log('  Enquanto estiver vermelho, o deploy NAO publica: a versao anterior continua no ar');
+  console.log('  - ninguem ve o app quebrado.');
+  console.log('  Para empurrar mesmo assim, conscientemente: git push --no-verify');
+  console.log(LINHA);
+  console.log('');
 }
 
 for (const etapa of ETAPAS) {
@@ -98,4 +106,5 @@ for (const etapa of ETAPAS) {
   }
 }
 
-console.log(`\nOK - ${ETAPAS.length} etapas verdes. Pode empurrar.\n`);
+console.log(`\nOK - ${ETAPAS.length} etapas verdes. Pode empurrar.`);
+console.log(`VERIFICACAO: OK (${ETAPAS.length} etapas verdes)\n`);

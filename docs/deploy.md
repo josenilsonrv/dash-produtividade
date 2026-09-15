@@ -57,6 +57,25 @@ e que o deploy não publicaria. Os 5 testes de integração ficam de fora (preci
 Pular conscientemente: `git push --no-verify` — o que não ajuda em nada, porque o build vai
 barrar depois.
 
+A saída é pensada para **agentes**, não só para olhos humanos: tudo vai para `stdout` (no
+PowerShell, saída nativa em `stderr` vira `NativeCommandError` e chega truncada) e a **última
+linha** é sempre `VERIFICACAO: OK` ou `VERIFICACAO: FALHOU em <etapa>`, com código de saída `0`
+ou `1` — qualquer agente extrai o resultado em uma linha, sem depender de formatação:
+
+```
+> frontend - unitarios
+  $ npm run test:frontend
+AssertionError: expected 1 to be 0 ...
+
+VERIFICACAO: FALHOU em frontend - unitarios
+========================================================================
+  PUSH BLOQUEADO - a verificacao falhou
+========================================================================
+  Etapa:    frontend - unitarios
+  Comando:  npm run test:frontend
+========================================================================
+```
+
 ### Resumo das três camadas
 
 | Camada | Quando | Bloqueia? |

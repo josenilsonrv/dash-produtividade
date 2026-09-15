@@ -13,6 +13,7 @@ from ..db import get_db
 from ..domain.balances import apply_effect
 from ..domain.dates import today_iso
 from ..domain.dedup import classify_candidates, summarize_levels
+from ..domain.ignored import origem_do_formato, registrar_desfeitos
 from ..domain.pdf import extrair_texto, parse_linhas
 from ..models import ImportJob, Transaction
 from ..security import get_current_user_id, owned_workspace_ids
@@ -247,6 +248,16 @@ def undo_import(
     # sincronizada e a instituicao/provedor): desfazer tambem nao pode ajustar, senao o
     # saldo sairia errado. Para os demais formatos o efeito e revertido normalmente.
     reverte_saldo = (job.format or "") not in {"Open Finance", "Mercado Pago"}
+
+    # ANTES de apagar: guarda o `externalId` de cada lancamento. Sem isto o provedor
+    # recriaria tudo na proxima sincronizacao, porque a deduplicacao so ve o que existe hoje.
+    externos: list[str | None] = []
+    for transaction_id in job.transactionIds or []:
+        row = db.get(Transaction, transaction_id)
+        if row is not None:
+            externos.append(row.externalId)
+    registrar_desfeitos(db, job.workspaceId, externos, origem_do_formato(job.format))
+
     for transaction_id in job.transactionIds or []:
         row = db.get(Transaction, transaction_id)
         if row is None:

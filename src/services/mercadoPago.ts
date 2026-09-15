@@ -17,6 +17,8 @@ export interface MercadoPagoStatus {
   configured: boolean;
   isOwner: boolean;
   accountName?: string;
+  /** Janela padrão da busca, em dias (o provedor só devolve pagamentos recentes). */
+  beginDays?: number;
 }
 
 /** O que a sincronização criou/atualizou — usado para dizer ao usuário o que aconteceu. */
@@ -27,7 +29,12 @@ export interface MercadoPagoSyncSummary {
   cardsCreated: number;
   cardsUpdated: number;
   transactionsCreated: number;
+  /** Movimentos que já estavam no extrato (não entraram de novo). */
   transactionsSkipped: number;
+  /** Movimentos que VOCÊ desfez: continuam fora, mesmo que o provedor mande de novo. */
+  transactionsIgnored: number;
+  /** Janela de busca usada nesta sincronização, em dias. */
+  days: number;
 }
 
 /** Estado da integração para o usuário atual (decide se o card aparece). */
@@ -35,9 +42,17 @@ export function status(): Promise<MercadoPagoStatus> {
   return api.get<MercadoPagoStatus>('/mercadopago/status');
 }
 
-/** Traz o saldo e as movimentações da conta do Mercado Pago para o workspace (idempotente). */
-export async function sync(workspaceId: string): Promise<MercadoPagoSyncSummary> {
-  const resumo = await api.post<MercadoPagoSyncSummary>('/mercadopago/sync', { workspaceId });
+/**
+ * Traz o saldo e as movimentações da conta do Mercado Pago para o workspace (idempotente).
+ *
+ * `days` é a janela de busca (o provedor só devolve um intervalo por vez): sem ele vale o
+ * padrão do servidor, mas o usuário pode pedir um histórico maior na tela de Importações.
+ */
+export async function sync(workspaceId: string, days?: number): Promise<MercadoPagoSyncSummary> {
+  const resumo = await api.post<MercadoPagoSyncSummary>('/mercadopago/sync', {
+    workspaceId,
+    ...(days ? { days } : {}),
+  });
   await refreshAfterSync();
   return resumo;
 }

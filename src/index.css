@@ -221,6 +221,20 @@
     background-color: var(--surface-2);
   }
 
+  /*
+   * Nada vaza para os lados no celular.
+   *
+   * O app é uma SPA de tela cheia: quando um conteúdo mais largo que a viewport (uma tabela,
+   * um valor em moeda longo) aparecia, o DOCUMENTO inteiro ganhava rolagem horizontal — e as
+   * pessoas relatavam "textos sendo vazados". Onde a rolagem faz sentido, quem rola é o
+   * container da própria tabela (`overflow-x-auto`); a página, não.
+   */
+  html,
+  body {
+    max-width: 100%;
+    overflow-x: hidden;
+  }
+
   /* Scrollbar discreta e moderna */
   * {
     scrollbar-width: thin;

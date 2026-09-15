@@ -12,17 +12,35 @@ export interface MercadoPagoModalProps {
 }
 
 /**
+ * Períodos oferecidos na sincronização.
+ *
+ * O provedor devolve os pagamentos por INTERVALO: se o usuário só pedir o padrão (90 dias),
+ * um lançamento mais antigo simplesmente não aparece — e a leitura era "os dados vêm
+ * incompletos". Aqui ele escolhe o quanto buscar.
+ */
+const PERIODOS = [
+  { days: 90, label: 'Últimos 90 dias' },
+  { days: 180, label: 'Últimos 6 meses' },
+  { days: 365, label: 'Último ano' },
+  { days: 1825, label: 'Últimos 5 anos' },
+];
+
+/**
  * Mercado Pago (integração pessoal).
  *
  * O backend guarda as credenciais e fala com a API do Mercado Pago; aqui só pedimos a
- * sincronização e mostramos o resultado. O saldo vem do Mercado Pago, então os lançamentos
- * importados **não** ajustam o saldo da conta.
+ * sincronização e mostramos o resultado.
+ *
+ * O saldo da conta é o **resultado das movimentações já realizadas** que estão no app: a API
+ * não expõe o saldo da carteira. Compra parcelada entra como um lançamento por parcela (as
+ * futuras ficam pendentes e aparecem em Parcelamentos).
  */
 export const MercadoPagoModal: React.FC<MercadoPagoModalProps> = ({ isOpen, onClose }) => {
   const { currentWorkspace, pushToast, refreshAfterSync } = useApp();
   const [ocupado, setOcupado] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
   const [resumo, setResumo] = useState<MercadoPagoSyncSummary | null>(null);
+  const [dias, setDias] = useState(PERIODOS[0].days);
 
   const workspaceId = currentWorkspace?.id ?? '';
 
@@ -41,7 +59,7 @@ export const MercadoPagoModal: React.FC<MercadoPagoModalProps> = ({ isOpen, onCl
     setResumo(null);
     setOcupado(true);
     try {
-      const dados = await sync(workspaceId);
+      const dados = await sync(workspaceId, dias);
       // Atualiza as TELAS (contas, lançamentos e o Histórico de Importações). O `sync` do
       // serviço só recarrega o cache das coleções; sem isto, o resumo diz "218 novos" e a
       // lista continua vazia até recarregar a página.
@@ -70,7 +88,9 @@ export const MercadoPagoModal: React.FC<MercadoPagoModalProps> = ({ isOpen, onCl
             Traz os <strong>pagamentos</strong> em que você aparece como pagador (despesas)
             <strong> ou recebedor</strong> (receitas). Transferências entre as suas contas —
             inclusive Pix para carregar a carteira — entram com a categoria
-            <strong> Transferências</strong>, que você pode trocar depois.
+            <strong> Transferências</strong>, que você pode trocar depois. Compra
+            <strong> parcelada</strong> entra como um lançamento por parcela (as futuras ficam
+            pendentes e aparecem em Parcelamentos).
           </span>
         </div>
 
@@ -92,14 +112,33 @@ export const MercadoPagoModal: React.FC<MercadoPagoModalProps> = ({ isOpen, onCl
                 Lançamentos: {resumo.transactionsCreated} novo(s), {resumo.transactionsSkipped} já
                 existiam
               </li>
+              {resumo.transactionsIgnored > 0 && (
+                <li>
+                  {resumo.transactionsIgnored} movimento(s) que você desfez continuam fora do
+                  extrato (o Mercado Pago ainda os envia, mas a sua escolha prevalece).
+                </li>
+              )}
             </ul>
           </div>
         )}
 
         <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+          <label className="flex items-center gap-2 text-sm text-gray-600 dark:text-gray-300">
+            <span>Período</span>
+            <select
+              value={dias}
+              onChange={(e) => setDias(Number(e.target.value))}
+              disabled={ocupado}
+              className="px-3 py-2 rounded-xl border border-gray-200 dark:border-gray-600 bg-white dark:bg-gray-700 text-gray-900 dark:text-white text-sm"
+            >
+              {PERIODOS.map((periodo) => (
+                <option key={periodo.days} value={periodo.days}>{periodo.label}</option>
+              ))}
+            </select>
+          </label>
           <p className="text-xs text-gray-400">
             O saldo da conta é calculado a partir das movimentações importadas — a API não expõe
-            o saldo da carteira.
+            o saldo da carteira. Lançamentos fora do período não são buscados.
           </p>
           <Button onClick={() => { void sincronizar(); }} disabled={ocupado || !workspaceId}>
             <Icon name="refresh" size={16} />

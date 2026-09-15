@@ -9,21 +9,8 @@ import { Field, Input } from '../components/ui/Field.tsx';
 import { Icon } from '../lib/icons.tsx';
 import { downloadText, toCsv } from '../lib/download.ts';
 import { formatMonthLabel, getCurrentMonth, monthsFromDates } from '../lib/format.ts';
-import type { Transaction } from '../types/index.ts';
-
-interface InstallmentGroup {
-  id: string;
-  title: string;
-  total: number;
-  paid: number;
-  cancelled: number;
-  monthly: number;
-  paidAmount: number;
-  remaining: number;
-  items: Transaction[];
-  /** Parcelas em aberto (nem pagas nem canceladas) — alvo de antecipar/editar/cancelar. */
-  openItems: Transaction[];
-}
+import { buildInstallmentGroups } from '../lib/installments.ts';
+import type { InstallmentGroup } from '../lib/installments.ts';
 
 /** Parcelamentos: agrupa transações por `installmentGroup` e mostra o progresso. */
 export const InstallmentsPage: React.FC = () => {
@@ -33,39 +20,12 @@ export const InstallmentsPage: React.FC = () => {
   const [editForm, setEditForm] = useState({ description: '', amount: '' });
   const [confirm, setConfirm] = useState<{ kind: 'advance' | 'cancel'; group: InstallmentGroup } | null>(null);
 
-  const groups = useMemo<InstallmentGroup[]>(() => {
-    const map = new Map<string, Transaction[]>();
-    transactions
-      .filter((t) => !!t.installmentGroup)
-      .forEach((t) => {
-        const key = t.installmentGroup!;
-        map.set(key, [...(map.get(key) ?? []), t]);
-      });
-
-    return Array.from(map.entries())
-      .map(([id, items]) => {
-        const sorted = [...items].sort((a, b) => (a.installmentNumber ?? 0) - (b.installmentNumber ?? 0));
-        const first = sorted[0];
-        const total = first?.installmentTotal ?? sorted.length;
-        const paidItems = sorted.filter((i) => i.status === 'paid');
-        const cancelledItems = sorted.filter((i) => i.status === 'cancelled');
-        const openItems = sorted.filter((i) => i.status !== 'paid' && i.status !== 'cancelled');
-        const monthly = first?.amount ?? 0;
-        return {
-          id,
-          title: (first?.description ?? 'Parcelamento').replace(/\s*-\s*Parcela.*$/i, ''),
-          total,
-          paid: paidItems.length,
-          cancelled: cancelledItems.length,
-          monthly,
-          paidAmount: paidItems.reduce((s, i) => s + i.amount, 0),
-          remaining: openItems.length * monthly,
-          items: sorted,
-          openItems,
-        };
-      })
-      .sort((a, b) => b.remaining - a.remaining);
-  }, [transactions]);
+  // Agrupamento na FONTE ÚNICA (`src/lib/installments.ts`): o mesmo cálculo alimenta os
+  // indicadores do Dashboard — antes cada tela tinha a sua própria conta.
+  const groups = useMemo<InstallmentGroup[]>(
+    () => buildInstallmentGroups(transactions),
+    [transactions],
+  );
 
   const activeGroups = groups.filter((g) => g.remaining > 0);
   const monthlyCommitted = activeGroups.reduce((s, g) => s + g.monthly, 0);

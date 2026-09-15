@@ -79,6 +79,23 @@ const paidNet = (t: Transaction): number =>
 const isPaid = (t: Transaction): boolean => t.status === 'paid';
 const isExpected = (t: Transaction): boolean => t.status === 'pending' || t.status === 'overdue';
 
+/**
+ * Totais PREVISTOS de um mês: receita que ainda não entrou e despesa que ainda não saiu
+ * (status `pending`/`overdue`), separados por tipo.
+ *
+ * É o "previsto" do resumo do Dashboard — derivado dos lançamentos, nunca um valor fixo.
+ * Sem nada pendente no mês, devolve zeros (é o certo: não há o que prever).
+ */
+export function expectedTotals(
+  transactions: Transaction[],
+  month: string,
+): { income: number; expense: number; net: number } {
+  const expected = transactions.filter((t) => t.date.startsWith(month) && isExpected(t));
+  const income = expected.filter((t) => t.type === 'income').reduce((s, t) => s + t.amount, 0);
+  const expense = expected.filter((t) => t.type === 'expense').reduce((s, t) => s + t.amount, 0);
+  return { income, expense, net: income - expense };
+}
+
 interface MonthBucket {
   key: string;
   label: string;

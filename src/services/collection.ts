@@ -1,5 +1,5 @@
 import { load, remove, save } from './storage.ts';
-import { api } from './api.ts';
+import { api, ApiError } from './api.ts';
 import { ESPERAS_DE_RETENTATIVA, valeTentarDeNovo } from '../lib/retry.ts';
 
 export interface Identifiable {
@@ -38,14 +38,45 @@ export interface Collection<T extends Identifiable> {
 }
 
 /**
- * Fila global de escritas: preserva a ORDEM das operacoes e permite que `sync()`
- * espere tudo que ainda esta em voo antes de reler do servidor.
+ * FILA DURÁVEL de escritas (outbox persistido no `localStorage`).
+ *
+ * Cada escrita é gravada ANTES de ir para o servidor. Sem isso, uma exclusão feita com a
+ * rede oscilando (ou interrompida por um F5, por fechar a aba, ou pela hibernação do backend
+ * gratuito) era perdida em silêncio: a tela mostrava o item apagado, a próxima leitura do
+ * servidor o trazia de volta e não havia nada para reenviar.
+ *
+ * Com a fila persistida, o que ficou pendente é reenviado no boot e em cada `sync()` — é o
+ * que faz a ATUALIZAÇÃO MAIS RECENTE prevalecer, não importa de onde o sistema é acessado.
  */
-let writeChain: Promise<unknown> = Promise.resolve();
+interface PendingWrite {
+  /** Identificador local da operação (rastreio e desempate na reentrega). */
+  key: string;
+  /** Recurso da API (`/api/<resource>`). */
+  resource: string;
+  kind: 'create' | 'update' | 'delete' | 'replace';
+  itemId?: string;
+  payload?: unknown;
+  queuedAt: string;
+  /** Tentativas já feitas nesta execução/entre execuções (base do backoff). */
+  attempts: number;
+}
+
+const OUTBOX_KEY = 'pendingWrites';
+
+/** Quantas vezes insistimos numa escrita antes de parar (ela continua na fila). */
+const MAX_TENTATIVAS_POR_PASSE = ESPERAS_DE_RETENTATIVA.length + 1;
+
+let outbox: PendingWrite[] = load<PendingWrite[]>(OUTBOX_KEY, []);
+let flushing: Promise<void> | null = null;
+
+const persistirFila = (): void => save(OUTBOX_KEY, outbox);
+
+const esperar = (ms: number): Promise<void> =>
+  new Promise((resolver) => setTimeout(resolver, ms));
 
 /** Estado de sincronização observável pela UI (ver `SyncBanner`). */
 export interface SyncStatus {
-  /** Escritas em voo ou leituras em andamento. */
+  /** Escritas aguardando envio (fila durável) ou leituras em andamento. */
   pending: number;
   /** Mensagem do último erro de rede (`null` quando está tudo certo). */
   error: string | null;
@@ -58,7 +89,14 @@ export interface SyncStatus {
   waking: boolean;
 }
 
-let syncStatus: SyncStatus = { pending: 0, error: null, waking: false };
+/**
+ * Estado inicial: o que ficou na fila durável aparece JÁ no primeiro render.
+ *
+ * Era o outro lado do problema relatado — "dou F5 e a faixa de sem conexão desaparece":
+ * o aviso vivia só na memória, então um recarregamento escondia justamente as alterações
+ * que ainda não tinham chegado ao servidor.
+ */
+let syncStatus: SyncStatus = { pending: outbox.length, error: null, waking: false };
 let syncListeners: ((status: SyncStatus) => void)[] = [];
 
 function publish(patch: Partial<SyncStatus>): void {
@@ -110,14 +148,19 @@ function track<T>(task: () => Promise<T>): Promise<T> {
     });
 }
 
-function enqueue(task: () => Promise<unknown>): void {
-  writeChain = writeChain.then(() => track(task)).catch((error: unknown) => {
-    console.error('[FinControl] falha ao sincronizar com o backend:', error);
-  });
-}
-
-function pendingWrites(): Promise<unknown> {
-  return writeChain;
+function enqueue(operacao: Omit<PendingWrite, 'key' | 'queuedAt' | 'attempts'>): void {
+  outbox = [
+    ...outbox,
+    {
+      ...operacao,
+      key: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
+      queuedAt: new Date().toISOString(),
+      attempts: 0,
+    },
+  ];
+  persistirFila();
+  publish({ pending: outbox.length });
+  void enviarEscritasPendentes();
 }
 
 /**
@@ -142,7 +185,7 @@ export async function tentarAteAcordar<T>(tarefa: () => Promise<T>): Promise<T> 
       ultimoErro = erro;
       if (!valeTentarDeNovo(erro) || tentativa === ESPERAS_DE_RETENTATIVA.length) break;
       publish({ waking: true });
-      await new Promise((resolver) => setTimeout(resolver, ESPERAS_DE_RETENTATIVA[tentativa]));
+      await esperar(ESPERAS_DE_RETENTATIVA[tentativa]);
     }
   }
 
@@ -151,12 +194,157 @@ export async function tentarAteAcordar<T>(tarefa: () => Promise<T>): Promise<T> 
 }
 
 /**
+ * A falha não vai passar por repetição?
+ *
+ * `4xx` (menos `408` e `429`, que são temporários) significa que o servidor entendeu e
+ * recusou: repetir só gastaria bateria. É o sinal para DESCARTAR a operação da fila e
+ * reconciliar o cache com o servidor em vez de insistir para sempre.
+ */
+function falhaDefinitiva(erro: unknown): boolean {
+  if (!(erro instanceof ApiError)) return false;
+  if (erro.status < 400 || erro.status >= 500) return false;
+  return erro.status !== 408 && erro.status !== 429;
+}
+
+/** Envia UMA operação da fila para a API. */
+function enviar(operacao: PendingWrite): Promise<unknown> {
+  const caminho = `/${operacao.resource}`;
+
+  switch (operacao.kind) {
+    case 'create':
+      return api.post(caminho, operacao.payload);
+    case 'update':
+      return api.put(`${caminho}/${encodeURIComponent(operacao.itemId ?? '')}`, operacao.payload);
+    case 'delete':
+      return api.delete(`${caminho}/${encodeURIComponent(operacao.itemId ?? '')}`);
+    case 'replace':
+      return api.put(caminho, operacao.payload);
+    default:
+      return Promise.resolve();
+  }
+}
+
+/** `true` quando há escrita nossa ainda não confirmada para o recurso (ou para todos). */
+export function temEscritasPendentes(recurso?: string): boolean {
+  return recurso ? outbox.some((item) => item.resource === recurso) : outbox.length > 0;
+}
+
+/** Quantas escritas ainda não chegaram ao servidor. */
+export function escritasPendentes(): number {
+  return outbox.length;
+}
+
+/**
+ * Descarta a fila SEM enviar.
+ *
+ * Usado quando o servidor inteiro mudou por fora — "Excluir tudo", restauração de backup e
+ * logout. Reenviar escritas antigas depois disso recriaria dados que o usuário acabou de
+ * apagar (e, no logout, deixaria dado do dono anterior no `localStorage` do próximo).
+ */
+export function descartarEscritasPendentes(): void {
+  outbox = [];
+  persistirFila();
+  publish({ pending: 0, error: null });
+}
+
+/**
+ * Reaplica NO CACHE o que ainda está pendente para o recurso.
+ *
+ * É o que evita o efeito "a nuvem prevalece": enquanto a exclusão não é confirmada pelo
+ * servidor, a leitura seguinte não pode fazer o item apagado reaparecer na tela.
+ */
+function aplicarPendentes<T extends Identifiable>(recurso: string, itens: T[]): T[] {
+  let resultado = itens;
+
+  outbox
+    .filter((operacao) => operacao.resource === recurso)
+    .forEach((operacao) => {
+      switch (operacao.kind) {
+        case 'create': {
+          const novo = operacao.payload as T;
+          if (!resultado.some((item) => item.id === novo.id)) resultado = [novo, ...resultado];
+          break;
+        }
+        case 'update': {
+          const mudancas = (operacao.payload ?? {}) as Partial<T>;
+          resultado = resultado.map((item) =>
+            item.id === operacao.itemId ? { ...item, ...mudancas } : item,
+          );
+          break;
+        }
+        case 'delete':
+          resultado = resultado.filter((item) => item.id !== operacao.itemId);
+          break;
+        case 'replace':
+          resultado = [...(operacao.payload as T[])];
+          break;
+        default:
+          break;
+      }
+    });
+
+  return resultado;
+}
+
+/**
+ * Envia a fila inteira, na ordem, com repetição para falha passageira.
+ *
+ * - Falha temporária: mantém a operação na fila, avisa a UI (`error`) e espera com backoff
+ *   crescente — a próxima chamada (ou o próximo boot) continua de onde parou.
+ * - Falha definitiva: descarta a operação (o servidor recusou) e deixa o cache reconciliar
+ *   pelo `sync()` de quem chamou.
+ *
+ * Exportada porque o boot (`services/db.ts`) precisa REENVIAR antes de ler: sem isso a
+ * leitura traria o estado antigo do servidor por cima da alteração mais recente.
+ */
+export function enviarEscritasPendentes(): Promise<void> {
+  if (flushing) return flushing;
+
+  flushing = (async () => {
+    while (outbox.length > 0) {
+      const operacao = outbox[0];
+      try {
+        await track(() => enviar(operacao));
+        outbox = outbox.slice(1);
+        persistirFila();
+        publish({ pending: outbox.length });
+      } catch (erro) {
+        if (falhaDefinitiva(erro)) {
+          console.warn(
+            '[FinControl] escrita recusada pelo servidor; descartando da fila:',
+            operacao,
+            erro,
+          );
+          outbox = outbox.slice(1);
+          persistirFila();
+          continue;
+        }
+
+        operacao.attempts += 1;
+        persistirFila();
+        publish({ pending: outbox.length, error: describeError(erro) });
+        console.error('[FinControl] escrita pendente falhou; sera reenviada:', erro);
+
+        if (operacao.attempts >= MAX_TENTATIVAS_POR_PASSE) break;
+        const indice = Math.min(operacao.attempts - 1, ESPERAS_DE_RETENTATIVA.length - 1);
+        await esperar(ESPERAS_DE_RETENTATIVA[indice]);
+      }
+    }
+  })().finally(() => {
+    flushing = null;
+    publish({ pending: outbox.length });
+  });
+
+  return flushing;
+}
+
+/**
  * Repositorio ligado ao backend Python.
  *
  * Cache em memoria (com espelho em localStorage) hidratado por `GET /api/<recurso>`.
- * Escritas atualizam o cache de imediato e vao para o servidor em segundo plano.
- * Se o backend estiver fora do ar, o app continua navegando com o ultimo estado
- * conhecido e a falha aparece no console.
+ * Escritas atualizam o cache de imediato e vao para o servidor por uma FILA PERSISTIDA: se o
+ * backend estiver fora do ar, a operacao continua na fila e e reenviada no proximo `sync()`
+ * ou no proximo boot — nada se perde num F5 e a alteracao mais recente prevalece.
  */
 export function createRemoteCollection<T extends Identifiable>(
   resource: string,
@@ -183,7 +371,7 @@ export function createRemoteCollection<T extends Identifiable>(
 
     create: (item) => {
       commit([item, ...items]);
-      enqueue(() => api.post(path, item));
+      enqueue({ resource, kind: 'create', itemId: item.id, payload: item });
       return clone(item);
     },
 
@@ -197,18 +385,18 @@ export function createRemoteCollection<T extends Identifiable>(
         }),
       );
       if (!updated) return undefined;
-      enqueue(() => api.put(`${path}/${encodeURIComponent(id)}`, changes));
+      enqueue({ resource, kind: 'update', itemId: id, payload: changes });
       return clone(updated);
     },
 
     remove: (id) => {
       commit(items.filter((item) => item.id !== id));
-      enqueue(() => api.delete(`${path}/${encodeURIComponent(id)}`));
+      enqueue({ resource, kind: 'delete', itemId: id });
     },
 
     replace: (next) => {
       commit([...next]);
-      enqueue(() => api.put(path, next));
+      enqueue({ resource, kind: 'replace', payload: next });
     },
 
     clearLocal: () => {
@@ -218,9 +406,12 @@ export function createRemoteCollection<T extends Identifiable>(
 
     sync: async () => {
       try {
-        await pendingWrites();
+        // 1) Reenvia o que ficou pendente (inclusive de uma sessão anterior/offline).
+        await enviarEscritasPendentes();
+        // 2) Lê o servidor e 3) reaplica por cima o que ainda não foi confirmado — assim a
+        //    alteração mais recente continua valendo na tela, mesmo sem ter chegado lá.
         const fresh = await track(() => tentarAteAcordar(() => api.get<T[]>(path)));
-        commit(fresh);
+        commit(aplicarPendentes(resource, fresh));
       } catch (error) {
         console.error(`[FinControl] ${path} indisponivel; mantendo o cache local.`, error);
       }

@@ -23,6 +23,8 @@ from .db import SessionLocal, init_db
 from .domain.seed import seed_database
 from .routers import (
     admin,
+    categories,
+    category_rules,
     generic,
     goals,
     imports,
@@ -164,6 +166,8 @@ for _module in (
     inventory,
     goals,
     workspaces,
+    categories,
+    category_rules,
     openfinance,
     mercadopago,
 ):

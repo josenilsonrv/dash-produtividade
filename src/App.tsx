@@ -12,6 +12,8 @@ import { SyncBanner } from './components/layout/SyncBanner.tsx';
 import { FinancialTimeSeriesChart } from './components/charts/FinancialTimeSeriesChart.tsx';
 import { FinancialDonutChart } from './components/charts/FinancialDonutChart.tsx';
 import { useFinancialChartModel } from './hooks/useFinancialChartModel.ts';
+import { expectedTotals } from './lib/financialSeries.ts';
+import { installmentsRemaining } from './lib/installments.ts';
 import { TransactionsPage } from './pages/TransactionsPage.tsx';
 import { ImportPage } from './pages/ImportPage.tsx';
 import { RevenuesPage } from './pages/RevenuesPage.tsx';
@@ -42,6 +44,7 @@ import { Field, Input, Select } from './components/ui/Field.tsx';
 import { Modal } from './components/ui/Modal.tsx';
 import { WorkspaceManagerModal } from './components/workspaces/WorkspaceManagerModal.tsx';
 import { Avatar } from './components/ui/Avatar.tsx';
+import { BrandMark } from './components/ui/BrandMark.tsx';
 import { downloadJson } from './lib/download.ts';
 import { currentStatementForCard } from './lib/creditCardStatements.ts';
 import { buildDre } from './lib/dre.ts';
@@ -190,6 +193,23 @@ export const Dashboard: React.FC = () => {
   // Savings rate
   const savingsRate = totalIncome > 0 ? ((totalIncome - totalExpenses) / totalIncome * 100) : 0;
 
+  /*
+   * Previstos e parcelamentos do resumo — DERIVADOS dos lançamentos, sem nenhum valor fixo.
+   *
+   * "Receitas Previstas"/"Saldo Projetado" usam o que ainda está pendente no mês escolhido
+   * (a mesma regra de `isExpected` que alimenta o gráfico de fluxo de caixa). "Parcelamentos
+   * Futuros" é o saldo devedor das parcelas em aberto (`src/lib/installments.ts`, a mesma
+   * fonte da tela de Parcelamentos). Com tudo zerado, os três mostram R$ 0,00.
+   */
+  const planned = useMemo(
+    () => expectedTotals(transactions, currentMonth),
+    [transactions, currentMonth],
+  );
+  const futureInstallments = useMemo(
+    () => installmentsRemaining(transactions),
+    [transactions],
+  );
+
   // ===== Comparativos reais (sem números fixos) =====
   const previousMonth = useMemo(() => {
     const [y, m] = currentMonth.split('-').map(Number);
@@ -260,18 +280,19 @@ export const Dashboard: React.FC = () => {
   }, [monthlyEvolution]);
 
   return (
-    <div className="space-y-8 lg:space-y-10">
+    <div className="space-y-6 sm:space-y-8 lg:space-y-10">
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4">
         <div>
-          <h1 className="text-3xl lg:text-4xl font-bold tracking-tight text-gray-900 dark:text-white">Dashboard</h1>
-          <p className="text-base lg:text-lg text-gray-500 dark:text-gray-400 mt-1">{formatMonthLabel(currentMonth)}</p>
+          <h1 className="text-2xl sm:text-3xl lg:text-4xl font-bold tracking-tight text-gray-900 dark:text-white">Dashboard</h1>
+          <p className="text-sm sm:text-base lg:text-lg text-gray-500 dark:text-gray-400 mt-1">{formatMonthLabel(currentMonth)}</p>
         </div>
         <div className="flex items-center gap-2">
           <select
             value={currentMonth}
             onChange={(e) => setSelectedMonth(e.target.value)}
-            className="px-4 py-2 rounded-lg border border-gray-200 dark:border-gray-600 bg-white dark:bg-gray-800 text-gray-700 dark:text-gray-200 text-sm"
+            aria-label="Mês de referência"
+            className="w-full sm:w-auto px-3 sm:px-4 py-2 rounded-lg border border-gray-200 dark:border-gray-600 bg-white dark:bg-gray-800 text-gray-700 dark:text-gray-200 text-sm"
           >
             {lastMonths(12).reverse().map((m) => <option key={m} value={m}>{formatMonthLabel(m)}</option>)}
           </select>
@@ -322,49 +343,53 @@ export const Dashboard: React.FC = () => {
         {/* Financial Summary */}
         <Card className="p-5 lg:p-6 lg:col-span-2">
           <h3 className="text-xl font-semibold text-gray-900 dark:text-white mb-4">Resumo Financeiro</h3>
-          <div className="grid grid-cols-2 sm:grid-cols-3 gap-5">
-            <div className="p-4 rounded-inner bg-green-50 dark:bg-green-900/20">
-              <p className="text-sm text-green-600 dark:text-green-400 font-medium">Saldo Disponível</p>
-              <p className="text-2xl font-bold text-green-700 dark:text-green-300">{formatCurrency(totalBalance)}</p>
+          {/*
+            No celular os 5 indicadores ficam em 2 colunas com tipografia reduzida:
+            com `text-2xl` fixo os valores em moeda vazavam do cartao.
+          */}
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 sm:gap-5">
+            <div className="p-3 sm:p-4 rounded-inner bg-green-50 dark:bg-green-900/20 min-w-0">
+              <p className="text-xs sm:text-sm text-green-600 dark:text-green-400 font-medium">Saldo Disponível</p>
+              <p className="text-base sm:text-2xl font-bold tabular-nums break-words text-green-700 dark:text-green-300">{formatCurrency(totalBalance)}</p>
             </div>
-            <div className="p-4 rounded-inner bg-red-50 dark:bg-red-900/20">
-              <p className="text-sm text-red-600 dark:text-red-400 font-medium">Contas a Pagar</p>
-              <p className="text-2xl font-bold text-red-700 dark:text-red-300">{formatCurrency(monthTransactions.filter(t => t.type === 'expense' && t.status === 'pending').reduce((s, t) => s + t.amount, 0))}</p>
+            <div className="p-3 sm:p-4 rounded-inner bg-red-50 dark:bg-red-900/20 min-w-0">
+              <p className="text-xs sm:text-sm text-red-600 dark:text-red-400 font-medium">Contas a Pagar</p>
+              <p className="text-base sm:text-2xl font-bold tabular-nums break-words text-red-700 dark:text-red-300">{formatCurrency(monthTransactions.filter(t => t.type === 'expense' && t.status === 'pending').reduce((s, t) => s + t.amount, 0))}</p>
             </div>
-            <div className="p-4 rounded-inner bg-indigo-50 dark:bg-indigo-900/20">
-              <p className="text-sm text-indigo-600 dark:text-indigo-400 font-medium">Faturas Abertas</p>
-              <p className="text-2xl font-bold text-indigo-700 dark:text-indigo-300">{formatCurrency(cardSpending.reduce((s, c) => s + c.spent, 0))}</p>
+            <div className="p-3 sm:p-4 rounded-inner bg-indigo-50 dark:bg-indigo-900/20 min-w-0">
+              <p className="text-xs sm:text-sm text-indigo-600 dark:text-indigo-400 font-medium">Faturas Abertas</p>
+              <p className="text-base sm:text-2xl font-bold tabular-nums break-words text-indigo-700 dark:text-indigo-300">{formatCurrency(cardSpending.reduce((s, c) => s + c.spent, 0))}</p>
             </div>
-            <div className="p-4 rounded-inner bg-blue-50 dark:bg-blue-900/20">
-              <p className="text-sm text-blue-600 dark:text-blue-400 font-medium">Parcelamentos Futuros</p>
-              <p className="text-2xl font-bold text-blue-700 dark:text-blue-300">{formatCurrency(1300)}</p>
+            <div className="p-3 sm:p-4 rounded-inner bg-blue-50 dark:bg-blue-900/20 min-w-0">
+              <p className="text-xs sm:text-sm text-blue-600 dark:text-blue-400 font-medium">Parcelamentos Futuros</p>
+              <p className="text-base sm:text-2xl font-bold tabular-nums break-words text-blue-700 dark:text-blue-300">{formatCurrency(futureInstallments)}</p>
             </div>
-            <div className="p-4 rounded-inner bg-amber-50 dark:bg-amber-900/20">
-              <p className="text-sm text-amber-600 dark:text-amber-400 font-medium">Receitas Previstas</p>
-              <p className="text-2xl font-bold text-amber-700 dark:text-amber-300">{formatCurrency(8500)}</p>
+            <div className="p-3 sm:p-4 rounded-inner bg-amber-50 dark:bg-amber-900/20 min-w-0">
+              <p className="text-xs sm:text-sm text-amber-600 dark:text-amber-400 font-medium">Receitas Previstas</p>
+              <p className="text-base sm:text-2xl font-bold tabular-nums break-words text-amber-700 dark:text-amber-300">{formatCurrency(planned.income)}</p>
             </div>
-            <div className="p-4 rounded-inner bg-cyan-50 dark:bg-cyan-900/20">
-              <p className="text-sm text-cyan-600 dark:text-cyan-400 font-medium">Saldo Projetado</p>
-              <p className="text-2xl font-bold text-cyan-700 dark:text-cyan-300">{formatCurrency(totalBalance + 8500 - totalExpenses)}</p>
+            <div className="p-3 sm:p-4 rounded-inner bg-cyan-50 dark:bg-cyan-900/20 min-w-0">
+              <p className="text-xs sm:text-sm text-cyan-600 dark:text-cyan-400 font-medium">Saldo Projetado</p>
+              <p className="text-base sm:text-2xl font-bold tabular-nums break-words text-cyan-700 dark:text-cyan-300">{formatCurrency(totalBalance + planned.net)}</p>
             </div>
           </div>
           {/* Indicators */}
-          <div className="mt-5 grid grid-cols-2 sm:grid-cols-4 gap-3">
-            <div className="text-center p-3 rounded-inner bg-gray-50 dark:bg-gray-700/50">
-              <p className="text-xs text-gray-500 dark:text-gray-400">Taxa de Poupança</p>
-              <p className="text-lg font-bold text-indigo-600">{savingsRate.toFixed(1)}%</p>
+          <div className="mt-5 grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-3">
+            <div className="text-center p-3 rounded-inner bg-gray-50 dark:bg-gray-700/50 min-w-0">
+              <p className="text-xs text-gray-500 dark:text-gray-400 truncate">Taxa de Poupança</p>
+              <p className="text-base sm:text-lg font-bold tabular-nums text-indigo-600">{savingsRate.toFixed(1)}%</p>
             </div>
-            <div className="text-center p-3 rounded-inner bg-gray-50 dark:bg-gray-700/50">
-              <p className="text-xs text-gray-500 dark:text-gray-400">Despesas Fixas</p>
-              <p className="text-lg font-bold text-gray-700 dark:text-gray-200">{formatCurrency(fixedExpenses)}</p>
+            <div className="text-center p-3 rounded-inner bg-gray-50 dark:bg-gray-700/50 min-w-0">
+              <p className="text-xs text-gray-500 dark:text-gray-400 truncate">Despesas Fixas</p>
+              <p className="text-base sm:text-lg font-bold tabular-nums break-words text-gray-700 dark:text-gray-200">{formatCurrency(fixedExpenses)}</p>
             </div>
-            <div className="text-center p-3 rounded-inner bg-gray-50 dark:bg-gray-700/50">
-              <p className="text-xs text-gray-500 dark:text-gray-400">Despesas Variáveis</p>
-              <p className="text-lg font-bold text-gray-700 dark:text-gray-200">{formatCurrency(variableExpenses)}</p>
+            <div className="text-center p-3 rounded-inner bg-gray-50 dark:bg-gray-700/50 min-w-0">
+              <p className="text-xs text-gray-500 dark:text-gray-400 truncate">Despesas Variáveis</p>
+              <p className="text-base sm:text-lg font-bold tabular-nums break-words text-gray-700 dark:text-gray-200">{formatCurrency(variableExpenses)}</p>
             </div>
-            <div className="text-center p-3 rounded-inner bg-gray-50 dark:bg-gray-700/50">
-              <p className="text-xs text-gray-500 dark:text-gray-400">% Comprometido</p>
-              <p className="text-lg font-bold text-orange-600">{totalIncome > 0 ? (totalExpenses / totalIncome * 100).toFixed(1) : 0}%</p>
+            <div className="text-center p-3 rounded-inner bg-gray-50 dark:bg-gray-700/50 min-w-0">
+              <p className="text-xs text-gray-500 dark:text-gray-400 truncate">% Comprometido</p>
+              <p className="text-base sm:text-lg font-bold tabular-nums text-orange-600">{totalIncome > 0 ? (totalExpenses / totalIncome * 100).toFixed(1) : 0}%</p>
             </div>
           </div>
         </Card>
@@ -377,19 +402,19 @@ export const Dashboard: React.FC = () => {
               const progress = (goal.currentAmount / goal.targetAmount) * 100;
               return (
                 <div key={goal.id} className="space-y-2">
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-2">
-                      <span className="text-lg">{<Icon name={resolveIcon(goal.icon)} size={18} />}</span>
-                      <span className="text-sm font-medium text-gray-700 dark:text-gray-200">{goal.name}</span>
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span className="text-lg shrink-0">{<Icon name={resolveIcon(goal.icon)} size={18} />}</span>
+                      <span className="text-sm font-medium text-gray-700 dark:text-gray-200 truncate">{goal.name}</span>
                     </div>
-                    <span className="text-xs text-gray-500">{progress.toFixed(0)}%</span>
+                    <span className="text-xs text-gray-500 shrink-0 tabular-nums">{progress.toFixed(0)}%</span>
                   </div>
                   <div className="w-full bg-gray-200 dark:bg-gray-700 rounded-full h-2">
                     <div className="h-2 rounded-full transition-all duration-500" style={{ width: `${Math.min(progress, 100)}%`, backgroundColor: goal.color }} />
                   </div>
-                  <div className="flex justify-between text-xs text-gray-500">
-                    <span>{formatCurrency(goal.currentAmount)}</span>
-                    <span>{formatCurrency(goal.targetAmount)}</span>
+                  <div className="flex justify-between gap-2 text-xs text-gray-500 tabular-nums">
+                    <span className="truncate">{formatCurrency(goal.currentAmount)}</span>
+                    <span className="truncate">{formatCurrency(goal.targetAmount)}</span>
                   </div>
                 </div>
               );
@@ -1239,7 +1264,8 @@ export const SettingsPage: React.FC = () => {
 
   /**
    * Recria as configuracoes PADRAO do sistema que estiverem faltando: workspace, conjunto
-   * padrao de categorias e dados de referencia (instituicoes).
+   * padrao de categorias, contas e metas iniciais (saldo/progresso zerados) e dados de
+   * referencia (instituicoes).
    *
    * Apagar tudo e um direito do usuario — esta e a VOLTA, sob demanda. O backend compara por
    * nome/id, entao nao duplica nem desfaz o que a pessoa personalizou.
@@ -1247,11 +1273,13 @@ export const SettingsPage: React.FC = () => {
   const restaurarPadroesDoSistema = async (): Promise<void> => {
     try {
       const criados = await restaurarPadroes();
-      avisarMudancaLocal(['categories', 'workspaces', 'institutions']);
+      avisarMudancaLocal(['categories', 'workspaces', 'accounts', 'goals', 'institutions']);
 
       const total = Object.values(criados).reduce((soma, valor) => soma + valor, 0);
       const partes = [
         criados.categories ? `${criados.categories} categoria(s)` : '',
+        criados.accounts ? `${criados.accounts} conta(s)` : '',
+        criados.goals ? `${criados.goals} meta(s)` : '',
         criados.institutions ? `${criados.institutions} instituição(ões)` : '',
         criados.workspaces ? '1 workspace' : '',
       ].filter(Boolean);
@@ -1509,7 +1537,7 @@ export const SettingsPage: React.FC = () => {
       <ConfirmDialog
         isOpen={resetOpen}
         title="Excluir todos os dados"
-        message="Isso removerá DEFINITIVAMENTE todos os seus dados no servidor: contas, transações, cartões, metas, patrimônio — e também as CATEGORIAS, que são suas. O conjunto padrão de categorias é recriado em seguida e o workspace é criado no próximo acesso. Esta ação é irreversível."
+        message="Isso removerá DEFINITIVAMENTE todos os seus dados no servidor: contas, transações, cartões, metas, patrimônio — e também as CATEGORIAS, que são suas. Nada volta sozinho: para recriar o conjunto inicial (categorias, contas e metas, com saldo/progresso zerados), use 'Restaurar padrões' depois. Esta ação é irreversível."
         confirmLabel="Excluir tudo"
         onConfirm={handleReset}
         onClose={() => setResetOpen(false)}
@@ -1530,9 +1558,10 @@ export const SettingsPage: React.FC = () => {
         </div>
         <p className="text-xs text-gray-500 dark:text-gray-400 mb-4">
           Você tem a liberdade de apagar tudo, inclusive as categorias. Se quiser o conjunto
-          inicial de volta, use <strong>Restaurar padrões</strong>: ele recria as categorias que
-          faltarem (sem duplicar nem desfazer as suas personalizações), garante um workspace e os
-          dados de referência do sistema.
+          inicial de volta, use <strong>Restaurar padrões</strong>: ele recria o que faltar entre
+          categorias, <strong>contas</strong> e <strong>metas</strong> (sem duplicar nem desfazer
+          as suas personalizações — contas e metas voltam com saldo e progresso zerados),
+          garantindo também um workspace e os dados de referência do sistema.
         </p>
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
           {categories.map(cat => (
@@ -1564,7 +1593,7 @@ export const SettingsPage: React.FC = () => {
       <ConfirmDialog
         isOpen={!!catToDelete}
         title="Excluir categoria"
-        message={catToDelete ? `Excluir a categoria "${catToDelete.name}"?` : ''}
+        message={catToDelete ? `Excluir a categoria "${catToDelete.name}"? As regras de categorização permanente e os orçamentos dessa categoria serão removidos; os lançamentos continuam, mas ficarão sem categoria.` : ''}
         confirmLabel="Excluir"
         onConfirm={() => { if (catToDelete) deleteCategory(catToDelete.id); }}
         onClose={() => setCatToDelete(null)}
@@ -2002,9 +2031,7 @@ export const LoginScreen: React.FC = () => {
       <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="w-full max-w-md">
         <div className="text-center mb-8">
           <div className="inline-flex items-center gap-2 mb-4">
-            <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-indigo-500 to-indigo-700 flex items-center justify-center glow-brand">
-              <span className="text-white text-xl font-bold">F</span>
-            </div>
+            <BrandMark className="w-12 h-12" />
             <h1 className="text-3xl font-bold text-gray-900 dark:text-white">FINCONTROL</h1>
           </div>
           <p className="text-gray-500 dark:text-gray-400">Gestão financeira inteligente</p>
@@ -2297,9 +2324,7 @@ export const MainLayout: React.FC = () => {
         {/* Logo */}
         <div className="p-4 border-b border-gray-200 dark:border-gray-700">
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-indigo-500 to-indigo-700 flex items-center justify-center flex-shrink-0 glow-brand">
-              <span className="text-white font-bold text-lg">F</span>
-            </div>
+            <BrandMark className="w-10 h-10" />
             {sidebarOpen && <span className="text-lg font-bold text-gray-900 dark:text-white">FINCONTROL</span>}
           </div>
         </div>
@@ -2370,9 +2395,7 @@ export const MainLayout: React.FC = () => {
             <motion.aside initial={{ x: -280 }} animate={{ x: 0 }} exit={{ x: -280 }} className="lg:hidden fixed left-0 top-0 bottom-0 w-72 surface-glass z-50 overflow-y-auto">
               <div className="p-4 border-b border-gray-200 dark:border-gray-700 flex items-center justify-between">
                 <div className="flex items-center gap-2">
-                  <div className="w-8 h-8 rounded-lg bg-indigo-600 flex items-center justify-center">
-                    <span className="text-white font-bold">F</span>
-                  </div>
+                  <BrandMark className="w-8 h-8" />
                   <span className="font-bold text-gray-900 dark:text-white">FINCONTROL</span>
                 </div>
                 <button onClick={() => setMobileMenuOpen(false)} className="p-2 hover:bg-gray-100 dark:hover:bg-gray-700 rounded-lg"><Icon name="close" size={18} /></button>
@@ -2419,26 +2442,35 @@ export const MainLayout: React.FC = () => {
       {/* Main Content */}
       <div className="flex-1 flex flex-col overflow-hidden">
         {/* Top Bar */}
-        <header className="h-16 surface-glass border-b border-gray-200/70 dark:border-gray-700/60 flex items-center justify-between px-4 lg:px-6 flex-shrink-0">
-          <div className="flex items-center gap-3">
-            <button onClick={() => setMobileMenuOpen(true)} className="lg:hidden p-2 hover:bg-gray-100 dark:hover:bg-gray-700 rounded-lg">
+        <header className="h-14 lg:h-16 surface-glass border-b border-gray-200/70 dark:border-gray-700/60 flex items-center justify-between gap-2 px-3 lg:px-6 flex-shrink-0">
+          <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-1">
+            <button
+              onClick={() => setMobileMenuOpen(true)}
+              aria-label="Abrir menu"
+              className="lg:hidden p-2 -ml-1 hover:bg-gray-100 dark:hover:bg-gray-700 rounded-lg shrink-0"
+            >
               <svg className="w-5 h-5 text-gray-600 dark:text-gray-300" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 6h16M4 12h16M4 18h16" /></svg>
             </button>
-            {/* Search */}
-            <div className="relative">
+            {/*
+              Busca compacta no celular: antes a largura fixa (`w-48`) somada aos icones
+              estourava a barra e o texto vazava para fora da tela. Aqui ela ocupa o espaco
+              que sobrar (`flex-1 min-w-0`) e volta ao tamanho normal a partir de `sm`.
+            */}
+            <div className="relative flex-1 min-w-0 sm:flex-none">
               <input
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 onFocus={() => setShowSearch(true)}
                 onBlur={() => setTimeout(() => setShowSearch(false), 200)}
-                placeholder="Buscar transações, contas, categorias..."
-                className="w-48 sm:w-72 lg:w-96 px-4 py-2 pl-10 rounded-xl border border-gray-200 dark:border-gray-600 bg-gray-50 dark:bg-gray-700 text-gray-900 dark:text-white text-sm focus:ring-2 focus:ring-indigo-500 focus:border-transparent outline-none"
+                placeholder="Buscar..."
+                aria-label="Buscar transações, contas e categorias"
+                className="w-full sm:w-72 lg:w-96 px-3 sm:px-4 py-2 pl-9 sm:pl-10 rounded-xl border border-gray-200 dark:border-gray-600 bg-gray-50 dark:bg-gray-700 text-gray-900 dark:text-white text-sm focus:ring-2 focus:ring-indigo-500 focus:border-transparent outline-none"
               />
-              <svg className="absolute left-3 top-2.5 w-4 h-4 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" /></svg>
+              <svg className="absolute left-3 top-2.5 w-4 h-4 text-gray-400 pointer-events-none" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" /></svg>
 
               {showSearch && searchQuery.trim().length >= 2 && (
-                <div className="absolute left-0 right-0 top-12 z-30 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl shadow-lg max-h-80 overflow-y-auto p-2">
+                <div className="fixed left-3 right-3 top-16 z-40 sm:absolute sm:left-0 sm:right-0 sm:top-12 max-h-80 overflow-y-auto p-2 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl shadow-lg">
                   {searchResults.transactions.length === 0 && searchResults.accounts.length === 0 && searchResults.categories.length === 0 ? (
                     <p className="text-sm text-gray-500 p-3">Nenhum resultado encontrado.</p>
                   ) : (
@@ -2467,7 +2499,8 @@ export const MainLayout: React.FC = () => {
               )}
             </div>
           </div>
-          <div className="flex items-center gap-3">
+          {/* Ações: nada aqui encolhe (`shrink-0`) — quem cede espaço é a busca. */}
+          <div className="flex items-center gap-1 sm:gap-2 shrink-0">
             <div className="relative" ref={themeMenuRef}>
               <button
                 onClick={() => setThemeMenuOpen((open) => !open)}
@@ -2505,18 +2538,25 @@ export const MainLayout: React.FC = () => {
                 )}
               </AnimatePresence>
             </div>
-            <button onClick={() => setCurrentPage('notifications')} className="relative p-2 hover:bg-gray-100 dark:hover:bg-gray-700 rounded-xl transition-colors">
+            <button onClick={() => setCurrentPage('notifications')} aria-label="Notificações" className="relative p-2 hover:bg-gray-100 dark:hover:bg-gray-700 rounded-xl transition-colors">
               <Icon name="bell" size={18} />
               <span className="absolute top-1 right-1 w-2 h-2 bg-red-500 rounded-full"></span>
             </button>
-            <div className="flex items-center gap-2">
-              <Avatar
-                src={authUser?.avatarUrl}
-                name={authUser?.name}
-                title={authUser?.email ?? undefined}
-                fallback={initials}
-                className="w-9 h-9 rounded-full bg-indigo-100 dark:bg-indigo-900/30 flex items-center justify-center text-sm font-bold text-indigo-600"
-              />
+            {/*
+              Foto do perfil: o container tem tamanho FIXO e arredondado com `overflow-hidden`,
+              e a imagem recebe `aspect-square object-cover`. Sem isso a foto esticava/estourava
+              o circulo (o "não aparece direito" no celular).
+            */}
+            <div className="flex items-center gap-1 sm:gap-2">
+              <span className="h-9 w-9 shrink-0 overflow-hidden rounded-full">
+                <Avatar
+                  src={authUser?.avatarUrl}
+                  name={authUser?.name}
+                  title={authUser?.email ?? undefined}
+                  fallback={initials}
+                  className="w-9 h-9 rounded-full bg-indigo-100 dark:bg-indigo-900/30 flex items-center justify-center text-sm font-bold text-indigo-600"
+                />
+              </span>
               {authConfigured && (
                 <button
                   onClick={() => { void signOutUser(); }}
@@ -2541,7 +2581,7 @@ export const MainLayout: React.FC = () => {
             initial={{ opacity: 0, y: 10 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.2 }}
-            className="mx-auto w-full max-w-[1600px] p-5 sm:p-8 lg:p-10 pb-nav"
+            className="mx-auto w-full max-w-[1600px] p-4 sm:p-8 lg:p-10 pb-nav"
           >
             {renderPage()}
           </motion.div>
@@ -2571,14 +2611,19 @@ export const MainLayout: React.FC = () => {
             <button
               key={item.id}
               onClick={() => item.id === 'add' ? setCurrentPage('transactions') : setCurrentPage(item.id)}
-              className={`flex flex-col items-center gap-0.5 px-3 py-1 rounded-xl ${
+              aria-label={item.label}
+              /*
+                `flex-1 min-w-0` + rotulo truncado: com `px-3` e 5 itens os rotulos
+                ("Transações") estouravam a barra em telas de 360px.
+              */
+              className={`flex flex-col items-center gap-0.5 px-1 sm:px-3 py-1 rounded-xl min-w-0 ${
                 item.id === 'add'
-                  ? 'w-12 h-12 -mt-6 bg-indigo-600 text-white rounded-2xl shadow-lg justify-center'
-                  : currentPage === item.id ? 'text-indigo-600' : 'text-gray-400'
+                  ? 'flex-none w-12 h-12 -mt-6 bg-indigo-600 text-white rounded-2xl shadow-lg justify-center'
+                  : currentPage === item.id ? 'flex-1 text-indigo-600' : 'flex-1 text-gray-400'
               }`}
             >
               <span className="text-lg">{<Icon name={resolveIcon(item.icon)} size={18} />}</span>
-              {item.id !== 'add' && <span className="text-xs">{item.label}</span>}
+              {item.id !== 'add' && <span className="text-[11px] sm:text-xs truncate max-w-full">{item.label}</span>}
             </button>
           ))}
         </div>

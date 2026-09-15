@@ -62,7 +62,7 @@ nem mensagem de erro do banco) e o header `X-User-Id` deixa de ter efeito.
 
 ## Endpoints
 
-Os 27 recursos têm CRUD no padrão REST: `GET/POST /api/<recurso>`,
+Os 28 recursos têm CRUD no padrão REST: `GET/POST /api/<recurso>`,
 `GET/PUT/DELETE /api/<recurso>/{id}` e `PUT /api/<recurso>` (substitui a coleção inteira,
 usado pelo `Collection.replace()` do frontend). Para os recursos com regra de negócio o
 `PUT /api/<recurso>` responde **405** — use os endpoints abaixo.
@@ -79,7 +79,7 @@ usado pelo `Collection.replace()` do frontend). Para os recursos com regra de ne
 | GET | `/api/recurrences/pending` | Pré-visualiza as ocorrências pendentes |
 | POST | `/api/imports` | Importa lote com **deduplicação** externalId→FITID→hash→similaridade |
 | POST | `/api/imports/pdf` | Le um extrato em **PDF de texto** (`pypdf`) e devolve os lancamentos para a tela confirmar (nao grava) |
-| POST | `/api/imports/{id}/confirm/{i}` · `/dismiss/{i}` · `/undo` | Conciliação e desfazer |
+| POST | `/api/imports/{id}/confirm/{i}` · `/dismiss/{i}` · `/undo` | Conciliação e desfazer. O `undo` é **atômico** (remove o lote e reverte os saldos) e registra os `externalId` do lote em `ignoredMovements` — é o que impede a sincronização do provedor de recriar o extrato que o usuário desfez |
 | POST | `/api/inventory/movements` | Movimento com recálculo do saldo do produto |
 | POST | `/api/goals/movements` | Depósito/retirada sem gerar receita ou despesa |
 | DELETE | `/api/workspaces/{id}` | Remove o workspace e **todos** os dados vinculados |
@@ -306,11 +306,17 @@ Decisões que valem registro:
 
 | Decisão | Por quê |
 |---|---|
-| **O saldo é calculado no app** | A API pública não expõe o saldo da carteira (o endpoint de conta é recusado). O saldo mostrado é a soma das movimentações importadas (receitas − despesas), recalculada a cada sync |
+| **O saldo é calculado no app** | A API pública não expõe o saldo da carteira (o endpoint de conta é recusado). O saldo mostrado é a soma das movimentações **já realizadas** (`status: paid`), recalculada a cada sync: parcela futura fica no extrato e em Parcelamentos, não no saldo |
 | **`externalId` do movimento** | Torna o sync idempotente: rodar de novo atualiza o saldo e não duplica extrato |
 | **Histórico de importação** | Cada sync vira um `ImportJob` com `format: "Mercado Pago"`, então dá para ver e **desfazer** o lote na mesma tela do extrato. O `undo` reconhece esse formato e não mexe no saldo |
+| **O desfazer prevalece** | Desfazer grava os `externalId` em `ignoredMovements` (`domain/ignored.py`). Sem isso o extrato continuaria no provedor e a sincronização seguinte **recriaria** os lançamentos, porque a deduplicação só compara com o que existe no banco |
+| **Compra parcelada vira N lançamentos** | `installments`/`installment_amount` são usados para dividir a compra em parcelas mensais ligadas por `installmentGroup` (parcelas já vencidas = `paid`, futuras = `pending`). Antes a compra entrava inteira no mês da compra: o extrato ficava "achatado" e a tela de Parcelamentos não via nada. Quem tinha o formato antigo tem o lançamento único **substituído** pelo conjunto (a soma não muda) |
+| **Janela de busca escolhida na tela** | `/api/mercadopago/sync` aceita `days` (teto de `LIMITE_DE_DIAS` = 10 anos); sem ele vale `MERCADOPAGO_BEGIN_DAYS`. A janela era fixa, e um lançamento mais antigo simplesmente não existia para o app — a leitura era "vem incompleto" |
+| **Nome do lançamento** | `additional_info.items[].title` (o estabelecimento) → `description` → rótulo curto do meio de pagamento ("Pix", "Boleto"), sem o sufixo técnico entre parênteses que existia antes ("Transferência/Pix (pix)"); texto normalizado e limitado a 120 caracteres |
+| **Categoria pelo nome do estabelecimento** | O mapa `PALAVRAS_POR_CATEGORIA` é consultado com o nome do item (mais específico que a descrição genérica) e está ordenado do termo mais específico para o mais genérico (`mercado livre` antes de `mercado`) |
 | **Conta `mp:<id>`** | O `externalId` da conta leva o prefixo `mp:` para não colidir com ids de outros provedores |
 | **Transferência interna vira categoria, não tipo** | Movimentação entre contas do próprio usuário (`money_transfer`, ou Pix **recebido** de banco, que é como a carteira é carregada) ganha a categoria **"Transferências"** — criada na primeira vez e **normal**: o usuário renomeia, reclassifica ou exclui depois. Não usamos `type: "transfer"` porque o app exige duas contas cadastradas para uma transferência, e a conta de origem (o banco) não está no app |
+| **Compra no cartão não vira fatura** | `cardId` fica nulo de propósito: o saldo da conta já é a soma das movimentações, então marcar a compra também num cartão a contaria duas vezes (saída da conta + fatura). O cartão aparece no nome ("Cartão Mastercard") |
 
 ### Atualização em tempo real (webhook)
 O painel do Mercado Pago (sua aplicação → **Webhooks → Pagamentos**) permite registrar uma URL
@@ -397,6 +403,8 @@ O schema é versionado por **Alembic** e as migrações são a fonte da verdade.
 |---|---|
 | `f581b49181ba` | **Baseline**: as 27 tabelas e 33 índices (gerada por `--autogenerate` contra o Postgres) |
 | `25ca75bea7cd` | **RLS por dono**: liga RLS nas 28 tabelas e cria as 27 policies |
+| `8b170702408b` | **Ids externos**: `externalId` em contas/cartões e `itemId`/`provider` no Open Finance |
+| `b7f4c1d92e08` | **Movimentos desfeitos**: cria `ignoredMovements` (com RLS por workspace) — a memória do que o usuário desfez, para a sincronização do provedor não recriar |
 
 ```powershell
 # aplicar as migrações (usa SUPABASE_MIGRATION_DB_URL, conexão direta 5432)

@@ -10,6 +10,8 @@ import { formatCurrency, formatDate, todayISO } from '../lib/format.ts';
 import { referenceMonthForDate } from '../lib/creditCardStatements.ts';
 import { classifyCandidates, summarizeLevels } from '../lib/importDedup.ts';
 import type { DedupCandidate } from '../lib/importDedup.ts';
+import { undoImportJob } from '../services/imports.ts';
+import { createCategoryRule } from '../services/categoryRules.ts';
 import { assinarMudanca, conectarTempoReal } from '../services/realtime.ts';
 import { Toast } from '../components/ui/Toast.tsx';
 import { Spinner } from '../components/ui/Spinner.tsx';
@@ -145,6 +147,7 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
   const profitDistributions = useCollection(db.profitDistributions);
   const taxProfiles = useCollection(db.taxProfiles);
   const categories = useCollection(db.categories);
+  const categoryRules = useCollection(db.categoryRules);
   const costCenters = useCollection(db.costCenters);
   const transactions = useCollection(db.transactions);
   const budgets = useCollection(db.budgets);
@@ -609,23 +612,38 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
     currentWorkspace, pushToast,
   ]);
 
-  const undoImport = useCallback((jobId: string) => {
+  /**
+   * Desfaz uma importação NO SERVIDOR e só então atualiza a tela.
+   *
+   * O endpoint (`POST /api/imports/{id}/undo`) remove o lote e reverte os saldos numa única
+   * transação — a mesma regra que o backend usa desde sempre (lotes de provedor não ajustam
+   * saldo, então desfazer também não ajusta).
+   *
+   * Antes isto era feito no navegador: apagava cada lançamento e o lote com escritas soltas.
+   * Se qualquer uma falhasse (rede oscilando, backend hibernando), a tela mostrava tudo
+   * removido e a leitura seguinte do servidor trazia as importações de volta — o bug
+   * relatado. Agora, ou o servidor desfaz de fato, ou nada muda e o usuário é avisado.
+   */
+  const undoImport = useCallback(async (jobId: string): Promise<void> => {
     const job = db.importJobs.find(jobId);
     if (!job) return;
-    // Lotes de sincronização (Open Finance, Mercado Pago) não ajustaram saldo quando
-    // entraram — quem manda no saldo é o provedor. Desfazer também não pode ajustar aqui.
-    const reverteSaldo = job.format !== 'Open Finance' && job.format !== 'Mercado Pago';
-    (job.transactionIds ?? []).forEach((tid) => {
-      const t = db.transactions.find(tid);
-      if (t && reverteSaldo) applyEffect(t, -1);
-      db.transactions.remove(tid);
-    });
-    transactions.refresh();
-    accounts.refresh();
-    db.importJobs.remove(jobId);
-    importJobs.refresh();
-    pushToast('Importação desfeita.', 'info');
-  }, [applyEffect, transactions, accounts, importJobs, pushToast]);
+
+    try {
+      const { removed } = await undoImportJob(jobId);
+      await Promise.all([transactions.refresh(), accounts.refresh(), importJobs.refresh()]);
+      pushToast(
+        removed > 0
+          ? `Importação desfeita: ${removed} lançamento(s) removido(s).`
+          : 'Importação desfeita.',
+        'info',
+      );
+    } catch (error) {
+      console.error('[FinControl] falha ao desfazer a importação:', error);
+      // Nada foi alterado no servidor: devolve a lista real e avisa, em vez de "sumir" da tela.
+      await importJobs.refresh();
+      pushToast('Não foi possível desfazer a importação. Nada foi alterado.', 'error');
+    }
+  }, [transactions, accounts, importJobs, pushToast]);
 
   const value = useMemo<AppContextType>(() => ({
     theme,
@@ -668,7 +686,29 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
 
     addCategory: (input: Omit<Category, 'id'>) => categories.create({ ...input, id: generateId() }),
     updateCategory: (category: Category) => { categories.update(category.id, category); pushToast('Categoria atualizada!', 'success'); },
-    deleteCategory: (id: string) => { categories.remove(id); pushToast('Categoria excluída.', 'info'); },
+    deleteCategory: (id: string) => {
+      categories.remove(id);
+      // A cascata roda no SERVIDOR (§45): a exclusao remove as regras e os orcamentos da
+      // categoria, entao essas telas precisam recarregar.
+      void categoryRules.refresh();
+      void budgets.refresh();
+      void recurrenceRules.refresh();
+      pushToast('Categoria excluída.', 'info');
+    },
+
+    /**
+     * Regras de categorização persistente (§45). A criação vai ao SERVIDOR porque pode
+     * reclassificar lançamentos existentes (`applyNow`) e a resposta diz quantos foram.
+     */
+    categoryRules: categoryRules.items,
+    addCategoryRule: async (input) => {
+      const resultado = await createCategoryRule(input);
+      await categoryRules.refresh();
+      await transactions.refresh();
+      return resultado;
+    },
+    updateCategoryRule: (rule) => { categoryRules.update(rule.id, rule); },
+    deleteCategoryRule: (id) => { categoryRules.remove(id); },
 
     addCostCenter: (input: Omit<CostCenter, 'id'>) => costCenters.create({ ...input, id: generateId(), workspaceId: currentWorkspace.id }),
     updateCostCenter: (costCenter: CostCenter) => { costCenters.update(costCenter.id, costCenter); pushToast('Centro de custo atualizado!', 'success'); },

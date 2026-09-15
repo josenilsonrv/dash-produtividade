@@ -26,7 +26,7 @@ def test_health_indica_banco_nao_configurado_no_ambiente_de_teste(client: TestCl
     body = client.get("/api/health").json()
     assert body["status"] == "degradado"
     assert body["database"] == "nao configurado"
-    assert body["resources"] == 27
+    assert body["resources"] == 29
 
 
 def test_crud_generico_de_contas(client: TestClient) -> None:

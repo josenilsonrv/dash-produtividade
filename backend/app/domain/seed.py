@@ -207,6 +207,69 @@ def categorias_padrao(user_id: str) -> list[dict[str, Any]]:
     return [{**categoria, "userId": user_id} for categoria in SEED_CATEGORIES]
 
 
+# Conta do seed -> nome. Serve para LIGAR a meta padrao (ex.: Reserva de Emergencia -> `acc2`)
+# a conta padrao de mesmo nome que existir no workspace.
+CONTAS_PADRAO_POR_ID = {conta["id"]: conta["name"] for conta in SEED_ACCOUNTS}
+
+
+def contas_padrao(workspace_id: str) -> list[dict[str, Any]]:
+    """Contas iniciais de um workspace: mesma ESTRUTURA do seed, com saldo **zerado**.
+
+    Diferente de `seed_database` (dados de demonstracao), isto e o PONTO DE PARTIDA que o
+    botao "Restaurar padroes" recria depois de o usuario apagar tudo. So a estrutura vem
+    daqui — nome, instituicao, tipo, cor e icone. O SALDO nao: quanto ha em cada conta e
+    informacao do usuario e o app nunca inventa dinheiro.
+    """
+    return [
+        {
+            **{
+                chave: valor
+                for chave, valor in conta.items()
+                if chave not in {"id", "workspaceId", "balance"}
+            },
+            "workspaceId": workspace_id,
+            "balance": 0.0,
+        }
+        for conta in SEED_ACCOUNTS
+    ]
+
+
+def metas_padrao(
+    workspace_id: str,
+    contas_por_nome: dict[str, str] | None = None,
+) -> list[dict[str, Any]]:
+    """Metas iniciais de um workspace: estrutura do seed, progresso **zerado** e sem prazo.
+
+    Mesma ideia das contas: nome, valor-alvo, prioridade, cor e icone sao a estrutura
+    inicial; quanto ja foi guardado (`currentAmount`) e do usuario. O prazo fica vazio
+    porque uma data fixa no codigo nasceria vencida.
+
+    `contas_por_nome` (nome da conta -> id) liga a meta a conta padrao correspondente,
+    quando ela existe no workspace.
+    """
+    disponiveis = contas_por_nome or {}
+    metas: list[dict[str, Any]] = []
+
+    for meta in SEED_GOALS:
+        nome_da_conta = CONTAS_PADRAO_POR_ID.get(str(meta.get("accountId") or ""))
+        metas.append(
+            {
+                **{
+                    chave: valor
+                    for chave, valor in meta.items()
+                    if chave
+                    not in {"id", "workspaceId", "accountId", "currentAmount", "deadline"}
+                },
+                "workspaceId": workspace_id,
+                "currentAmount": 0.0,
+                "deadline": "",
+                "accountId": disponiveis.get(nome_da_conta) if nome_da_conta else None,
+            }
+        )
+
+    return metas
+
+
 def seed_database(db: Session, demo: bool = True) -> dict[str, int]:
     """Semeia apenas as tabelas VAZIAS (idempotente, nao sobrescreve dados reais)."""
     if not demo:

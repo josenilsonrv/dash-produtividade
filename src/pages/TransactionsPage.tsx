@@ -6,16 +6,18 @@ import { EmptyState } from '../components/ui/EmptyState.tsx';
 import { ConfirmDialog } from '../components/ui/ConfirmDialog.tsx';
 import { TransactionFormModal } from '../components/forms/TransactionFormModal.tsx';
 import { Icon, resolveIcon } from '../lib/icons.tsx';
+import { fatorPreferencial, ROTULO_DO_FATOR } from '../lib/categorizer.ts';
 import type { Transaction } from '../types/index.ts';
 
 export const TransactionsPage: React.FC = () => {
-  const { transactions, categories, accounts, formatCurrency, formatDate, deleteTransaction, updateTransaction } = useApp();
+  const { transactions, categories, accounts, formatCurrency, formatDate, deleteTransaction, updateTransaction, addCategoryRule, pushToast } = useApp();
   const [filter, setFilter] = useState({ type: '', category: '', account: '', status: '', search: '', origin: '' });
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<Transaction | null>(null);
   const [toDelete, setToDelete] = useState<Transaction | null>(null);
   const [selected, setSelected] = useState<string[]>([]);
   const [bulkCategory, setBulkCategory] = useState('');
+  const [bulkPermanente, setBulkPermanente] = useState(false);
 
   const filteredTransactions = useMemo(() => {
     return transactions
@@ -48,14 +50,51 @@ export const TransactionsPage: React.FC = () => {
   const toggleAll = () =>
     setSelected(allSelected ? [] : filteredTransactions.map((t) => t.id));
 
+  /**
+   * Fator comum às selecionadas (§45): só dá para "tornar permanente" quando TODAS
+   * apontam para o mesmo estabelecimento/pessoa/instituição — senão a regra pegaria
+   * coisas diferentes.
+   */
+  const fatorComum = useMemo(() => {
+    const selecionadas = transactions.filter((t) => selected.includes(t.id));
+    if (selecionadas.length === 0) return undefined;
+    const fatores = selecionadas.map((t) => fatorPreferencial(t.counterparties));
+    const primeiro = fatores[0];
+    if (!primeiro) return undefined;
+    const mesmo = fatores.every((f) => f && f.kind === primeiro.kind && f.name === primeiro.name);
+    return mesmo ? primeiro : undefined;
+  }, [transactions, selected]);
+
   const applyBulkCategory = () => {
     if (!bulkCategory) return;
-    selected.forEach((id) => {
-      const t = transactions.find((x) => x.id === id);
-      if (t) updateTransaction({ ...t, categoryId: bulkCategory });
-    });
+    const alvos = selected
+      .map((id) => transactions.find((x) => x.id === id))
+      .filter((t): t is Transaction => Boolean(t));
+    alvos.forEach((t) => updateTransaction({ ...t, categoryId: bulkCategory }));
+
+    if (bulkPermanente && fatorComum) {
+      void addCategoryRule({
+        kind: fatorComum.kind,
+        pattern: fatorComum.name,
+        categoryId: bulkCategory,
+        type: 'both',
+        counterpartyId: fatorComum.id,
+        applyNow: true,
+      })
+        .then((resultado) =>
+          pushToast(
+            resultado.applied > 0
+              ? `Regra criada: ${resultado.applied} lançamento(s) reclassificado(s).`
+              : 'Categorização permanente criada.',
+            'success',
+          ),
+        )
+        .catch((falha) => pushToast(falha instanceof Error ? falha.message : String(falha), 'error'));
+    }
+
     setSelected([]);
     setBulkCategory('');
+    setBulkPermanente(false);
   };
 
   const deleteSelected = () => {
@@ -122,6 +161,20 @@ export const TransactionsPage: React.FC = () => {
             <Button size="sm" onClick={applyBulkCategory} disabled={!bulkCategory}>
               <Icon name="check" size={14} /> Aplicar categoria
             </Button>
+            <label
+              className={`flex items-center gap-2 text-xs ${fatorComum ? 'text-gray-600 dark:text-gray-300' : 'text-gray-400 dark:text-gray-500'}`}
+              title={fatorComum ? undefined : 'Selecione lançamentos do mesmo estabelecimento/pessoa'}
+            >
+              <input
+                type="checkbox"
+                checked={bulkPermanente}
+                disabled={!fatorComum}
+                onChange={(e) => setBulkPermanente(e.target.checked)}
+                className="w-3.5 h-3.5 rounded border-gray-300 text-indigo-600 focus:ring-indigo-500 disabled:opacity-50"
+              />
+              Tornar permanente
+              {fatorComum ? ` (${ROTULO_DO_FATOR[fatorComum.kind]}: ${fatorComum.name})` : ''}
+            </label>
             <Button size="sm" variant="danger" onClick={deleteSelected}>
               <Icon name="trash" size={14} /> Excluir selecionadas
             </Button>

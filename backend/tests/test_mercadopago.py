@@ -6,7 +6,7 @@ dele. Por isso os testes cobrem explicitamente o "nao dono recebe 403".
 """
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import Any
 
 import pytest
@@ -55,19 +55,128 @@ def test_status_do_pagamento_ignora_os_que_nao_aconteceram() -> None:
 
 
 def test_descricao_do_pagamento() -> None:
+    """O nome do lancamento e o mais informativo que o provedor oferecer, sem sufixo tecnico."""
     assert mercadopago.descricao_do_pagamento({"description": "Pix recebido"}) == "Pix recebido"
-    # Sem descricao, usa o meio de pagamento.
+    # O nome do estabelecimento/item ganha da descricao generica.
     assert (
-        mercadopago.descricao_do_pagamento({"payment_type_id": "credit_card"})
-        == "Cartão de crédito"
+        mercadopago.descricao_do_pagamento(
+            {
+                "description": "Compra via QR Code",
+                "additional_info": {"items": [{"title": "Uber do Brasil"}]},
+            }
+        )
+        == "Uber do Brasil"
     )
+    # Sem descricao nem item, um rotulo CURTO do meio de pagamento (nada de "(pix)").
     assert (
         mercadopago.descricao_do_pagamento(
             {"payment_type_id": "bank_transfer", "payment_method_id": "pix"}
         )
-        == "Transferência/Pix (pix)"
+        == "Pix"
+    )
+    assert (
+        mercadopago.descricao_do_pagamento(
+            {"payment_type_id": "credit_card", "payment_method_id": "master"}
+        )
+        == "Cartão Mastercard"
+    )
+    assert (
+        mercadopago.descricao_do_pagamento({"payment_type_id": "credit_card"})
+        == "Cartão de crédito"
     )
     assert mercadopago.descricao_do_pagamento({}) == "Mercado Pago"
+
+
+def test_descricao_do_pagamento_limpa_e_limita_o_texto() -> None:
+    """Nome de item vem com espacos repetidos e pode ser longo: o titulo tem de ficar legivel."""
+    descricao = mercadopago.descricao_do_pagamento(
+        {"description": "  Loja   do   Povo  \n Filial 2  " + "x" * 300}
+    )
+    assert descricao.startswith("Loja do Povo Filial 2")
+    assert len(descricao) == mercadopago.LIMITE_DA_DESCRICAO
+    assert "\n" not in descricao
+
+
+def test_parcelas_do_pagamento_divide_e_fecha_a_conta() -> None:
+    """Compra parcelada: parcelas mes a mes e soma EXATA do total (arredondamento na ultima)."""
+    parcelas = mercadopago.parcelas_do_pagamento(
+        {"transaction_amount": 1000, "installments": 12, "installment_amount": 83.33},
+        "2026-07-10",
+    )
+
+    assert [p["numero"] for p in parcelas] == list(range(1, 13))
+    assert parcelas[0]["data"] == "2026-07-10"
+    assert parcelas[1]["data"] == "2026-08-10"
+    assert parcelas[-1]["data"] == "2027-06-10"
+    assert round(sum(p["valor"] for p in parcelas), 2) == 1000.0
+    assert parcelas[-1]["valor"] == round(1000 - 83.33 * 11, 2)
+
+
+def test_parcelas_do_pagamento_sem_parcelamento() -> None:
+    assert mercadopago.parcelas_do_pagamento({"transaction_amount": 100}, "2026-07-10") == []
+    assert (
+        mercadopago.parcelas_do_pagamento(
+            {"transaction_amount": 100, "installments": 1}, "2026-07-10"
+        )
+        == []
+    )
+    # Sem data base nao ha como distribuir as parcelas.
+    assert (
+        mercadopago.parcelas_do_pagamento(
+            {"transaction_amount": 1000, "installments": 3}, ""
+        )
+        == []
+    )
+
+
+def test_transacoes_do_pagamento_parcelado() -> None:
+    """Um lancamento por parcela, ligados pelo grupo — e o que a tela de Parcelamentos le."""
+    hoje = "2026-07-20"
+    transacoes = mercadopago.transacoes_do_pagamento(
+        {
+            "id": 77,
+            "description": "Notebook",
+            "transaction_amount": 3000,
+            "installments": 3,
+            "installment_amount": 1000,
+            "date_created": "2026-06-15T10:00:00.000-03:00",
+            "status": "approved",
+            "payer_id": 123,
+            "collector": {"id": 999},
+        },
+        workspace_id="w1",
+        account_id="acc1",
+        category_id="cat11",
+        user_id="123",
+        hoje=hoje,
+    )
+
+    assert [t["externalId"] for t in transacoes] == ["mp-77-1", "mp-77-2", "mp-77-3"]
+    assert {t["installmentGroup"] for t in transacoes} == {"mp-77"}
+    assert [t["installmentNumber"] for t in transacoes] == [1, 2, 3]
+    assert [t["installmentTotal"] for t in transacoes] == [3, 3, 3]
+    assert transacoes[0]["description"] == "Notebook - Parcela 1/3"
+    # Parcela de junho e de julho ja venceram; a de agosto ainda nao.
+    assert [t["status"] for t in transacoes] == ["paid", "paid", "pending"]
+    assert [t["date"] for t in transacoes] == ["2026-06-15", "2026-07-15", "2026-08-15"]
+    assert round(sum(t["amount"] for t in transacoes), 2) == 3000.0
+
+
+def test_transacoes_do_pagamento_simples_mantem_o_id_antigo() -> None:
+    """Sem parcelamento, nada muda no contrato: um lancamento com `externalId` `mp-<id>`."""
+    transacoes = mercadopago.transacoes_do_pagamento(
+        {"id": 55, "transaction_amount": 50, "status": "approved", "payer_id": 123, "collector": {"id": 999}},
+        workspace_id="w1",
+        account_id="acc1",
+        category_id="cat1",
+        user_id="123",
+        hoje="2026-07-20",
+    )
+
+    assert len(transacoes) == 1
+    assert transacoes[0]["externalId"] == "mp-55"
+    # Sem parcelamento o lancamento nao ganha metadados de parcelamento.
+    assert "installmentGroup" not in transacoes[0]
 
 
 def test_categoria_por_palavra_chave() -> None:
@@ -449,7 +558,7 @@ def test_sync_traz_pagamentos_e_calcula_o_saldo(
     assert lancamentos["mp-2"]["amount"] == 320.5
     assert lancamentos["mp-2"]["categoryId"] == "cAli"
     assert lancamentos["mp-4"]["type"] == "income"
-    assert lancamentos["mp-4"]["description"] == "Saldo Mercado Pago (account_money)"
+    assert lancamentos["mp-4"]["description"] == "Saldo Mercado Pago"
     assert lancamentos["mp-1"]["accountId"] == contas[0]["id"]
 
     jobs = [j for j in client.get("/api/importJobs").json() if j["workspaceId"] == "wMP"]
@@ -468,9 +577,272 @@ def test_sync_de_novo_nao_duplica(
 
     assert segunda["transactionsCreated"] == 0
     assert segunda["transactionsSkipped"] == 3
+    assert segunda["transactionsIgnored"] == 0
     assert segunda["accountsUpdated"] == 1
     assert segunda["accountsCreated"] == 0
     assert len(client.get("/api/transactions").json()) == 3
+
+
+def test_regra_persistente_categoriza_a_proxima_compra(
+    client: TestClient, mercadopago_ligado: None, mercadopago_falsa: MercadoPagoFalsa
+) -> None:
+    """Categorizar UMA vez vira regra: a proxima compra do mesmo estabelecimento entra certa.
+
+    E o pedido do usuario: a legenda do provedor muda, mas o estabelecimento e o mesmo — a
+    regra aprendida tem de sobreviver a isso (aqui o provedor ate OMITE o nome estruturado
+    na segunda compra, entao a regra casa pelo fator `unknown`).
+    """
+    _base(client)
+    mercadopago_falsa.pagamentos = [
+        {
+            "id": 10,
+            "transaction_amount": 30,
+            "date_created": "2026-07-10T00:00:00.000-03:00",
+            "status": "approved",
+            "payer_id": 12345,
+            "collector": {"id": 999},
+            "payment_type_id": "credit_card",
+            "description": "Compra via QR Code",
+            "additional_info": {"items": [{"title": "Uber do Brasil"}]},
+        }
+    ]
+    client.post("/api/mercadopago/sync", json={"workspaceId": "wMP"})
+
+    # O usuario categoriza como Transporte e marca "categorizacao permanente".
+    client.post("/api/categories", json={"id": "cTra", "name": "Transporte", "type": "expense"})
+    criada = client.post(
+        "/api/categoryRules",
+        json={
+            "kind": "merchant",
+            "pattern": "Uber do Brasil",
+            "categoryId": "cTra",
+            "type": "expense",
+            "source": "",
+            "applyNow": True,
+        },
+    )
+    assert criada.status_code == 201, criada.text
+    assert criada.json()["applied"] == 1
+
+    # Proxima compra: legenda diferente e SEM o nome estruturado do estabelecimento.
+    mercadopago_falsa.pagamentos = [
+        {
+            "id": 11,
+            "transaction_amount": 25,
+            "date_created": "2026-07-11T00:00:00.000-03:00",
+            "status": "approved",
+            "payer_id": 12345,
+            "collector": {"id": 999},
+            "payment_type_id": "credit_card",
+            "description": "Uber do Brasil * Viagem",
+        }
+    ]
+    client.post("/api/mercadopago/sync", json={"workspaceId": "wMP"})
+
+    novo = next(
+        t for t in client.get("/api/transactions").json() if t["externalId"] == "mp-11"
+    )
+    assert novo["categoryId"] == "cTra"
+    assert novo["categorySource"] == "rule"
+    # O fator veio como `unknown` (provedor omitiu o nome estruturado) — e mesmo assim casou.
+    assert novo["counterparties"][0]["kind"] == "unknown"
+    assert novo["counterparties"][0]["name"] == "Uber do Brasil * Viagem"
+
+
+def test_desfazer_importacao_nao_deixa_o_extrato_voltar(
+    client: TestClient, mercadopago_ligado: None, mercadopago_falsa: MercadoPagoFalsa
+) -> None:
+    """O DESFEZER prevalece: o extrato continua no provedor, mas nao volta sozinho.
+
+    Era o bug relatado: desfazer apagava os lancamentos no app e, na sincronizacao seguinte,
+    eles reapareciam — a deduplicacao so comparava com o que existia no banco naquele momento.
+    """
+    _base(client)
+    client.post("/api/mercadopago/sync", json={"workspaceId": "wMP"})
+    job = [j for j in client.get("/api/importJobs").json() if j["workspaceId"] == "wMP"][0]
+
+    desfeito = client.post(f"/api/imports/{job['id']}/undo")
+    assert desfeito.status_code == 200, desfeito.text
+    assert desfeito.json()["removed"] == 3
+
+    # Sincronizar de novo traz os MESMOS pagamentos do provedor: nenhum pode ser recriado.
+    novamente = client.post("/api/mercadopago/sync", json={"workspaceId": "wMP"}).json()
+    assert novamente["transactionsCreated"] == 0
+    # Sao os DESFEITOS (escolha do usuario), e nao duplicatas — o resumo diz isso.
+    assert novamente["transactionsIgnored"] == 3
+    assert novamente["transactionsSkipped"] == 0
+
+    lancamentos = [t for t in client.get("/api/transactions").json() if t["workspaceId"] == "wMP"]
+    assert lancamentos == []
+
+    # A recusa fica registrada por workspace + externalId (e alimenta o diagnostico).
+    ignorados = {i["externalId"] for i in client.get("/api/ignoredMovements").json()}
+    assert ignorados == {"mp-1", "mp-2", "mp-4"}
+
+
+def test_sync_nao_deixa_o_extrato_parcelado_achatado(
+    client: TestClient, mercadopago_ligado: None, mercadopago_falsa: MercadoPagoFalsa
+) -> None:
+    """Compra em 3x vira 3 lancamentos: o mes da compra nao engole o gasto inteiro.
+
+    Antes a compra parcelada entrava como UMA despesa no mes da compra (o extrato ficava
+    "achatado" e a tela de Parcelamentos nao via nada). O saldo passa a contar apenas as
+    parcelas ja vencidas.
+    """
+    _base(client)
+    mercadopago_falsa.pagamentos = [
+        {
+            "id": 90,
+            "description": "Notebook",
+            "transaction_amount": 3000,
+            "installments": 3,
+            "installment_amount": 1000,
+            "date_created": "2020-01-10T10:00:00.000-03:00",
+            "status": "approved",
+            "payer_id": 12345,
+            "collector": {"id": 999},
+        }
+    ]
+
+    resumo = client.post("/api/mercadopago/sync", json={"workspaceId": "wMP"}).json()
+    assert resumo["transactionsCreated"] == 3
+
+    lancamentos = [t for t in client.get("/api/transactions").json() if t["workspaceId"] == "wMP"]
+    assert len(lancamentos) == 3
+    assert {t["installmentGroup"] for t in lancamentos} == {"mp-90"}
+    assert sorted(t["installmentNumber"] for t in lancamentos) == [1, 2, 3]
+    # Datas antigas (2020): as 3 parcelas ja venceram -> todas pagas e contam no saldo.
+    assert {t["status"] for t in lancamentos} == {"paid"}
+    assert round(sum(t["amount"] for t in lancamentos), 2) == 3000.0
+
+    contas = [a for a in client.get("/api/accounts").json() if a["workspaceId"] == "wMP"]
+    assert contas[0]["balance"] == -3000.0
+
+
+def test_sync_substitui_o_lancamento_unico_das_parcelas(
+    client: TestClient, mercadopago_ligado: None, mercadopago_falsa: MercadoPagoFalsa
+) -> None:
+    """Quem importou o formato antigo (compra inteira num lancamento) nao fica duplicado.
+
+    O lancamento unico e SUBSTITUIDO pelo conjunto de parcelas: a soma do extrato continua
+    igual — muda so a distribuicao no tempo (que e o ponto do conserto).
+    """
+    _base(client)
+    # Primeiro sync sem pagamentos: e o que cria a conta da carteira.
+    mercadopago_falsa.pagamentos = []
+    client.post("/api/mercadopago/sync", json={"workspaceId": "wMP"})
+    conta = next(a for a in client.get("/api/accounts").json() if a["workspaceId"] == "wMP")
+
+    # Formato antigo ja gravado (mesmo `externalId` que o pagamento teria sozinho).
+    client.post(
+        "/api/transactions",
+        json={
+            "id": "antigo1",
+            "workspaceId": "wMP",
+            "type": "expense",
+            "description": "Notebook",
+            "amount": 3000,
+            "date": "2020-01-10",
+            "categoryId": "cAli",
+            "accountId": conta["id"],
+            "status": "paid",
+            "tags": [],
+            "externalId": "mp-90",
+        },
+    )
+    mercadopago_falsa.pagamentos = [
+        {
+            "id": 90,
+            "description": "Notebook",
+            "transaction_amount": 3000,
+            "installments": 3,
+            "installment_amount": 1000,
+            "date_created": "2020-01-10T10:00:00.000-03:00",
+            "status": "approved",
+            "payer_id": 12345,
+            "collector": {"id": 999},
+        }
+    ]
+
+    client.post("/api/mercadopago/sync", json={"workspaceId": "wMP"})
+
+    lancamentos = [t for t in client.get("/api/transactions").json() if t["workspaceId"] == "wMP"]
+    assert "antigo1" not in {t["id"] for t in lancamentos}
+    assert len(lancamentos) == 3
+    assert round(sum(t["amount"] for t in lancamentos), 2) == 3000.0
+
+
+def test_sync_nao_conta_pendente_no_saldo(
+    client: TestClient, mercadopago_ligado: None, mercadopago_falsa: MercadoPagoFalsa
+) -> None:
+    """Saldo = so o que ja saiu da carteira; pagamento em processo fica no extrato, nao no saldo."""
+    _base(client)
+    mercadopago_falsa.pagamentos = [
+        {
+            "id": 91,
+            "description": "Assinatura",
+            "transaction_amount": 50,
+            "date_created": "2026-07-01T10:00:00.000-03:00",
+            "status": "in_process",
+            "payer_id": 12345,
+            "collector": {"id": 999},
+        }
+    ]
+
+    resumo = client.post("/api/mercadopago/sync", json={"workspaceId": "wMP"}).json()
+
+    assert resumo["transactionsCreated"] == 1
+    lancamentos = [t for t in client.get("/api/transactions").json() if t["workspaceId"] == "wMP"]
+    assert lancamentos[0]["status"] == "pending"
+
+    contas = [a for a in client.get("/api/accounts").json() if a["workspaceId"] == "wMP"]
+    assert contas[0]["balance"] == 0.0
+
+
+def test_janela_de_dias_respeita_o_pedido_e_o_teto() -> None:
+    """`days` deixa buscar um historico maior; sem valor valido vale o padrao do servidor.
+
+    A janela era FIXA (`MERCADOPAGO_BEGIN_DAYS`), e um lancamento mais antigo nao existia para
+    o app — a leitura era "os dados vem incompletos".
+    """
+    padrao = max(1, settings.mercadopago_begin_days)
+
+    assert mercadopago_router._janela_de_dias(365) == 365
+    assert mercadopago_router._janela_de_dias("180") == 180
+    # Pedido absurdo/zerado nao pode varrer a conta inteira.
+    assert mercadopago_router._janela_de_dias(0) == 1
+    assert mercadopago_router._janela_de_dias(999999) == mercadopago_router.LIMITE_DE_DIAS
+    assert mercadopago_router._janela_de_dias(None) == padrao
+    assert mercadopago_router._janela_de_dias("abc") == padrao
+
+
+def test_sync_busca_o_periodo_pedido(
+    client: TestClient, mercadopago_ligado: None, mercadopago_falsa: MercadoPagoFalsa
+) -> None:
+    """O periodo escolhido na tela chega ate a API do Mercado Pago."""
+    _base(client)
+    pedidos: list[tuple[str | None, str | None]] = []
+    original = mercadopago_falsa.list_payments
+
+    def espiao(
+        user_id: str,
+        begin_date: str | None = None,
+        end_date: str | None = None,
+        limite_paginas: int = 10,
+    ) -> list[dict[str, Any]]:
+        pedidos.append((begin_date, end_date))
+        return original(user_id, begin_date, end_date, limite_paginas)
+
+    mercadopago_falsa.list_payments = espiao  # type: ignore[method-assign]
+
+    resumo = client.post(
+        "/api/mercadopago/sync", json={"workspaceId": "wMP", "days": 365}
+    ).json()
+
+    assert resumo["days"] == 365
+    assert len(pedidos) == 1
+    inicio, _fim = pedidos[0]
+    assert inicio == (date.today() - timedelta(days=365)).isoformat()
 
 
 def test_sync_negado_para_quem_nao_e_dono(

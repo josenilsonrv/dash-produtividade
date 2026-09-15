@@ -121,10 +121,17 @@ def update_transaction(
 
     apply_effect(db, row.to_dict(), -1)  # reverte o efeito anterior
 
+    categoria_anterior = row.categoryId
     data = _validate(payload)
     data.pop("id", None)
     for key, value in data.items():
         setattr(row, key, value)
+
+    # Edicao MANUAL da categoria marca a origem (§45): uma regra persistida nunca
+    # sobrescreve "manual" (a escolha do usuario prevalece na reaplicacao retroativa).
+    if "categoryId" in data and row.categoryId != categoria_anterior:
+        if "categorySource" not in data:
+            row.categorySource = "manual"
 
     db.flush()
     apply_effect(db, row.to_dict(), 1)  # aplica o efeito novo

@@ -45,9 +45,9 @@ Detalhes de configuração, arquitetura do backend e pendências: **[`backend/RE
 | `npm run dev` | Frontend em modo desenvolvimento (HMR) |
 | `npm run build` | Checagem de tipos (`tsc`) + build de produção |
 | `npm run smoke` | Renderiza as 32 telas em Node (SSR) + guardas de decisão de produto |
-| `npm run test:frontend` | Roda os 26 testes unitários de `src/lib/` (Vitest) |
+| `npm run test:frontend` | Roda os 68 testes unitários de `src/lib/` e `src/services/` (Vitest) |
 | `npm run start:backend` | Sobe a API FastAPI com `--reload` |
-| `npm run test:backend` | Roda os 113 testes do backend (não precisam de Supabase) |
+| `npm run test:backend` | Roda os 236 testes do backend (só 5 exigem Supabase; os demais rodam sem) |
 
 ## Estrutura
 
@@ -57,13 +57,13 @@ src/                     # SPA React
   context/AppContext.tsx # estado global + bootstrap (hidrata do backend)
   lib/                   # regras puras (dedup, recorrência, faturas, DRE, impostos)
   pages/                 # 18 telas (outras 12 + o shell vivem em App.tsx)
-  services/              # api.ts, collection.ts (cache+write-through), db.ts
+  services/              # api.ts, collection.ts (cache + fila durável de escritas), db.ts
   types/index.ts         # contrato de dados (espelhado pelos modelos do backend)
 backend/                 # API FastAPI + Supabase (veja backend/README.md)
   app/models.py          # 27 tabelas (colunas em camelCase, JSONB, numeric)
   app/routers/           # CRUD genérico + routers de domínio
   app/domain/            # portes Python de src/lib (dedup, recorrência, faturas)
-  tests/                 # 113 testes, incluindo paridade com o TypeScript
+  tests/                 # 236 testes, incluindo paridade com o TypeScript
 docs/
   frontend.md            # arquitetura, inventário de telas, PWA e pendências do frontend
 public/                  # assets estáticos: manifest.webmanifest, sw.js, ícones do app
@@ -81,9 +81,11 @@ scripts/                 # smoke-render.tsx (teste de render) e generate-icons.p
 
 ## Estado atual
 
-Backend funcional e testado (113 testes), rodando contra o Supabase real (schema versionado
+Backend funcional e testado (236 testes), rodando contra o Supabase real (schema versionado
 por Alembic e RLS ligado em todas as tabelas); frontend integrado via `src/services/collection.ts`
-(cache hidratado + *write-through*, mantendo a API síncrona que as páginas já usavam),
+(cache hidratado + *write-through* com **fila de escritas persistida no navegador**, o que
+mantém a API síncrona que as páginas já usavam e não perde uma alteração feita offline, num F5
+ou com o backend hibernando),
 **login de verdade** com Supabase Auth (Google, Apple e e-mail/senha) e **Open Finance** com a
 Pluggy (widget oficial + sincronização de contas, cartões e lançamentos no servidor).
 

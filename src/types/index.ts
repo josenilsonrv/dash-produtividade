@@ -41,7 +41,59 @@ export interface Transaction {
   fitid?: string;
   /** Conciliação (§44): `false` = importado e ainda não conferido. */
   reconciled?: boolean;
+  /**
+   * Fatores de contraparte detectados pela sincronização (§45): estabelecimento, pessoa
+   * do Pix ou instituição (usada quando o nome é o do próprio titular). É por eles que a
+   * categorização persistente funciona, sem depender da legenda.
+   */
+  counterparties?: Counterparty[];
+  /** De onde veio a categoria: `manual` é escolha do usuário e nunca é sobrescrita. */
+  categorySource?: 'provider' | 'keyword' | 'rule' | 'manual' | '';
 }
+
+/** Fator de contraparte de um lançamento (contrato canônico MP ↔ Open Finance). */
+export interface Counterparty {
+  kind: 'merchant' | 'person' | 'institution' | 'unknown';
+  name: string;
+  /** Identidade estável quando existe (CNPJ, documento, id do provedor). */
+  id?: string;
+  source?: string;
+  confidence?: 'high' | 'low';
+}
+
+/**
+ * Regra de categorização PERSISTENTE (§45): "todo lançamento deste estabelecimento /
+ * pessoa / instituição é desta categoria". Aponta para `categoryId`, nunca para o nome da
+ * categoria — renomear não quebra e excluir a categoria remove a regra em cascata.
+ */
+export interface CategoryRule {
+  id: string;
+  userId?: string;
+  kind: Counterparty['kind'] | '';
+  pattern: string;
+  matchKey: string;
+  aliases: string[];
+  counterpartyId?: string;
+  categoryId: string;
+  type: 'income' | 'expense' | 'both';
+  source: string;
+  active: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** Entrada para criar uma regra de categorização persistente (§45). */
+export interface CategoryRuleInput {
+  kind: Counterparty['kind'] | '';
+  pattern: string;
+  categoryId: string;
+  type?: CategoryRule['type'];
+  source?: string;
+  counterpartyId?: string;
+  /** Aplica também aos lançamentos JÁ existentes que casam com a regra. */
+  applyNow?: boolean;
+}
+
 
 export interface Account {
   id: string;
@@ -501,6 +553,15 @@ export interface AppContextType {
   updateCategory: (category: Category) => void;
   deleteCategory: (id: string) => void;
 
+  /** Regras de categorização persistente por estabelecimento/pessoa/instituição (§45). */
+  categoryRules: CategoryRule[];
+  /** Cria a regra; com `applyNow`, reclassifica os lançamentos existentes que casam. */
+  addCategoryRule: (
+    input: CategoryRuleInput,
+  ) => Promise<{ rule: CategoryRule; created: boolean; applied: number }>;
+  updateCategoryRule: (rule: CategoryRule) => void;
+  deleteCategoryRule: (id: string) => void;
+
   addCostCenter: (input: Omit<CostCenter, 'id'>) => void;
   updateCostCenter: (costCenter: CostCenter) => void;
   deleteCostCenter: (id: string) => void;
@@ -586,7 +647,11 @@ export interface AppContextType {
   importJobs: ImportJob[];
   addImportJob: (input: Omit<ImportJob, 'id'>) => ImportJob;
   deleteImportJob: (id: string) => void;
-  undoImport: (jobId: string) => void;
+  /**
+   * Desfaz o lote de importação NO SERVIDOR (atômico: remove os lançamentos e reverte os
+   * saldos) e recarrega as coleções. Numa falha, nada é removido da tela.
+   */
+  undoImport: (jobId: string) => Promise<void>;
   /** Importa transações em lote, aplicando a prioridade de deduplicação. Retorna o job criado. */
   importTransactions: (
     list: (Omit<Transaction, 'id'> & DedupCandidate)[],

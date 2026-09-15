@@ -1,4 +1,4 @@
-import type { Category, Transaction } from '../types/index.ts';
+import type { Category, CategoryRule, Counterparty, Transaction } from '../types/index.ts';
 
 interface Rule {
   categoryName: string;
@@ -60,14 +60,22 @@ export function suggestCategoryId(
 }
 
 /**
- * Melhor categoria para uma descrição: aprendizado > palavras-chave > fallback do tipo.
+ * Melhor categoria para uma descrição: regra persistida > aprendizado > palavras-chave >
+ * fallback do tipo.
+ *
+ * A regra persistida (§45) vem primeiro porque foi uma escolha EXPLÍCITA do usuário
+ * ("sempre categorizar este estabelecimento/pessoa"); `rules` é opcional para os fluxos
+ * que não têm as regras em mãos.
  */
 export function bestCategoryId(
   description: string,
   type: Transaction['type'],
   categories: Category[],
   transactions: Transaction[],
+  rules: CategoryRule[] = [],
 ): string {
+  const byRule = ruleCategoryId(description, type, rules);
+  if (byRule) return byRule;
   const learned = learnCategoryId(description, type, transactions);
   if (learned) return learned;
   const suggested = suggestCategoryId(description, type, categories);
@@ -75,3 +83,86 @@ export function bestCategoryId(
   const fallback = categories.find((c) => (type === 'income' ? c.type === 'income' : c.type === 'expense'));
   return fallback?.id ?? (type === 'income' ? 'cat8' : 'cat2');
 }
+
+// ============ categorização persistente por contraparte (§45) ============
+
+/**
+ * Ordem de preferência dos fatores: o estabelecimento é o mais específico; a instituição
+ * é o último recurso (usada quando o nome da pessoa é o próprio titular).
+ */
+const ORDEM_DOS_FATORES: Counterparty['kind'][] = ['merchant', 'person', 'institution', 'unknown'];
+
+/** Rótulo humano do fator (para a opção "tornar permanente"). */
+export const ROTULO_DO_FATOR: Record<Counterparty['kind'], string> = {
+  merchant: 'estabelecimento',
+  person: 'pessoa',
+  institution: 'instituição',
+  unknown: 'lançamento',
+};
+
+/** Fator preferencial entre os detectados pela sincronização. */
+export function fatorPreferencial(counterparties?: Counterparty[]): Counterparty | undefined {
+  const lista = (counterparties ?? []).filter((fator) => fator.name?.trim());
+  for (const kind of ORDEM_DOS_FATORES) {
+    const achado = lista.find((fator) => fator.kind === kind);
+    if (achado) return achado;
+  }
+  return lista[0];
+}
+
+const PESO_DO_FATOR: Record<Counterparty['kind'], number> = {
+  merchant: 0,
+  person: 1,
+  institution: 2,
+  unknown: 3,
+};
+
+const normalizarNome = (value: string): string =>
+  normalize(value).replace(/[^a-z0-9\s]/g, ' ').replace(/\s+/g, ' ').trim();
+
+const tokensDoTexto = (value: string): Set<string> =>
+  new Set(normalizarNome(value).split(' ').filter((word) => word.length > 2));
+
+/** Similaridade de Jaccard entre dois nomes (0 a 1) — a mesma do backend. */
+function similaridadeDeNomes(a: string, b: string): number {
+  const ta = tokensDoTexto(a);
+  const tb = tokensDoTexto(b);
+  if (!ta.size || !tb.size) return 0;
+  let intersecao = 0;
+  ta.forEach((token) => {
+    if (tb.has(token)) intersecao += 1;
+  });
+  return intersecao / (ta.size + tb.size - intersecao);
+}
+
+function casaTexto(regra: CategoryRule, texto: string): boolean {
+  const alvo = normalizarNome(regra.matchKey || regra.pattern);
+  if (!alvo || !texto) return false;
+  if (alvo === texto) return true;
+  const candidatos = [alvo, ...(regra.aliases ?? []).map(normalizarNome)];
+  for (const candidato of candidatos) {
+    if (candidato.length >= 4 && (texto.includes(candidato) || candidato.includes(texto))) return true;
+  }
+  return similaridadeDeNomes(alvo, texto) >= 0.6;
+}
+
+/**
+ * Categoria sugerida por uma regra persistida para um texto (mesma ideia do backend:
+ * sobrevive à evolução da legenda). Usado no preview de importações por arquivo.
+ */
+export function ruleCategoryId(
+  description: string,
+  type: Transaction['type'],
+  rules: CategoryRule[] = [],
+): string | undefined {
+  const texto = normalizarNome(description);
+  if (!texto) return undefined;
+  const candidatas = rules
+    .filter((regra) => regra.active && regra.categoryId && (regra.type === 'both' || regra.type === type))
+    .sort((a, b) => (PESO_DO_FATOR[a.kind as Counterparty['kind']] ?? 9) - (PESO_DO_FATOR[b.kind as Counterparty['kind']] ?? 9));
+  for (const regra of candidatas) {
+    if (casaTexto(regra, texto)) return regra.categoryId;
+  }
+  return undefined;
+}
+

@@ -11,49 +11,142 @@ from __future__ import annotations
 
 from typing import Any
 
+from .categorization import FONTE_MERCADOPAGO, contraparte, contrapartes_unicas
+from .dates import add_months_iso
+from .naming import (
+    LIMITE_DA_DESCRICAO,  # reexportado: quem ja importa daqui continua funcionando
+    PALAVRAS_POR_CATEGORIA,
+    ROTULOS_DE_METODO,
+    TIPOS_DE_PAGAMENTO,
+    categoria_de_fallback,
+    texto_limpo as _texto_limpo,
+)
+
+
 PALETA = ["#0ea5e9", "#22c55e", "#f97316", "#8b5cf6", "#ec4899", "#facc15"]
 COR_MERCADO_PAGO = "#0ea5e9"
 
-# Palavras no historico/descricao -> nome das nossas categorias (as do seed, em pt-BR). O
-# Mercado Pago nao categoriza como a Pluggy, entao o melhor palpite vem do texto.
-PALAVRAS_POR_CATEGORIA = {
-    "salario": "Salário",
-    "salário": "Salário",
-    "proventos": "Salário",
-    "rendimento": "Investimentos",
-    "supermercado": "Alimentação",
-    "mercado": "Alimentação",
-    "restaurante": "Alimentação",
-    "ifood": "Alimentação",
-    "posto": "Transporte",
-    "combustivel": "Transporte",
-    "combustível": "Transporte",
-    "uber": "Transporte",
-    "farmacia": "Saúde",
-    "farmácia": "Saúde",
-    "aluguel": "Moradia",
-    "energia": "Moradia",
-    "agua": "Moradia",
-    "internet": "Moradia",
-    "netflix": "Lazer",
-    "spotify": "Lazer",
-    "cinema": "Lazer",
-    "amazon": "Compras",
-    "mercado livre": "Compras",
-    "imposto": "Impostos",
-}
+def nome_do_item(pagamento: dict[str, Any]) -> str:
+    """Nome do item/estabelecimento de `additional_info`, quando o provedor manda.
 
-# payment_type_id do Mercado Pago -> rotulo para o lancamento
-TIPOS_DE_PAGAMENTO = {
-    "account_money": "Saldo Mercado Pago",
-    "credit_card": "Cartão de crédito",
-    "debit_card": "Cartão de débito",
-    "ticket": "Boleto",
-    "bank_transfer": "Transferência/Pix",
-    "atm": "Caixa eletrônico",
-    "digital_wallet": "Carteira digital",
-    "voucher": "Voucher",
-}
+    E o melhor rotulo que existe: "Uber do Brasil", "Posto Ipiranga" — em vez do generico
+    "Cartão de crédito (master)". Com varios itens, usa o primeiro (o lancamento guarda um
+    nome so) e, se o provedor nao trouxer, devolve vazio para o chamador tentar o resto.
+    """
+    info = pagamento.get("additional_info")
+    if not isinstance(info, dict):
+        return ""
+
+    itens = info.get("items")
+    if isinstance(itens, list):
+        for item in itens:
+            if isinstance(item, dict):
+                texto = _texto_limpo(item.get("title") or item.get("description"))
+                if texto:
+                    return texto
+    return ""
+
+
+def _nome_de_pessoa(objeto: Any) -> str:
+    """Nome de pessoa do pagador/recebedor, quando o provedor manda o objeto inteiro."""
+    if not isinstance(objeto, dict):
+        return ""
+    completo = " ".join(
+        parte
+        for parte in (
+            str(objeto.get("first_name") or "").strip(),
+            str(objeto.get("last_name") or "").strip(),
+        )
+        if parte
+    )
+    return _texto_limpo(completo or objeto.get("name") or objeto.get("email") or "")
+
+
+def _instituicao_do_pagamento(pagamento: dict[str, Any]) -> str:
+    """Nome do banco da contraparte, quando o Mercado Pago expoe (Pix/transferencia)."""
+    interacao = pagamento.get("point_of_interaction")
+    if not isinstance(interacao, dict):
+        return ""
+    dados = interacao.get("transaction_data")
+    if not isinstance(dados, dict):
+        return ""
+    banco = dados.get("bank_info")
+    if not isinstance(banco, dict):
+        return ""
+    for lado in ("collector", "payer"):
+        info = banco.get(lado)
+        if isinstance(info, dict):
+            nome = _texto_limpo(
+                info.get("financial_institution") or info.get("bank_name") or ""
+            )
+            if nome:
+                return nome
+    return ""
+
+
+def contrapartes_do_pagamento(
+    pagamento: dict[str, Any], user_id: str
+) -> list[dict[str, Any]]:
+    """Fatores de contraparte do pagamento (§45), no contrato canonico.
+
+    - **estabelecimento** (`merchant`): o nome do item/estabelecimento, quando existe;
+    - **pessoa** (`person`): o nome do "outro lado" (pagador/recebedor);
+    - **instituicao** (`institution`): o banco da contraparte — usado nas transferencias
+      entre contas do PROPRIO usuario, onde o nome e o do titular e nao discrimina nada.
+
+    Sem nenhum campo estruturado, sai um fator `unknown` com a legenda (confianca baixa):
+    a persistencia continua possivel, so sinalizada para a interface avisar.
+    """
+    fatores: list[dict[str, Any] | None] = [
+        contraparte("merchant", nome_do_item(pagamento), source=FONTE_MERCADOPAGO)
+    ]
+
+    if eh_transferencia_interna(pagamento, user_id):
+        # O nome aqui e o do dono da conta (Pix para outro banco, carga da carteira): o que
+        # ajuda a categorizar e a INSTITUICAO, nao a pessoa.
+        fatores.append(
+            contraparte(
+                "institution",
+                _instituicao_do_pagamento(pagamento),
+                source=FONTE_MERCADOPAGO,
+                confidence="low",
+            )
+        )
+    elif direcao_do_pagamento(pagamento, user_id) == "expense":
+        fatores.append(
+            contraparte(
+                "person",
+                _nome_de_pessoa(pagamento.get("collector")),
+                id=id_do_coletor(pagamento),
+                source=FONTE_MERCADOPAGO,
+            )
+        )
+    else:
+        fatores.append(
+            contraparte(
+                "person",
+                _nome_de_pessoa(pagamento.get("payer"))
+                or _nome_de_pessoa(pagamento.get("collector")),
+                id=id_do_pagador(pagamento) or id_do_coletor(pagamento),
+                source=FONTE_MERCADOPAGO,
+            )
+        )
+
+    encontrados = contrapartes_unicas(fatores)
+    if encontrados:
+        return encontrados
+
+    return contrapartes_unicas(
+        [
+            contraparte(
+                "unknown",
+                descricao_do_pagamento(pagamento),
+                source=FONTE_MERCADOPAGO,
+                confidence="low",
+            )
+        ]
+    )
+
 
 # status do pagamento -> status do nosso Transaction
 STATUS_DO_PAGAMENTO = {
@@ -101,15 +194,26 @@ def status_do_pagamento(status: str | None) -> str | None:
 
 
 def descricao_do_pagamento(pagamento: dict[str, Any]) -> str:
-    """Descricao do lancamento: a do Mercado Pago quando existe; senao, o meio de pagamento."""
-    texto = str(pagamento.get("description") or "").strip()
+    """Nome do lancamento, do mais informativo para o mais generico.
+
+    1. o **nome do item/estabelecimento** (`additional_info.items[].title`) — "Uber do Brasil";
+    2. a **descricao** que o provedor mandou;
+    3. um **rotulo curto do meio de pagamento** ("Pix", "Boleto", "Cartão de crédito");
+    4. "Mercado Pago".
+
+    O nome do meio de pagamento NAO entra mais como sufixo entre parenteses: o tipo de
+    pagamento ja identifica o lancamento, e o titulo fica legivel.
+    """
+    texto = nome_do_item(pagamento) or _texto_limpo(pagamento.get("description"))
     if texto:
         return texto
+
+    metodo = str(pagamento.get("payment_method_id") or "").strip().lower()
+    if metodo in ROTULOS_DE_METODO:
+        return ROTULOS_DE_METODO[metodo]
+
     tipo = TIPOS_DE_PAGAMENTO.get(str(pagamento.get("payment_type_id") or "").strip().lower())
-    metodo = str(pagamento.get("payment_method_id") or "").strip()
-    if tipo and metodo:
-        return f"{tipo} ({metodo})"
-    return tipo or metodo or "Mercado Pago"
+    return tipo or "Mercado Pago"
 
 
 def id_do_coletor(pagamento: dict[str, Any]) -> str:
@@ -174,28 +278,14 @@ def categoria_por_nome(
     tipo: str,
     categorias: list[dict[str, Any]],
 ) -> str:
-    """Descricao do movimento -> id da nossa categoria.
+    """Descricao do movimento -> id da nossa categoria (fallback compartilhado).
 
     Procura uma palavra conhecida no texto; sem correspondencia, cai na primeira categoria
     do mesmo tipo (despesa ou receita), porque `categoryId` e obrigatorio no nosso banco.
+    A lista de palavras e a mesma do Open Finance (ver `naming.py`).
     """
-    texto = (descricao or "").strip().lower()
-    alvo = ""
-    if texto:
-        for palavra, nome in PALAVRAS_POR_CATEGORIA.items():
-            if palavra in texto:
-                alvo = nome
-                break
+    return categoria_de_fallback(descricao, tipo, categorias)
 
-    if alvo:
-        for item in categorias:
-            if str(item.get("name")) == alvo:
-                return str(item.get("id") or "")
-
-    for item in categorias:
-        if str(item.get("type")) in (tipo, "both"):
-            return str(item.get("id") or "")
-    return ""
 
 
 # Nome da categoria usada para movimentacao entre contas do proprio usuario. E uma categoria
@@ -248,18 +338,27 @@ def mapear_pagamento(
     account_id: str,
     category_id: str,
     user_id: str,
+    counterparties: list[dict[str, Any]] | None = None,
+    category_source: str = "",
 ) -> dict[str, Any]:
     """Pagamento do Mercado Pago -> campos do nosso `Transaction`.
 
     O `externalId` (`mp-<id>`) e o que torna a sincronizacao idempotente.
+
+    `cardId` continua `None` de proposito: o saldo da conta do Mercado Pago e a soma das
+    movimentacoes, entao marcar a compra num cartao contaria a mesma despesa duas vezes.
     """
     return {
         "workspaceId": workspace_id,
         "type": direcao_do_pagamento(pagamento, user_id),
         "description": descricao_do_pagamento(pagamento),
         "amount": valor_do_pagamento(pagamento),
+        # `date_approved` e quando o dinheiro andou de verdade; sem ele, a criacao e, na
+        # falta das duas, a ultima atualizacao (pagamento ainda em processo).
         "date": data_iso_para_date(
-            pagamento.get("date_approved") or pagamento.get("date_created")
+            pagamento.get("date_approved")
+            or pagamento.get("date_created")
+            or pagamento.get("date_last_updated")
         ),
         "categoryId": category_id,
         "accountId": account_id,
@@ -268,4 +367,109 @@ def mapear_pagamento(
         "externalId": external_id_do_pagamento(pagamento),
         "tags": [],
         "isFixed": False,
+        "counterparties": counterparties or [],
+        "categorySource": category_source,
     }
+
+
+def parcelas_do_pagamento(pagamento: dict[str, Any], data_base: str) -> list[dict[str, Any]]:
+    """Divide um pagamento parcelado em parcelas (compra em 12x -> 12 lancamentos).
+
+    O Mercado Pago devolve `installments` (quantidade) e `installment_amount` (valor da
+    parcela). Sem isso, uma compra em 12x entrava como UMA despesa no mes da compra: o
+    extrato ficava "achatado" (todo o gasto num mes so) e a tela de Parcelamentos nao via
+    nada. Aqui cada parcela vira um lancamento ligado pelo mesmo `installmentGroup`.
+
+    A soma das parcelas e SEMPRE igual ao total pago: a diferenca de arredondamento vai para
+    a ultima parcela. Quando o provedor nao informa a quantidade, devolve lista vazia (o
+    chamador segue com o lancamento unico).
+
+    Devolve `[{numero, total, valor, data}]`, com as datas mes a mes a partir de `data_base`.
+    """
+    try:
+        total = int(pagamento.get("installments") or 1)
+    except (TypeError, ValueError):
+        total = 1
+
+    if total <= 1 or not data_base:
+        return []
+
+    valor_total = valor_do_pagamento(pagamento)
+    if valor_total <= 0:
+        return []
+
+    try:
+        valor_da_parcela = round(float(pagamento.get("installment_amount") or 0), 2)
+    except (TypeError, ValueError):
+        valor_da_parcela = 0.0
+    if valor_da_parcela <= 0:
+        valor_da_parcela = round(valor_total / total, 2)
+
+    parcelas: list[dict[str, Any]] = []
+    acumulado = 0.0
+    for numero in range(1, total + 1):
+        if numero == total:
+            valor = round(valor_total - acumulado, 2)  # absorve o arredondamento
+        else:
+            valor = valor_da_parcela
+        acumulado = round(acumulado + valor, 2)
+        parcelas.append(
+            {
+                "numero": numero,
+                "total": total,
+                "valor": valor,
+                "data": add_months_iso(data_base, numero - 1),
+            }
+        )
+    return parcelas
+
+
+def transacoes_do_pagamento(
+    pagamento: dict[str, Any],
+    *,
+    workspace_id: str,
+    account_id: str,
+    category_id: str,
+    user_id: str,
+    hoje: str,
+    counterparties: list[dict[str, Any]] | None = None,
+    category_source: str = "",
+) -> list[dict[str, Any]]:
+    """Pagamento do Mercado Pago -> lancamentos a inserir (um, ou um por parcela).
+
+    Compra parcelada vira um lancamento por parcela, todos com o mesmo `installmentGroup`
+    (o `externalId` do pagamento) e com `installmentNumber/installmentTotal` — exatamente o
+    formato que a tela de Parcelamentos e o indicador "Parcelamentos Futuros" leem.
+
+    A parcela cujo mes ja chegou entra como PAGA e as futuras como PENDENTES: e o que faz o
+    saldo refletir o que ja saiu, e nao a compra inteira de uma vez.
+    """
+    unico = mapear_pagamento(
+        pagamento,
+        workspace_id=workspace_id,
+        account_id=account_id,
+        category_id=category_id,
+        user_id=user_id,
+        counterparties=counterparties,
+        category_source=category_source,
+    )
+    base_external_id = str(unico["externalId"])
+
+    parcelas = parcelas_do_pagamento(pagamento, str(unico["date"]))
+    if not parcelas:
+        return [unico]
+
+    return [
+        {
+            **unico,
+            "description": f"{unico['description']} - Parcela {parcela['numero']}/{parcela['total']}",
+            "amount": parcela["valor"],
+            "date": parcela["data"],
+            "status": "paid" if parcela["data"] <= hoje else "pending",
+            "externalId": f"{base_external_id}-{parcela['numero']}",
+            "installmentGroup": base_external_id,
+            "installmentNumber": parcela["numero"],
+            "installmentTotal": parcela["total"],
+        }
+        for parcela in parcelas
+    ]

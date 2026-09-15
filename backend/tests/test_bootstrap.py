@@ -220,6 +220,68 @@ def test_restaurar_padroes_recria_o_conjunto(client: TestClient) -> None:
     assert len(client.get("/api/categories", headers=cabecalhos).json()) == 13
 
 
+def test_restaurar_padroes_recria_contas_e_metas(client: TestClient) -> None:
+    """A volta inclui contas e METAS (nao so categorias) — e com valores ZERADOS.
+
+    So a ESTRUTURA vem do padrao: saldo de conta e progresso de meta sao do usuario, e o app
+    nunca inventa dinheiro.
+    """
+    cabecalhos = {"X-User-Id": "user-a"}
+    client.post("/api/bootstrap", headers=cabecalhos)
+    assert client.get("/api/accounts", headers=cabecalhos).json() == []
+    assert client.get("/api/goals", headers=cabecalhos).json() == []
+
+    resposta = client.post("/api/bootstrap/defaults", headers=cabecalhos).json()
+
+    assert resposta["accounts"] == 4
+    assert resposta["goals"] == 3
+
+    contas = client.get("/api/accounts", headers=cabecalhos).json()
+    metas = client.get("/api/goals", headers=cabecalhos).json()
+
+    assert sorted(conta["name"] for conta in contas) == [
+        "Carteira",
+        "Conta Corrente",
+        "Conta Poupança",
+        "Investimentos",
+    ]
+    assert all(conta["balance"] == 0 for conta in contas)
+    assert all(meta["currentAmount"] == 0 for meta in metas)
+    assert all(meta["deadline"] == "" for meta in metas)
+
+    # A meta padrao aponta para a conta padrao de mesmo nome (Reserva -> Conta Poupança).
+    nome_por_id = {conta["id"]: conta["name"] for conta in contas}
+    reserva = next(meta for meta in metas if meta["name"] == "Reserva de Emergência")
+    assert nome_por_id[reserva["accountId"]] == "Conta Poupança"
+
+    # Idempotente: a segunda passada nao duplica conta nem meta.
+    assert client.post("/api/bootstrap/defaults", headers=cabecalhos).json() == {}
+
+
+def test_restaurar_padroes_respeita_conta_e_meta_renomeadas(client: TestClient) -> None:
+    """Compara por NOME tambem em contas/metas: renomear nao faz o padrao voltar por cima."""
+    cabecalhos = {"X-User-Id": "user-a"}
+    client.post("/api/bootstrap", headers=cabecalhos)
+    client.post("/api/bootstrap/defaults", headers=cabecalhos)
+
+    conta = client.get("/api/accounts", headers=cabecalhos).json()[0]
+    meta = client.get("/api/goals", headers=cabecalhos).json()[0]
+    client.put(f"/api/accounts/{conta['id']}", json={"name": "Minha conta"}, headers=cabecalhos)
+    client.put(f"/api/goals/{meta['id']}", json={"name": "Minha meta"}, headers=cabecalhos)
+
+    resposta = client.post("/api/bootstrap/defaults", headers=cabecalhos).json()
+
+    assert resposta["accounts"] == 1
+    assert resposta["goals"] == 1
+
+    nomes_contas = [item["name"] for item in client.get("/api/accounts", headers=cabecalhos).json()]
+    nomes_metas = [item["name"] for item in client.get("/api/goals", headers=cabecalhos).json()]
+    assert "Minha conta" in nomes_contas
+    assert "Conta Corrente" in nomes_contas  # a que ficou sem equivalente voltou
+    assert "Minha meta" in nomes_metas
+    assert "Reserva de Emergência" in nomes_metas
+
+
 def test_restaurar_padroes_cria_workspace_para_quem_ficou_sem(client: TestClient) -> None:
     """Depois do "Excluir tudo" o usuario fica sem workspace — e sem ele nada pode ser gravado."""
     resposta = client.post("/api/bootstrap/defaults", headers={"X-User-Id": "user-novo"}).json()

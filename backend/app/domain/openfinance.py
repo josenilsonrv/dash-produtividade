@@ -8,6 +8,9 @@ from __future__ import annotations
 
 from typing import Any
 
+from .categorization import FONTE_OPENFINANCE, contraparte, contrapartes_unicas
+from .naming import instituicao_por_codigo, rotulo_do_metodo, texto_limpo
+
 # subtype da Pluggy -> `type` do nosso Account
 TIPOS_DE_CONTA = {
     "CHECKING_ACCOUNT": "checking",
@@ -171,6 +174,9 @@ def mapear_transacao(
     account_id: str,
     category_id: str,
     card_id: str | None = None,
+    instituicao: str = "",
+    counterparties: list[dict[str, Any]] | None = None,
+    category_source: str = "",
 ) -> dict[str, Any]:
     """Pluggy `/transactions` -> campos do nosso `Transaction`.
 
@@ -181,12 +187,15 @@ def mapear_transacao(
     Atencao ao saldo: quem manda no saldo da conta e a INSTITUICAO (o `balance` que a
     Pluggy devolve). Por isso a transacao importada nao ajusta o saldo — diferente do
     lancamento criado a mao no app.
+
+    A `description` passa pelo MESMO tratamento do Mercado Pago (`descricao_da_transacao`):
+    nome do estabelecimento, legenda do provedor e rotulo do meio de pagamento.
     """
     valor, tipo = valor_e_tipo(transacao.get("amount"))
     return {
         "workspaceId": workspace_id,
         "type": tipo,
-        "description": str(transacao.get("description") or "Lançamento"),
+        "description": descricao_da_transacao(transacao, instituicao),
         "amount": valor,
         "date": data_iso_para_date(transacao.get("date")),
         "categoryId": category_id,
@@ -196,4 +205,176 @@ def mapear_transacao(
         "externalId": str(transacao.get("id") or ""),
         "tags": [],
         "isFixed": False,
+        "counterparties": counterparties or [],
+        "categorySource": category_source,
     }
+
+
+def nome_do_estabelecimento(transacao: dict[str, Any]) -> str:
+    """Nome do estabelecimento (`merchant`), quando o provedor manda o objeto."""
+    merchant = transacao.get("merchant")
+    if not isinstance(merchant, dict):
+        return ""
+    return texto_limpo(merchant.get("name") or merchant.get("businessName"))
+
+
+def _identidade_do_estabelecimento(transacao: dict[str, Any]) -> str:
+    """CNPJ do estabelecimento — identidade estavel, quando existe."""
+    merchant = transacao.get("merchant")
+    if not isinstance(merchant, dict):
+        return ""
+    return str(merchant.get("cnpj") or merchant.get("document") or "").strip()
+
+
+def _dados_de_pagamento(transacao: dict[str, Any]) -> dict[str, Any]:
+    dados = transacao.get("paymentData")
+    return dados if isinstance(dados, dict) else {}
+
+
+def _rotulo_do_meio(transacao: dict[str, Any]) -> str:
+    """Rotulo curto do meio de pagamento, a partir do `paymentData` da Pluggy."""
+    dados = _dados_de_pagamento(transacao)
+    for chave in ("paymentMethod", "method"):
+        rotulo = rotulo_do_metodo(dados.get(chave))
+        if rotulo:
+            return rotulo
+    return ""
+
+
+def descricao_da_transacao(transacao: dict[str, Any], instituicao: str = "") -> str:
+    """Nome do lancamento, do mais informativo para o mais generico (igual ao Mercado Pago).
+
+    1. o **nome do estabelecimento** (`merchant.name/businessName`);
+    2. a **descricao** que o provedor mandou (limpa de espacos/quebras);
+    3. a **descricao bruta** (`descriptionRaw`);
+    4. um **rotulo curto do meio de pagamento** ("Pix", "TED");
+    5. o nome da **instituicao** (ultimo recurso, nunca vazio na pratica).
+    """
+    texto = (
+        nome_do_estabelecimento(transacao)
+        or texto_limpo(transacao.get("description"))
+        or texto_limpo(transacao.get("descriptionRaw"))
+        or _rotulo_do_meio(transacao)
+    )
+    return texto or texto_limpo(instituicao) or "Lançamento"
+
+
+def _documento_de(lado: dict[str, Any]) -> str:
+    documento = lado.get("documentNumber")
+    if isinstance(documento, dict):
+        return str(documento.get("value") or "").strip()
+    return str(documento or "").strip()
+
+
+def _nome_de(lado: dict[str, Any]) -> str:
+    return texto_limpo(lado.get("name"))
+
+
+def _mesmo_titular(dados: dict[str, Any]) -> bool:
+    """Pagador e recebedor sao a MESMA pessoa (transferencia entre contas proprias)."""
+    pagador = dados.get("payer")
+    recebedor = dados.get("receiver")
+    if not isinstance(pagador, dict) or not isinstance(recebedor, dict):
+        return False
+    doc_pagador = _documento_de(pagador)
+    doc_recebedor = _documento_de(recebedor)
+    if doc_pagador and doc_recebedor and doc_pagador == doc_recebedor:
+        return True
+    nome_pagador = _nome_de(pagador)
+    nome_recebedor = _nome_de(recebedor)
+    return bool(nome_pagador) and nome_pagador == nome_recebedor
+
+
+def _lado_contrario(transacao: dict[str, Any]) -> dict[str, Any]:
+    """Lado que NAO e a nossa conta: quem recebeu (saida) ou quem pagou (entrada)."""
+    dados = _dados_de_pagamento(transacao)
+    tipo = str(transacao.get("type") or "").upper()
+    lado = dados.get("receiver") if tipo == "DEBIT" else dados.get("payer")
+    return lado if isinstance(lado, dict) else {}
+
+
+def contrapartes_da_transacao(
+    transacao: dict[str, Any], instituicao: str = ""
+) -> list[dict[str, Any]]:
+    """Fatores de contraparte da transacao do Open Finance (§45).
+
+    Mesmo contrato canonico do Mercado Pago: `merchant` (estabelecimento), `person`
+    (pessoa) e `institution` (banco). Em transferencia entre contas do PROPRIO titular, a
+    pessoa e substituida pela INSTITUICAO (via `routingNumber`): o nome nao discrimina.
+    """
+    fatores: list[dict[str, Any] | None] = [
+        contraparte(
+            "merchant",
+            nome_do_estabelecimento(transacao),
+            id=_identidade_do_estabelecimento(transacao),
+            source=FONTE_OPENFINANCE,
+        )
+    ]
+
+    dados = _dados_de_pagamento(transacao)
+    if dados and _mesmo_titular(dados):
+        lado = _lado_contrario(transacao)
+        banco = instituicao_por_codigo(lado.get("routingNumber"))
+        fatores.append(
+            contraparte(
+                "institution",
+                banco,
+                id=lado.get("routingNumber"),
+                source=FONTE_OPENFINANCE,
+                confidence="high" if banco else "low",
+            )
+        )
+    else:
+        lado = _lado_contrario(transacao)
+        fatores.append(
+            contraparte(
+                "person",
+                _nome_de(lado),
+                id=_documento_de(lado),
+                source=FONTE_OPENFINANCE,
+            )
+        )
+        # Sem nome de pessoa, o banco da contraparte ainda ajuda (o codigo vem sempre).
+        fatores.append(
+            contraparte(
+                "institution",
+                instituicao_por_codigo(lado.get("routingNumber")),
+                id=lado.get("routingNumber"),
+                source=FONTE_OPENFINANCE,
+                confidence="low",
+            )
+        )
+
+    encontrados = contrapartes_unicas(fatores)
+    if encontrados:
+        return encontrados
+
+    return contrapartes_unicas(
+        [
+            contraparte(
+                "unknown",
+                descricao_da_transacao(transacao, instituicao),
+                source=FONTE_OPENFINANCE,
+                confidence="low",
+            )
+        ]
+    )
+
+
+def categoria_do_banco(
+    categoria: str | None,
+    tipo: str,
+    categorias: list[dict[str, Any]],
+) -> str:
+    """Categoria que a Pluggy mandou -> id da nossa (ou `""` quando nao ha correspondencia).
+
+    Diferente de `categoria_por_nome`, NAO cai na primeira do tipo: devolver `""` e o que
+    permite o chamador tentar o fallback compartilhado antes disso.
+    """
+    alvo = CATEGORIAS_POR_NOME.get((categoria or "").strip().lower())
+    if alvo:
+        for item in categorias:
+            if str(item.get("name")) == alvo:
+                return str(item.get("id") or "")
+    return ""
+

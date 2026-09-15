@@ -147,13 +147,14 @@ Onde cada coisa é persistida hoje — é aqui que se vê o que ainda **não** p
 |---|---|---|
 | `src/services/api.ts` | Cliente `fetch` + `Authorization` | — |
 | `src/services/collection.ts` | Cache + write-through (remoto) e repositório local | `/api` + espelho em localStorage |
-| `src/services/db.ts` | As 27 coleções + `hydrateDb()` + **backup/restauração/reset** + migração one-shot | `/api` |
+| `src/services/db.ts` | As 28 coleções + `hydrateDb()` + **backup/restauração/reset** + migração one-shot | `/api` |
 | `src/services/storage.ts` | Acesso ao localStorage (prefixo `fincontrol:`) — usado como espelho do cache | localStorage |
 | `src/services/supabase.ts` | Cliente do Supabase — **só para autenticação** (login/sessão/logout). Os dados continuam passando pelo backend | Supabase Auth |
 | `src/services/settings.ts` | Perfil do usuário (registro único de id `profile`) | `/api` (`userProfile`) |
 | `src/services/importTemplates.ts` | Modelos de mapeamento de planilha | `/api` (`importTemplates`) |
 | `src/services/openFinance.ts` | Open Finance (Pluggy): token do widget, registro/sincronização/revogação da conexão | `/api` (`openfinance/*`) |
 | `src/services/mercadoPago.ts` | **Mercado Pago** (integração pessoal do dono): estado e sincronização da conta | `/api` (`mercadopago/*`) |
+| `src/services/categoryRules.ts` | **Categorização persistente** (§45): criar regra por estabelecimento/pessoa (pode reclassificar o histórico), pausar e excluir | `/api` (`categoryRules`) |
 | `src/services/realtime.ts` | Canal de **tempo real** (WebSocket): recebe quais recursos mudaram; cada coleção se inscreve pelo próprio nome e recarrega pela API | `/api/ws` |
 | `src/services/importPdf.ts` | Leitura de extrato em **PDF**: manda o arquivo e recebe os lançamentos já interpretados pelo servidor | `/api` (`imports/pdf`) |
 

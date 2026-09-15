@@ -35,6 +35,8 @@ DOMAIN_MANAGED = {
     "inventoryMovements",  # recalculo de estoque
     "goalMovements",  # meta + conta
     "workspaces",  # dono + remocao em cascata
+    "categories",  # rename + cascata na exclusao (§45)
+    "categoryRules",  # reclassificacao retroativa ao criar (§45)
 }
 
 # Recursos cujas LEITURAS de lista sao definidas por um router de dominio.

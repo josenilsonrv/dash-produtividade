@@ -4,6 +4,7 @@ import { Spinner } from '../ui/Spinner.tsx';
 import { hydrateDb } from '../../services/db.ts';
 import {
   clearSyncError,
+  escritasPendentes,
   subscribeSyncStatus,
   syncStatusSnapshot,
   type SyncStatus,
@@ -49,6 +50,9 @@ export const SyncBanner: React.FC = () => {
   }
 
   if (status.error) {
+    // O que ainda não subiu continua GUARDADO (fila durável) e é reenviado sozinho. Dizer o
+    // número de alterações pendentes é o que evita a leitura errada de "perdi meu trabalho".
+    const pendentes = escritasPendentes();
     return (
       <div
         role="alert"
@@ -56,7 +60,10 @@ export const SyncBanner: React.FC = () => {
       >
         <Icon name="alert" size={16} />
         <span className="flex-1">
-          Sem conexão com o servidor — as últimas alterações podem não ter sido salvas.
+          {pendentes > 0
+            ? `Sem conexão com o servidor — ${pendentes} alteração(ões) sua(s) ainda não foram salvas. ` +
+              'Elas estão guardadas neste dispositivo e são enviadas assim que a conexão voltar.'
+            : 'Sem conexão com o servidor — as últimas alterações podem não ter sido salvas.'}
         </span>
         {retrying && <Spinner size={14} />}
         <button
@@ -75,7 +82,11 @@ export const SyncBanner: React.FC = () => {
     return (
       <div className="flex items-center gap-2 border-b border-gray-200 bg-gray-50 px-4 py-1.5 text-xs text-gray-500 dark:border-gray-700 dark:bg-gray-800/60 dark:text-gray-400">
         <Spinner size={12} />
-        <span>Sincronizando…</span>
+        <span>
+          {status.pending > 1
+            ? `Sincronizando ${status.pending} alterações…`
+            : 'Sincronizando…'}
+        </span>
       </div>
     );
   }

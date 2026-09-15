@@ -31,7 +31,17 @@ export const MetricCard: React.FC<MetricCardProps> = ({ title, value, subtitle, 
     <div className="flex items-center justify-between gap-3">
       <div className="flex-1 min-w-0">
         <p className="text-sm text-gray-500 dark:text-gray-400 font-medium truncate">{title}</p>
-        <p className="text-2xl font-bold tracking-tight text-gray-900 dark:text-white mt-1">{value}</p>
+        {/*
+          Valor com quebra controlada: no celular o `text-2xl` fixo fazia uma moeda longa
+          (R$ 1.234.567,89) vazar do cartao. `tabular-nums` alinha os digitos e
+          `break-words` quebra em telas estreitas sem cortar o numero.
+        */}
+        <p
+          title={value}
+          className="text-lg sm:text-2xl font-bold tracking-tight tabular-nums break-words text-gray-900 dark:text-white mt-1"
+        >
+          {value}
+        </p>
         {subtitle && <p className="text-xs text-gray-400 dark:text-gray-500 mt-1">{subtitle}</p>}
         {trend && (
           <div className={`flex items-center gap-1 mt-1.5 text-xs font-medium ${trend.positive ? 'text-green-600' : 'text-red-500'}`}>

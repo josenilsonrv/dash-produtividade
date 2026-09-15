@@ -28,18 +28,27 @@ from sqlalchemy.orm import Session
 
 from ..config import settings
 from ..db import get_db
+from ..domain.categorization import (
+    FONTE_MERCADOPAGO,
+    categoria_por_regra,
+    regras_do_usuario,
+)
 from ..domain.mercadopago import (
     CATEGORIA_TRANSFERENCIA,
     categoria_por_nome,
+    contrapartes_do_pagamento,
     direcao_do_pagamento,
     eh_transferencia_interna,
     external_id_do_pagamento,
     external_id_do_usuario,
     mapear_conta,
-    mapear_pagamento,
+    nome_do_item,
     status_do_pagamento,
+    transacoes_do_pagamento,
     valor_do_pagamento,
 )
+from ..domain.ignored import external_ids_ignorados
+from ..domain.dates import today_iso
 from ..models import Account, Category, ImportJob, Transaction, Workspace
 from ..security import CurrentUser, get_current_user, owned_workspace_ids
 from ..services.mercadopago import MercadoPagoClient, MercadoPagoError, mercadopago_client
@@ -85,6 +94,24 @@ def _cliente() -> MercadoPagoClient:
         raise HTTPException(503, str(erro)) from erro
 
 
+# Teto da janela pedida pelo usuario: 10 anos. Existe para uma requisicao errada (ou um
+# numero absurdo) nao varrer a conta inteira e estourar o limite de uso da API.
+LIMITE_DE_DIAS = 3650
+
+
+def _janela_de_dias(valor: Any) -> int:
+    """Quantos dias de extrato buscar: o pedido do usuario, limitado ao teto.
+
+    Sem valor valido, usa o padrao do servidor (`MERCADOPAGO_BEGIN_DAYS`) — antes essa janela
+    era FIXA e um lancamento mais antigo simplesmente nao existia para o app.
+    """
+    try:
+        dias = int(valor)
+    except (TypeError, ValueError):
+        return max(1, int(settings.mercadopago_begin_days))
+    return max(1, min(dias, LIMITE_DE_DIAS))
+
+
 def _mp(chamada: Any, *args: Any, **kwargs: Any) -> Any:
     """Executa uma chamada do Mercado Pago traduzindo falha em `502` com a mensagem real."""
     try:
@@ -100,6 +127,10 @@ def status(user: CurrentUser | None = Depends(get_current_user)) -> dict[str, An
 
     Nao revela configuracao para quem nao e o dono: fora disso responde apenas
     `{enabled: false, configured: false, isOwner: false}`.
+
+    `beginDays` e a JANELA PADRAO da busca (o Mercado Pago so devolve pagamentos recentes
+    quando nada mais e pedido): o frontend mostra o numero, para o usuario saber por que um
+    lancamento antigo nao apareceu.
     """
     if not _liberado(user):
         return {"enabled": False, "configured": False, "isOwner": False}
@@ -108,6 +139,7 @@ def status(user: CurrentUser | None = Depends(get_current_user)) -> dict[str, An
         "configured": settings.mercadopago_configured,
         "isOwner": True,
         "accountName": "Mercado Pago",
+        "beginDays": max(1, int(settings.mercadopago_begin_days)),
     }
 
 
@@ -159,78 +191,132 @@ def _importar_pagamentos(
     account_id: str,
     user_id: str,
     categorias: list[dict[str, Any]],
+    regras: list[dict[str, Any]],
     dono_id: str | None,
-) -> tuple[list[str], int]:
+    hoje: str,
+) -> tuple[list[str], int, int]:
     """Insere so o que ainda nao existe (casando por `externalId`).
 
-    Devolve `(ids_criados, pulados)`. Pagamento recusado/cancelado/estornado fica de fora —
-    nao aconteceu (ou foi desfeito) e sujaria o extrato. **Nao** chama `apply_effect`: o
-    saldo da conta e recalculado pela propria sincronizacao (ver `_saldo_das_movimentacoes`).
+    Devolve `(ids_criados, pulados, ignorados)`. Pagamento recusado/cancelado/estornado fica
+    de fora — nao aconteceu (ou foi desfeito) e sujaria o extrato. **Nao** chama
+    `apply_effect`: o saldo da conta e recalculado pela propria sincronizacao (ver
+    `_saldo_das_movimentacoes`).
+
+    O que o usuario DESFEZ (`ignoredMovements`) fica de fora e e contado a parte
+    (`ignorados`): e o que impede o extrato apagado de "voltar sozinho" na sincronizacao
+    seguinte — e o resumo precisa dizer isso, em vez de chamar de "duplicado".
+
+    Compra parcelada entra como um lancamento POR PARCELA (ver `transacoes_do_pagamento`).
+    Quem ja tinha importado o formato antigo (a compra inteira num lancamento so) tem esse
+    lancamento SUBSTITUIDO pelo conjunto de parcelas: sem isso, o extrato ficaria duplicado
+    depois da mudanca.
     """
-    existentes = {
-        externo
-        for externo in db.execute(
-            select(Transaction.externalId).where(Transaction.workspaceId == workspace_id)
-        ).scalars().all()
+    existentes: dict[str, str] = {
+        str(externo): str(identificador)
+        for externo, identificador in db.execute(
+            select(Transaction.externalId, Transaction.id).where(
+                Transaction.workspaceId == workspace_id
+            )
+        ).all()
         if externo
     }
+    desfeitos = external_ids_ignorados(db, workspace_id)
 
     criados: list[str] = []
     pulados = 0
+    ignorados = 0
     for pagamento in pagamentos:
         if pagamento.get("id") in (None, ""):
             continue
-        external_id = external_id_do_pagamento(pagamento)
-        if external_id in existentes:
-            pulados += 1
-            continue
 
+        base_external_id = external_id_do_pagamento(pagamento)
         # Fonte da direcao/tipo: o status decidido pelo dominio (None = nao importar).
-        status = status_do_pagamento(pagamento.get("status"))
-        if status is None:
+        if status_do_pagamento(pagamento.get("status")) is None:
             continue
         # Pagamento totalmente estornado tem valor liquido zero: nao e um lancamento.
         if valor_do_pagamento(pagamento) <= 0:
             continue
 
-        # Transferencia entre contas do usuario ganha a categoria propria (criada na hora); o
-        # resto cai no mapeamento por palavra-chave.
-        if eh_transferencia_interna(pagamento, user_id):
-            category_id = _categoria_de_transferencia(db, categorias, dono_id)
-        else:
-            category_id = categoria_por_nome(
-                pagamento.get("description"),
-                direcao_do_pagamento(pagamento, user_id),
-                categorias,
-            )
+        # 1) Regra persistida do usuario: aprendida uma vez, vale para MP e Open Finance.
+        tipo = direcao_do_pagamento(pagamento, user_id)
+        contrapartes = contrapartes_do_pagamento(pagamento, user_id)
+        category_id, _regra = categoria_por_regra(
+            regras, contrapartes, tipo, FONTE_MERCADOPAGO
+        )
+        category_source = "rule" if category_id else ""
 
-        campos = mapear_pagamento(
+        if not category_id:
+            # 2) Transferencia entre contas do usuario ganha a categoria propria (criada na
+            #    hora); 3) o resto cai no mapeamento por palavra-chave.
+            if eh_transferencia_interna(pagamento, user_id):
+                category_id = _categoria_de_transferencia(db, categorias, dono_id)
+            else:
+                category_id = categoria_por_nome(
+                    # O nome do estabelecimento (quando existe) categoriza melhor que a descricao.
+                    nome_do_item(pagamento) or pagamento.get("description"),
+                    tipo,
+                    categorias,
+                )
+            category_source = "keyword"
+
+        transacoes = transacoes_do_pagamento(
             pagamento,
             workspace_id=workspace_id,
             account_id=account_id,
-            user_id=user_id,
             category_id=category_id,
+            user_id=user_id,
+            hoje=hoje,
+            counterparties=contrapartes,
+            category_source=category_source,
         )
-        identificador = _novo_id("t")
-        db.add(Transaction(id=identificador, **campos))
-        existentes.add(external_id)
-        criados.append(identificador)
+        ids_externos = [str(item["externalId"]) for item in transacoes]
 
-    return criados, pulados
+        # Tudo fora porque o usuario DESFEZ este movimento: nao e duplicata, e escolha dele.
+        if all(chave in desfeitos for chave in ids_externos):
+            ignorados += 1
+            continue
+
+        # Ja esta tudo no extrato: nada a fazer.
+        if all(chave in existentes or chave in desfeitos for chave in ids_externos):
+            pulados += 1
+            continue
+
+        # Formato ANTIGO: a compra parcelada entrou inteira num lancamento unico. Substitui
+        # pelo conjunto de parcelas (a soma continua igual, muda so a distribuicao no tempo).
+        if len(transacoes) > 1 and base_external_id in existentes:
+            antigo = db.get(Transaction, existentes.pop(base_external_id))
+            if antigo is not None:
+                db.delete(antigo)
+
+        for item in transacoes:
+            chave = str(item["externalId"])
+            if chave in existentes or chave in desfeitos:
+                continue
+            identificador = _novo_id("t")
+            db.add(Transaction(id=identificador, **item))
+            existentes[chave] = identificador
+            criados.append(identificador)
+
+    return criados, pulados, ignorados
 
 
 def _saldo_das_movimentacoes(db: Session, account_id: str) -> float:
-    """Saldo da conta somando as movimentacoes importadas (receitas menos despesas).
+    """Saldo da conta somando as movimentacoes JA REALIZADAS (receitas menos despesas).
 
     O Mercado Pago nao expoe o saldo da carteira por API publica (o endpoint de conta e
     recusado), entao o saldo mostrado e o resultado das movimentacoes que estao no app.
     Recalcular do zero mantem o valor estavel mesmo rodando a sincronizacao de novo.
+
+    Entram apenas as PAGAS: pendente/atrasado ainda nao saiu da carteira — e, com o
+    parcelamento, isso e o que separa "parcela que ja venceu" de "parcela futura".
     """
     linhas = db.execute(
         select(Transaction).where(Transaction.accountId == account_id)
     ).scalars().all()
     total = 0.0
     for linha in linhas:
+        if linha.status != "paid":
+            continue
         valor = float(linha.amount or 0)
         total += valor if linha.type == "income" else -valor
     return round(total, 2)
@@ -248,6 +334,10 @@ def sync(
     (`mp:<user_id>`) e cada pagamento vira um lancamento com `externalId` `mp-<id>`, entao
     rodar de novo nao duplica o extrato. O saldo da conta e recalculado a partir dos
     lancamentos importados (a API nao expoe o saldo).
+
+    `days` (opcional) e a janela de busca em dias: sem ele vale `MERCADOPAGO_BEGIN_DAYS`.
+    Existe porque a API so devolve um intervalo por vez — quem quer o historico mais antigo
+    pede uma janela maior em vez de achar que "faltam lancamentos".
     """
     user_id = user.id if user else None
     workspace_id = str(payload.get("workspaceId") or "").strip()
@@ -265,7 +355,7 @@ def sync(
         raise HTTPException(502, "O Mercado Pago nao devolveu o id do usuario.")
 
     hoje = date.today()
-    janela = max(1, int(settings.mercadopago_begin_days))
+    janela = _janela_de_dias(payload.get("days"))
     inicio = (hoje - timedelta(days=janela)).isoformat()
     pagamentos = _mp(cliente.list_payments, provedor_user_id, inicio, hoje.isoformat())
 
@@ -287,14 +377,16 @@ def sync(
         conta_criada = False
     db.flush()  # garante os defaults da coluna antes de referenciar o id
 
-    criados, pulados = _importar_pagamentos(
+    criados, pulados, ignorados = _importar_pagamentos(
         db,
         pagamentos,
         workspace_id=workspace_id,
         account_id=conta.id,
         user_id=provedor_user_id,
         categorias=_categorias(db, user_id),
+        regras=regras_do_usuario(db, user_id),
         dono_id=user_id,
+        hoje=hoje.isoformat(),
     )
 
     # O saldo da conta e a soma das movimentacoes importadas (a API nao devolve o saldo da
@@ -304,7 +396,7 @@ def sync(
 
     # Registra a sincronizacao no HISTORICO de importacoes (mesma tela do extrato): assim o
     # dono ve o que veio e pode desfazer o lote.
-    if criados or pulados:
+    if criados or pulados or ignorados:
         data_hoje = hoje.isoformat()
         db.add(
             ImportJob(
@@ -313,9 +405,9 @@ def sync(
                 file=f"Mercado Pago — {data_hoje}",
                 format="Mercado Pago",
                 date=data_hoje,
-                found=len(criados) + pulados,
+                found=len(criados) + pulados + ignorados,
                 imported=len(criados),
-                duplicates=pulados,
+                duplicates=pulados + ignorados,
                 errors=0,
                 possible=0,
                 transactionIds=criados,
@@ -331,6 +423,9 @@ def sync(
         "cardsUpdated": 0,
         "transactionsCreated": len(criados),
         "transactionsSkipped": pulados,
+        "transactionsIgnored": ignorados,
+        # Janela usada nesta busca (o usuario ve o que foi pedido ao provedor).
+        "days": janela,
     }
 
 
@@ -378,14 +473,16 @@ def webhook(
     dono_id = workspace.userId if workspace else None
 
     pagamento = _mp(cliente.get_payment, payment_id)
-    criados, pulados = _importar_pagamentos(
+    criados, pulados, ignorados = _importar_pagamentos(
         db,
         [pagamento],
         workspace_id=conta.workspaceId or "",
         account_id=conta.id,
         user_id=provedor_user_id,
         categorias=_categorias(db, dono_id),
+        regras=regras_do_usuario(db, dono_id),
         dono_id=dono_id,
+        hoje=today_iso(),
     )
 
     db.flush()
@@ -398,4 +495,4 @@ def webhook(
         ["accounts", "cards", "transactions", "importJobs"],
         source="mercadopago webhook",
     )
-    return {"ok": True, "imported": len(criados), "skipped": pulados}
+    return {"ok": True, "imported": len(criados), "skipped": pulados, "ignored": ignorados}

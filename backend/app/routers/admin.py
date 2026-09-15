@@ -14,8 +14,15 @@ from sqlalchemy.orm import Session
 from ..config import env_summary, settings
 from ..db import engine, get_db
 from ..domain.mercadopago import direcao_do_pagamento, id_do_coletor, id_do_pagador
-from ..domain.seed import SEED_INSTITUTIONS, categorias_padrao, insert_rows, seed_database
-from ..models import Account, Category, Institution, Transaction, Workspace
+from ..domain.seed import (
+    SEED_INSTITUTIONS,
+    categorias_padrao,
+    contas_padrao,
+    insert_rows,
+    metas_padrao,
+    seed_database,
+)
+from ..models import Account, Category, Goal, Institution, Transaction, Workspace
 from ..registry import RESOURCES
 from ..security import (
     CurrentUser,
@@ -569,7 +576,11 @@ def restaurar_padroes(
     1. um **workspace** (sem ele o app nao tem onde gravar: toda escrita carrega `workspaceId`);
     2. o **conjunto padrao de categorias** que faltar (comparando por NOME — entao renomear
        continua valendo e uma categoria apagada de proposito nao volta sozinha);
-    3. os **dados de referencia** (instituicoes), que sao globais e sem dono: o "Excluir tudo"
+    3. as **contas padrao** que faltarem (por nome): sao o ponto de partida para lancar —
+       entram com saldo ZERADO, porque saldo e do usuario;
+    4. as **metas padrao** que faltarem (por nome), tambem com progresso zerado e sem prazo,
+       ligadas a conta padrao de mesmo nome quando ela existir;
+    5. os **dados de referencia** (instituicoes), que sao globais e sem dono: o "Excluir tudo"
        nao os toca, mas eles nao existem quando `SEED_DEMO_DATA=false` — garantir aqui mantem a
        lista de instituicoes disponivel.
 
@@ -617,7 +628,55 @@ def restaurar_padroes(
     if criadas:
         criados["categories"] = criadas
 
-    # 3) Dados de referencia (globais, sem dono)
+    # 3) Contas e 4) METAS padrao faltantes (por NOME, dentro dos workspaces do usuario).
+    # So a ESTRUTURA vem do seed (nome, instituicao, tipo, icone, valor-alvo): saldo de
+    # conta e progresso de meta sao do usuario, entao entram ZERADOS. O id e gerado aqui
+    # porque a chave primaria e global no banco — reaproveitar o id do seed poderia bater
+    # com o registro de outro usuario.
+    workspaces_do_usuario = owned_workspace_ids(db, user_id)
+    if workspaces_do_usuario:
+        destino = workspaces_do_usuario[0]
+        contas_do_usuario = (
+            db.execute(
+                select(Account).where(Account.workspaceId.in_(workspaces_do_usuario))
+            )
+            .scalars()
+            .all()
+        )
+        nomes_das_contas = {str(linha.name) for linha in contas_do_usuario}
+        contas_por_nome = {str(linha.name): str(linha.id) for linha in contas_do_usuario}
+
+        criadas_contas = 0
+        for modelo in contas_padrao(destino):
+            if str(modelo["name"]) in nomes_das_contas:
+                continue
+            identificador = f"acc_{uuid.uuid4().hex[:16]}"
+            db.add(Account(id=identificador, **modelo))
+            nomes_das_contas.add(str(modelo["name"]))
+            contas_por_nome[str(modelo["name"])] = identificador
+            criadas_contas += 1
+        if criadas_contas:
+            criados["accounts"] = criadas_contas
+
+        nomes_das_metas = {
+            str(linha.name)
+            for linha in db.execute(
+                select(Goal).where(Goal.workspaceId.in_(workspaces_do_usuario))
+            )
+            .scalars()
+            .all()
+        }
+        criadas_metas = 0
+        for modelo in metas_padrao(destino, contas_por_nome):
+            if str(modelo["name"]) in nomes_das_metas:
+                continue
+            db.add(Goal(id=f"goal_{uuid.uuid4().hex[:16]}", **modelo))
+            nomes_das_metas.add(str(modelo["name"]))
+            criadas_metas += 1
+        if criadas_metas:
+            criados["goals"] = criadas_metas
+
+    # 5) Dados de referencia (globais, sem dono)
     existentes_inst = set(
         db.execute(select(Institution.id)).scalars().all()
     )

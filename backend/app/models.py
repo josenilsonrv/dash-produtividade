@@ -94,6 +94,44 @@ class Category(Base):
     subcategories: Mapped[list[dict[str, Any]]] = mapped_column(JsonType, nullable=False, default=list)
 
 
+class CategoryRule(Base):
+    """Regra de categorizacao PERSISTENTE por contraparte (§45).
+
+    Guarda o que o usuario ensinou uma vez: "todo lancamento deste estabelecimento/pessoa/
+    instituicao e desta categoria". Como a legenda do provedor muda ao longo do tempo, a
+    regra NAO casa pelo texto exato: `matchKey` (normalizado) + `aliases` (variantes ja
+    vistas) + similaridade. O `counterpartyId` (CNPJ/documento/id do provedor) e a chave
+    mais forte quando existe.
+
+    Detalhe que vale registro: a regra aponta para `categoryId`, NUNCA para o nome da
+    categoria. Renomear a categoria nao quebra a regra e nao deixa "nome anterior"
+    persistido; excluir a categoria remove as regras dela em cascata (routers/categories).
+
+    `kind`: `merchant` (estabelecimento), `person` (pessoa do Pix), `institution` (banco,
+    usado quando o nome da pessoa e o proprio titular) ou `""` (qualquer contraparte).
+    `source`: `""` (vale para todos os provedores), `mercadopago` ou `openfinance` — e o
+    que faz uma regra aprendida no Mercado Pago ja valer no Open Finance.
+    """
+
+    __tablename__ = "categoryRules"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    userId: Mapped[str | None] = mapped_column("userId", String(64), nullable=True, index=True)
+    kind: Mapped[str] = mapped_column(String(16), nullable=False, default="")
+    pattern: Mapped[str] = mapped_column(String(255), nullable=False, default="")
+    matchKey: Mapped[str] = mapped_column("matchKey", String(255), nullable=False, default="", index=True)
+    aliases: Mapped[list[str]] = mapped_column(JsonType, nullable=False, default=list)
+    counterpartyId: Mapped[str | None] = mapped_column(
+        "counterpartyId", String(128), nullable=True, index=True
+    )
+    categoryId: Mapped[str] = mapped_column("categoryId", String(64), nullable=False, default="")
+    type: Mapped[str] = mapped_column(String(16), nullable=False, default="both")
+    source: Mapped[str] = mapped_column(String(32), nullable=False, default="")
+    active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    createdAt: Mapped[str] = mapped_column("createdAt", String(30), nullable=False, default="")
+    updatedAt: Mapped[str] = mapped_column("updatedAt", String(30), nullable=False, default="")
+
+
 class CostCenter(Base):
     __tablename__ = "costCenters"
 
@@ -281,6 +319,18 @@ class Transaction(Base):
     externalId: Mapped[str | None] = mapped_column("externalId", String(128), nullable=True, index=True)
     fitid: Mapped[str | None] = mapped_column("fitid", String(128), nullable=True, index=True)
     reconciled: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    # Fatores de contraparte que a sincronizacao detectou (§45): lista ordenada de
+    # `{kind, name, id, source, confidence}`, com `kind` em merchant/person/institution.
+    # E o que permite categorizar por estabelecimento/pessoa/instituicao sem depender da
+    # legenda (que muda) e de forma agnostica ao provedor (MP e Open Finance).
+    counterparties: Mapped[list[dict[str, Any]]] = mapped_column(
+        JsonType, nullable=False, default=list
+    )
+    # De onde veio a categoria: `provider`/`keyword`/`rule` (automatico) ou `manual`
+    # (escolha do usuario). Uma regra nunca sobrescreve `manual`.
+    categorySource: Mapped[str] = mapped_column(
+        "categorySource", String(16), nullable=False, default=""
+    )
 
 
 class Investment(Base):
@@ -399,6 +449,29 @@ class UserProfile(Base):
     surname: Mapped[str] = mapped_column(String(255), nullable=False, default="")
     email: Mapped[str] = mapped_column(String(255), nullable=False, default="")
     twoFactor: Mapped[bool] = mapped_column("twoFactor", Boolean, nullable=False, default=False)
+
+
+class IgnoredMovement(Base):
+    """Movimento de provedor que o usuario DESFEZ — a sincronizacao nao o traz de volta.
+
+    Por que isto existe: o extrato continua no provedor (Mercado Pago / Open Finance) mesmo
+    depois de o usuario desfazer a importacao. Como a deduplicacao compara apenas com o que
+    existe no banco, a sincronizacao seguinte recriava os lancamentos — o usuario apagava e
+    eles "voltavam sozinhos".
+
+    Aqui fica o registro de que aquele movimento externo foi recusado: `externalId` do
+    provedor + o workspace. E o que faz o desfazer PREVALECER, independente de onde o sistema
+    e acessado.
+    """
+
+    __tablename__ = "ignoredMovements"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    workspaceId: Mapped[str | None] = mapped_column("workspaceId", String(64), index=True)
+    externalId: Mapped[str] = mapped_column("externalId", String(128), nullable=False, index=True)
+    # Origem do movimento (`mercadopago`, `openfinance`, ...) — diagnostico e desempate.
+    source: Mapped[str] = mapped_column(String(32), nullable=False, default="")
+    createdAt: Mapped[str] = mapped_column("createdAt", String(30), nullable=False, default="")
 
 
 

@@ -13,6 +13,7 @@ from . import models
 RESOURCES: dict[str, type[DeclarativeBase]] = {
     "workspaces": models.Workspace,
     "categories": models.Category,
+    "categoryRules": models.CategoryRule,
     "institutions": models.Institution,
     "accounts": models.Account,
     "cards": models.CreditCard,
@@ -38,6 +39,9 @@ RESOURCES: dict[str, type[DeclarativeBase]] = {
     "openFinanceConnections": models.OpenFinanceConnection,
     "importTemplates": models.ImportTemplate,
     "userProfile": models.UserProfile,
+    # Movimentos externos que o usuario desfez: fica no registro (e no "Excluir tudo") para a
+    # proxima sincronizacao nao recriar o que ele apagou de proposito.
+    "ignoredMovements": models.IgnoredMovement,
 }
 
 # Recursos com dados de demonstracao (usados por `seed_demo_data`).

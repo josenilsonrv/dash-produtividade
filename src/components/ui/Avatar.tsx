@@ -19,6 +19,10 @@ export interface AvatarProps {
  * A foto era **lida** da sessão (`AuthContext.toAuthUser`) e **nunca renderizada** — por isso
  * a imagem do Google não aparecia em lugar nenhum. O `onError` cobre URL expirada, e o
  * `key` faz o estado de falha reiniciar quando a URL muda.
+ *
+ * `block aspect-square object-cover`: a imagem tem de preencher um quadrado exato. Sem o
+ * `aspect-square`/`object-cover` ela podia esticar ou transbordar o círculo (o "a foto não
+ * aparece direito" no celular); quem chama passa o tamanho (`w-9 h-9`) e o `rounded-full`.
  */
 export const Avatar: React.FC<AvatarProps> = ({ src, name, fallback, className = '', title }) => {
   const [falhou, setFalhou] = useState(false);
@@ -36,7 +40,7 @@ export const Avatar: React.FC<AvatarProps> = ({ src, name, fallback, className =
       title={title}
       referrerPolicy="no-referrer"
       onError={() => setFalhou(true)}
-      className={`${className} object-cover`}
+      className={`${className} block aspect-square object-cover`}
     />
   );
 };

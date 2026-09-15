@@ -46,7 +46,7 @@ const guess = (headers: string[], names: string[]): number => {
 };
 
 export const ImportFileModal: React.FC<ImportFileModalProps> = ({ isOpen, onClose, format }) => {
-  const { accounts, categories, transactions, importTransactions, currentWorkspace, formatCurrency } = useApp();
+  const { accounts, categories, categoryRules, transactions, importTransactions, currentWorkspace, formatCurrency } = useApp();
   const [step, setStep] = useState<Step>('file');
   const [fileName, setFileName] = useState('');
   const [headers, setHeaders] = useState<string[]>([]);
@@ -198,8 +198,8 @@ export const ImportFileModal: React.FC<ImportFileModalProps> = ({ isOpen, onClos
 
   const resolvedCategories = useMemo(
     () => parsedRows.map((row, index) =>
-      categoryOverrides[index] ?? bestCategoryId(row.description, row.type, categories, transactions)),
-    [parsedRows, categoryOverrides, categories, transactions],
+      categoryOverrides[index] ?? bestCategoryId(row.description, row.type, categories, transactions, categoryRules)),
+    [parsedRows, categoryOverrides, categories, transactions, categoryRules],
   );
 
   const availableCategories = useMemo(
@@ -342,8 +342,9 @@ export const ImportFileModal: React.FC<ImportFileModalProps> = ({ isOpen, onClos
                   </div>
                 </div>
 
-                <div className="max-h-56 overflow-y-auto rounded-xl border border-gray-200 dark:border-gray-700">
-                  <table className="w-full">
+                {/* Rola nos dois eixos: com `min-w` a tabela nao espreme as colunas no celular. */}
+                <div className="max-h-56 overflow-auto rounded-xl border border-gray-200 dark:border-gray-700">
+                  <table className="w-full min-w-[560px]">
                     <thead className="bg-gray-50 dark:bg-gray-700/50 sticky top-0">
                       <tr>
                         <th className="text-left px-3 py-2 text-xs font-medium text-gray-500 uppercase">Data</th>

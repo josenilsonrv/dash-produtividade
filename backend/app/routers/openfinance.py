@@ -26,8 +26,17 @@ from sqlalchemy.orm import Session
 
 from ..config import settings
 from ..db import get_db
+from ..domain.categorization import (
+    FONTE_OPENFINANCE,
+    categoria_por_regra,
+    regras_do_usuario,
+)
+from ..domain.ignored import external_ids_ignorados
+from ..domain.naming import categoria_de_fallback
 from ..domain.openfinance import (
-    categoria_por_nome,
+    categoria_do_banco,
+    contrapartes_da_transacao,
+    descricao_da_transacao,
     mapear_cartao,
     mapear_conta,
     mapear_transacao,
@@ -201,9 +210,15 @@ def _importar_lancamentos(
     account_id: str,
     card_id: str | None,
     categorias: list[dict[str, Any]],
+    regras: list[dict[str, Any]],
     resumo: dict[str, int],
+    instituicao: str = "",
 ) -> list[str]:
-    """Insere so o que ainda nao existe (casando por `externalId`) e devolve os ids criados."""
+    """Insere so o que ainda nao existe (casando por `externalId`) e devolve os ids criados.
+
+    O que o usuario DESFEZ (`ignoredMovements`) e pulado de proposito: desfazer a importacao
+    tem de prevalecer, mesmo com o extrato ainda disponivel no provedor.
+    """
     existentes = {
         externo
         for externo in db.execute(
@@ -211,23 +226,46 @@ def _importar_lancamentos(
         ).scalars().all()
         if externo
     }
+    desfeitos = external_ids_ignorados(db, workspace_id)
 
     criados: list[str] = []
     for lancamento in lancamentos:
         external_id = str(lancamento.get("id") or "")
         if not external_id:
             continue
-        if external_id in existentes:
+        if external_id in existentes or external_id in desfeitos:
             resumo["transactionsSkipped"] += 1
             continue
 
         tipo = valor_e_tipo(lancamento.get("amount"))[1]
+        contrapartes = contrapartes_da_transacao(lancamento, instituicao)
+
+        # 1) Regra persistida do usuario (aprendida uma vez, vale para MP e Open Finance).
+        category_id, _regra = categoria_por_regra(
+            regras, contrapartes, tipo, FONTE_OPENFINANCE
+        )
+        category_source = "rule" if category_id else ""
+
+        if not category_id:
+            # 2) Categoria que o BANCO mandou; 3) palavras-chave compartilhadas com o MP.
+            do_banco = categoria_do_banco(lancamento.get("category"), tipo, categorias)
+            if do_banco:
+                category_id, category_source = do_banco, "provider"
+            else:
+                category_id = categoria_de_fallback(
+                    descricao_da_transacao(lancamento, instituicao), tipo, categorias
+                )
+                category_source = "keyword"
+
         campos = mapear_transacao(
             lancamento,
             workspace_id=workspace_id,
             account_id=account_id,
             card_id=card_id,
-            category_id=categoria_por_nome(lancamento.get("category"), tipo, categorias),
+            category_id=category_id,
+            instituicao=instituicao,
+            counterparties=contrapartes,
+            category_source=category_source,
         )
         identificador = _novo_id("t")
         db.add(Transaction(id=identificador, **campos))
@@ -277,6 +315,7 @@ def sync_connection(
     conexao.status = status_da_conexao(item.get("status"))
     instituicao = _nome_da_instituicao(item) or conexao.institutionName
     categorias = _categorias(db, user_id)
+    regras = regras_do_usuario(db, user_id)
     resumo: dict[str, int] = {
         "accountsCreated": 0,
         "accountsUpdated": 0,
@@ -317,7 +356,9 @@ def sync_connection(
                 account_id="",
                 card_id=cartao.id,
                 categorias=categorias,
+                regras=regras,
                 resumo=resumo,
+                instituicao=instituicao,
             )
             transaction_ids.extend(criados)
             resumo["transactionsCreated"] += len(criados)
@@ -346,7 +387,9 @@ def sync_connection(
             account_id=conta_local.id,
             card_id=None,
             categorias=categorias,
+            regras=regras,
             resumo=resumo,
+            instituicao=instituicao,
         )
         transaction_ids.extend(criados)
         resumo["transactionsCreated"] += len(criados)

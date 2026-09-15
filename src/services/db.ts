@@ -1,8 +1,9 @@
 import { createRemoteCollection as createCollection } from './collection.ts';
+import { descartarEscritasPendentes, enviarEscritasPendentes } from './collection.ts';
 import { api } from './api.ts';
 import { load, remove, save } from './storage.ts';
 import type {
-  Account, Budget, CardStatementPayment, Category, Client, CostCenter, CreditCard, Employee, Goal, GoalMovement, ImportJob, ImportTemplate, Institution,
+  Account, Budget, CardStatementPayment, Category, CategoryRule, Client, CostCenter, CreditCard, Employee, Goal, GoalMovement, ImportJob, ImportTemplate, Institution,
   InventoryMovement, InventoryProduct, Investment, Notification, OpenFinanceConnection, PatrimonyItem, ProLabore, ProfitDistribution, Receivable, RecurrenceRule, TaxProfile, Transaction, UserProfile, Workspace,
 } from '../types/index.ts';
 
@@ -23,6 +24,7 @@ const collections = {
   cards: createCollection<CreditCard>('cards'),
   cardStatementPayments: createCollection<CardStatementPayment>('cardStatementPayments'),
   categories: createCollection<Category>('categories'),
+  categoryRules: createCollection<CategoryRule>('categoryRules'),
   costCenters: createCollection<CostCenter>('costCenters'),
   recurrenceRules: createCollection<RecurrenceRule>('recurrenceRules'),
   patrimonyItems: createCollection<PatrimonyItem>('patrimonyItems'),
@@ -77,8 +79,13 @@ export const RESOURCE_NAMES: string[] = Object.keys(collections).map(resourceNam
  *
  * É chamado uma única vez, no bootstrap do app (veja `AppProvider`): só depois disso
  * os componentes montam, o que mantém as leituras síncronas de `collection.all()`.
+ *
+ * **Reenvia primeiro** a fila de escritas que ficou pendente (offline, F5, aba fechada,
+ * backend hibernando). A ordem importa: ler antes de reenviar traria o estado antigo do
+ * servidor por cima da alteração mais recente — era o "desfiz no celular e voltou".
  */
 export async function hydrateDb(): Promise<void> {
+  await enviarEscritasPendentes();
   await Promise.all(Object.values(collections).map((collection) => collection.sync()));
   await migrateLocalDataOnce();
 }
@@ -102,6 +109,8 @@ export function exportAllData(): Record<string, unknown> {
 
 /** Restaura um backup enviando-o para o servidor e recarregando as coleções. */
 export async function importAllData(payload: Record<string, unknown>): Promise<void> {
+  // O backup SUBSTITUI o acervo: escritas antigas na fila recriariam o que ele veio trocar.
+  descartarEscritasPendentes();
   await api.post('/admin/import-all', payload);
   save(MIGRATION_FLAG, true); // evita que a migração local reinjete dados antigos
   await rehydrateAll();
@@ -109,6 +118,9 @@ export async function importAllData(payload: Record<string, unknown>): Promise<v
 
 /** Apaga todos os dados no servidor e limpa o espelho local. */
 export async function resetAllData(): Promise<void> {
+  // Sem isto, o que estava esperando para subir (offline/F5) voltaria logo depois do
+  // "Excluir tudo" — inclusive lotes de importação que o usuário acabou de desfazer.
+  descartarEscritasPendentes();
   await api.post('/admin/reset');
   // Apagar tudo e uma escolha legitima do usuario — inclusive as categorias, que sao dele.
   // A VOLTA e explicita: "Restaurar padrões" nas Configuracoes (nao forcamos nada de volta).
@@ -119,7 +131,8 @@ export async function resetAllData(): Promise<void> {
 
 /**
  * Recria as CONFIGURACOES PADRAO do sistema que estiverem faltando: workspace, conjunto padrao
- * de categorias e dados de referencia (instituicoes). Devolve o que foi criado.
+ * de categorias, contas e metas iniciais (saldo/progresso zerados) e dados de referencia
+ * (instituicoes). Devolve o que foi criado.
  *
  * O backend compara por nome/id, entao nao duplica nem desfaz escolhas do usuario (categoria
  * renomeada continua como ele deixou). E a volta depois de apagar tudo.
@@ -129,6 +142,8 @@ export async function restaurarPadroes(): Promise<Record<string, number>> {
   await Promise.all([
     collections.categories.sync(),
     collections.workspaces.sync(),
+    collections.accounts.sync(),
+    collections.goals.sync(),
     collections.institutions.sync(),
   ]);
   return criados;
@@ -168,6 +183,9 @@ export async function refreshAfterSync(): Promise<void> {
  * justamente quando a rede (ou a autorização) falha.
  */
 export function clearLocalData(): void {
+  // A fila durável também é dado do usuário: se ficasse, o próximo login neste dispositivo
+  // reenviaria escritas do dono anterior.
+  descartarEscritasPendentes();
   Object.values(collections).forEach((collection) => collection.clearLocal());
 }
 

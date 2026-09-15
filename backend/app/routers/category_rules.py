@@ -1,0 +1,188 @@
+"""Regras de categorizacao persistente por contraparte (§45).
+
+A leitura (`GET /api/categoryRules`) fica no CRUD generico; a ESCRITA vem para ca porque
+criar uma regra pode reclassificar lancamentos existentes (`applyNow`) e excluir nao pode
+passar pelo CRUD cru.
+
+A regra aponta para `categoryId` (nunca para o nome da categoria): renomear a categoria
+nao quebra a regra e nao deixa nome antigo persistido; excluir a categoria roda a cascata
+em `routers/categories.py`.
+"""
+from __future__ import annotations
+
+import uuid
+from datetime import datetime, timezone
+from typing import Any
+
+from fastapi import APIRouter, Body, Depends, HTTPException
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from ..db import get_db
+from ..domain.categorization import chave, categoria_por_regra
+from ..models import Category, CategoryRule, Transaction
+from ..security import get_current_user_id, owned_workspace_ids
+
+router = APIRouter(prefix="/api/categoryRules", tags=["categoryRules"])
+
+# Teto da reclassificacao retroativa: evita varrer o historico inteiro numa requisicao.
+LIMITE_DE_REAPLICACAO = 2000
+
+
+def _agora() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+def _categoria_do_usuario(db: Session, category_id: str, user_id: str | None) -> Category:
+    if not category_id:
+        raise HTTPException(422, "Informe a categoria da regra.")
+    categoria = db.get(Category, category_id)
+    if categoria is None:
+        raise HTTPException(422, "Categoria nao encontrada.")
+    if user_id is not None and categoria.userId not in (None, user_id):
+        raise HTTPException(403, "Categoria nao pertence ao usuario.")
+    return categoria
+
+
+def _do_usuario(regra: CategoryRule, user_id: str | None) -> None:
+    if user_id is not None and regra.userId not in (None, user_id):
+        raise HTTPException(403, "Acesso negado.")
+
+
+def _reaplicar(db: Session, regra: CategoryRule, user_id: str | None) -> int:
+    """Reclassifica os lancamentos que casam com a regra (pulando os categorizados a mao).
+
+    E o que faz "categorizar uma vez" valer tambem para o historico. NUNCA sobrescreve
+    `categorySource == "manual"`: a escolha do usuario prevalece.
+    """
+    consulta = select(Transaction)
+    if user_id is not None:
+        consulta = consulta.where(
+            Transaction.workspaceId.in_(owned_workspace_ids(db, user_id))
+        )
+
+    regra_dict = regra.to_dict()
+    alterados = 0
+    for linha in db.execute(consulta).scalars().all():
+        if linha.categorySource == "manual" or linha.categoryId == regra.categoryId:
+            continue
+        if str(regra.type or "both") not in (linha.type, "both"):
+            continue
+        casou, _ = categoria_por_regra(
+            [regra_dict], list(linha.counterparties or []), linha.type, ""
+        )
+        if not casou:
+            continue
+        linha.categoryId = regra.categoryId
+        linha.categorySource = "rule"
+        alterados += 1
+        if alterados >= LIMITE_DE_REAPLICACAO:
+            break
+    return alterados
+
+
+@router.post("", status_code=201)
+def create_rule(
+    payload: dict[str, Any] = Body(...),
+    db: Session = Depends(get_db),
+    user_id: str | None = Depends(get_current_user_id),
+) -> dict[str, Any]:
+    """Cria a regra aprendida uma vez ("sempre categorizar este estabelecimento/pessoa").
+
+    `kind` e `counterpartyId` vem do fator que o usuario escolheu na tela; `source` vazio
+    faz a regra valer para TODOS os provedores (MP e Open Finance). Com `applyNow`, os
+    lancamentos existentes que casam sao reclassificados.
+    """
+    pattern = str(payload.get("pattern") or "").strip()
+    if not pattern:
+        raise HTTPException(422, "Informe o nome do estabelecimento/pessoa/instituicao.")
+    kind = str(payload.get("kind") or "").strip()
+    category_id = str(payload.get("categoryId") or "").strip()
+    _categoria_do_usuario(db, category_id, user_id)
+
+    match_key = chave(pattern)
+    if not match_key:
+        raise HTTPException(422, "O nome informado nao tem conteudo utilizavel.")
+
+    existente = db.execute(
+        select(CategoryRule).where(
+            CategoryRule.matchKey == match_key, CategoryRule.kind == kind
+        )
+    ).scalars().first()
+    if existente is not None:
+        _do_usuario(existente, user_id)
+        if existente.categoryId != category_id:
+            existente.categoryId = category_id
+            existente.updatedAt = _agora()
+            db.commit()
+            db.refresh(existente)
+        return {"rule": existente.to_dict(), "created": False, "applied": 0}
+
+    regra = CategoryRule(
+        id=str(payload.get("id") or f"rule_{uuid.uuid4().hex[:20]}"),
+        userId=user_id,
+        kind=kind,
+        pattern=pattern,
+        matchKey=match_key,
+        aliases=[str(a) for a in (payload.get("aliases") or []) if a],
+        counterpartyId=str(payload.get("counterpartyId") or "").strip() or None,
+        categoryId=category_id,
+        type=str(payload.get("type") or "both"),
+        source=str(payload.get("source") or ""),
+        active=True,
+        createdAt=_agora(),
+        updatedAt=_agora(),
+    )
+    db.add(regra)
+
+    aplicados = _reaplicar(db, regra, user_id) if payload.get("applyNow") else 0
+    db.commit()
+    db.refresh(regra)
+    return {"rule": regra.to_dict(), "created": True, "applied": aplicados}
+
+
+@router.put("/{rule_id}")
+def update_rule(
+    rule_id: str,
+    payload: dict[str, Any] = Body(...),
+    db: Session = Depends(get_db),
+    user_id: str | None = Depends(get_current_user_id),
+) -> dict[str, Any]:
+    """Edita uma regra: categoria, tipo, origem, estado (ativa/pausada) e nome."""
+    regra = db.get(CategoryRule, rule_id)
+    if regra is None:
+        raise HTTPException(404, "Regra nao encontrada.")
+    _do_usuario(regra, user_id)
+
+    if payload.get("categoryId"):
+        _categoria_do_usuario(db, str(payload["categoryId"]), user_id)
+        regra.categoryId = str(payload["categoryId"])
+    if "type" in payload and payload["type"]:
+        regra.type = str(payload["type"])
+    if "source" in payload and payload["source"] is not None:
+        regra.source = str(payload["source"])
+    if "pattern" in payload and payload["pattern"]:
+        regra.pattern = str(payload["pattern"]).strip()
+        regra.matchKey = chave(regra.pattern)
+    if "active" in payload and payload["active"] is not None:
+        regra.active = bool(payload["active"])
+
+    regra.updatedAt = _agora()
+    db.commit()
+    db.refresh(regra)
+    return regra.to_dict()
+
+
+@router.delete("/{rule_id}")
+def delete_rule(
+    rule_id: str,
+    db: Session = Depends(get_db),
+    user_id: str | None = Depends(get_current_user_id),
+) -> dict[str, Any]:
+    regra = db.get(CategoryRule, rule_id)
+    if regra is None:
+        raise HTTPException(404, "Regra nao encontrada.")
+    _do_usuario(regra, user_id)
+    db.delete(regra)
+    db.commit()
+    return {"ok": True}

@@ -164,7 +164,7 @@ export const ImportPage: React.FC = () => {
         title="Desfazer importação"
         message={toUndo ? `Desfazer "${toUndo.file}"? As ${toUndo.imported} transação(ões) importadas serão removidas.` : ''}
         confirmLabel="Desfazer"
-        onConfirm={() => { if (toUndo) undoImport(toUndo.id); }}
+        onConfirm={() => { if (toUndo) void undoImport(toUndo.id); }}
         onClose={() => setToUndo(null)}
       />
     </div>

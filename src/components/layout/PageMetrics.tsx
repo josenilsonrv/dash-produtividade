@@ -35,12 +35,18 @@ export const PageMetrics: React.FC<PageMetricsProps> = ({ items, className = '' 
       {items.map((item, index) => (
         <div
           key={item.label}
-          className={`px-4 py-3 border-t border-gray-200/80 dark:border-gray-700/70 sm:border-t-0 ${
+          className={`px-3 py-2.5 sm:px-4 sm:py-3 min-w-0 border-t border-gray-200/80 dark:border-gray-700/70 sm:border-t-0 ${
             index > 0 ? 'sm:border-l' : ''
           }`}
         >
-          <p className="text-xs font-medium text-gray-500 dark:text-gray-400">{item.label}</p>
-          <p className={`text-lg font-semibold tracking-tight mt-0.5 ${toneClasses[item.tone ?? 'default']}`}>
+          {/* Rotulo e valor com `truncate`/`break-words`: sem isso um texto longo vazava da coluna no celular. */}
+          <p className="text-xs font-medium text-gray-500 dark:text-gray-400 truncate" title={item.label}>
+            {item.label}
+          </p>
+          <p
+            title={item.value}
+            className={`text-base sm:text-lg font-semibold tracking-tight tabular-nums break-words mt-0.5 ${toneClasses[item.tone ?? 'default']}`}
+          >
             {item.value}
           </p>
           {item.hint && <p className="text-xs text-gray-400 dark:text-gray-500 mt-0.5">{item.hint}</p>}

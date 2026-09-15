@@ -1,0 +1,287 @@
+"""Tratamento de NOMES compartilhado entre Mercado Pago e Open Finance (§45).
+
+O que existia so no Mercado Pago (limpeza de texto, rotulo do meio de pagamento e o
+de/para palavra-chave -> categoria) passa a viver aqui, para os dois provedores falarem a
+MESMA lingua. Assim uma regra de categoria aprendida no Mercado Pago vale, sem traducao,
+no Open Finance.
+
+Divisao de responsabilidade:
+
+- **aqui**: texto/normalizacao/similaridade, rotulos, palavras-chave e o de/para de
+  banco por codigo (COMPE/ISPB: a Pluggy nao traz o nome do banco);
+- **`mercadopago.py` / `openfinance.py`**: extrair a CONTRAPARTE do payload de cada
+  provedor (o que e estabelecimento/pessoa/instituicao) e delegar o resto para ca.
+
+Regra de ouro da contraparte: o `kind` vem do CAMPO ESTRUTURAL do provedor, nunca de um
+classificador de texto. Sem campo estruturado, o fator sai como `unknown` (a persistencia
+continua possivel) — ver `categorization.py`.
+"""
+from __future__ import annotations
+
+from typing import Any
+
+from .dedup import description_similarity, normalize_text
+
+# Nome de item/comerciante do provedor pode vir longo (e com espacos/quebras repetidas).
+LIMITE_DA_DESCRICAO = 120
+
+
+def texto_limpo(valor: Any) -> str:
+    """Texto de uma linha so, sem espacos repetidos e com tamanho controlado."""
+    if valor in (None, ""):
+        return ""
+    return " ".join(str(valor).split())[:LIMITE_DA_DESCRICAO].strip()
+
+
+def normalizar(valor: Any) -> str:
+    """Forma canonica para comparar nomes: minusculo, sem acento, sem pontuacao."""
+    return normalize_text(texto_limpo(valor))
+
+
+def similaridade(a: Any, b: Any) -> float:
+    """Similaridade de Jaccard entre dois nomes (0 a 1), ja usada no dedup."""
+    return description_similarity(str(a or ""), str(b or ""))
+
+
+# Palavras na descricao -> nome das nossas categorias (as do seed, em pt-BR).
+#
+# A ordem IMPORTA: a primeira palavra encontrada decide, entao o termo mais ESPECIFICO vem
+# antes ("mercado livre" antes de "mercado", senao uma compra no Mercado Livre cairia em
+# Alimentacao). Era so do Mercado Pago; agora e o fallback COMPARTILHADO com o Open
+# Finance (que tambem usa a categoria do banco, quando a Pluggy manda).
+PALAVRAS_POR_CATEGORIA = {
+    # Receitas
+    "salario": "Salário",
+    "salário": "Salário",
+    "proventos": "Salário",
+    "rendimento": "Investimentos",
+    "dividendo": "Investimentos",
+    # Compras (antes do generico "mercado")
+    "mercado livre": "Compras",
+    "mercadolivre": "Compras",
+    "shopee": "Compras",
+    "aliexpress": "Compras",
+    "shein": "Compras",
+    "amazon": "Compras",
+    "magazine": "Compras",
+    "renner": "Compras",
+    "zara": "Compras",
+    # Alimentacao
+    "supermercado": "Alimentação",
+    "mercado": "Alimentação",
+    "padaria": "Alimentação",
+    "restaurante": "Alimentação",
+    "lanchonete": "Alimentação",
+    "ifood": "Alimentação",
+    "rappi": "Alimentação",
+    # Transporte
+    "posto": "Transporte",
+    "ipiranga": "Transporte",
+    "shell": "Transporte",
+    "combustivel": "Transporte",
+    "combustível": "Transporte",
+    "uber": "Transporte",
+    "99app": "Transporte",
+    "estacionamento": "Transporte",
+    "pedagio": "Transporte",
+    "pedágio": "Transporte",
+    "passagem": "Transporte",
+    "onibus": "Transporte",
+    "ônibus": "Transporte",
+    "mecanica": "Transporte",
+    "mecânica": "Transporte",
+    # Saude
+    "farmacia": "Saúde",
+    "farmácia": "Saúde",
+    "drogasil": "Saúde",
+    "drogaria": "Saúde",
+    "laboratorio": "Saúde",
+    "laboratório": "Saúde",
+    "dentista": "Saúde",
+    "academia": "Saúde",
+    "hospital": "Saúde",
+    # Educacao
+    "curso": "Educação",
+    "escola": "Educação",
+    "faculdade": "Educação",
+    "livraria": "Educação",
+    "udemy": "Educação",
+    # Lazer / assinaturas
+    "netflix": "Lazer",
+    "spotify": "Lazer",
+    "prime video": "Lazer",
+    "disney": "Lazer",
+    "hbo": "Lazer",
+    "cinema": "Lazer",
+    "steam": "Lazer",
+    "assinatura": "Assinaturas",
+    "google": "Assinaturas",
+    "microsoft": "Assinaturas",
+    "apple": "Assinaturas",
+    # Moradia / contas
+    "aluguel": "Moradia",
+    "condominio": "Moradia",
+    "condomínio": "Moradia",
+    "energia": "Moradia",
+    "eletrica": "Moradia",
+    "elétrica": "Moradia",
+    "agua": "Moradia",
+    "água": "Moradia",
+    "internet": "Moradia",
+    # Impostos / tarifas
+    "imposto": "Impostos",
+    "iptu": "Impostos",
+    "ipva": "Impostos",
+    "tarifa": "Impostos",
+}
+
+# payment_type_id (Mercado Pago) -> rotulo do lancamento (linguagem do app, nao da API).
+TIPOS_DE_PAGAMENTO = {
+    "account_money": "Saldo Mercado Pago",
+    "credit_card": "Cartão de crédito",
+    "debit_card": "Cartão de débito",
+    "ticket": "Boleto",
+    "bank_transfer": "Transferência/Pix",
+    "atm": "Caixa eletrônico",
+    "digital_wallet": "Carteira digital",
+    "voucher": "Voucher",
+}
+
+# Meio de pagamento -> nome CURTO e legivel.
+#
+# Reune os codigos do Mercado Pago (`payment_method_id`) e os da Pluggy
+# (`paymentData.paymentMethod`), para os dois provedores gerarem o MESMO rotulo. Antes o
+# lancamento saia como "Transferência/Pix (pix)": o nome do meio de pagamento virava
+# sufixo entre parenteses, repetindo o que o tipo ja dizia. O que o usuario quer ler e o
+# nome da coisa ("Pix", "Boleto") — o detalhe tecnico fica no campo do provedor.
+ROTULOS_DE_METODO = {
+    "pix": "Pix",
+    "account_money": "Saldo Mercado Pago",
+    "bolbradesco": "Boleto",
+    "pec": "Transferência bancária",
+    "debel": "Débito automático",
+    "diners": "Cartão Diners",
+    "master": "Cartão Mastercard",
+    "visa": "Cartão Visa",
+    "amex": "Cartão Amex",
+    "elo": "Cartão Elo",
+    "hipercard": "Cartão Hipercard",
+    # Meios que aparecem na Pluggy (Open Finance).
+    "ted": "TED",
+    "doc": "DOC",
+    "boleto": "Boleto",
+    "debito automatico": "Débito automático",
+    "credit card": "Cartão de crédito",
+    "debit card": "Cartão de débito",
+}
+
+# Codigo do banco (COMPE/ISPB, o `routingNumber` da Pluggy) -> nome da instituicao.
+#
+# A Pluggy nao entrega o NOME do banco da contraparte: entrega o codigo. Sem este de/para,
+# uma transferencia entre contas proprias nao teria fator nenhum para persistir (§45) — e e
+# justamente nesse caso que a instituicao e o fator util (o nome da pessoa e o titular).
+BANCOS_POR_CODIGO = {
+    "001": "Banco do Brasil",
+    "003": "Banco da Amazônia",
+    "004": "Banco do Nordeste",
+    "021": "Banestes",
+    "033": "Santander",
+    "036": "Banco Bradesco BBI",
+    "037": "Banpará",
+    "041": "Banrisul",
+    "047": "Banese",
+    "070": "BRB",
+    "077": "Inter",
+    "085": "Cecred Ailos",
+    "097": "Credisis",
+    "104": "Caixa Econômica Federal",
+    "121": "Agibank",
+    "136": "Unicred",
+    "197": "Stone",
+    "208": "BTG Pactual",
+    "212": "Banco Original",
+    "218": "Banco BS2",
+    "237": "Bradesco",
+    "246": "Banco ABC Brasil",
+    "260": "Nubank",
+    "274": "Money Plus",
+    "290": "PagBank",
+    "299": "Banco Afinz",
+    "323": "Mercado Pago",
+    "336": "C6 Bank",
+    "341": "Itaú",
+    "356": "Banco Real",
+    "364": "Gerencianet",
+    "370": "Banco Mizuho",
+    "376": "Banco J.P. Morgan",
+    "380": "PicPay",
+    "389": "Banco Mercantil",
+    "399": "HSBC",
+    "422": "Banco Safra",
+    "453": "Banco Rural",
+    "487": "Deutsche Bank",
+    "623": "Banco Pan",
+    "637": "Banco Sofisa",
+    "655": "Votorantim",
+    "707": "Daycoval",
+    "745": "Citibank",
+    "748": "Sicredi",
+    "751": "Scotiabank",
+    "756": "Sicoob",
+}
+
+
+def instituicao_por_codigo(codigo: Any) -> str:
+    """Codigo do banco -> nome conhecido (ou `""` quando nao esta no de/para)."""
+    chave = str(codigo or "").strip()
+    if not chave:
+        return ""
+    return BANCOS_POR_CODIGO.get(chave.zfill(3), "")
+
+
+def rotulo_do_metodo(metodo: Any) -> str:
+    """Meio de pagamento -> rotulo curto ("Pix", "TED", "Cartao Visa")."""
+    return ROTULOS_DE_METODO.get(str(metodo or "").strip().lower(), "")
+
+
+def categoria_por_palavra_chave(
+    descricao: str | None,
+    tipo: str,
+    categorias: list[dict[str, Any]],
+) -> str:
+    """Descricao -> id da nossa categoria, pelo de/para de palavras-chave (ou `""`)."""
+    texto = (descricao or "").strip().lower()
+    alvo = ""
+    if texto:
+        for palavra, nome in PALAVRAS_POR_CATEGORIA.items():
+            if palavra in texto:
+                alvo = nome
+                break
+    if not alvo:
+        return ""
+    for item in categorias:
+        if str(item.get("name")) == alvo:
+            return str(item.get("id") or "")
+    return ""
+
+
+def primeira_do_tipo(tipo: str, categorias: list[dict[str, Any]]) -> str:
+    """Primeira categoria compativel com o tipo — `categoryId` e obrigatorio no banco."""
+    for item in categorias:
+        if str(item.get("type")) in (tipo, "both"):
+            return str(item.get("id") or "")
+    return ""
+
+
+def categoria_de_fallback(
+    descricao: str | None,
+    tipo: str,
+    categorias: list[dict[str, Any]],
+) -> str:
+    """Palavra-chave quando casar; senao a primeira categoria do tipo (nunca vazio)."""
+    return categoria_por_palavra_chave(descricao, tipo, categorias) or primeira_do_tipo(
+        tipo, categorias
+    )
+
+
+

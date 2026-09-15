@@ -286,6 +286,8 @@ sai **desligada** — os demais usuários não veem o card nem conseguem chamar 
 | O que a sincronizacao traz | Os **pagamentos** em que voce aparece como pagador (saida) ou recebedor (entrada) — Pix, boleto, cartao e saldo. O **saldo da carteira** e movimentacoes que nao sao pagamento (retirada para banco) nao sao expostos pela API; para isso use o **Open Finance (Pluggy)** |
 | Transferencia entre contas proprias | Entra com a categoria **"Transferências"** (criada na primeira vez, e uma categoria normal: renomeie ou troque no lançamento quando quiser). Aplica-se a `money_transfer` e a **Pix recebido de banco** (carga da carteira) |
 | Atualizacao em tempo real | Registre em *sua aplicacao → Webhooks → Pagamentos* a URL `https://<sua-api>/api/mercadopago/webhook?secret=<SEGREDO>` e defina `MERCADOPAGO_WEBHOOK_SECRET` no backend. Sem ele o webhook aceita qualquer chamada (mas nunca cria nada a partir do corpo) |
+| Compra no cartao | **Nao vira fatura** (`cardId` fica vazio, de proposito): o saldo da conta ja e a soma das movimentacoes, entao marcar a compra num cartao contaria a mesma despesa duas vezes |
+| Categorizacao persistente | Categorizar um lancamento uma vez da a opcao de "sempre categorizar este estabelecimento/pessoa" (ver §9). A regra vale no Mercado Pago **e** no Open Finance, e sobrevive a mudanca da legenda |
 
 ### Atualização em tempo real (webhook)
 
@@ -304,4 +306,59 @@ GET /api/admin/mercadopago-check   (com o header X-Admin-Key)
 
 A resposta mostra `usuario`, `saldo` e `movimentos` como `ok`/`erro` — nunca segredo ou token.
 Se o Mercado Pago recusar o acesso às movimentações, é aqui que a mensagem real aparece.
+
+
+## 9. Categorização persistente (Mercado Pago e Open Finance)
+
+Categorizar o mesmo estabelecimento (ou a mesma pessoa do Pix) toda semana é trabalho
+repetido — e a legenda que o provedor manda muda ("UBER *TRIP 123" hoje, "Uber do Brasil"
+amanhã). Para resolver isso, ao editar um lançamento o app oferece **"Categorização
+permanente"**: sempre categorizar aquele **estabelecimento**, **pessoa** ou **instituição**
+do mesmo jeito.
+
+### O que entra na regra
+A sincronização guarda, em cada lançamento, os **fatores de contraparte** que o provedor
+entrega de forma ESTRUTURADA (não há classificador de texto):
+
+| Fator | Mercado Pago | Open Finance (Pluggy) |
+|---|---|---|
+| `merchant` (estabelecimento) | `additional_info.items[].title` | `merchant.name` / `businessName` (id = CNPJ) |
+| `person` (pessoa) | nome do pagador/recebedor, quando vem no objeto | `paymentData.payer`/`receiver.name` (id = documento) |
+| `institution` (instituição) | banco do `point_of_interaction` (quando exposto) | `paymentData.*.routingNumber` → de/para de bancos |
+
+Quando pagador e recebedor são a **mesma pessoa** (transferência entre contas próprias — Pix
+do dono para outro banco, carga da carteira), o nome não discrimina: o fator usado é a
+**instituição**. Sem nenhum campo estruturado, o fator é `unknown` (confiança baixa) e a tela
+avisa — uma regra por "Pix" pegaria todos os Pix.
+
+### Como a regra é lembrada
+- aponta para o **`categoryId`**, nunca para o nome da categoria: renomear não quebra a regra
+  e **não deixa nome antigo persistido**;
+- casa por identidade estável (CNPJ/documento/id) quando existe; senão pelo nome
+  **normalizado** + aliases já vistos + similaridade — por isso sobrevive à mudança da legenda;
+- vale nos dois provedores (`source` vazio); dá para restringir a um provedor.
+
+### Efeito no histórico
+Ao marcar a opção, o usuário escolhe se aplica também aos lançamentos anteriores. A
+reclassificação **nunca sobrescreve** uma categoria definida à mão (`categorySource=manual`).
+
+### Excluir e renomear categoria
+- **Excluir** remove o que foi persistido DAQUELA categoria: as regras de categorização e os
+  orçamentos. Os lançamentos continuam (são histórico), mas ficam sem categoria.
+- **Renomear** é seguro por construção: as regras apontam para o id.
+
+### Onde ver e desfazer
+Em **Categorias → Categorização permanente** ficam as regras, com pausar/reativar e excluir.
+
+### Limites
+O objetivo é **mitigar** a ambiguidade, não eliminá-la: a API do Mercado Pago não expõe o nome
+do banco em todo Pix, e a categoria do banco na Pluggy depende do plano Pro. Nesses casos a
+regra cai para a legenda, e o usuário decide.
+
+Outro ponto: o **de/para embutido de palavras-chave** (`naming.PALAVRAS_POR_CATEGORIA`) aponta
+para o NOME das categorias padrão. Se uma categoria padrão for renomeada, esse heurístico
+embutido deixa de casar para ela — as **regras do usuário não são afetadas** (apontam para o
+`categoryId`). Fazer o heurístico embutido seguir o rename exige uma chave estável na categoria
+(uma coluna `categoryKey`, preenchida no seed), que fica como melhoria se for necessária.
+
 

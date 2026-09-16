@@ -549,6 +549,46 @@ def validar_continuidade(valores_amount: list[int | None], valores_saldo: list[i
     return acertos / (len(pares) - 1) >= 0.6
 
 
+def _parece_rotulo(texto: str) -> bool:
+    """Celula de LEGENDA: texto curto e SEM numero (rotulo pode nao estar no vocabulario).
+
+    Legenda de banco sempre tem rotulo sem digito (`Data`, `Valor (R$)`, `Dependencia Origem`);
+    movimento e resumo trazem numero ou data.
+    """
+    limpo = str(texto or "").strip()
+    return bool(limpo) and len(limpo) <= 40 and not any(caractere.isdigit() for caractere in limpo)
+
+
+def _e_legenda_parcial(linha: list[dict[str, Any]]) -> bool:
+    """Legenda com ao menos DOIS rotulos conhecidos e nenhuma celula que pareca data/dinheiro.
+
+    Rede para cabecalhos fora do vocabulario (`Dependencia Origem`, `Canal`, `Lancamento`):
+    continua ancorando o corpo no TOPO do documento em vez de cair na pontuacao e eleger a
+    legenda de uma pagina do meio (§recall). Movimento e resumo ficam de fora sozinhos — eles
+    SEMPRE tem data ou valor.
+    """
+    textos = [str(celula.get("text") or "").strip() for celula in linha]
+    if len([texto for texto in textos if texto]) < 2:
+        return False
+    if any(tipo_do_texto(texto) in ("date", "money") for texto in textos if texto):
+        return False
+    if not all(_parece_rotulo(texto) for texto in textos if texto):
+        return False
+    conhecidos = sum(
+        1
+        for texto in textos
+        if _rotulado(
+            texto,
+            ROTULOS_DATA
+            + ROTULOS_DESCRICAO
+            + ROTULOS_VALOR
+            + ROTULOS_SALDO
+            + ROTULOS_DOCUMENTO,
+        )
+    )
+    return conhecidos >= 2
+
+
 def _indice_do_cabecalho(
     linhas: list[str],
     linhas_celulas: list[list[dict[str, Any]]],
@@ -573,6 +613,15 @@ def _indice_do_cabecalho(
     # legenda e o LIMITE do corpo; as repeticoes seguintes sao tratadas por `_e_legenda`.
     for posicao, linha in enumerate(linhas_celulas):
         if len(linha) >= 2 and _e_legenda(linha):
+            return posicao
+
+    # LEGENDA COM COLUNA DESCONHECIDA (outros bancos): o vocabulario nao cobre todo cabecalho do
+    # mercado — `Dependencia Origem` (Banco do Brasil), `Lancamento`, `Canal`... Exigir "todos os
+    # rotulos conhecidos" empurrava esses extratos de volta para a pontuacao, com o MESMO risco de
+    # ancorar numa pagina do meio. Aqui vale a evidencia mais fraca: ao menos DOIS rotulos
+    # conhecidos e nenhuma celula com cara de data/valor (movimento nunca casa).
+    for posicao, linha in enumerate(linhas_celulas):
+        if _e_legenda_parcial(linha):
             return posicao
 
     melhor = -1
@@ -1484,8 +1533,10 @@ def _extrair_por_colunas(
             data_corrente = data
         if centavos is None or centavos == 0:
             texto_da_linha = " ".join(celula["text"] for celula in celulas_linha)
-            if _e_legenda(celulas_linha):
-                # Legenda repetida (outra pagina): nao e movimentacao NEM continuacao de texto.
+            if _e_legenda(celulas_linha) or _e_legenda_parcial(celulas_linha):
+                # Legenda repetida (outra pagina): nao e movimentacao NEM continuacao de texto. A
+                # regra tolerante cobre o cabecalho do banco com coluna fora do vocabulario, para o
+                # diagnostico dizer "cabecalho repetido" em vez de "rodape".
                 ignoradas += 1
                 ignorados.append({"raw": texto_da_linha, "reason": "REPEATED_HEADER"})
                 continue

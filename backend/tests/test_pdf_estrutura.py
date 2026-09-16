@@ -878,6 +878,53 @@ def test_legenda_repetida_em_cada_pagina_nao_corta_as_primeiras() -> None:
     assert diagnostico["motivos"].get("REPEATED_HEADER", 0) == 2
 
 
+def test_legenda_com_coluna_desconhecida_ancora_no_topo() -> None:
+    """OUTROS BANCOS: a legenda pode ter coluna fora do vocabulario.
+
+    `Dependencia Origem` / `Data do Balancete` / `Numero do documento` sao do extrato do Banco do
+    Brasil. Exigir "todos os rotulos conhecidos" empurrava esse layout de volta para a pontuacao —
+    e a pontuacao ancora numa pagina do MEIO, perdendo as primeiras (o defeito do extrato do
+    Mercado Pago). Com dois rotulos conhecidos e nenhuma celula com data/valor, a PRIMEIRA linha
+    ja vale como legenda.
+    """
+    cabecalho = [
+        "Data",
+        "Dependência Origem",
+        "Histórico",
+        "Data do Balancete",
+        "Número do documento",
+        "Valor",
+    ]
+    linhas = [
+        ["EXTRATO DE CONTA CORRENTE"],
+        cabecalho,
+        ["15/08/2026", "0001", "PIX RECEBIDO JOAO", "15/08/2026", "123456", "R$ 100,00"],
+        ["16/08/2026", "0001", "PAGAMENTO FORNECEDOR", "16/08/2026", "123457", "-R$ 50,00"],
+        ["1 /2"],
+        cabecalho,  # legenda repetida na pagina 2
+        ["17/08/2026", "0001", "TARIFA BANCARIA", "17/08/2026", "123458", "-R$ 12,00"],
+    ]
+    posicionado = estrutura.agrupar_fragmentos(
+        fragmentos(linhas, [30.0, 110.0, 210.0, 360.0, 470.0, 590.0])
+    )
+
+    analise = estrutura.analisar("", None, 2026, posicionado)
+
+    assert analise["headerRow"] == 1
+    lancamentos, _, diagnostico = estrutura.parse_com_configuracao(
+        "", analise["suggestedConfig"], 2026, None, analise, posicionado
+    )
+
+    assert [item["amount"] for item in lancamentos] == [100.0, 50.0, 12.0]
+    assert [item["type"] for item in lancamentos] == ["income", "expense", "expense"]
+    assert [item["date"] for item in lancamentos] == [
+        "2026-08-15",
+        "2026-08-16",
+        "2026-08-17",
+    ]
+    assert diagnostico["motivos"].get("REPEATED_HEADER", 0) == 1
+
+
 def test_valor_deslocado_para_a_esquerda_nao_e_perdido() -> None:
     """RECALL (extrato real): um valor longo comeca um pouco a ESQUERDA da banda da coluna.
 

@@ -799,14 +799,26 @@ export const ImportFileModal: React.FC<ImportFileModalProps> = ({ isOpen, onClos
                   </div>
                 </div>
 
-                {/* M2 (§7): o parser do PDF ignora cabeçalho, resumo e pagamento — avisar quando há. */}
+                {/* M2 (§7): o parser do PDF ignora cabeçalho, resumo e rodapé — avisar quando há. */}
                 {ignoradas > 0 && (
                   <div className="flex items-start gap-2 p-3 rounded-xl bg-amber-50 dark:bg-amber-900/20 text-amber-700 dark:text-amber-300 text-sm">
                     <Icon name="alert" size={16} className="mt-0.5 shrink-0" />
-                    <span>
-                      {ignoradas} linha(s) não reconhecida(s) — cabeçalho, resumo ou pagamento. Confira o
-                      PDF se algum lançamento importante não aparecer.
-                    </span>
+                    <div className="space-y-1">
+                      <p>
+                        {ignoradas} linha(s) ficaram fora (resumo, cabeçalho ou rodapé). Confira se
+                        <span className="font-medium"> todas as movimentações apareceram</span> —
+                        se faltar alguma, use &ldquo;Configurar estrutura&rdquo;.
+                      </p>
+                      {format === 'PDF' && destino === 'account' && analisePdf && (
+                        <button
+                          type="button"
+                          onClick={() => setStep('estrutura')}
+                          className="font-medium underline underline-offset-2"
+                        >
+                          Configurar estrutura
+                        </button>
+                      )}
+                    </div>
                   </div>
                 )}
 

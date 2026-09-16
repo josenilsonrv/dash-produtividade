@@ -519,13 +519,38 @@ def _indice_do_cabecalho(
 def _encaixa(
     linha: list[dict[str, Any]], bandas: list[dict[str, float]], base: float, casamento: float
 ) -> bool:
-    """A linha pertence a tabela? Todas as celulas na mesma grade (ou ao menos duas)."""
+    """A linha pertence a tabela? Todas as celulas na mesma grade (ou ao menos duas).
+
+    Uma linha com MAIS celulas que colunas (duas movimentacoes na mesma baseline, comum em
+    relatorios) continua valendo: le-se o que casa — melhor ler do que descartar.
+    """
     if not linha or not bandas:
         return False
-    if len(linha) > len(bandas) + 1:
+    if len(linha) > len(bandas) * 2:
         return False
     mapeados = mapear_linha(linha, bandas, base, casamento)
     return len(mapeados) == len(linha) or len(mapeados) >= 2
+
+
+def linhas_que_encaixam(
+    linhas_celulas: list[list[dict[str, Any]]],
+    bandas: list[dict[str, float]],
+    casamento: float,
+    base: float = 1.0,
+    comeca_em: int = 0,
+) -> set[int]:
+    """TODAS as linhas na mesma grade da tabela — sem cortar na primeira que nao encaixa.
+
+    E o que a EXTRACAO usa: um bloco de rodape no meio (ou uma pagina com estrutura um pouco
+    diferente) nao pode fazer o resto do arquivo ser descartado. Quem delimita o corpo para a
+    ANALISE (tipos/amostra) e `corpo_da_tabela`, que para na primeira sequencia fora da grade.
+    """
+    return {
+        posicao
+        for posicao in range(max(comeca_em, 0), len(linhas_celulas))
+        if linhas_celulas[posicao]
+        and _encaixa(linhas_celulas[posicao], bandas, base, casamento)
+    }
 
 
 def corpo_da_tabela(
@@ -1156,8 +1181,11 @@ def _extrair_por_colunas(
         if posicionado
         else [celulas(linha) for linha in _linhas_layout(texto_layout)]
     )
-    # O CORPO: abaixo da legenda, na mesma grade. Fora dele nao ha movimentacao.
-    corpo = set(corpo_da_tabela(celulas_das_linhas, bandas, casamento, base, int(analise.get("headerRow", -1)) + 1))
+    # O CORPO para a EXTRACAO: todas as linhas na grade (sem cortar na primeira fora). O
+    # `headerRow` delimita o inicio; daí para baixo vale tudo o que encaixa.
+    corpo = linhas_que_encaixam(
+        celulas_das_linhas, bandas, casamento, base, int(analise.get("headerRow", -1)) + 1
+    )
 
     lancamentos: list[dict[str, Any]] = []
     ignoradas = 0
@@ -1192,6 +1220,21 @@ def _extrair_por_colunas(
             centavos = valor_em_texto(texto_reserva)
             if centavos:
                 texto_valor = texto_reserva
+        if centavos is None or centavos == 0:
+            # ULTIMO recurso: qualquer coluna de DINHEIRO que nao seja saldo/resumo. Numa pagina com
+            # estrutura deslocada, ler a movimentacao na coluna que a analise apontou e melhor do
+            # que perde-la (§recall) — e o motivo fica registrado no diagnostico.
+            for coluna in colunas:
+                if coluna.get("tipo") != "money" or coluna["index"] in indices_valor:
+                    continue
+                if coluna.get("classificacao") in (BALANCE, SUMMARY, TOTAL_ENTRADAS, TOTAL_SAIDAS):
+                    continue
+                candidato = mapa_linha.get(coluna["index"], "")
+                centavos = valor_em_texto(candidato)
+                if centavos:
+                    texto_valor = candidato
+                    ignorados.append({"raw": candidato, "reason": "ROW_FALLBACK_COLUMN"})
+                    break
 
         if data:
             data_corrente = data
@@ -1309,13 +1352,22 @@ def _extrair_por_linhas(
                 ignoradas += 1
                 ignorados.append({"raw": linha, "reason": "NOT_A_TRANSACTION_VALUE"})
                 continue
-            if not data_corrente or not descricoes:
+            if not data_corrente:
+                # Sem data NENHUMA (nem herdada) nao ha como lancar; o resto e movimentacao.
                 ignoradas += 1
-                ignorados.append({"raw": linha, "reason": "WITHOUT_DATE_OR_DESCRIPTION"})
+                ignorados.append({"raw": linha, "reason": "WITHOUT_DATE"})
                 descricoes = []
                 posicao = 0
                 continue
-            item = _item(data_corrente, " ".join(descricoes), centavos)
+            texto_descricao = " ".join(descricoes).strip()
+            if texto_descricao and _e_resumo(texto_descricao):
+                ignoradas += 1
+                ignorados.append({"raw": texto_descricao, "reason": "SUMMARY_OR_FOOTER"})
+                descricoes = []
+                posicao = 0
+                continue
+            # Descricao vazia NAO descarta a movimentacao (o molde garante o campo, §22).
+            item = _item(data_corrente, texto_descricao, centavos)
             lancamentos.append(item)
             selecionado = selecionado or {
                 "date": item["date"],

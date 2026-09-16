@@ -295,19 +295,28 @@ def para_centavos(valor: str) -> int | None:
     """Valor monetario -> CENTAVOS inteiros com sinal. `None` quando nao e valor monetario.
 
     Aceita o que os extratos brasileiros usam (§23): `R$ 25,00`, `R$ -25,00`, `-R$ 25,00`,
-    `25,00`, `-25,00`, `1.250,00`, `R$ 1.250,00`, com marcador `D`/`C` no fim.
+    `25,00`, `-25,00`, `1.250,00`, `R$ 1.250,00`, `(25,00)` (negativo contabil) e marcador `D`/`C`.
+    Espaco NAO SEPARAVEL (`\\xa0`, `\\u202f`...) e normalizado — PDFs usam esses caracteres entre
+    `R$` e o numero.
 
     Inteiro em centavos de proposito: valor de movimentacao nao passa por float binario.
     """
     texto = str(valor or "").strip()
     if not texto:
         return None
+    for espaco in ("\xa0", "\u202f", "\u2009", "\u2007", "\u2060"):
+        texto = texto.replace(espaco, " ")
     texto = re.sub(r"(?i)\bR\$\s*", "", texto)
-    marcador = ""
+    negativo = False
     achado = re.match(r"(?is)^(.+?)\s*([DC])$", texto)
     if achado:
         texto, marcador = achado.group(1).strip(), achado.group(2).upper()
-    negativo = False
+        if marcador == "D":
+            negativo = True
+    else:
+        marcador = ""
+    if texto.startswith("(") and texto.endswith(")"):  # negativo contabil: `(25,00)`
+        negativo, texto = True, texto[1:-1].strip()
     if texto.startswith("-"):
         negativo, texto = True, texto[1:].strip()
     elif texto.endswith("-"):
@@ -316,9 +325,7 @@ def para_centavos(valor: str) -> int | None:
         return None
     corpo = texto.replace(".", "").replace(",", ".") if "," in texto else texto
     centavos = int(round(float(corpo) * 100))
-    if marcador == "D":
-        negativo = True
-    elif marcador == "C":
+    if marcador == "C":
         negativo = False
     return -centavos if negativo else centavos
 
@@ -345,8 +352,10 @@ _MESES = {
 
 # `15/08/2026`, `15-08-26`, `15.08.2026` — o ano pode faltar (§21).
 _DATA_FULL = re.compile(r"^\s*(\d{1,2})[/\-.](\d{1,2})(?:[/\-.](\d{2,4}))?\s*$")
-# `13 de Agosto de 2026` (§21).
-_DATA_EXTENSO = re.compile(r"^\s*(\d{1,2})\s+de\s+([^\W\d_]+)\s+de\s+(\d{4})\s*$", re.IGNORECASE)
+# `13 de Agosto de 2026` (§21) — o ano tambem pode faltar.
+_DATA_EXTENSO = re.compile(
+    r"^\s*(\d{1,2})\s+de\s+([^\W\d_]+)(?:\s+de\s+(\d{4}))?\s*$", re.IGNORECASE
+)
 
 
 def e_data(valor: str, ano_padrao: int | None = None) -> str | None:
@@ -365,7 +374,8 @@ def e_data(valor: str, ano_padrao: int | None = None) -> str | None:
     if achado:
         mes = _MESES.get(_normalizar(achado.group(2)))
         if mes:
-            return f"{int(achado.group(3)):04d}-{mes:02d}-{int(achado.group(1)):02d}"
+            ano = int(achado.group(3)) if achado.group(3) else (ano_padrao or date.today().year)
+            return f"{ano:04d}-{mes:02d}-{int(achado.group(1)):02d}"
     return None
 
 

@@ -212,14 +212,16 @@ movimentações parecerem grudadas. Guardado por `EstruturadorExtrato.test.tsx` 
 |---|---|---|
 | 1 | Importar sem configurar nada | `Continuar automaticamente`; sem sugestão segura, `parse_linhas` (comportamento antigo) |
 | 2 | Configurar de forma opcional | Etapa `estrutura-oferta` + `EstruturadorExtrato` |
-| 3 | Identificar DATA / DESCRIÇÃO / VALOR / IGNORAR | Papéis em `pdf_config.ROLES` e nos `<select>` por coluna/linha |
+| 3 | Identificar DATA / DESCRIÇÃO / VALOR / IGNORAR | Papéis em `pdf_config.ROLES` e nos `<select>` de cada coluna/elemento |
 | 4 | A ordem não define o significado | Teste crítico §31 A–D (`test_pdf_estrutura.py`) |
 | 5 | Saldo não vira `amount` | Classificação (`BALANCE`) + continuidade + avisos; testes de tabela e de coluna sem rótulo |
 | 6 | Configuração > inferência espacial | `resolver_config` + `_extrair_por_colunas` (a coluna marcada manda) |
-| 7 | O motor valida a configuração | Data reconhecível, valor ≠ 0, descrição presente; `validations.balanceMath` |
+| 7 | O motor valida a configuração | Data reconhecível, valor ≠ 0; `validations.balanceMath` |
 | 8 | Prévia antes de importar | Etapa `preview` inalterada (agora sem categorizar) |
 | 9 | Salvar e reutilizar modelos | `pdfExtractModels` + **assinatura** do documento (§18/§19) |
 | 10 | Contrato final `{date, description, amount}` | `_item()` e o molde continuam produzindo exatamente isso |
+| **11** | **IMPORTAR TODAS as movimentações do arquivo** | `linhas_que_encaixam` (a extração **não** corta na primeira linha fora da grade: rodapé no meio/cabeçalho repetido não truncam o resto), data herdada, data por extenso (com ou sem ano), valor com espaço não separável/negativo entre parênteses, várias colunas de valor, coluna de valor de reserva, **último recurso em qualquer coluna de dinheiro** e descrição de continuação. Guardado por `test_todas_as_movimentacoes_do_arquivo_sao_importadas` |
+
 
 ---
 

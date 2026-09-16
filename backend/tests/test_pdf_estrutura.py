@@ -422,6 +422,64 @@ def titulo_fragmento(fragmento: dict[str, object]) -> list[dict[str, object]]:
     return [fragmento]
 
 
+def test_todas_as_movimentacoes_do_arquivo_sao_importadas() -> None:
+    """ACEITE FINAL: nada de movimentacao perdida — nem com cabecalho repetido, rodape no meio,
+    valor com espaco nao separavel, data herdada ou pagina com estrutura deslocada."""
+    cabecalho = ["Data", "Descrição", "Valor", "Saldo"]
+    movimentos = [
+        ["15/08/2026", "PIX RECEBIDO JOAO", "R$ 10,60", "R$ 1.010,60"],
+        ["", "PAGAMENTO MERCADO", "-R$ 2,50", "R$ 1.008,10"],
+        ["", "UBER VIAGEM", "-R$ 32,90", "R$ 975,20"],
+        ["", "PIX ENVIADO MARIA", "-\xa0R$ 20,00", "R$ 955,20"],
+        ["", "FARMACIA CENTRAL", "R$ (30,00)", "R$ 925,20"],
+        ["16 de Agosto de 2026", "SALARIO EMPRESA XYZ", "R$ 8.500,00", "R$ 9.425,20"],
+    ]
+    linhas = [
+        ["Extrato de conta corrente"],          # titulo (fora da tabela)
+        ["Período:", "01/08 a 31/08 de 2026"],  # resumo do topo (nao e legenda)
+        cabecalho,
+        *movimentos,
+        ["Página", "2 de 5"],                   # rodape NO MEIO (nao pode truncar o resto)
+        cabecalho,                              # legenda repetida na pagina 2
+        ["17/08/2026", "PADARIA DO BAIRRO", "-R$ 12,00", "R$ 913,20"],
+        ["", "POSTO TOTAL", "-R$ 100,00", "R$ 813,20"],
+        ["31/08/2026", "Saldo final", "R$ 813,20", "R$ 813,20"],  # resumo: NAO e movimentacao
+    ]
+    posicionado = estrutura.agrupar_fragmentos(fragmentos(linhas, [30.0, 130.0, 320.0, 420.0]))
+    analise = estrutura.analisar("", None, 2026, posicionado)
+
+    lancamentos, _, diagnostico = estrutura.parse_com_configuracao(
+        "", analise["suggestedConfig"], 2026, None, analise, posicionado
+    )
+
+    # 6 movimentacoes da pagina 1 + 2 da pagina 2 — TODAS (a ultima e resumo).
+    assert len(lancamentos) == 8
+    assert [item["amount"] for item in lancamentos] == [
+        10.6,
+        2.5,
+        32.9,
+        20.0,
+        30.0,
+        8500.0,
+        12.0,
+        100.0,
+    ]
+    # A data herda do ultimo dia informado e a data por extenso e reconhecida.
+    assert [item["date"] for item in lancamentos] == [
+        "2026-08-15",
+        "2026-08-15",
+        "2026-08-15",
+        "2026-08-15",
+        "2026-08-15",
+        "2026-08-16",
+        "2026-08-17",
+        "2026-08-17",
+    ]
+    assert lancamentos[5]["description"] == "SALARIO EMPRESA XYZ"
+    assert "Saldo final" not in [item["description"] for item in lancamentos]
+    assert any("SUMMARY" in item["reason"] for item in diagnostico["ignoredCandidates"])
+
+
 def test_descricao_de_continuacao_nao_perde_a_movimentacao() -> None:
     """Movimentacao quebrada em duas linhas: o texto pendente entra na descricao (§22/§26)."""
     posicionado = estrutura.agrupar_fragmentos(

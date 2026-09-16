@@ -1,0 +1,203 @@
+# Plano — Extrator de PDF configurável (Importações › PDF Extrato)
+
+> **Documento de execução e registro.** O extrator de PDF passa a ter DUAS formas: **automática**
+> (padrão, sem configurar nada) e **orientada pela estrutura** que o usuário informar. Contém o
+> diagnóstico, as decisões (D1–D11) e os arquivos/testes. Leia **§0 — Como usar** antes.
+
+---
+
+## §0 — Como usar
+
+1. Leia **§2 (decisões já tomadas)** — não se discutem; elas amarram o resto.
+2. A tétrade do projeto continua valendo: **coleta → molde → fluxo → cálculos**. Aqui só a
+   **coleta** (do PDF) muda; o **molde** (`backend/app/domain/ingest.py::normalizar`) fica
+   **intocado** (§D11).
+3. Ao mexer em qualquer ponto, rode:
+
+```
+npm run test:backend     # pytest backend/tests (inclui test_pdf*.py)
+npm run verify           # test:frontend + smoke SSR + build tsc/vite
+```
+
+4. Quem for retomar o assunto deve começar por **§3 (arquitetura)** e **§5 (o que NÃO muda)**.
+
+---
+
+## §1 — Diagnóstico (o que existia)
+
+| Peça | Onde | Estado antes |
+|---|---|---|
+| Ler o texto do PDF | `domain/pdf.py::extrair_texto` (`pypdf`) | ✅ |
+| Parser conservador de extrato | `pdf.py::parse_linhas` (data no início + valor no FIM) | ✅ |
+| Parser de fatura | `pdf.py::parse_linhas_fatura` | ✅ (não foi tocado) |
+| Endpoint de prévia | `routers/imports.py::preview_pdf` (`POST /api/imports/pdf`) | ✅ |
+| Cliente | `src/services/importPdf.ts` + `ImportFileModal` | ✅ |
+| Interface de configuração | — | ❌ |
+| Distinguir SALDO de VALOR | — | ❌ |
+
+**O defeito que motivou o plano (§14):** em `Data | Descrição | ID | Valor | Saldo`, o parser
+pegava o **último** valor monetário da linha e o `amount` saía com o **saldo** — que é ESTADO
+financeiro, não VARIAÇÃO.
+
+---
+
+## §2 — Decisões (D1–D11)
+
+| # | Decisão |
+|---|---|
+| **D1** | Evoluir o extrator existente (`domain/pdf.py`), **sem** um segundo extrator paralelo. Novos módulos puros: `pdf_config.py` (modelo/assinatura/resolução) e `pdf_estrutura.py` (análise + extração). |
+| **D2** | As posições vêm do **modo layout** do `pypdf` (`extraction_mode="layout"`): células separadas por 2+ espaços. Testável sem PDF real (o texto é injetado, como já se fazia). |
+| **D3** | O contrato da **coleta** segue `{date, description, amount, type}` (o mesmo do OFX/CSV). Internamente o valor é lido em **centavos inteiros**; na fronteira vira `amount` positivo + `type` (§24). |
+| **D4** | A configuração do usuário **tem prioridade** sobre a inferência de posição (§12), mas o motor continua **validando** (§13). |
+| **D5** | O modelo é resolvido por **cabeçalho → tipo/ordinal → posição**, nunca só por posição (§11). |
+| **D6** | `POST /api/imports/pdf/analisar` (novo) alimenta o configurador; `POST /api/imports/pdf` ganha `config` (JSON, opcional) e devolve `extractionMode`/`confidence`/`avisos`/`diagnostics` de forma **aditiva**. |
+| **D7** | O configurador é do caminho **extrato** (conta). A **fatura do cartão** (destino cartão) segue como estava. |
+| **D8** | A **prévia não categoriza**: a coluna Categoria e o `<select>` por linha saíram; a categoria é resolvida no servidor e o usuário reclassifica depois. |
+| **D9** | Os modelos salvos ficam no **`localStorage`** (`src/services/pdfExtractModels.ts`), listados de forma discreta na própria modal. A tabela `importTemplates` continua aposentada. |
+| **D10** | O detalhe do lote expandido usa a **mesma estrutura** configurada (`Data | Descrição | Valor`) quando o lote foi importado com um modelo; nas demais origens nada muda. |
+| **D11** | **O molde não muda.** `ingest.normalizar` (forma canônica), o `source='pdf'`, o `ImportJob`, a dedup, o saldo e o pareamento seguem iguais. |
+
+**Modelo × molde** (o mesmo par do `plano-unificacao-importacao.md` §12):
+
+| | **Modelo** (esta entrega) | **Molde** (`normalizar`) |
+|---|---|---|
+| O que é | Receita de leitura: onde estão DATA/DESCRIÇÃO/VALOR e o que IGNORAR | Forma canônica de todo dado |
+| Onde atua | **Coleta** (servidor, `pdf_estrutura.py`) | Fronteira coleta → tratamento |
+| É dado ou regra | Dado persistido (localStorage) | Código (função pura) |
+| Muda? | **Novo** | **Não** |
+
+---
+
+## §3 — Arquitetura
+
+```
+COLETA (servidor, por origem)                             MOLDE            FLUXO único
+─────────────────────────────────────────────────         ─────────────    ──────────────
+PDF Extrato:
+  extrair_texto        (texto simples)                    normalizar()     ingerir_lote()
+  extrair_texto_layout (colunas)                          forma canônica   dedup · categoria
+        ↓                                                  {date,           saldo · ImportJob
+  analisar() ──► organização + colunas/elementos ──►        description,    pareamento
+        │            + papel sugerido + assinatura           amount, type}
+        ├── "Continuar automaticamente" ──► parse_extrato_automatico()
+        │        (usa a config SUGERIDA; sem sugestão cai no parse_linhas conservador)
+        └── "Configurar estrutura" ──► config do usuário ──► parse_com_configuracao()
+OFX/CSV/Excel (navegador)                          ──────►
+Pluggy / Mercado Pago (adaptadores)                ──────►
+```
+
+**Arquivos**
+
+| Arquivo | Papel |
+|---|---|
+| `backend/app/domain/pdf.py` | Núcleo: texto simples/layout, `parse_linhas` (conservador), `parse_linhas_fatura`, primitivas (`para_centavos`, `e_data`, `normalizar_texto`) |
+| `backend/app/domain/pdf_config.py` | **Modelo**: papéis, validação/normalização, **assinatura** do documento e resolução por cabeçalho/tipo/posição |
+| `backend/app/domain/pdf_estrutura.py` | **Análise** (organização, colunas, classificação de valores) e **extração** (configurada ou automática) |
+| `backend/app/routers/imports.py` | `POST /imports/pdf/analisar` (novo) e `config` opcional no `POST /imports/pdf` |
+| `src/services/importPdf.ts` | `analisarPdf`, `previewPdf({config})` e os tipos |
+| `src/lib/pdfEstrutura.ts` | Regra pura do modelo (papéis, contrato, compatibilidade, estrutura do lote) |
+| `src/services/pdfExtractModels.ts` | Modelos salvos + qual modelo cada lote usou (localStorage) |
+| `src/components/import/EstruturadorExtrato.tsx` | Configurador visual (colunas/linhas + amostra) |
+| `src/components/import/ImportFileModal.tsx` | Passos `estrutura-oferta` e `estrutura`; prévia sem categorizar |
+| `src/components/import/ImportBatchDetails.tsx` | Estrutura `contrato` (3 colunas) ou `completa` |
+
+### §3.1 Contrato da configuração
+
+```jsonc
+{
+  "version": 1,
+  "organization": "TABLE",            // TABLE | LIST | GROUPED_DATE | MULTILINE | UNKNOWN
+  "mode": "columns",                  // "columns" | "lines"
+  "columns": [ { "index": 0, "role": "date", "header": "Data", "tipo": "date", "ordinal": 0 } ],
+  "lines": [ { "order": 0, "role": "description" } ],
+  "groupDate": false,                 // data agrupadora vale para as movimentações seguintes
+  "signature": "a1b2c3d4"             // assinatura do documento (§19)
+}
+```
+
+Regras validadas no servidor (`pdf_config.validar_config`): **exatamente 1 DATA**, **≥1 DESCRIÇÃO**
+e **≥1 VALOR DA MOVIMENTACAO**. Tudo o mais é `ignore`. Config inválida → **422** com mensagem.
+
+### §3.2 Classificação dos valores (§15/§16)
+
+Ordem de evidência: **rótulo do cabeçalho** (`valor`/`saldo`/`total`/...) → **continuidade**
+(`saldo_anterior + amount = saldo_atual`) → **unicidade** (uma só coluna de dinheiro). Só
+`TRANSACTION_AMOUNT` vira `amount`; na dúvida a resposta sai com `ambiguous: true` e
+`confidence: "low"` — e a tela sugere configurar (§28), em vez de escolher arbitrariamente.
+
+---
+
+## §4 — Fluxo da tela
+
+```
+IMPORTAR PDF EXTRATO → escolher arquivo → /imports/pdf/analisar
+        ↓
+"Configurar estrutura do extrato?"   (etapa OPCIONAL)
+   ├── Continuar automaticamente ──────────────────────────────► extração automática
+   └── Configurar estrutura → DATA / DESCRIÇÃO / VALOR / IGNORAR ─► aplicar
+        ↓
+   PRÉVIA (Data | Descrição | Valor — sem categorizar)
+        ↓
+   CONFIRMAR → POST /api/imports → Histórico
+```
+
+- Modelo salvo compatível aparece discreto: `Modelo de extração reconhecido: <nome>` com
+  `[Usar modelo] [Editar configuração]`.
+- `Modelos salvos (N)` abre a lista (aplicar/excluir) dentro da própria modal.
+- `[ ] Salvar esta configuração para próximos extratos semelhantes` + nome sugerido.
+- `confidence: low` na prévia → aviso + link `Configurar estrutura` (reusa a análise em cache).
+
+---
+
+## §5 — O que NÃO muda
+
+- **Molde** (`ingest.normalizar`), contrato do `Candidato`, `source='pdf'`, `ImportJob`.
+- Outros extratores (OFX/CSV/Excel), Open Finance, Mercado Pago e a **fatura do cartão**.
+- `POST /api/imports`, deduplicação, categorização, saldo, conciliação e Histórico.
+- **Sem migração de banco**: os modelos são preferência local.
+- `parse_linhas` e `parse_linhas_fatura` mantêm assinatura e comportamento — o caminho automático
+  cai neles quando não há sugestão segura (nenhum PDF que funcionava deixa de funcionar).
+
+---
+
+## §6 — Testes
+
+| Arquivo | Cobre |
+|---|---|
+| `backend/tests/test_pdf_config.py` | papéis/modo, validação (1 data, descrição, valor), papel inválido, assinatura estável e resolução por cabeçalho/tipo/posição, modelo incompatível |
+| `backend/tests/test_pdf_estrutura.py` | análise (tabela com saldo, ambiguidade, data agrupadora, layout desconhecido), **teste crítico §31 A–D**, descrição multilinha, quebra de página, várias movimentações sob a mesma data, automático sem confundir saldo, continuidade sem rótulo |
+| `backend/tests/test_pdf.py` | endpoints: `/pdf/analisar` (+ dono do workspace), automático que não confunde saldo, config com prioridade, config inválida → 422 |
+| `src/lib/pdfEstrutura.test.ts` | rótulos, montagem do modelo, contrato, formato enviado, compatibilidade (§19), estrutura do lote (§D10) |
+| `src/services/pdfExtractModels.test.ts` | salvar/listar/remover, atualização sem duplicar, reconhecimento por assinatura, uso por lote |
+| `src/services/importPdf.test.ts` | `/analisar`, `config` enviado só quando existe, modo fatura intacto |
+
+---
+
+## §7 — Critério de aceitação (verificado)
+
+| # | Critério | Como foi atendido |
+|---|---|---|
+| 1 | Importar sem configurar nada | `Continuar automaticamente`; sem sugestão segura, `parse_linhas` (comportamento antigo) |
+| 2 | Configurar de forma opcional | Etapa `estrutura-oferta` + `EstruturadorExtrato` |
+| 3 | Identificar DATA / DESCRIÇÃO / VALOR / IGNORAR | Papéis em `pdf_config.ROLES` e nos `<select>` por coluna/linha |
+| 4 | A ordem não define o significado | Teste crítico §31 A–D (`test_pdf_estrutura.py`) |
+| 5 | Saldo não vira `amount` | Classificação (`BALANCE`) + continuidade + avisos; testes de tabela e de coluna sem rótulo |
+| 6 | Configuração > inferência espacial | `resolver_config` + `_extrair_por_colunas` (a coluna marcada manda) |
+| 7 | O motor valida a configuração | Data reconhecível, valor ≠ 0, descrição presente; `validations.balanceMath` |
+| 8 | Prévia antes de importar | Etapa `preview` inalterada (agora sem categorizar) |
+| 9 | Salvar e reutilizar modelos | `pdfExtractModels` + **assinatura** do documento (§18/§19) |
+| 10 | Contrato final `{date, description, amount}` | `_item()` e o molde continuam produzindo exatamente isso |
+
+---
+
+## §8 — Limitações conhecidas (conscientes)
+
+- **Modo layout é best-effort**: um PDF que não aceite `extraction_mode="layout"` cai no texto
+  simples e perde as colunas (a análise vira `LIST`/`GROUPED_DATE`/`UNKNOWN`). `visitor_text`
+  (x/y em unidades PDF) é a evolução natural se algum PDF real desalinhar.
+- **OCR continua fora de escopo**: PDF de imagem responde 422 com a explicação de sempre.
+- **Modelos são locais ao navegador** (D9): não acompanham o usuário entre dispositivos.
+- **O caminho automático só decide quando tem evidência**; caso contrário devolve
+  `AUTOMATIC_LEGACY` + `confidence: low` e a tela oferece configurar — preferimos isso a adivinhar.
+- **A quebra de página** é reconstruída pelas linhas marcadas como `IGNORAR` (cabeçalho repetido);
+  sem configuração, linhas de cabeçalho no meio da descrição podem entrar no texto extraído.

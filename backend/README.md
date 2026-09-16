@@ -78,7 +78,8 @@ usado pelo `Collection.replace()` do frontend). Para os recursos com regra de ne
 | POST | `/api/recurrences/run` | Gera ocorrências vencidas (**idempotente**) |
 | GET | `/api/recurrences/pending` | Pré-visualiza as ocorrências pendentes |
 | POST | `/api/imports` | Importa lote com **deduplicação** externalId→FITID→hash→similaridade, por **conta OU cartão** (`cardId` no corpo; sem conta nem cartão → **422**). Com `cardId` o lote vira **compras do cartão** e **não** mexe no saldo da conta |
-| POST | `/api/imports/pdf` | Le um **PDF de texto** (`pypdf`) — extrato ou **fatura de cartão** — e devolve os lancamentos para a tela confirmar (nao grava). `modo=extrato\|fatura`; no modo fatura ignora o resumo (Vencimento/Fechamento/Limite/Total/Encargos) e a linha de PAGAMENTO, usa o ano do ciclo (`anoPadrao`) e marca `PARCELA n/m` |
+| POST | `/api/imports/pdf` | Le um **PDF de texto** (`pypdf`) — extrato ou **fatura de cartão** — e devolve os lancamentos para a tela confirmar (nao grava). `modo=extrato\|fatura`; no modo fatura ignora o resumo (Vencimento/Fechamento/Limite/Total/Encargos) e a linha de PAGAMENTO, usa o ano do ciclo (`anoPadrao`) e marca `PARCELA n/m`. No modo extrato a extracao e **automatica**, ou **orientada** pelo campo `config` (JSON do MODELO: onde estao DATA/DESCRICAO/VALOR e o que IGNORAR) — a configuracao tem prioridade sobre inferencia de posicao e o saldo nunca vira `amount`; a resposta acrescenta `extractionMode`, `confidence`, `avisos` e `diagnostics` |
+| POST | `/api/imports/pdf/analisar` | **Analise estrutural** do PDF (nao extrai e nao grava): organizacao detectada (`TABLE`/`LIST`/`GROUPED_DATE`/`MULTILINE`/`UNKNOWN`), colunas/elementos com o papel SUGERIDO, amostra, configuracao sugerida, assinatura do documento e avisos — alimenta o configurador OPCIONAL da tela |
 | POST | `/api/imports/{id}/confirm/{i}` · `/dismiss/{i}` · `/undo` | Conciliação e desfazer. O `undo` é **atômico** (remove o lote e reverte os saldos) e registra os `externalId` do lote em `ignoredMovements` — é o que impede a sincronização do provedor de recriar o extrato que o usuário desfez |
 | POST | `/api/inventory/movements` | Movimento com recálculo do saldo do produto |
 | POST | `/api/goals/movements` | Depósito/retirada sem gerar receita ou despesa |
@@ -102,6 +103,14 @@ usado pelo `Collection.replace()` do frontend). Para os recursos com regra de ne
 | GET | `/api/admin/counts` | Quantos registros existem por recurso (e quantos sem dono/workspace) — diagnóstico **só com números**, exige `X-Admin-Key` |
 | GET | `/api/dashboard/summary` | Totais de receita/despesa/resultado/saldo |
 | WS | `/api/ws` | Canal de **tempo real**: avisa as telas abertas que algo mudou (token na query, porque o navegador não define header em WebSocket) |
+
+**Limitacoes do extrator de PDF (registradas).** O modo *layout* do `pypdf` e **best-effort**: um PDF
+que nao o aceite perde as colunas e a analise cai para `LIST`/`MULTILINE`/`UNKNOWN` — a extracao
+continua pelo texto simples, mas a grade do configurador nao aparece (`visitor_text` com x/y e a
+evolucao natural se algum PDF real desalinhar). **PDF de imagem continua exigindo OCR**: a resposta e
+**422** explicando o motivo, com ou sem configuracao. E os **modelos salvos** vivem no `localStorage`
+do navegador — nao seguem o usuario entre dispositivos (decisao D9 do plano
+`docs/plano-extrator-pdf-configuravel.md`).
 
 A referência completa e interativa fica em **`/docs`** (Swagger UI), com o backend no ar.
 
@@ -291,6 +300,14 @@ POST /api/mercadopago/webhook          <- MP avisa de pagamento criado/atualizad
 > recebedor (entrada) — Pix, boleto, cartão e saldo. O **saldo da carteira** e movimentações que
 > não são pagamento (retirada para banco, transferência interna) não são expostos; para isso, o
 > caminho é o **Open Finance (Pluggy)**.
+>
+> **Transferência entre contas próprias (§47).** Quando o provedor diz que o dinheiro apenas
+> mudou de conta (`money_transfer`, Pix recebido de banco), a coleta grava a marca
+> `transferencia-interna` na tag e o lançamento entra como ponta única (receita/despesa) com a
+> categoria **Transferências** e rastro **`detected`** ("Identificada pelo app"). Nesse caso —
+> e só nele — o **tipo** é ajustável pelo usuário: a direção ali é leitura nossa, não fato do
+> extrato (§50). Lançamentos anteriores à marca são reconhecidos pela chave estável da categoria
+> (`categoryKey = transferencias`), sem migração de dados.
 
 **As credenciais nunca saem do servidor.** O fluxo `client_credentials` acessa os próprios
 recursos sem interação do usuário — é o que dispensa OAuth, callback e consentimento. Como

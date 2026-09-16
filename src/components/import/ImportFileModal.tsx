@@ -8,10 +8,25 @@ import { useApp } from '../../context/AppContext.tsx';
 import { parseAmount, parseCsv, parseDate } from '../../lib/csv.ts';
 import { parseOfx } from '../../lib/ofx.ts';
 import { classifyCandidates } from '../../lib/importDedup.ts';
-import { resolveCategory } from '../../lib/categorizer.ts';
 import { contaPadrao } from '../../services/settings.ts';
-import { sourceFromFormat } from '../../lib/transactionSource.ts';
-import { previewPdf } from '../../services/importPdf.ts';
+import { analisarPdf, previewPdf } from '../../services/importPdf.ts';
+import type { PdfAnalise, PdfConfig } from '../../services/importPdf.ts';
+import {
+  configDoModelo,
+  modeloCompativel,
+  modeloDeColunas,
+  modeloDeLinhas,
+  pendenciasDoModelo,
+} from '../../lib/pdfEstrutura.ts';
+import type { ModeloEstrutura } from '../../lib/pdfEstrutura.ts';
+import {
+  listarModelos,
+  registrarUsoDoLote,
+  removerModelo as removerModeloSalvo,
+  salvarModelo as persistirModelo,
+} from '../../services/pdfExtractModels.ts';
+import type { ModeloSalvo } from '../../services/pdfExtractModels.ts';
+import { EstruturadorExtrato } from './EstruturadorExtrato.tsx';
 import { destinoDoLote, montarItensDoLote } from '../../lib/importDestination.ts';
 import type { DestinoDoLote } from '../../lib/importDestination.ts';
 import { Spinner } from '../ui/Spinner.tsx';
@@ -20,6 +35,7 @@ import { anoDaReferencia } from '../../lib/faturaPeriodo.ts';
 import type { Account, CreditCard, ImportJob } from '../../types/index.ts';
 
 export type ImportFormat = 'OFX' | 'CSV' | 'Excel' | 'PDF';
+
 
 export interface ImportFileModalProps {
   isOpen: boolean;
@@ -44,7 +60,8 @@ interface ParsedRow {
   installmentTotal?: number;
 }
 
-type Step = 'file' | 'map' | 'preview';
+type Step = 'file' | 'map' | 'preview' | 'estrutura-oferta' | 'estrutura';
+
 
 const norm = (value: string) =>
   value.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
@@ -143,7 +160,9 @@ const SeletorDeDestino: React.FC<SeletorDeDestinoProps> = ({
 };
 
 export const ImportFileModal: React.FC<ImportFileModalProps> = ({ isOpen, onClose, format, destinoPadrao }) => {
-  const { accounts, cards, categories, categoryKeywords, categoryRules, transactions, importTransactions, currentWorkspace, formatCurrency } = useApp();
+  const { accounts, cards, transactions, importTransactions, currentWorkspace, formatCurrency } =
+    useApp();
+
   const [step, setStep] = useState<Step>('file');
   const [fileName, setFileName] = useState('');
   const [headers, setHeaders] = useState<string[]>([]);
@@ -157,7 +176,6 @@ export const ImportFileModal: React.FC<ImportFileModalProps> = ({ isOpen, onClos
   const [destino, setDestino] = useState<DestinoDoLote>('account');
   const [cardId, setCardId] = useState('');
   const [result, setResult] = useState<ImportJob | null>(null);
-  const [categoryOverrides, setCategoryOverrides] = useState<Record<number, string>>({});
   const [lendo, setLendo] = useState(false);
   const [enviando, setEnviando] = useState(false);
   const [erroLeitura, setErroLeitura] = useState<string | null>(null);
@@ -166,6 +184,17 @@ export const ImportFileModal: React.FC<ImportFileModalProps> = ({ isOpen, onClos
   const [arquivoPdf, setArquivoPdf] = useState<File | null>(null);
   // Linhas que o parser do PDF ignorou (cabeçalho/resumo/pagamento) — Melhoria 2 (M2).
   const [ignoradas, setIgnoradas] = useState(0);
+  // ESTRUTURA do PDF (§3/§5): a análise alimenta o configurador; o modelo é a escolha do
+  // usuário e só existe quando ele decide configurar. Sem nada disso, a extração é automática.
+  const [analisePdf, setAnalisePdf] = useState<PdfAnalise | null>(null);
+  const [modeloEstrutura, setModeloEstrutura] = useState<ModeloEstrutura | null>(null);
+  const [modelosSalvos, setModelosSalvos] = useState<ModeloSalvo[]>([]);
+  const [modeloReconhecido, setModeloReconhecido] = useState<ModeloSalvo | null>(null);
+  const [salvarModelo, setSalvarModelo] = useState(false);
+  const [nomeModelo, setNomeModelo] = useState('');
+  const [configAplicada, setConfigAplicada] = useState<PdfConfig | null>(null);
+  /** Avisos do servidor na prévia — inclusive a sugestão de configurar a estrutura (§28). */
+  const [avisos, setAvisos] = useState<string[]>([]);
   // Último mês/ano com que o PDF foi lido: trocar o campo NÃO pode re-ler em laço (§11).
   const periodoLido = useRef('');
 
@@ -180,13 +209,21 @@ export const ImportFileModal: React.FC<ImportFileModalProps> = ({ isOpen, onClos
     setAmountCol(-1);
     setDescCol(-1);
     setResult(null);
-    setCategoryOverrides({});
     setErroLeitura(null);
     setLendo(false);
     setEnviando(false);
     setMesReferencia(getCurrentMonth());
     setArquivoPdf(null);
     setIgnoradas(0);
+    setAnalisePdf(null);
+    setModeloEstrutura(null);
+    setModeloReconhecido(null);
+    setSalvarModelo(false);
+    setNomeModelo('');
+    setConfigAplicada(null);
+    setAvisos([]);
+    // Modelos salvos (§18) lidos uma vez ao abrir a modal.
+    setModelosSalvos(listarModelos());
     periodoLido.current = '';
     // Conta padrão escolhida pelo usuário (§48) e o destino inicial (§I1). O card "Fatura do
     // cartão" já abre em `card`, com o primeiro cartão selecionado para adiantar o fluxo.
@@ -253,8 +290,11 @@ export const ImportFileModal: React.FC<ImportFileModalProps> = ({ isOpen, onClos
    * Leitura do PDF no SERVIDOR (§P3): o navegador não interpreta o arquivo. No destino CARTÃO
    * lemos no MODO FATURA com o ANO DA REFERÊNCIA escolhido (§6/M1), para as datas `dd/mm` sem ano
    * caírem no ciclo certo. Guarda o arquivo para permitir a re-leitura quando o mês/ano muda.
+   *
+   * `config` é o MODELO do usuário (§5): quando vem, orienta a extração; quando é `null`, a
+   * leitura é automática (configurar nunca é obrigatório).
    */
-  const lerPdf = async (file: File, mes: string = mesReferencia) => {
+  const lerPdf = async (file: File, mes: string = mesReferencia, config: PdfConfig | null = null) => {
     setArquivoPdf(file);
     setLendo(true);
     setErroLeitura(null);
@@ -263,10 +303,13 @@ export const ImportFileModal: React.FC<ImportFileModalProps> = ({ isOpen, onClos
         modo: destino === 'card' ? 'fatura' : 'extrato',
         anoPadrao: anoDaReferencia(mes),
         cardId: destino === 'card' ? cardId : undefined,
+        config,
       });
       if (previa.fileName) setFileName(previa.fileName);
       setLinhasProntas(previa.rows.map((row) => ({ ...row, date: row.date || todayISO() })));
       setIgnoradas(previa.ignored);
+      setAvisos(previa.avisos ?? []);
+      setConfigAplicada(config);
       periodoLido.current = mes;
       setStep('preview');
     } catch (falha) {
@@ -277,6 +320,97 @@ export const ImportFileModal: React.FC<ImportFileModalProps> = ({ isOpen, onClos
   };
 
   /**
+   * Analisa a ESTRUTURA do PDF e oferece o configurador (§3). Nada é obrigatório: a tela só
+   * mostra a pergunta e o usuário decide. Um modelo salvo compatível é reconhecido aqui (§19).
+   */
+  const oferecerEstruturador = async (file: File) => {
+    setArquivoPdf(file);
+    setLendo(true);
+    setErroLeitura(null);
+    try {
+      const analise = await analisarPdf(file, currentWorkspace?.id ?? '', {
+        anoPadrao: anoDaReferencia(mesReferencia),
+      });
+      if (analise.fileName) setFileName(analise.fileName);
+      setAnalisePdf(analise);
+      setModeloReconhecido(modeloCompativelCom(analise));
+      setModeloEstrutura(
+        analise.columns.length > 0
+          ? modeloDeColunas(analise.columns, {
+              organization: analise.organization,
+              signature: analise.signature,
+            })
+          : modeloDeLinhas(analise.lines, {
+              organization: analise.organization,
+              signature: analise.signature,
+              groupDate: analise.organization === 'GROUPED_DATE',
+            }),
+      );
+      setNomeModelo(
+        analise.columns.some((coluna) => coluna.header)
+          ? `Extrato — ${analise.columns
+              .map((coluna) => coluna.header)
+              .filter(Boolean)
+              .slice(0, 3)
+              .join(' / ')}`
+          : 'Modelo de extração',
+      );
+      setStep('estrutura-oferta');
+    } catch (falha) {
+      setErroLeitura(falha instanceof Error ? falha.message : String(falha));
+      setStep('file');
+    } finally {
+      setLendo(false);
+    }
+  };
+
+  /** Modelo salvo compatível com o documento analisado (§19) — no máximo um é sugerido. */
+  const modeloCompativelCom = (analise: PdfAnalise): ModeloSalvo | null =>
+    listarModelos().find((modelo) => modeloCompativel(modelo, analise)) ?? null;
+
+  /** Aplica um modelo salvo no configurador (§19) — o usuário ainda pode editar antes. */
+  const usarModeloSalvo = (salvo: ModeloSalvo) => {
+    setModeloEstrutura({
+      mode: salvo.mode,
+      columns: salvo.columns,
+      lines: salvo.lines,
+      groupDate: salvo.groupDate,
+      organization: salvo.organization,
+      signature: salvo.signature,
+    });
+    setStep('estrutura');
+  };
+
+  const excluirModeloSalvo = (id: string) => {
+    removerModeloSalvo(id);
+    setModelosSalvos(listarModelos());
+    setModeloReconhecido((atual) => (atual?.id === id ? null : atual));
+  };
+
+  /**
+   * Aplica o modelo configurado: grava (se pedido), extrai com ele e mostra a prévia normal (§17).
+   * O modelo orienta a leitura; quem valida o resultado continua sendo o servidor (§13).
+   */
+  const aplicarConfiguracao = async () => {
+    if (!arquivoPdf || !modeloEstrutura) return;
+    if (pendenciasDoModelo(modeloEstrutura)) return;
+    const config = configDoModelo(modeloEstrutura);
+    if (salvarModelo) {
+      persistirModelo({
+        nome: nomeModelo,
+        signature: analisePdf?.signature ?? '',
+        organization: analisePdf?.organization ?? 'UNKNOWN',
+        mode: modeloEstrutura.mode,
+        columns: modeloEstrutura.columns,
+        lines: modeloEstrutura.lines,
+        groupDate: modeloEstrutura.groupDate,
+      });
+      setModelosSalvos(listarModelos());
+    }
+    await lerPdf(arquivoPdf, mesReferencia, config);
+  };
+
+  /**
    * Trocar o mês/ano da fatura RE-LÊ o PDF já escolhido (§6/M1): o ano das datas `dd/mm` muda.
    * Só no destino cartão e só quando o valor realmente muda (guarda contra laço — §11).
    */
@@ -284,8 +418,9 @@ export const ImportFileModal: React.FC<ImportFileModalProps> = ({ isOpen, onClos
     setMesReferencia(valor);
     if (!arquivoPdf || destino !== 'card') return;
     if (valor === periodoLido.current) return;
-    void lerPdf(arquivoPdf, valor);
+    void lerPdf(arquivoPdf, valor, configAplicada);
   };
+
 
   const handleFile = async (file: File) => {
     setFileName(file.name);
@@ -301,9 +436,10 @@ export const ImportFileModal: React.FC<ImportFileModalProps> = ({ isOpen, onClos
     }
 
     if (format === 'PDF') {
-      // A leitura do PDF acontece no SERVIDOR (pypdf + parser): o navegador não interpreta o
-      // arquivo. O bloco vive em `lerPdf` porque a troca do mês/ano da fatura precisa repeti-lo.
-      await lerPdf(file);
+      // Destino CARTÃO é a FATURA: fluxo próprio, sem configurador (não mexemos nele — §34).
+      // Destino CONTA é o extrato: analisa a estrutura e OFERECE configurar (§3), sem obrigar.
+      if (destino === 'card') await lerPdf(file);
+      else await oferecerEstruturador(file);
       return;
     }
 
@@ -380,42 +516,22 @@ export const ImportFileModal: React.FC<ImportFileModalProps> = ({ isOpen, onClos
   /**
    * Categoria E origem da decisão por linha (§46): a sobreposição do usuário é `manual`;
    * o resto segue a MESMA ordem do backend (regra → aprendizado → palavras-chave).
+   *
+   * A PRÉVIA não categoriza (§D8): a categoria é resolvida no FLUXO (`ingerir_lote`), como já
+   * acontecia quando nenhum override era enviado, e o usuário reclassifica depois (no lançamento
+   * ou na Conciliação). Por isso a tabela da prévia não tem mais a coluna Categoria.
    */
-  const decisions = useMemo(
-    () =>
-      parsedRows.map((row, index) => {
-        const escolhida = categoryOverrides[index];
-        if (escolhida) return { categoryId: escolhida, source: 'manual' as const };
-        return resolveCategory(
-          row.description,
-          row.type,
-          categories,
-          transactions,
-          categoryRules,
-          sourceFromFormat(format),
-          categoryKeywords,
-        );
-      }),
-    [parsedRows, categoryOverrides, categories, transactions, categoryRules, format, categoryKeywords],
-  );
-
-  const resolvedCategories = useMemo(() => decisions.map((item) => item.categoryId), [decisions]);
-
-  /** Destino escolhido? Sem ele o servidor recusa ("conta OU cartão", §P1). */
   const destinoEscolhido = destino === 'card' ? Boolean(cardId) : Boolean(accountId);
-
-  const availableCategories = useMemo(
-    () => categories.filter((c) => c.type === 'expense' || c.type === 'income' || c.type === 'both'),
-    [categories],
-  );
 
   /**
    * Envia o lote ao SERVIDOR (§2.4). A PRÉVIA fica no cliente; a GRAVAÇÃO, a deduplicação, a
    * categoria final, o saldo, o `ImportJob` e o pareamento são do backend (`ingerir_lote`).
-   * Só o override de categoria por linha viaja como decisão do usuário (`manual`).
+   *
+   * Quando o usuário configurou a estrutura, o lote fica associado ao MODELO usado (§D10) — é o
+   * que faz o detalhe expandido exibir a mesma estrutura que ele definiu.
    */
   const handleImport = async () => {
-    const items = montarItensDoLote(parsedRows, destino, accountId, cardId, categoryOverrides);
+    const items = montarItensDoLote(parsedRows, destino, accountId, cardId);
     setEnviando(true);
     setErroLeitura(null);
     try {
@@ -427,6 +543,14 @@ export const ImportFileModal: React.FC<ImportFileModalProps> = ({ isOpen, onClos
         },
         destinoDoLote(destino, accountId, cardId).cardId,
       );
+      if (configAplicada && modeloEstrutura) {
+        registrarUsoDoLote(job.id, {
+          nome: salvarModelo && nomeModelo ? nomeModelo : 'Estrutura configurada',
+          mode: modeloEstrutura.mode,
+          columns: modeloEstrutura.columns,
+          lines: modeloEstrutura.lines,
+        });
+      }
       setResult(job);
     } catch (falha) {
       setErroLeitura(falha instanceof Error ? falha.message : String(falha));
@@ -525,6 +649,105 @@ export const ImportFileModal: React.FC<ImportFileModalProps> = ({ isOpen, onClos
           </>
         )}
 
+        {step === 'estrutura-oferta' && analisePdf && (
+          <>
+            <p className="text-sm text-gray-500 dark:text-gray-400">
+              Analisamos <span className="font-medium">{fileName}</span> e identificamos a estrutura
+              do documento.
+            </p>
+
+            <div className="p-4 rounded-xl bg-gray-50 dark:bg-gray-700/40 space-y-2">
+              <p className="text-sm font-medium text-gray-900 dark:text-white">
+                Configurar estrutura do extrato?
+              </p>
+              <p className="text-sm text-gray-500 dark:text-gray-400">
+                Você pode indicar onde estão <span className="font-medium">Data</span>,{' '}
+                <span className="font-medium">Descrição</span> e{' '}
+                <span className="font-medium">Valor</span> para aumentar a precisão da extração e
+                evitar que informações como saldo sejam interpretadas como movimentações. Esta
+                etapa é opcional.
+              </p>
+
+              {modeloReconhecido && (
+                <div className="flex flex-wrap items-center gap-2 text-xs text-indigo-600 dark:text-indigo-300">
+                  <Icon name="badgeCheck" size={14} />
+                  <span>
+                    Modelo de extração reconhecido: <span className="font-medium">{modeloReconhecido.nome}</span>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => usarModeloSalvo(modeloReconhecido)}
+                    className="underline underline-offset-2"
+                  >
+                    Usar modelo
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setStep('estrutura')}
+                    className="underline underline-offset-2"
+                  >
+                    Editar configuração
+                  </button>
+                </div>
+              )}
+
+              {analisePdf.avisos.length > 0 && (
+                <ul className="space-y-1">
+                  {analisePdf.avisos.map((aviso, indice) => (
+                    <li
+                      key={indice}
+                      className="flex items-start gap-2 text-xs text-gray-500 dark:text-gray-400"
+                    >
+                      <Icon name="info" size={14} className="mt-0.5 shrink-0" />
+                      <span>{aviso}</span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+
+            <div className="flex flex-wrap justify-between gap-3">
+              <Button variant="secondary" onClick={onClose}>
+                Cancelar
+              </Button>
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  variant="ghost"
+                  disabled={lendo}
+                  onClick={() => {
+                    if (arquivoPdf) void lerPdf(arquivoPdf, mesReferencia, null);
+                  }}
+                >
+                  Continuar automaticamente
+                </Button>
+                <Button onClick={() => setStep('estrutura')} disabled={lendo}>
+                  Configurar estrutura
+                </Button>
+              </div>
+            </div>
+          </>
+        )}
+
+        {step === 'estrutura' && analisePdf && modeloEstrutura && (
+          <EstruturadorExtrato
+            analise={analisePdf}
+            modelo={modeloEstrutura}
+            onChangeModelo={setModeloEstrutura}
+            modelosSalvos={modelosSalvos}
+            onUsarModelo={usarModeloSalvo}
+            onExcluirModelo={excluirModeloSalvo}
+            salvar={salvarModelo}
+            onChangeSalvar={setSalvarModelo}
+            nomeModelo={nomeModelo}
+            onChangeNomeModelo={setNomeModelo}
+            onAplicar={() => void aplicarConfiguracao()}
+            onCancelar={() => {
+              if (arquivoPdf) void lerPdf(arquivoPdf, mesReferencia, null);
+            }}
+            aplicando={lendo}
+          />
+        )}
+
         {step === 'preview' && (
           <>
             {!result ? (
@@ -555,13 +778,33 @@ export const ImportFileModal: React.FC<ImportFileModalProps> = ({ isOpen, onClos
                   </div>
                 )}
 
+                {/* §28: baixa confiança do extrator sugere configurar a estrutura, sem obrigar. */}
+                {avisos.length > 0 && (
+                  <div className="flex items-start gap-2 p-3 rounded-xl bg-amber-50 dark:bg-amber-900/20 text-amber-700 dark:text-amber-300 text-sm">
+                    <Icon name="alert" size={16} className="mt-0.5 shrink-0" />
+                    <div className="space-y-1">
+                      {avisos.map((aviso, indice) => (
+                        <p key={indice}>{aviso}</p>
+                      ))}
+                      {format === 'PDF' && destino === 'account' && analisePdf && (
+                        <button
+                          type="button"
+                          onClick={() => setStep('estrutura')}
+                          className="font-medium underline underline-offset-2"
+                        >
+                          Configurar estrutura
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                )}
+
                 <div className="max-h-56 overflow-auto rounded-xl border border-gray-200 dark:border-gray-700">
-                  <table className="w-full min-w-[560px]">
+                  <table className="w-full min-w-[480px]">
                     <thead className="bg-gray-50 dark:bg-gray-700/50 sticky top-0">
                       <tr>
                         <th className="text-left px-3 py-2 text-xs font-medium text-gray-500 uppercase">Data</th>
                         <th className="text-left px-3 py-2 text-xs font-medium text-gray-500 uppercase">Descrição</th>
-                        <th className="text-left px-3 py-2 text-xs font-medium text-gray-500 uppercase">Categoria</th>
                         <th className="text-right px-3 py-2 text-xs font-medium text-gray-500 uppercase">Valor</th>
                       </tr>
                     </thead>
@@ -570,15 +813,6 @@ export const ImportFileModal: React.FC<ImportFileModalProps> = ({ isOpen, onClos
                         <tr key={i}>
                           <td className="px-3 py-2 text-sm text-gray-600 dark:text-gray-300 whitespace-nowrap">{r.date}</td>
                           <td className="px-3 py-2 text-sm text-gray-900 dark:text-white">{r.description}</td>
-                          <td className="px-3 py-2">
-                            <select
-                              value={resolvedCategories[i] ?? ''}
-                              onChange={(e) => setCategoryOverrides((prev) => ({ ...prev, [i]: e.target.value }))}
-                              className="w-full min-w-36 px-2 py-1 rounded-lg border border-gray-200 dark:border-gray-600 bg-white dark:bg-gray-700 text-gray-900 dark:text-white text-xs"
-                            >
-                              {availableCategories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-                            </select>
-                          </td>
                           <td className={`px-3 py-2 text-sm text-right font-medium whitespace-nowrap ${r.type === 'income' ? 'text-green-600' : 'text-red-500'}`}>
                             {r.type === 'income' ? '+' : '-'} {formatCurrency(r.amount)}
                           </td>

@@ -89,6 +89,25 @@ def extrair_texto(conteudo: bytes) -> str:
     return "\n".join(pagina.extract_text() or "" for pagina in leitor.pages)
 
 
+def extrair_texto_layout(conteudo: bytes) -> str:
+    """Texto do PDF no modo LAYOUT: preserva o espacamento das colunas.
+
+    E o que permite enxergar a ESTRUTURA (Data | Descricao | Valor | Saldo) sem inventar
+    posicoes: `pypdf` mantem os espacos horizontais, entao celulas ficam separadas por 2+ espacos.
+
+    Best-effort: um PDF que nao aceite o modo layout cai no texto simples — a analise continua e
+    apenas perde as colunas (organizacao vira LIST/GROUPED_DATE/UNKNOWN).
+    """
+    leitor = PdfReader(BytesIO(conteudo))
+    paginas: list[str] = []
+    for pagina in leitor.pages:
+        try:
+            paginas.append(pagina.extract_text(extraction_mode="layout") or "")
+        except Exception:  # noqa: BLE001 - modo layout e otimizacao, nunca pre-requisito
+            paginas.append(pagina.extract_text() or "")
+    return "\n".join(paginas)
+
+
 def _normalizar(valor: str) -> str:
     """Minusculas sem acento — a comparacao das palavras-chave nao depende de acentuacao."""
     sem_acento = unicodedata.normalize("NFD", valor or "")
@@ -108,6 +127,100 @@ def _data_iso(dia: str, mes: str, ano: str | None, ano_padrao: int) -> str:
     if ano:
         final = int(ano) if len(ano) == 4 else 2000 + int(ano)
     return f"{final:04d}-{int(mes):02d}-{int(dia):02d}"
+
+
+# ============ primitivas compartilhadas com a extracao por configuracao ============
+#
+# A analise estrutural (`pdf_estrutura.py`) e a extracao configurada precisam das MESMAS
+# primitivas do parser conservador: normalizar texto, ler dinheiro e ler data. Ficam aqui
+# (nucleo) para nao existir uma segunda implementacao.
+
+
+def normalizar_texto(valor: str) -> str:
+    """Forma canonica publica de `_normalizar` (minusculas, sem acento, sem espaco nas pontas)."""
+    return _normalizar(valor)
+
+
+# Montante no padrao brasileiro ou decimal com ponto — exatamente a regra do `VALOR_NO_FIM`.
+MONTANTE = re.compile(r"^(?:\d{1,3}(?:\.\d{3})*,\d{2}|\d+,\d{2}|\d+\.\d{2})$")
+
+
+def para_centavos(valor: str) -> int | None:
+    """Valor monetario -> CENTAVOS inteiros com sinal. `None` quando nao e valor monetario.
+
+    Aceita o que os extratos brasileiros usam (§23): `R$ 25,00`, `R$ -25,00`, `-R$ 25,00`,
+    `25,00`, `-25,00`, `1.250,00`, `R$ 1.250,00`, com marcador `D`/`C` no fim.
+
+    Inteiro em centavos de proposito: valor de movimentacao nao passa por float binario.
+    """
+    texto = str(valor or "").strip()
+    if not texto:
+        return None
+    texto = re.sub(r"(?i)\bR\$\s*", "", texto)
+    marcador = ""
+    achado = re.match(r"(?is)^(.+?)\s*([DC])$", texto)
+    if achado:
+        texto, marcador = achado.group(1).strip(), achado.group(2).upper()
+    negativo = False
+    if texto.startswith("-"):
+        negativo, texto = True, texto[1:].strip()
+    elif texto.endswith("-"):
+        negativo, texto = True, texto[:-1].strip()
+    if not MONTANTE.match(texto):
+        return None
+    corpo = texto.replace(".", "").replace(",", ".") if "," in texto else texto
+    centavos = int(round(float(corpo) * 100))
+    if marcador == "D":
+        negativo = True
+    elif marcador == "C":
+        negativo = False
+    return -centavos if negativo else centavos
+
+
+def centavos_para_reais(centavos: int) -> float:
+    """Centavos -> reais na FRONTEIRA (o pipeline e o banco continuam em float, §34)."""
+    return round(centavos / 100, 2)
+
+
+_MESES = {
+    "janeiro": 1,
+    "fevereiro": 2,
+    "marco": 3,
+    "abril": 4,
+    "maio": 5,
+    "junho": 6,
+    "julho": 7,
+    "agosto": 8,
+    "setembro": 9,
+    "outubro": 10,
+    "novembro": 11,
+    "dezembro": 12,
+}
+
+# `15/08/2026`, `15-08-26`, `15.08.2026` — o ano pode faltar (§21).
+_DATA_FULL = re.compile(r"^\s*(\d{1,2})[/\-.](\d{1,2})(?:[/\-.](\d{2,4}))?\s*$")
+# `13 de Agosto de 2026` (§21).
+_DATA_EXTENSO = re.compile(r"^\s*(\d{1,2})\s+de\s+([^\W\d_]+)\s+de\s+(\d{4})\s*$", re.IGNORECASE)
+
+
+def e_data(valor: str, ano_padrao: int | None = None) -> str | None:
+    """Texto de UMA celula/linha -> `YYYY-MM-DD` quando for data; `None` quando nao for.
+
+    Reconhece os formatos de §21. A data PRECISA ocupar o elemento inteiro: e o que evita
+    confundir data da movimentacao com periodo do extrato, data de geracao ou data institucional.
+    """
+    texto = str(valor or "").strip()
+    if not texto:
+        return None
+    achado = _DATA_FULL.match(texto)
+    if achado:
+        return _data_iso(achado.group(1), achado.group(2), achado.group(3), ano_padrao or date.today().year)
+    achado = _DATA_EXTENSO.match(texto)
+    if achado:
+        mes = _MESES.get(_normalizar(achado.group(2)))
+        if mes:
+            return f"{int(achado.group(3)):04d}-{mes:02d}-{int(achado.group(1)):02d}"
+    return None
 
 
 def _e_entrada(descricao: str, marcador: str | None, negativo: bool) -> bool:

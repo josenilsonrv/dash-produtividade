@@ -1,0 +1,298 @@
+"""Testes da ANALISE ESTRUTURAL do PDF e da extracao orientada por configuracao.
+
+Cobre o contrato do usuario (§1/§33) e os casos de §30/§31 do plano: ordem das colunas nao
+define significado, saldo nunca e `amount`, descricao multilinha, data agrupadora, multiplas
+movimentacoes sob a mesma data, reuso de modelo e layout desconhecido.
+
+O texto de layout e construido alinhado aqui — a mesma tecnica de `test_pdf.py` (que injeta o
+texto no lugar de ler um PDF de verdade).
+"""
+from __future__ import annotations
+
+import pytest
+
+from backend.app.domain import pdf_estrutura as estrutura
+from backend.app.domain.pdf_config import ConfiguracaoInvalida, normalizar_config
+
+
+def layout(cabecalhos: list[str], linhas: list[list[str]], folga: int = 4) -> str:
+    """Monta um texto de LAYOUT alinhado em colunas (o que `extraction_mode="layout"` entrega)."""
+    textos = [list(map(str, cabecalhos)), *[[str(valor) for valor in linha] for linha in linhas]]
+    larguras = [
+        max(len(linha[indice]) for linha in textos) + folga for indice in range(len(cabecalhos))
+    ]
+    return "\n".join(
+        "".join(valor.ljust(largura) for valor, largura in zip(linha, larguras)).rstrip()
+        for linha in textos
+    )
+
+
+def config_colunas(*papeis: str) -> dict[str, object]:
+    return normalizar_config(
+        {"columns": [{"index": indice, "role": papel} for indice, papel in enumerate(papeis)]}
+    )
+
+
+def config_linhas(*papeis: str, agrupada: bool = False) -> dict[str, object]:
+    return normalizar_config(
+        {
+            "organization": "GROUPED_DATE" if agrupada else "MULTILINE",
+            "groupDate": agrupada,
+            "lines": [{"order": indice, "role": papel} for indice, papel in enumerate(papeis)],
+        }
+    )
+
+
+# ============ analise ============
+
+
+def test_analise_detecta_tabela_e_saldo() -> None:
+    texto = layout(
+        ["Data", "Descrição", "Valor", "Saldo"],
+        [
+            ["15/08/2026", "SUPERMERCADO ABC", "-R$ 50,00", "R$ 950,00"],
+            ["16/08/2026", "FARMACIA CENTRAL", "-R$ 30,00", "R$ 920,00"],
+            ["17/08/2026", "PIX RECEBIDO JOAO", "R$ 100,00", "R$ 1.020,00"],
+        ],
+    )
+
+    analise = estrutura.analisar(texto, texto, 2026)
+
+    assert analise["organization"] == "TABLE"
+    assert analise["confidence"] == "high"
+    papeis = [coluna["sugestao"] for coluna in analise["columns"]]
+    assert papeis == ["date", "description", "amount", "ignore"]
+    assert analise["columns"][3]["classificacao"] == "BALANCE"
+    assert any("SALDO" in aviso for aviso in analise["avisos"])
+    assert analise["sample"][0][1] == "SUPERMERCADO ABC"
+
+
+def test_analise_marca_ambiguidade_quando_nao_ha_evidencia() -> None:
+    """§28: sem rotulo e sem continuidade, a analise NAO escolhe um valor arbitrariamente."""
+    texto = layout(
+        ["", "", "", "", ""],
+        [
+            ["15/08/2026", "MERCADO ABC", "111111", "10,00", "39,83"],
+            ["16/08/2026", "PADARIA XYZ", "222222", "7,55", "12,00"],
+            ["17/08/2026", "UBER VIAGEM", "333333", "32,90", "99,99"],
+        ],
+    )
+
+    analise = estrutura.analisar(texto, texto, 2026)
+
+    assert analise["ambiguous"] is True
+    assert analise["confidence"] == "low"
+    assert any("seguranca" in aviso for aviso in analise["avisos"])
+    papeis = [coluna["sugestao"] for coluna in analise["columns"]]
+    assert papeis.count("amount") == 1
+    assert papeis[4] == "ignore"
+
+
+def test_analise_de_data_agrupadora() -> None:
+    texto = "\n".join(
+        [
+            "13 de Agosto de 2026",
+            "Pix enviado João",
+            "-R$ 20,00",
+            "Pix enviado Maria",
+            "-R$ 30,00",
+            "Pix recebido Carlos",
+            "R$ 100,00",
+        ]
+    )
+
+    analise = estrutura.analisar(texto, texto, 2026)
+
+    assert analise["organization"] == "GROUPED_DATE"
+    assert analise["suggestedConfig"]["groupDate"] is True
+
+
+def test_layout_desconhecido_nao_sugere_configuracao() -> None:
+    analise = estrutura.analisar("apenas texto solto", "apenas texto solto", 2026)
+
+    assert analise["organization"] == "UNKNOWN"
+    assert analise["suggestedConfig"] is None
+
+
+# ============ teste critico §31 (A/B/C/D) ============
+
+
+def test_critico_ordem_das_colunas_nao_muda_o_resultado() -> None:
+    """§31: as tres ordens de coluna, configuradas corretamente, dao a MESMA movimentacao."""
+    casos: list[tuple[dict[str, object], str]] = [
+        (
+            config_colunas("date", "description", "amount", "ignore"),
+            layout(
+                ["Data", "Descrição", "Valor", "Saldo"],
+                [["15/08/2026", "SUPERMERCADO ABC", "-R$ 50,00", "R$ 950,00"]],
+            ),
+        ),
+        (
+            config_colunas("date", "description", "ignore", "amount"),
+            layout(
+                ["Data", "Descrição", "Saldo", "Valor"],
+                [["15/08/2026", "SUPERMERCADO ABC", "R$ 950,00", "-R$ 50,00"]],
+            ),
+        ),
+        (
+            config_colunas("ignore", "amount", "description", "date"),
+            layout(
+                ["Saldo", "Valor", "Descrição", "Data"],
+                [["R$ 950,00", "-R$ 50,00", "SUPERMERCADO ABC", "15/08/2026"]],
+            ),
+        ),
+    ]
+
+    for config, texto in casos:
+        lancamentos, _, diagnostico = estrutura.parse_com_configuracao(texto, config, 2026, texto)
+        assert len(lancamentos) == 1, texto
+        assert diagnostico["extractionMode"] == "USER_CONFIGURED"
+        item = lancamentos[0]
+        assert item["date"] == "2026-08-15"
+        assert item["description"] == "SUPERMERCADO ABC"
+        assert item["amount"] == 50.0
+        assert item["type"] == "expense"
+
+
+def test_critico_leitura_vertical_em_qualquer_ordem() -> None:
+    """§31 D: `Descrição / Saldo / Data / Valor` — a ordem dos elementos tambem nao importa."""
+    texto = "\n".join(["SUPERMERCADO ABC", "Saldo: R$ 950,00", "15/08/2026", "-R$ 50,00"])
+    config = config_linhas("description", "ignore", "date", "amount")
+
+    lancamentos, _, _ = estrutura.parse_com_configuracao(texto, config, 2026, texto)
+
+    assert len(lancamentos) == 1
+    assert lancamentos[0]["date"] == "2026-08-15"
+    assert lancamentos[0]["description"] == "SUPERMERCADO ABC"
+    assert lancamentos[0]["amount"] == 50.0
+    assert lancamentos[0]["type"] == "expense"
+
+
+def test_leitura_vertical_natural_ignora_o_saldo() -> None:
+    texto = "\n".join(["15/08/2026", "SUPERMERCADO ABC", "-R$ 50,00", "Saldo: R$ 950,00"])
+    config = config_linhas("date", "description", "amount", "ignore")
+
+    lancamentos, _, _ = estrutura.parse_com_configuracao(texto, config, 2026, texto)
+
+    assert len(lancamentos) == 1
+    assert lancamentos[0]["amount"] == 50.0
+    assert lancamentos[0]["description"] == "SUPERMERCADO ABC"
+
+
+# ============ descricao multilinha, quebra de pagina e data agrupadora (§30) ============
+
+
+def test_descricao_multilinha_e_reconstruida() -> None:
+    """§22: varias linhas de descricao viram UMA descricao (varios elementos "description")."""
+    texto = "\n".join(
+        [
+            "13 de Agosto de 2026",
+            "Pagamento com QR Pix",
+            "SUPERMERCADO ABC LTDA",
+            "-R$ 52,90",
+        ]
+    )
+    config = config_linhas("date", "description", "description", "amount")
+
+    lancamentos, _, _ = estrutura.parse_com_configuracao(texto, config, 2026, texto)
+
+    assert len(lancamentos) == 1
+    assert lancamentos[0]["description"] == "Pagamento com QR Pix SUPERMERCADO ABC LTDA"
+    assert lancamentos[0]["amount"] == 52.9
+
+
+def test_movimentacao_atravessa_quebra_de_pagina() -> None:
+    """§26: cabecalho repetido no meio da descricao e ignorado, sem partir o lancamento."""
+    texto = "\n".join(
+        [
+            "21/08/2026",
+            "Pagamento com QR Pix",
+            "Pagina 2 de 5",
+            "SUPERMERCADO ABC",
+            "-R$ 60,00",
+        ]
+    )
+    config = config_linhas("date", "description", "ignore", "description", "amount")
+
+    lancamentos, _, _ = estrutura.parse_com_configuracao(texto, config, 2026, texto)
+
+    assert len(lancamentos) == 1
+    assert lancamentos[0]["description"] == "Pagamento com QR Pix SUPERMERCADO ABC"
+
+
+def test_varias_movimentacoes_sob_a_mesma_data() -> None:
+    """§21: a data agrupadora vale para todos os lancamentos seguintes."""
+    texto = "\n".join(
+        [
+            "13 de Agosto de 2026",
+            "Pix enviado João",
+            "-R$ 20,00",
+            "Pix enviado Maria",
+            "-R$ 30,00",
+            "Pix recebido Carlos",
+            "R$ 100,00",
+        ]
+    )
+
+    analise = estrutura.analisar(texto, texto, 2026)
+    lancamentos, _, _ = estrutura.parse_com_configuracao(
+        texto, analise["suggestedConfig"], 2026, texto, analise
+    )
+
+    assert [item["date"] for item in lancamentos] == ["2026-08-13"] * 3
+    assert [item["description"] for item in lancamentos] == [
+        "Pix enviado João",
+        "Pix enviado Maria",
+        "Pix recebido Carlos",
+    ]
+    assert [item["type"] for item in lancamentos] == ["expense", "expense", "income"]
+
+
+# ============ automatico (sem configuracao) ============
+
+
+def test_automatico_nao_confunde_saldo_com_valor() -> None:
+    """§14: com a tabela `Data | Descrição | Valor | Saldo`, o `amount` e a VARIACAO."""
+    texto = layout(
+        ["Data", "Descrição", "Valor", "Saldo"],
+        [
+            ["15/08/2026", "SUPERMERCADO ABC", "-R$ 50,00", "R$ 950,00"],
+            ["16/08/2026", "FARMACIA CENTRAL", "-R$ 30,00", "R$ 920,00"],
+            ["17/08/2026", "PIX RECEBIDO JOAO", "R$ 100,00", "R$ 1.020,00"],
+        ],
+    )
+
+    resultado = estrutura.parse_extrato_automatico(texto, texto, 2026)
+
+    assert resultado is not None
+    lancamentos, _, diagnostico, _ = resultado
+    assert [item["amount"] for item in lancamentos] == [50.0, 30.0, 100.0]
+    assert [item["type"] for item in lancamentos] == ["expense", "expense", "income"]
+    assert diagnostico["extractionMode"] == "AUTOMATIC"
+    assert diagnostico["validations"]["balanceMath"] is True
+    assert any("BALANCE" in item["reason"] for item in diagnostico["ignoredCandidates"])
+
+
+def test_automatico_casa_saldo_pela_continuidade_sem_rotulo() -> None:
+    """Sem cabecalho, `saldo_anterior + amount = saldo_atual` identifica a movimentacao (§16)."""
+    texto = layout(
+        ["", "", "", ""],
+        [
+            ["14/08/2026", "PIX RECEBIDO JOAO", "10,60", "39,83"],
+            ["14/08/2026", "PAGAMENTO MERCADO", "-2,50", "37,33"],
+            ["15/08/2026", "PIX ENVIADO MARIA", "-20,00", "17,33"],
+        ],
+    )
+
+    resultado = estrutura.parse_extrato_automatico(texto, texto, 2026)
+
+    assert resultado is not None
+    lancamentos, _, _, analise = resultado
+    assert [item["amount"] for item in lancamentos] == [10.6, 2.5, 20.0]
+    assert [item["type"] for item in lancamentos] == ["income", "expense", "expense"]
+    assert analise["ambiguous"] is False
+
+
+def test_automatico_devolve_none_para_layout_desconhecido() -> None:
+    """Sem sugestao segura, o chamador cai no parser conservador (nada de regressao)."""
+    assert estrutura.parse_extrato_automatico("apenas texto solto", "apenas texto solto") is None

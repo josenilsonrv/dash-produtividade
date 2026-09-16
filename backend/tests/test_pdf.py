@@ -6,6 +6,8 @@ motivo (arquivo ilegivel, sem lancamentos, workspace de outro dono).
 """
 from __future__ import annotations
 
+import json
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -222,9 +224,156 @@ def test_parse_linhas_fatura_sem_parcela_nao_ganha_campos() -> None:
     assert "installmentGroup" not in compras[0]
 
 
-def test_endpoint_pdf_modo_fatura_devolve_apenas_compras(
+# ============ extracao configuravel (§3/§5/§12/§14) ============
+
+
+def _tabela(cabecalhos: list[str], linhas: list[list[str]]) -> str:
+    """Texto de LAYOUT alinhado em colunas (o que `extraction_mode="layout"` entrega)."""
+    textos = [list(map(str, cabecalhos)), *[[str(valor) for valor in linha] for linha in linhas]]
+    larguras = [
+        max(len(linha[indice]) for linha in textos) + 4 for indice in range(len(cabecalhos))
+    ]
+    return "\n".join(
+        "".join(valor.ljust(largura) for valor, largura in zip(linha, larguras)).rstrip()
+        for linha in textos
+    )
+
+
+TABELA_COM_SALDO = _tabela(
+    ["Data", "Descrição", "Valor", "Saldo"],
+    [
+        ["15/08/2026", "SUPERMERCADO ABC", "-R$ 50,00", "R$ 950,00"],
+        ["16/08/2026", "FARMACIA CENTRAL", "-R$ 30,00", "R$ 920,00"],
+        ["17/08/2026", "PIX RECEBIDO JOAO", "R$ 100,00", "R$ 1.020,00"],
+    ],
+)
+
+CONFIG_VALOR_E_SALDO = {
+    "organization": "TABLE",
+    "mode": "columns",
+    "columns": [
+        {"index": 0, "role": "date", "header": "Data"},
+        {"index": 1, "role": "description", "header": "Descrição"},
+        {"index": 2, "role": "amount", "header": "Valor"},
+        {"index": 3, "role": "ignore", "header": "Saldo"},
+    ],
+}
+
+
+def _pdf_com_tabela(monkeypatch: pytest.MonkeyPatch, texto: str) -> None:
+    monkeypatch.setattr(imports, "extrair_texto", lambda _conteudo: texto)
+    monkeypatch.setattr(imports, "extrair_texto_layout", lambda _conteudo: texto)
+
+
+def test_endpoint_pdf_analisar_devolve_a_estrutura(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """§3/§6: a analise alimenta o configurador sem extrair nem gravar."""
+    client.post("/api/workspaces", json={"id": "wAn", "name": "Analise", "type": "personal"})
+    _pdf_com_tabela(monkeypatch, TABELA_COM_SALDO)
+
+    resposta = client.post(
+        "/api/imports/pdf/analisar",
+        data={"workspaceId": "wAn", "anoPadrao": "2026"},
+        files={"file": ("extrato.pdf", b"%PDF-1.4", "application/pdf")},
+    )
+
+    assert resposta.status_code == 200, resposta.text
+    corpo = resposta.json()
+    assert corpo["organization"] == "TABLE"
+    assert corpo["suggestedConfig"]["columns"][3]["role"] == "ignore"
+    assert corpo["signature"]
+    assert corpo["sample"][0][1] == "SUPERMERCADO ABC"
+    assert any("SALDO" in aviso for aviso in corpo["avisos"])
+
+
+def test_endpoint_pdf_analisar_respeita_o_dono(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client.post(
+        "/api/workspaces",
+        json={"id": "wAnDono", "name": "Dono", "type": "personal"},
+        headers={"X-User-Id": "user-a"},
+    )
+    _pdf_com_tabela(monkeypatch, TABELA_COM_SALDO)
+
+    resposta = client.post(
+        "/api/imports/pdf/analisar",
+        data={"workspaceId": "wAnDono"},
+        files={"file": ("extrato.pdf", b"%PDF-1.4", "application/pdf")},
+        headers={"X-User-Id": "user-b"},
+    )
+
+    assert resposta.status_code == 403, resposta.text
+
+
+def test_endpoint_pdf_automatico_nao_confunde_saldo_com_valor(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """§14: sem configuracao, o Valor continua sendo a movimentacao e o Saldo e ignorado."""
+    client.post("/api/workspaces", json={"id": "wAuto", "name": "Auto", "type": "personal"})
+    _pdf_com_tabela(monkeypatch, TABELA_COM_SALDO)
+
+    resposta = client.post(
+        "/api/imports/pdf",
+        data={"workspaceId": "wAuto", "anoPadrao": "2026"},
+        files={"file": ("extrato.pdf", b"%PDF-1.4", "application/pdf")},
+    )
+
+    assert resposta.status_code == 200, resposta.text
+    corpo = resposta.json()
+    assert [row["amount"] for row in corpo["rows"]] == [50.0, 30.0, 100.0]
+    assert [row["type"] for row in corpo["rows"]] == ["expense", "expense", "income"]
+    assert corpo["extractionMode"] == "AUTOMATIC"
+
+
+def test_endpoint_pdf_configuracao_tem_prioridade(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """§12: o que o usuario marcou como VALOR manda, mesmo com o saldo na ultima coluna."""
+    client.post("/api/workspaces", json={"id": "wCfg", "name": "Config", "type": "personal"})
+    _pdf_com_tabela(monkeypatch, TABELA_COM_SALDO)
+
+    resposta = client.post(
+        "/api/imports/pdf",
+        data={
+            "workspaceId": "wCfg",
+            "anoPadrao": "2026",
+            "config": json.dumps(CONFIG_VALOR_E_SALDO),
+        },
+        files={"file": ("extrato.pdf", b"%PDF-1.4", "application/pdf")},
+    )
+
+    assert resposta.status_code == 200, resposta.text
+    corpo = resposta.json()
+    assert [row["amount"] for row in corpo["rows"]] == [50.0, 30.0, 100.0]
+    assert corpo["rows"][0]["date"] == "2026-08-15"
+    assert corpo["extractionMode"] == "USER_CONFIGURED"
+    assert corpo["diagnostics"]["validations"]["balanceMath"] is True
+    assert corpo["confidence"] == "high"
+
+
+def test_endpoint_pdf_configuracao_invalida_responde_422(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _pdf_com_tabela(monkeypatch, TABELA_COM_SALDO)
+    invalida = {
+        "columns": [
+            {"index": 0, "role": "date"},
+            {"index": 1, "role": "date"},
+            {"index": 2, "role": "amount"},
+        ]
+    }
+
+    resposta = client.post(
+        "/api/imports/pdf",
+        data={"config": json.dumps(invalida)},
+        files={"file": ("extrato.pdf", b"%PDF-1.4", "application/pdf")},
+    )
+
+    assert resposta.status_code == 422, resposta.text
+    assert "DATA" in resposta.text
+
     client.post("/api/workspaces", json={"id": "wFat", "name": "Fat", "type": "personal"})
     monkeypatch.setattr(imports, "extrair_texto", lambda _conteudo: FATURA)
 

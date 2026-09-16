@@ -1,0 +1,924 @@
+"""Analise estrutural do extrato em PDF e extracao orientada pela configuracao do usuario.
+
+Evolucao do MESMO extrator de `pdf.py` (nao existe um segundo extrator): aqui vive a camada
+que ENXERGA a estrutura do documento para (a) a extracao automatica deixar de confundir saldo
+com valor da movimentacao e (b) o usuario poder informar, opcionalmente, onde estao a DATA, a
+DESCRICAO e o VALOR.
+
+Camadas (plano `unificacao-importacao` §4/§12):
+
+- **coleta** — este modulo, com o modelo (receita de leitura) do usuario quando existir;
+- **molde** — `ingest.normalizar`, intocado: recebe `{date, description, amount, type}`.
+
+Regras que valem nos DOIS modos (§2/§12/§13):
+- a configuracao do usuario tem PRIORIDADE sobre inferencia espacial;
+- o motor semantico continua validando o resultado da configuracao;
+- `amount` e a VARIACAO da movimentacao; saldo e ESTADO e nunca vira `amount` (§14).
+
+PURO de proposito (sem PDF, sem banco, sem rede): recebe TEXTO.
+"""
+from __future__ import annotations
+
+import re
+from typing import Any
+
+from .pdf import centavos_para_reais, e_data, normalizar_texto, para_centavos
+from .pdf_config import (
+    MODE_COLUMNS,
+    MODE_LINES,
+    ORG_GROUPED_DATE,
+    ORG_LIST,
+    ORG_MULTILINE,
+    ORG_TABLE,
+    ORG_UNKNOWN,
+    ROLE_AMOUNT,
+    ROLE_DATE,
+    ROLE_DESCRIPTION,
+    ROLE_IGNORE,
+    ConfiguracaoInvalida,
+    assinatura_do_documento,
+    resolver_config,
+)
+
+# Rotulos conhecidos de cabecalho (§6/§9). Nao e obrigatorio que o texto seja exatamente este:
+# o usuario define a FUNCAO do elemento. Serve para SUGERIR e para classificar valores.
+ROTULOS_DATA = ("data", "date", "dia", "dt")
+ROTULOS_DESCRICAO = ("descri", "histor", "memo", "lanc", "detalh", "estabelec", "titulo")
+ROTULOS_VALOR = ("valor", "amount", "value", "movim", "valor lanc", "vlr")
+ROTULOS_SALDO = ("saldo", "balance", "disponivel")
+ROTULOS_RESUMO = (
+    "total",
+    "resumo",
+    "periodo",
+    "period",
+    "agencia",
+    "conta",
+    "cpf",
+    "cnpj",
+    "ouvidoria",
+    "sac",
+    "telefone",
+    "endereco",
+    "limite",
+    "encargo",
+    "juros",
+    "iof",
+    "vencimento",
+    "fechamento",
+    "pagina",
+    "gerado",
+    "extrato",
+)
+ROTULOS_DOCUMENTO = ("id", "documento", "doc", "autentic", "protocolo", "referencia", "n doc")
+
+# Classificacao de valor monetario (§15). SO `TRANSACTION_AMOUNT` pode virar `amount`.
+AMOUNT = "TRANSACTION_AMOUNT"
+BALANCE = "BALANCE"
+TOTAL_ENTRADAS = "TOTAL_ENTRIES"
+TOTAL_SAIDAS = "TOTAL_OUTFLOWS"
+SUMMARY = "SUMMARY_VALUE"
+UNKNOWN_VALUE = "UNKNOWN"
+
+# Teto da amostra enviada para a tela do configurador (§6). Nao vai o PDF inteiro.
+LIMITE_AMOSTRA = 12
+# Tolerancia (em caracteres) para considerar dois inicios de celula a MESMA coluna.
+TOLERANCIA_COLUNA = 3
+# Distancia maxima para casar uma celula com uma coluna detectada.
+DISTANCIA_COLUNA = 8
+
+_SEPARADOR = re.compile(r"[ \t]{2,}|\t+")
+_PEDACO = re.compile(r"[^ \t]+(?:[ \t][^ \t]+)*")
+
+
+def celulas(linha: str) -> list[dict[str, Any]]:
+    """Celulas de UMA linha de layout: `[{start, text}]` (separador = 2+ espacos ou tab).
+
+    Espaco simples NAO separa: `R$ 10,00` e uma celula so. E o que permite enxergar colunas
+    reais sem depender de regua fixa (§6/§9).
+    """
+    if not linha:
+        return []
+    return [
+        {"start": achado.start(), "text": achado.group(0).strip()}
+        for achado in _PEDACO.finditer(linha)
+        if achado.group(0).strip()
+    ]
+
+
+def _colunas_de(linhas: list[list[dict[str, Any]]]) -> list[int]:
+    """Inicios de coluna agrupados: dois inicios proximos sao a MESMA coluna.
+
+    Numeros alinhados a direita comecam alguns caracteres depois do cabecalho; o agrupamento
+    por proximidade resolve isso sem tabela fixa.
+    """
+    inicios = sorted({celula["start"] for linha in linhas for celula in linha})
+    grupos: list[list[int]] = []
+    for inicio in inicios:
+        if grupos:
+            centro = sum(grupos[-1]) / len(grupos[-1])
+            if inicio - centro <= TOLERANCIA_COLUNA:
+                grupos[-1].append(inicio)
+                continue
+        grupos.append([inicio])
+    return [int(round(sum(grupo) / len(grupo))) for grupo in grupos]
+
+
+def _coluna_mais_proxima(start: int, colunas: list[int]) -> int | None:
+    if not colunas:
+        return None
+    indice = min(range(len(colunas)), key=lambda posicao: abs(colunas[posicao] - start))
+    return indice if abs(colunas[indice] - start) <= DISTANCIA_COLUNA else None
+
+
+def mapear_linha(linha: list[dict[str, Any]], colunas: list[int]) -> dict[int, str]:
+    """Celulas da linha -> `{indice_da_coluna: texto}` (por proximidade, com fallback posicional)."""
+    mapa: dict[int, str] = {}
+    for celula in linha:
+        indice = _coluna_mais_proxima(celula["start"], colunas)
+        if indice is not None and indice not in mapa:
+            mapa[indice] = celula["text"]
+    if not mapa and len(linha) == len(colunas):
+        return {posicao: celula["text"] for posicao, celula in enumerate(linha)}
+    return mapa
+
+
+def tipo_do_texto(valor: str, ano_padrao: int | None = None) -> str:
+    """`date` | `money` | `empty` | `text` — o TIPO de um elemento (§9/§10)."""
+    texto = str(valor or "").strip()
+    if not texto:
+        return "empty"
+    if e_data(texto, ano_padrao) is not None:
+        return "date"
+    if para_centavos(texto) is not None:
+        return "money"
+    return "text"
+
+
+def _tipo_da_coluna(valores: list[str], ano_padrao: int | None = None) -> str:
+    """Tipo dominante de uma coluna (>= 60% das celulas preenchidas)."""
+    preenchidos = [valor for valor in valores if str(valor or "").strip()]
+    if not preenchidos:
+        return "empty"
+    total = len(preenchidos)
+    datas = sum(1 for valor in preenchidos if e_data(valor, ano_padrao) is not None)
+    dinheiro = sum(1 for valor in preenchidos if para_centavos(valor) is not None)
+    if datas / total >= 0.6:
+        return "date"
+    if dinheiro / total >= 0.6:
+        return "money"
+    return "text"
+
+
+def _rotulado(header: str, rotulos: tuple[str, ...]) -> bool:
+    """O cabecalho casa algum rotulo conhecido? (comparacao sem acento, por conteudo)."""
+    texto = normalizar_texto(header)
+    return bool(texto) and any(rotulo in texto for rotulo in rotulos)
+
+
+def validar_continuidade(valores_amount: list[int | None], valores_saldo: list[int | None]) -> bool:
+    """`saldo_anterior + amount = saldo_atual` (§16).
+
+    Aceita as duas convencoes do mundo real: coluna de valor COM sinal e coluna de valor
+    SEMPRE positiva (o sinal e descoberto pela equacao). Serve para IDENTIFICAR a coluna de
+    movimentacao — o saldo nunca substitui o `amount`.
+    """
+    pares = [
+        (amount, saldo)
+        for amount, saldo in zip(valores_amount, valores_saldo)
+        if amount is not None and saldo is not None
+    ]
+    if len(pares) < 3:
+        return False
+    acertos = 0
+    for posicao in range(1, len(pares)):
+        anterior = pares[posicao - 1][1]
+        atual = pares[posicao][1]
+        movimento = pares[posicao][0]
+        if anterior + movimento == atual or anterior - movimento == atual:
+            acertos += 1
+    return acertos / (len(pares) - 1) >= 0.6
+
+
+def _indice_do_cabecalho(linhas: list[str], linhas_celulas: list[list[dict[str, Any]]]) -> int:
+    """Linha de cabecalho: primeira com >= 2 celulas SEM data nem dinheiro (§6).
+
+    Devolve -1 quando nao ha cabecalho (a tabela comeca direto nos lancamentos).
+    """
+    for posicao, linha in enumerate(linhas_celulas):
+        if len(linha) < 2:
+            continue
+        tipos = {tipo_do_texto(celula["text"]) for celula in linha}
+        if "date" in tipos or "money" in tipos:
+            continue
+        # Precisa haver linhas de dados DEPOIS — senao e so um titulo solto.
+        if any(
+            "money" in {tipo_do_texto(celula["text"]) for celula in seguinte}
+            for seguinte in linhas_celulas[posicao + 1 : posicao + 6]
+        ):
+            return posicao
+    return -1
+
+
+def _classificar_valor(header: str, valores: list[str]) -> str:
+    """Classificacao inicial de TODO valor monetario (§15)."""
+    problema = f"{normalizar_texto(header)} {normalizar_texto(' '.join(valores[:5]))}"
+    if _rotulado(header, ROTULOS_SALDO):
+        return BALANCE
+    if _rotulado(header, ROTULOS_VALOR):
+        return AMOUNT
+    if any(palavra in problema for palavra in ("total de entrada", "entradas", "creditos")):
+        return TOTAL_ENTRADAS
+    if any(palavra in problema for palavra in ("total de saida", "saidas", "debitos")):
+        return TOTAL_SAIDAS
+    if _rotulado(header, ROTULOS_RESUMO):
+        return SUMMARY
+    return UNKNOWN_VALUE
+
+
+def detectar_organizacao(linhas: list[str], linhas_celulas: list[list[dict[str, Any]]]) -> str:
+    """Organizacao aparente do documento (§8) — inferida, nunca exigida do usuario."""
+    com_colunas = [linha for linha in linhas_celulas if len(linha) >= 2]
+    if len(com_colunas) >= 2:
+        return ORG_TABLE
+
+    tipos = [tipo_do_texto(linha) for linha in linhas if linha.strip()]
+    tem_data_isolada = any(tipo == "date" for tipo in tipos)
+    tem_valor = "money" in tipos
+    tem_texto = "text" in tipos
+
+    if tem_data_isolada and tem_valor:
+        # Data agrupadora (§21): uma data seguida de MAIS DE UMA movimentacao (descricao+valor).
+        agrupadas = 0
+        for posicao, tipo in enumerate(tipos):
+            if tipo != "date":
+                continue
+            movimentos = 0
+            anterior = None
+            for seguinte in tipos[posicao + 1 :]:
+                if seguinte == "date":
+                    break
+                if seguinte == "money" and anterior == "text":
+                    movimentos += 1
+                anterior = seguinte
+            if movimentos >= 2:
+                agrupadas += 1
+        return ORG_GROUPED_DATE if agrupadas >= 1 else ORG_MULTILINE
+
+    if tem_data_isolada and tem_texto:
+        return ORG_MULTILINE
+
+    # Uma linha = um lancamento (data ... valor), sem colunas separadas: e o formato do parser
+    # conservador (`04/09  MERCADO SAO JOSE  123,45 D`).
+    if any(e_data(linha, 2020) is not None for linha in linhas):
+        return ORG_LIST
+
+    return ORG_UNKNOWN
+
+
+def _sugestao_por_tipo(tipo: str, header: str = "") -> str:
+    """Papel sugerido para um elemento, olhando o cabecalho e o TIPO dos valores (§5/§9)."""
+    if _rotulado(header, ROTULOS_SALDO) or _rotulado(header, ROTULOS_RESUMO):
+        return ROLE_IGNORE
+    if _rotulado(header, ROTULOS_DATA):
+        return ROLE_DATE
+    if _rotulado(header, ROTULOS_DESCRICAO):
+        return ROLE_DESCRIPTION
+    if _rotulado(header, ROTULOS_VALOR):
+        return ROLE_AMOUNT
+    if _rotulado(header, ROTULOS_DOCUMENTO):
+        return ROLE_IGNORE
+    if tipo == "date":
+        return ROLE_DATE
+    if tipo == "money":
+        return ROLE_AMOUNT
+    if tipo == "text":
+        return ROLE_DESCRIPTION
+    return ROLE_IGNORE
+
+
+def _dinheiro(valores: list[str]) -> list[int | None]:
+    return [para_centavos(valor) for valor in valores]
+
+
+def _vagas(linhas: list[str]) -> list[str]:
+    """Linhas do texto SIMPLES (espacos normalizados) — leitura vertical/por linha."""
+    return [" ".join(linha.split()) for linha in linhas if linha.strip()]
+
+
+def _linhas_layout(texto: str) -> list[str]:
+    """Linhas do texto em MODO LAYOUT.
+
+    Nao colapsa espacos internos (eles SAO o separador de coluna) e nao remove a indentacao a
+    esquerda (ela deslocaria o inicio das colunas de umas linhas em relacao as outras).
+    """
+    return [linha.rstrip() for linha in (texto or "").splitlines() if linha.strip()]
+
+
+def _blocos(linhas: list[str], ano_padrao: int | None) -> list[dict[str, Any]]:
+    """Agrupa as linhas em blocos por DATA AGRUPADORA (§21).
+
+    Uma linha que E so uma data abre um bloco novo; as linhas seguintes pertencem a ele ate a
+    proxima data isolada. Sem essa leitura, varias movimentacoes herdam a mesma data.
+    """
+    blocos: list[dict[str, Any]] = []
+    atual: dict[str, Any] | None = None
+    for linha in linhas:
+        data = e_data(linha, ano_padrao)
+        if data is not None:
+            if atual and atual["linhas"]:
+                blocos.append(atual)
+            atual = {"date": data, "linhas": [linha]}
+            continue
+        if atual is None:
+            atual = {"date": None, "linhas": []}
+        atual["linhas"].append(linha)
+    if atual and atual["linhas"]:
+        blocos.append(atual)
+    return blocos
+
+
+def _tipo_do_elemento(texto: str, ano_padrao: int | None = None) -> str:
+    """Tipo de um ELEMENTO da leitura vertical (§10).
+
+    Uma linha rotulada (`Saldo: R$ 950,00`) conta como VALOR, para poder ser reconhecida como
+    saldo/resumo e ignorada — senao ela entraria na descricao da movimentacao seguinte.
+    """
+    tipo = tipo_do_texto(texto, ano_padrao)
+    if tipo == "text" and valor_em_texto(texto) is not None:
+        if _rotulado(texto, ROTULOS_SALDO + ROTULOS_RESUMO):
+            return "money"
+    return tipo
+
+
+def _sugestao_das_linhas(bloco: dict[str, Any], ano_padrao: int | None) -> list[dict[str, Any]]:
+    """Elementos de UM bloco -> sugestao de papel por posicao (§10).
+
+    O primeiro valor monetario DEPOIS de uma descricao e a MOVIMENTACAO; valores seguidos sem
+    nova descricao (saldo) sao IGNORADOS. Isso vale para varias movimentacoes sob a mesma data
+    agrupadora, porque o padrao se repete a cada registro.
+    """
+    elementos: list[dict[str, Any]] = []
+    achou_valor = False
+    for posicao, texto in enumerate(bloco.get("linhas") or []):
+        tipo = _tipo_do_elemento(texto, ano_padrao)
+        if tipo == "date":
+            papel = ROLE_DATE
+        elif tipo == "money":
+            papel = ROLE_AMOUNT if not achou_valor else ROLE_IGNORE
+            achou_valor = True
+        elif tipo == "text":
+            papel = ROLE_DESCRIPTION
+            achou_valor = False
+        else:
+            papel = ROLE_IGNORE
+        elementos.append({"order": posicao, "text": texto, "tipo": tipo, "sugestao": papel})
+    return elementos
+
+
+def analisar(
+    texto: str,
+    texto_layout: str | None = None,
+    ano_padrao: int | None = None,
+) -> dict[str, Any]:
+    """Analise estrutural do PDF para o configurador (§6/§8) e para a extracao automatica.
+
+    Devolve SEMPRE o mesmo formato: organizacao detectada, colunas (quando ha tabela),
+    elementos (quando a leitura e por linhas), amostra para a tela, configuracao SUGERIDA,
+    assinatura do documento e avisos/confianca.
+    """
+    linhas = _linhas_layout(texto_layout or texto or "")
+    linhas_celulas = [celulas(linha) for linha in linhas]
+    organization = detectar_organizacao(linhas, linhas_celulas)
+
+    if organization == ORG_TABLE:
+        return _analisar_tabela(linhas, linhas_celulas, organization, ano_padrao)
+    return _analisar_por_linhas(texto or texto_layout or "", organization, ano_padrao)
+
+
+def _rotulo_da_coluna(coluna: dict[str, Any]) -> str:
+    return str(coluna.get("header") or "").strip() or f"Coluna {int(coluna['index']) + 1}"
+
+
+def _analisar_tabela(
+    linhas: list[str],
+    linhas_celulas: list[list[dict[str, Any]]],
+    organization: str,
+    ano_padrao: int | None,
+) -> dict[str, Any]:
+    """Leitura de TABELA: colunas detectadas, tipos e classificacao dos valores (§6/§9/§14)."""
+    tabulares = [linha for linha in linhas_celulas if len(linha) >= 2]
+    colunas_inicio = _colunas_de(tabulares)
+    cabecalho_em = _indice_do_cabecalho(linhas, linhas_celulas)
+    dados = linhas_celulas[cabecalho_em + 1 :] if cabecalho_em >= 0 else linhas_celulas
+    dados = [linha for linha in dados if linha]
+
+    cabecalho = mapear_linha(linhas_celulas[cabecalho_em], colunas_inicio) if cabecalho_em >= 0 else {}
+    valores = [mapear_linha(linha, colunas_inicio) for linha in dados]
+
+    colunas: list[dict[str, Any]] = []
+    for indice in range(len(colunas_inicio)):
+        celulas_coluna = [linha.get(indice, "") for linha in valores]
+        header = cabecalho.get(indice, "")
+        tipo = _tipo_da_coluna(celulas_coluna, ano_padrao)
+        ordinal = sum(1 for anterior in colunas if anterior.get("tipo") == tipo)
+        colunas.append(
+            {
+                "index": indice,
+                "header": header,
+                "startX": colunas_inicio[indice],
+                "tipo": tipo,
+                "ordinal": ordinal,
+                "classificacao": _classificar_valor(header, celulas_coluna) if tipo == "money" else "",
+                "amostra": [valor for valor in celulas_coluna if valor][:3],
+                "sugestao": _sugestao_por_tipo(tipo, header),
+            }
+        )
+
+    avisos, ambiguous = _classificar_colunas_de_dinheiro(colunas, valores, avisos=list())
+    _resolver_data_e_descricao(colunas)
+    sugestao = _montar_config(colunas, None, organization, ano_padrao)
+    return _resultado(organization, colunas, [], valores, sugestao, avisos, ambiguous, ano_padrao, dados)
+
+
+def _classificar_colunas_de_dinheiro(
+    colunas: list[dict[str, Any]], valores: list[dict[str, Any]], avisos: list[str]
+) -> tuple[list[str], bool]:
+    """Decide QUAL valor monetario e a MOVIMENTACAO e quais sao saldo/resumo (§14/§15/§16).
+
+    Ordem de evidencia: rotulo do cabecalho -> continuidade matematica dos saldos -> unicidade.
+    ``amount`` nunca recebe um saldo: na duvida, a extracao fica ambigua (a tela sugere
+    configurar a estrutura, §28) em vez de escolher arbitrariamente.
+    """
+    ambiguous = False
+    dinheiro = [coluna for coluna in colunas if coluna["tipo"] == "money"]
+    por_rotulo = [coluna for coluna in dinheiro if coluna["classificacao"] == AMOUNT]
+    escolhido: dict[str, Any] | None = por_rotulo[0] if por_rotulo else None
+
+    if escolhido is None:
+        candidatos = [
+            coluna
+            for coluna in dinheiro
+            if coluna["classificacao"] not in (BALANCE, SUMMARY, TOTAL_ENTRADAS, TOTAL_SAIDAS)
+        ]
+        for candidato in candidatos:
+            for saldo in dinheiro:
+                if saldo["index"] == candidato["index"]:
+                    continue
+                if validar_continuidade(
+                    _dinheiro([linha.get(candidato["index"], "") for linha in valores]),
+                    _dinheiro([linha.get(saldo["index"], "") for linha in valores]),
+                ):
+                    escolhido = candidato
+                    saldo["classificacao"] = BALANCE
+                    break
+            if escolhido is not None:
+                break
+        if escolhido is None and len(candidatos) == 1:
+            escolhido = candidatos[0]
+        if escolhido is None and dinheiro:
+            escolhido = candidatos[0] if candidatos else dinheiro[0]
+            ambiguous = True
+
+    if escolhido is not None:
+        escolhido["classificacao"] = AMOUNT
+        for coluna in dinheiro:
+            if coluna["index"] != escolhido["index"] and coluna["classificacao"] in ("", UNKNOWN_VALUE):
+                coluna["classificacao"] = BALANCE
+    for coluna in dinheiro:
+        if coluna["classificacao"] == BALANCE:
+            coluna["sugestao"] = ROLE_IGNORE
+            avisos.append(
+                f'A coluna "{_rotulo_da_coluna(coluna)}" foi reconhecida como SALDO: '
+                "ela nao entra como valor da movimentacao."
+            )
+    return avisos, ambiguous
+
+
+def _resolver_data_e_descricao(colunas: list[dict[str, Any]]) -> None:
+    """Uma DATA e UMA DESCRICAO sugeridas; o resto dos candidatos vira IGNORAR (§5)."""
+    data_col = next((c for c in colunas if c["sugestao"] == ROLE_DATE), None)
+    for coluna in colunas:
+        if data_col is not None and coluna["index"] != data_col["index"] and coluna["sugestao"] == ROLE_DATE:
+            coluna["sugestao"] = ROLE_IGNORE
+
+    descricao = next((c for c in colunas if c["sugestao"] == ROLE_DESCRIPTION and c["header"]), None)
+    if descricao is None:
+        textos = [c for c in colunas if c["tipo"] == "text" and c["sugestao"] == ROLE_DESCRIPTION]
+        descricao = max(textos, key=lambda c: len(set(c["amostra"])), default=None)
+    for coluna in colunas:
+        if descricao is not None and coluna["index"] == descricao["index"]:
+            coluna["sugestao"] = ROLE_DESCRIPTION
+        elif coluna["sugestao"] == ROLE_DESCRIPTION:
+            coluna["sugestao"] = ROLE_IGNORE
+
+
+def _analisar_por_linhas(
+    texto: str, organization: str, ano_padrao: int | None
+) -> dict[str, Any]:
+    """Leitura VERTICAL: blocos por data agrupadora, com os elementos sugeridos por posicao.
+
+    `LIST` (data + descricao + valor na MESMA linha) nem precisa de configuracao: o parser
+    conservador ja le esse formato — a analise apenas informa isso.
+    """
+    linhas = _vagas(texto.splitlines())
+    avisos: list[str] = []
+    if organization == ORG_LIST:
+        avisos.append(
+            "Este extrato segue o formato data + descricao + valor na mesma linha: "
+            "a extracao automatica ja le esse layout."
+        )
+        return _resultado(organization, [], [], [], None, avisos, False, ano_padrao, [])
+
+    blocos = _blocos(linhas, ano_padrao)
+    elementos = _sugestao_das_linhas(blocos[0], ano_padrao) if blocos else []
+    sugestao = _montar_config([], elementos, organization, ano_padrao)
+    if organization == ORG_GROUPED_DATE:
+        avisos.append(
+            "A data aparece uma vez e vale para as movimentacoes seguintes (data agrupadora)."
+        )
+    return _resultado(organization, [], elementos, [], sugestao, avisos, False, ano_padrao, [])
+
+
+def _montar_config(
+    colunas: list[dict[str, Any]],
+    elementos: list[dict[str, Any]] | None,
+    organization: str,
+    ano_padrao: int | None,
+) -> dict[str, Any] | None:
+    """Configuracao SUGERIDA (nunca obrigatoria) na forma que a extracao consome (§5).
+
+    Devolve `None` quando a sugestao nao fecha o contrato (1 data + 1 valor + descricao): nesse
+    caso a tela mostra apenas "Continuar automaticamente" e o motor automatico decide.
+    """
+    if colunas:
+        itens = [
+            {
+                "index": coluna["index"],
+                "role": coluna["sugestao"],
+                "header": coluna["header"],
+                "tipo": coluna["tipo"],
+                "ordinal": coluna["ordinal"],
+            }
+            for coluna in colunas
+        ]
+        papeis = [item["role"] for item in itens]
+        if papeis.count(ROLE_DATE) != 1 or ROLE_AMOUNT not in papeis or ROLE_DESCRIPTION not in papeis:
+            return None
+        return {
+            "version": 1,
+            "organization": organization,
+            "mode": MODE_COLUMNS,
+            "columns": itens,
+            "lines": [],
+            "groupDate": False,
+            "signature": "",
+        }
+
+    if elementos:
+        itens = [{"order": item["order"], "role": item["sugestao"]} for item in elementos]
+        papeis = [item["role"] for item in itens]
+        if papeis.count(ROLE_DATE) != 1 or ROLE_AMOUNT not in papeis or ROLE_DESCRIPTION not in papeis:
+            return None
+        return {
+            "version": 1,
+            "organization": organization,
+            "mode": MODE_LINES,
+            "columns": [],
+            "lines": itens,
+            "groupDate": organization == ORG_GROUPED_DATE,
+            "signature": "",
+        }
+
+    return None
+
+
+def _resultado(
+    organization: str,
+    colunas: list[dict[str, Any]],
+    elementos: list[dict[str, Any]],
+    valores: list[dict[str, Any]],
+    sugestao: dict[str, Any] | None,
+    avisos: list[str],
+    ambiguous: bool,
+    ano_padrao: int | None,
+    dados: list[list[dict[str, Any]]],
+) -> dict[str, Any]:
+    """Resposta unica da analise (mesma forma para tabela e para leitura vertical)."""
+    headers = [coluna["header"] for coluna in colunas]
+    tipos = [coluna["tipo"] for coluna in colunas]
+    signature = assinatura_do_documento(organization, headers, tipos)
+    if sugestao is not None:
+        sugestao["signature"] = signature
+
+    amostra: list[list[str]] = []
+    if colunas:
+        for linha in valores[:LIMITE_AMOSTRA]:
+            amostra.append([linha.get(indice, "") for indice in range(len(colunas))])
+
+    if ambiguous:
+        avisos.append(
+            "Nao foi possivel identificar alguns valores com seguranca. "
+            "Configurar a estrutura pode melhorar a precisao."
+        )
+    return {
+        "organization": organization,
+        "confidence": "low" if (ambiguous or sugestao is None) else "high",
+        "ambiguous": ambiguous,
+        "columns": colunas,
+        "lines": elementos,
+        "sample": amostra,
+        "linhas": len(dados),
+        "suggestedConfig": sugestao,
+        "avisos": avisos,
+        "signature": signature,
+        "anoPadrao": ano_padrao,
+    }
+
+
+# ============ extracao (configurada pelo usuario OU inferida) ============
+
+_VALOR_NO_TEXTO = re.compile(
+    r"(-)?\s*(?:R\$\s*)?(\d{1,3}(?:\.\d{3})*,\d{2}|\d+,\d{2}|\d+\.\d{2})\s*([DC])?\b",
+    re.IGNORECASE,
+)
+
+
+def valor_em_texto(texto: str) -> int | None:
+    """Ultimo valor monetario de um texto com rotulo (`Saldo: R$ 950,00` -> 95000)."""
+    achados = list(_VALOR_NO_TEXTO.finditer(texto or ""))
+    for achado in reversed(achados):
+        centavos = para_centavos(achado.group(0))
+        if centavos is not None:
+            return centavos
+    return None
+
+
+def _padrao_de_registro(config: dict[str, Any]) -> list[str]:
+    """Papeis da leitura vertical, na ordem, SEM a data (a data e tratada pelo tipo).
+
+    O padrao se REPETE a cada registro: e o que permite ler varias movimentacoes sob a mesma
+    data agrupadora sem exigir que o usuario descreva cada linha do documento (§21).
+    """
+    itens = sorted(config.get("lines") or [], key=lambda item: int(item.get("order", 0)))
+    return [item["role"] for item in itens if item["role"] != ROLE_DATE]
+
+
+def _item(date_iso: str, descricao: str, centavos: int) -> dict[str, Any]:
+    """Contrato da COLETA (o molde continua recebendo `{date, description, amount, type}`)."""
+    return {
+        "date": date_iso,
+        "description": descricao.strip(" -\t") or "Lançamento importado",
+        "amount": centavos_para_reais(abs(centavos)),
+        "type": "income" if centavos > 0 else "expense",
+    }
+
+
+def parse_com_configuracao(
+    texto: str,
+    config: dict[str, Any],
+    ano_padrao: int | None = None,
+    texto_layout: str | None = None,
+    analise: dict[str, Any] | None = None,
+) -> tuple[list[dict[str, Any]], int, dict[str, Any]]:
+    """Extracao orientada pela configuracao (ou pela sugestao automatica) -> lancamentos.
+
+    A configuracao tem PRIORIDADE sobre inferencias espaciais (§12), mas o motor semantico
+    continua validando: data reconhecivel, valor nao nulo, descricao presente — e o saldo
+    continua servindo de validador, nunca de `amount` (§13/§16).
+
+    Devolve `(lancamentos, ignoradas, diagnostico)` com a observabilidade de §29.
+    """
+    analise = analise or analisar(texto, texto_layout, ano_padrao)
+    if config.get("mode") == MODE_LINES:
+        return _extrair_por_linhas(texto, config, analise, ano_padrao)
+    return _extrair_por_colunas(texto_layout or texto, config, analise, ano_padrao)
+
+
+def _diagnostico(
+    modo: str,
+    organization: str,
+    selecionado: dict[str, Any] | None,
+    ignorados: list[dict[str, str]],
+    validacoes: dict[str, Any],
+) -> dict[str, Any]:
+    return {
+        "extractionMode": modo,
+        "organization": organization,
+        "selected": selecionado,
+        "ignoredCandidates": ignorados[:20],
+        "validations": validacoes,
+    }
+
+
+def _extrair_por_colunas(
+    texto_layout: str,
+    config: dict[str, Any],
+    analise: dict[str, Any],
+    ano_padrao: int | None,
+) -> tuple[list[dict[str, Any]], int, dict[str, Any]]:
+    """Leitura de TABELA: a coluna marcada pelo usuario manda, inclusive contra o saldo (§12)."""
+    colunas = analise.get("columns") or []
+    mapa = resolver_config(colunas, config)
+    indice_data = next(iter(mapa.get(ROLE_DATE) or []), None)
+    indices_desc = mapa.get(ROLE_DESCRIPTION) or []
+    indice_valor = next(iter(mapa.get(ROLE_AMOUNT) or []), None)
+    if indice_data is None or indice_valor is None:
+        raise ConfiguracaoInvalida(
+            "A estrutura configurada nao casa com este PDF. Revise a configuracao."
+        )
+
+    inicio_colunas = [int(coluna.get("startX", 0)) for coluna in colunas]
+    linhas = _linhas_layout(texto_layout)
+    lancamentos: list[dict[str, Any]] = []
+    ignoradas = 0
+    ignorados: list[dict[str, str]] = []
+    selecionado: dict[str, Any] | None = None
+    data_corrente = ""
+    valores_amount: list[int | None] = []
+    valores_saldo: list[int | None] = []
+    coluna_saldo = next((c["index"] for c in colunas if c.get("classificacao") == BALANCE), None)
+
+    for linha in linhas:
+        celulas_linha = celulas(linha)
+        if not celulas_linha:
+            continue
+        mapa_linha = mapear_linha(celulas_linha, inicio_colunas)
+        texto_data = mapa_linha.get(indice_data, "")
+        data = e_data(texto_data, ano_padrao)
+        descricao = " ".join(
+            texto for indice in indices_desc if (texto := mapa_linha.get(indice))
+        ).strip()
+        texto_valor = mapa_linha.get(indice_valor, "")
+        centavos = valor_em_texto(texto_valor)
+
+        if data:
+            data_corrente = data
+        if centavos is None or centavos == 0:
+            if texto_data or texto_valor or descricao:
+                ignoradas += 1
+                if texto_valor:
+                    ignorados.append({"raw": texto_valor, "reason": "NOT_A_TRANSACTION_VALUE"})
+            continue
+        if not data_corrente:
+            ignoradas += 1
+            ignorados.append({"raw": linha, "reason": "WITHOUT_DATE"})
+            continue
+        if not descricao:
+            ignoradas += 1
+            ignorados.append({"raw": texto_valor, "reason": "WITHOUT_DESCRIPTION"})
+            continue
+
+        item = _item(data_corrente, descricao, centavos)
+        lancamentos.append(item)
+        selecionado = selecionado or {
+            "date": item["date"],
+            "description": item["description"],
+            "amount": texto_valor,
+        }
+        valores_amount.append(centavos)
+        if coluna_saldo is not None:
+            valores_saldo.append(valor_em_texto(mapa_linha.get(coluna_saldo, "")))
+        for coluna in colunas:
+            if coluna.get("classificacao") in (BALANCE, SUMMARY, TOTAL_ENTRADAS, TOTAL_SAIDAS):
+                texto = mapa_linha.get(coluna["index"])
+                if texto:
+                    ignorados.append({"raw": texto, "reason": f"IGNORED/{coluna['classificacao']}"})
+
+    validacoes: dict[str, Any] = {"lines": len(linhas)}
+    if coluna_saldo is not None:
+        validacoes["balanceMath"] = validar_continuidade(valores_amount, valores_saldo)
+    return (
+        lancamentos,
+        ignoradas,
+        _diagnostico(
+            "USER_CONFIGURED",
+            str(analise.get("organization") or ORG_UNKNOWN),
+            selecionado,
+            ignorados,
+            validacoes,
+        ),
+    )
+
+
+def _extrair_por_linhas(
+    texto: str,
+    config: dict[str, Any],
+    analise: dict[str, Any],
+    ano_padrao: int | None,
+) -> tuple[list[dict[str, Any]], int, dict[str, Any]]:
+    """Leitura VERTICAL: o padrao de papeis se repete a cada registro (§10/§21)."""
+    padrao = _padrao_de_registro(config)
+    if not padrao:
+        raise ConfiguracaoInvalida(
+            "A estrutura configurada nao tem elementos suficientes para ler este PDF."
+        )
+
+    linhas = _vagas(texto.splitlines())
+    lancamentos: list[dict[str, Any]] = []
+    ignoradas = 0
+    ignorados: list[dict[str, str]] = []
+    selecionado: dict[str, Any] | None = None
+    data_corrente = ""
+    descricoes: list[str] = []
+    posicao = 0
+
+    for linha in linhas:
+        data = e_data(linha, ano_padrao)
+        if data:
+            data_corrente = data
+            # A data so REINICIA o registro quando nao ha descricao pendente: assim um documento
+            # em que a data vem DEPOIS da descricao (ou uma data agrupadora no meio) continua
+            # valido. Com descricoes pendentes, a data apenas atualiza o registro atual (§21).
+            if not descricoes:
+                posicao = 0
+            continue
+
+        papel = padrao[posicao % len(padrao)]
+        tipo = _tipo_do_elemento(linha, ano_padrao)
+
+        if papel == ROLE_AMOUNT:
+            centavos = valor_em_texto(linha)
+            if centavos is None or centavos == 0:
+                ignoradas += 1
+                ignorados.append({"raw": linha, "reason": "NOT_A_TRANSACTION_VALUE"})
+                continue
+            if not data_corrente or not descricoes:
+                ignoradas += 1
+                ignorados.append({"raw": linha, "reason": "WITHOUT_DATE_OR_DESCRIPTION"})
+                descricoes = []
+                posicao = 0
+                continue
+            item = _item(data_corrente, " ".join(descricoes), centavos)
+            lancamentos.append(item)
+            selecionado = selecionado or {
+                "date": item["date"],
+                "description": item["description"],
+                "amount": linha,
+            }
+            descricoes = []
+            posicao = 0
+            continue
+
+        if papel == ROLE_DESCRIPTION and tipo != "money":
+            descricoes.append(linha)
+            posicao += 1
+            continue
+
+        ignoradas += 1
+        ignorados.append(
+            {
+                "raw": linha,
+                "reason": "VALUE_IN_DESCRIPTION" if tipo == "money" else "USER_MARKED_AS_IGNORE",
+            }
+        )
+        if papel == ROLE_IGNORE:
+            posicao += 1
+
+    return (
+        lancamentos,
+        ignoradas,
+        _diagnostico(
+            "USER_CONFIGURED",
+            str(analise.get("organization") or ORG_UNKNOWN),
+            selecionado,
+            ignorados,
+            {"lines": len(linhas)},
+        ),
+    )
+
+
+def parse_extrato_automatico(
+    texto: str,
+    texto_layout: str | None = None,
+    ano_padrao: int | None = None,
+    analise: dict[str, Any] | None = None,
+) -> tuple[list[dict[str, Any]], int, dict[str, Any], dict[str, Any]] | None:
+    """Extracao AUTOMATICA usando a MESMA analise/motor — sem o usuario configurar nada (§20).
+
+    A analise sugere os papeis (rotulos, tipos, continuidade de saldo) e o motor de extracao
+    roda igual ao modo configurado: um caminho so, dois jeitos de orientar (§34).
+
+    Devolve `None` quando nao ha sugestao segura — o chamador cai no parser conservador, de
+    modo que nenhum PDF que hoje funciona deixe de funcionar.
+    """
+    analise = analise or analisar(texto, texto_layout, ano_padrao)
+    sugestao = analise.get("suggestedConfig")
+    if not sugestao:
+        return None
+    try:
+        lancamentos, ignoradas, diagnostico = parse_com_configuracao(
+            texto, sugestao, ano_padrao, texto_layout, analise
+        )
+    except ConfiguracaoInvalida:
+        return None
+    if not lancamentos:
+        return None
+    diagnostico["extractionMode"] = "AUTOMATIC"
+    return lancamentos, ignoradas, diagnostico, analise
+
+
+
+
+
+
+

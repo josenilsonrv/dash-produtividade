@@ -11,14 +11,26 @@ import type { Category, ImportJob, Transaction } from '../../types/index.ts';
  * Vale para TODAS as origens (arquivo, Open Finance, Mercado Pago): os lançamentos são derivados
  * do próprio `importJobId` (§46), sem endpoint nem schema novo. Aqui só se APRESENTA o dado — o
  * cálculo é do lançamento (plano `calculos-fonte-unica`).
+ *
+ * ESTRUTURA (§D10): quando o lote foi importado com um MODELO de extração do usuário, o detalhe
+ * mostra a MESMA estrutura configurada — `Data | Descrição | Valor` —, porque as demais
+ * informações do PDF (saldo, ID, agência) foram IGNORADAS na coleta. Nas outras origens, e nos
+ * lotes importados automaticamente, a tabela completa continua igual.
  */
 export interface ImportBatchDetailsProps {
   job: ImportJob;
   transactions: Transaction[];
   categories: Category[];
+  /** `contrato` = `Data | Descrição | Valor`; `completa` (padrão) = a tabela do Histórico. */
+  estrutura?: 'contrato' | 'completa';
 }
 
-export const ImportBatchDetails: React.FC<ImportBatchDetailsProps> = ({ job, transactions, categories }) => {
+export const ImportBatchDetails: React.FC<ImportBatchDetailsProps> = ({
+  job,
+  transactions,
+  categories,
+  estrutura = 'completa',
+}) => {
   // Sob demanda: só o lote aberto é calculado (H1/§11 — Histórico com muitos lotes).
   const linhas = useMemo(() => transacoesDoLote(transactions, job), [transactions, job]);
   const resumo = useMemo(() => resumoDoLote(linhas), [linhas]);
@@ -36,14 +48,18 @@ export const ImportBatchDetails: React.FC<ImportBatchDetailsProps> = ({ job, tra
 
       {linhas.length > 0 ? (
         <div className="overflow-auto rounded-xl border border-gray-200 dark:border-gray-700">
-          <table className="w-full min-w-[780px]">
+          <table className={estrutura === 'contrato' ? 'w-full min-w-[420px]' : 'w-full min-w-[780px]'}>
             <thead className="bg-gray-100 dark:bg-gray-700/50">
               <tr>
                 <th className="text-left px-3 py-2 text-xs font-medium text-gray-500 uppercase">Data</th>
-                <th className="text-left px-3 py-2 text-xs font-medium text-gray-500 uppercase">Hora</th>
-                <th className="text-left px-3 py-2 text-xs font-medium text-gray-500 uppercase">Nome de origem</th>
-                <th className="text-left px-3 py-2 text-xs font-medium text-gray-500 uppercase">Nome atual</th>
-                <th className="text-left px-3 py-2 text-xs font-medium text-gray-500 uppercase">Categoria (origem)</th>
+                {estrutura === 'completa' && (
+                  <>
+                    <th className="text-left px-3 py-2 text-xs font-medium text-gray-500 uppercase">Hora</th>
+                    <th className="text-left px-3 py-2 text-xs font-medium text-gray-500 uppercase">Nome de origem</th>
+                    <th className="text-left px-3 py-2 text-xs font-medium text-gray-500 uppercase">Nome atual</th>
+                    <th className="text-left px-3 py-2 text-xs font-medium text-gray-500 uppercase">Categoria (origem)</th>
+                  </>
+                )}
                 <th className="text-right px-3 py-2 text-xs font-medium text-gray-500 uppercase">Valor</th>
               </tr>
             </thead>
@@ -53,36 +69,45 @@ export const ImportBatchDetails: React.FC<ImportBatchDetailsProps> = ({ job, tra
                   <td className="px-3 py-2 text-sm text-gray-600 dark:text-gray-300 whitespace-nowrap">
                     {formatDate(transaction.date)}
                   </td>
-                  {/* HORA da transação (vem do provedor). Sem hora gravada, `—` — nunca inventada. */}
-                  <td className="px-3 py-2 text-sm text-gray-600 dark:text-gray-300 whitespace-nowrap">
-                    {formatTime(transaction.occurredAt) || '—'}
-                  </td>
-                  <td className="px-3 py-2 text-sm">
-                    {/* H2/H3: o nome de origem em tom suave quando o usuário o renomeou. */}
-                    <span
-                      className={
-                        renomeada ? 'text-gray-400 dark:text-gray-500' : 'text-gray-900 dark:text-white'
-                      }
-                    >
+                  {estrutura === 'completa' ? (
+                    <>
+                      {/* HORA da transação (vem do provedor). Sem hora gravada, `—` — nunca inventada. */}
+                      <td className="px-3 py-2 text-sm text-gray-600 dark:text-gray-300 whitespace-nowrap">
+                        {formatTime(transaction.occurredAt) || '—'}
+                      </td>
+                      <td className="px-3 py-2 text-sm">
+                        {/* H2/H3: o nome de origem em tom suave quando o usuário o renomeou. */}
+                        <span
+                          className={
+                            renomeada ? 'text-gray-400 dark:text-gray-500' : 'text-gray-900 dark:text-white'
+                          }
+                        >
+                          {nomeDeOrigem(transaction)}
+                        </span>
+                      </td>
+                      <td className="px-3 py-2 text-sm">
+                        <span className="text-gray-900 dark:text-white font-medium">{transaction.description}</span>
+                        {renomeada && (
+                          <span className="ml-2 px-1.5 py-0.5 rounded-md text-[10px] uppercase tracking-wide bg-indigo-50 text-indigo-600 dark:bg-indigo-900/30 dark:text-indigo-300">
+                            renomeado
+                          </span>
+                        )}
+                      </td>
+                      <td className="px-3 py-2 text-sm text-gray-700 dark:text-gray-200">
+                        {nomesDeCategoria.get(transaction.categoryId) ?? '—'}
+                        {transaction.categorySource && (
+                          <span className="ml-2 text-xs text-gray-400 dark:text-gray-500">
+                            {categorySourceLabel(transaction.categorySource)}
+                          </span>
+                        )}
+                      </td>
+                    </>
+                  ) : (
+                    // Estrutura do CONTRATO (§D10): a descrição efetiva do lançamento (§53).
+                    <td className="px-3 py-2 text-sm text-gray-900 dark:text-white">
                       {nomeDeOrigem(transaction)}
-                    </span>
-                  </td>
-                  <td className="px-3 py-2 text-sm">
-                    <span className="text-gray-900 dark:text-white font-medium">{transaction.description}</span>
-                    {renomeada && (
-                      <span className="ml-2 px-1.5 py-0.5 rounded-md text-[10px] uppercase tracking-wide bg-indigo-50 text-indigo-600 dark:bg-indigo-900/30 dark:text-indigo-300">
-                        renomeado
-                      </span>
-                    )}
-                  </td>
-                  <td className="px-3 py-2 text-sm text-gray-700 dark:text-gray-200">
-                    {nomesDeCategoria.get(transaction.categoryId) ?? '—'}
-                    {transaction.categorySource && (
-                      <span className="ml-2 text-xs text-gray-400 dark:text-gray-500">
-                        {categorySourceLabel(transaction.categorySource)}
-                      </span>
-                    )}
-                  </td>
+                    </td>
+                  )}
                   <td
                     className={`px-3 py-2 text-sm text-right font-medium whitespace-nowrap ${
                       transaction.type === 'income' ? 'text-green-600' : 'text-red-500'

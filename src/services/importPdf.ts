@@ -5,8 +5,73 @@
  * candidatos, que entram no MESMO preview/confirmação/deduplicação do OFX e do CSV. PDF
  * digitalizado (imagem) não tem texto — o backend responde 422 explicando que precisaria de
  * OCR, e a mensagem aparece na tela.
+ *
+ * Duas etapas, ambas opcionais para o usuário:
+ * 1. `analisarPdf` — a ESTRUTURA do documento (colunas/elementos + papel SUGERIDO), usada pelo
+ *    configurador (§3/§6). Não extrai nada.
+ * 2. `previewPdf` — a extração. Vai AUTOMÁTICA ou orientada por `config` (o MODELO que o
+ *    usuário definiu, §5), que tem prioridade sobre a inferência espacial do servidor (§12).
  */
 import { api } from './api.ts';
+
+/** Papel que o usuário atribui a um elemento do PDF (§5/§9/§10). */
+export type PapelDoElemento = 'date' | 'description' | 'amount' | 'ignore';
+
+/** Organização aparente do documento (§8) — inferida pelo servidor. */
+export type OrganizacaoDoExtrato = 'TABLE' | 'LIST' | 'GROUPED_DATE' | 'MULTILINE' | 'UNKNOWN';
+
+export interface ColunaDoPdf {
+  index: number;
+  header: string;
+  startX: number;
+  /** `date` | `money` | `text` | `empty`. */
+  tipo: string;
+  ordinal: number;
+  /** Classificação do valor monetário (§15): `TRANSACTION_AMOUNT`, `BALANCE`, ... */
+  classificacao: string;
+  amostra: string[];
+  sugestao: PapelDoElemento;
+}
+
+export interface ElementoDoPdf {
+  order: number;
+  text: string;
+  tipo: string;
+  sugestao: PapelDoElemento;
+}
+
+/** O MODELO de extração: onde está a DATA, a DESCRIÇÃO e o VALOR, e o que IGNORAR (§5/§11). */
+export interface PdfConfig {
+  version?: number;
+  organization?: OrganizacaoDoExtrato;
+  mode?: 'columns' | 'lines';
+  columns?: {
+    index: number;
+    role: PapelDoElemento;
+    header?: string;
+    tipo?: string;
+    ordinal?: number;
+  }[];
+  lines?: { order: number; role: PapelDoElemento }[];
+  /** A data agrupadora vale para as movimentações seguintes (§21). */
+  groupDate?: boolean;
+  /** Assinatura estrutural do documento (§18) — reconhece o modelo em PDFs futuros (§19). */
+  signature?: string;
+}
+
+export interface PdfAnalise {
+  fileName: string;
+  chars: number;
+  organization: OrganizacaoDoExtrato;
+  confidence: string;
+  ambiguous: boolean;
+  columns: ColunaDoPdf[];
+  lines: ElementoDoPdf[];
+  sample: string[][];
+  suggestedConfig: PdfConfig | null;
+  avisos: string[];
+  signature: string;
+}
 
 export interface PdfRow {
   date: string;
@@ -25,6 +90,12 @@ export interface PdfPreview {
   /** Linhas que não eram lançamento (cabeçalho, saldo, resumo da fatura, pagamento...). */
   ignored: number;
   chars: number;
+  /** `USER_CONFIGURED` | `AUTOMATIC` | `AUTOMATIC_LEGACY` (§29). */
+  extractionMode?: string;
+  organization?: OrganizacaoDoExtrato | null;
+  confidence?: string;
+  /** Avisos para a tela — inclusive a sugestão de configurar a estrutura (§28). */
+  avisos?: string[];
 }
 
 /** Opções do leitor: `modo` escolhe extrato ou fatura (§P3); `anoPadrao` é o ano do ciclo. */
@@ -34,6 +105,20 @@ export interface PdfPreviewOptions {
   anoPadrao?: number;
   /** Cartão da fatura — vai no grupo determinístico das parcelas. */
   cardId?: string;
+  /** Modelo de extração definido pelo usuário (omitido = extração automática). */
+  config?: PdfConfig | null;
+}
+
+export function analisarPdf(
+  file: File,
+  workspaceId: string,
+  opcoes: { anoPadrao?: number } = {},
+): Promise<PdfAnalise> {
+  const form = new FormData();
+  form.append('file', file);
+  if (workspaceId) form.append('workspaceId', workspaceId);
+  if (opcoes.anoPadrao) form.append('anoPadrao', String(opcoes.anoPadrao));
+  return api.postForm<PdfAnalise>('/imports/pdf/analisar', form);
 }
 
 export function previewPdf(
@@ -47,5 +132,7 @@ export function previewPdf(
   if (opcoes.modo) form.append('modo', opcoes.modo);
   if (opcoes.anoPadrao) form.append('anoPadrao', String(opcoes.anoPadrao));
   if (opcoes.cardId) form.append('cardId', opcoes.cardId);
+  if (opcoes.config) form.append('config', JSON.stringify(opcoes.config));
   return api.postForm<PdfPreview>('/imports/pdf', form);
 }
+

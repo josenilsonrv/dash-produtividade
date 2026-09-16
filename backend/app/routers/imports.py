@@ -1,6 +1,7 @@
 """Importacao de extratos: deduplicacao, conciliacao e desfazer (port de `AppContext`)."""
 from __future__ import annotations
 
+import json
 import logging
 import uuid
 from typing import Any
@@ -17,7 +18,13 @@ from ..domain.ignored import (
 )
 from ..domain.ingest import ingerir_lote
 from ..domain.lancamentos import criar as criar_lancamento
-from ..domain.pdf import extrair_texto, parse_linhas, parse_linhas_fatura
+from ..domain.pdf import extrair_texto, extrair_texto_layout, parse_linhas, parse_linhas_fatura
+from ..domain.pdf_config import ConfiguracaoInvalida, normalizar_config
+from ..domain.pdf_estrutura import (
+    analisar,
+    parse_com_configuracao,
+    parse_extrato_automatico,
+)
 from ..models import ImportJob, Transaction
 from ..security import get_current_user_id, owned_workspace_ids
 from .generic import validate_payload
@@ -25,6 +32,12 @@ from .generic import validate_payload
 router = APIRouter(prefix="/api/imports", tags=["importacoes"])
 
 logger = logging.getLogger(__name__)
+
+# Mensagem unica quando o texto do PDF nao rendeu lancamento (antes duplicada no endpoint).
+_SEM_LANCAMENTOS = (
+    "Nenhum lancamento reconhecido no PDF. Extratos/faturas digitalizados (imagem) "
+    "precisam de OCR; nos demais, confira se o texto e selecionavel."
+)
 
 
 def _workspace_of(payload: dict[str, Any], user_id: str | None, db: Session) -> str | None:
@@ -105,6 +118,76 @@ def import_transactions(
     return job.job.to_dict()
 
 
+def _config_do_formulario(config: str) -> dict[str, Any] | None:
+    """`config` (JSON do formulario) -> configuracao VALIDADA. `None` quando nao foi enviada."""
+    texto = (config or "").strip()
+    if not texto:
+        return None
+    try:
+        bruto = json.loads(texto)
+    except json.JSONDecodeError as erro:
+        raise HTTPException(422, "Configuracao da estrutura invalida.") from erro
+    try:
+        return normalizar_config(bruto)
+    except ConfiguracaoInvalida as erro:
+        raise HTTPException(422, str(erro)) from erro
+
+
+async def _ler_pdf(file: UploadFile) -> tuple[str, str]:
+    """Texto SIMPLES e texto em MODO LAYOUT do PDF (o layout e best-effort)."""
+    conteudo = await file.read()
+    if not conteudo:
+        raise HTTPException(422, "Arquivo vazio.")
+    try:
+        texto = extrair_texto(conteudo)
+    except Exception as erro:  # noqa: BLE001 - PDF corrompido/protegido vira 422 legivel
+        logger.warning("PDF ilegivel (%s): %s", file.filename, erro)
+        raise HTTPException(
+            422,
+            "Nao foi possivel ler este PDF. Se ele for digitalizado (imagem), a importacao "
+            "precisaria de OCR.",
+        ) from erro
+    try:
+        layout = extrair_texto_layout(conteudo)
+    except Exception as erro:  # noqa: BLE001 - sem layout a analise ainda funciona
+        logger.info("PDF sem modo layout (%s): %s", file.filename, erro)
+        layout = ""
+    return texto, layout
+
+
+@router.post("/pdf/analisar")
+async def analisar_pdf(
+    file: UploadFile = File(...),
+    workspaceId: str = Form(default=""),
+    anoPadrao: int | None = Form(default=None),
+    db: Session = Depends(get_db),
+    user_id: str | None = Depends(get_current_user_id),
+) -> dict[str, Any]:
+    """Analise ESTRUTURAL do PDF (nao extrai nem grava) — alimenta o configurador opcional.
+
+    Devolve a organizacao detectada, as colunas/elementos com o papel SUGERIDO, uma amostra
+    para a tela, a configuracao sugerida, a assinatura do documento (§18) e os avisos. E o
+    passo que permite a tela perguntar "Configurar estrutura do extrato?" (§3) sem obrigar
+    ninguem a configurar.
+    """
+    if workspaceId:
+        _workspace_of({"workspaceId": workspaceId}, user_id, db)
+
+    texto, layout = await _ler_pdf(file)
+    if not (texto.strip() or layout.strip()):
+        raise HTTPException(
+            422,
+            "Nenhum texto no PDF. Se ele for digitalizado (imagem), a importacao precisaria "
+            "de OCR.",
+        )
+
+    return {
+        "fileName": file.filename or "extrato.pdf",
+        "chars": len(texto),
+        **analisar(texto, layout or None, anoPadrao),
+    }
+
+
 @router.post("/pdf")
 async def preview_pdf(
     file: UploadFile = File(...),
@@ -112,6 +195,7 @@ async def preview_pdf(
     modo: str = Form(default="extrato"),
     anoPadrao: int | None = Form(default=None),
     cardId: str = Form(default=""),
+    config: str = Form(default=""),
     db: Session = Depends(get_db),
     user_id: str | None = Depends(get_current_user_id),
 ) -> dict[str, Any]:
@@ -126,44 +210,82 @@ async def preview_pdf(
       usando `anoPadrao` (o ano do CICLO) para datas `dd/mm` sem ano e `cardId` no grupo das
       parcelas (§1.3).
 
+    Configuracao da estrutura (opcional)
+    ------------------------------------
+    `config` (JSON) e o MODELO do usuario: onde estao a DATA, a DESCRICAO e o VALOR DA
+    MOVIMENTACAO, e o que IGNORAR (§5). Ela orienta a leitura e tem prioridade sobre a
+    inferencia espacial (§12) — mas o motor continua validando (§13). Sem `config`, o extrator
+    tenta a leitura automatica e cai no parser conservador quando nao ha sugestao segura:
+    importar NUNCA exige configurar.
+
     PDF de scanner (imagem) nao tem camada de texto — nesse caso a resposta explica que o
     caminho seria OCR, em vez de devolver uma lista vazia sem motivo.
     """
     if workspaceId:
         _workspace_of({"workspaceId": workspaceId}, user_id, db)
 
-    conteudo = await file.read()
-    if not conteudo:
-        raise HTTPException(422, "Arquivo vazio.")
-
-    try:
-        texto = extrair_texto(conteudo)
-    except Exception as erro:  # noqa: BLE001 - PDF corrompido/protegido vira 422 legivel
-        logger.warning("PDF ilegivel (%s): %s", file.filename, erro)
-        raise HTTPException(
-            422,
-            "Nao foi possivel ler este PDF. Se ele for digitalizado (imagem), a importacao "
-            "precisaria de OCR.",
-        ) from erro
+    texto, layout = await _ler_pdf(file)
 
     if modo.strip().lower() == "fatura":
         lancamentos, ignoradas = parse_linhas_fatura(
             texto, ano_padrao=anoPadrao, card_id=cardId or None
         )
+        if not lancamentos:
+            raise HTTPException(422, _SEM_LANCAMENTOS)
+        return {
+            "fileName": file.filename or "extrato.pdf",
+            "rows": lancamentos,
+            "ignored": ignoradas,
+            "chars": len(texto),
+        }
+
+    configuracao = _config_do_formulario(config)
+    avisos: list[str] = []
+    confianca = "high"
+    if configuracao is not None:
+        try:
+            lancamentos, ignoradas, diagnostico = parse_com_configuracao(
+                texto, configuracao, anoPadrao, layout or None
+            )
+        except ConfiguracaoInvalida as erro:
+            raise HTTPException(422, str(erro)) from erro
+        if diagnostico.get("validations", {}).get("balanceMath") is False:
+            confianca = "low"
+            avisos.append(
+                "Os saldos do PDF nao fecham com os valores configurados: confira a estrutura "
+                "antes de importar."
+            )
     else:
-        lancamentos, ignoradas = parse_linhas(texto, ano_padrao=anoPadrao)
+        analise = analisar(texto, layout or None, anoPadrao)
+        automatico = parse_extrato_automatico(texto, layout or None, anoPadrao, analise)
+        if automatico is not None:
+            lancamentos, ignoradas, diagnostico, analise = automatico
+            confianca = str(analise.get("confidence") or "high")
+            avisos = list(analise.get("avisos") or [])
+        else:
+            lancamentos, ignoradas = parse_linhas(texto, ano_padrao=anoPadrao)
+            diagnostico = {"extractionMode": "AUTOMATIC_LEGACY", "organization": None}
+            confianca = "low"
+            avisos = list(analise.get("avisos") or [])
+            if analise.get("ambiguous") or analise.get("suggestedConfig") is None:
+                avisos.append(
+                    "Nao foi possivel identificar alguns valores com seguranca. "
+                    "Configurar a estrutura pode melhorar a precisao."
+                )
+
     if not lancamentos:
-        raise HTTPException(
-            422,
-            "Nenhum lancamento reconhecido no PDF. Extratos/faturas digitalizados (imagem) "
-            "precisam de OCR; nos demais, confira se o texto e selecionavel.",
-        )
+        raise HTTPException(422, _SEM_LANCAMENTOS)
 
     return {
         "fileName": file.filename or "extrato.pdf",
         "rows": lancamentos,
         "ignored": ignoradas,
         "chars": len(texto),
+        "extractionMode": diagnostico.get("extractionMode"),
+        "organization": diagnostico.get("organization"),
+        "confidence": confianca,
+        "avisos": avisos,
+        "diagnostics": diagnostico,
     }
 
 

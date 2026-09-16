@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { previewPdf } from './importPdf.ts';
+import { analisarPdf, previewPdf } from './importPdf.ts';
 
 const PREVIA = {
   fileName: 'extrato.pdf',
@@ -117,4 +117,94 @@ describe('previewPdf', () => {
     expect(corpo.get('anoPadrao')).toBeNull();
     expect(corpo.get('cardId')).toBeNull();
   });
+
+  it('envia o MODELO configurado como JSON no campo `config` (§5)', async () => {
+    const chamadas: { url: string; init: RequestInit }[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string, init: RequestInit) => {
+        chamadas.push({ url, init });
+        return new Response(JSON.stringify(PREVIA), { status: 200 });
+      }),
+    );
+
+    const config = {
+      organization: 'TABLE' as const,
+      mode: 'columns' as const,
+      columns: [
+        { index: 0, role: 'date' as const, header: 'Data' },
+        { index: 1, role: 'amount' as const, header: 'Valor' },
+        { index: 2, role: 'ignore' as const, header: 'Saldo' },
+      ],
+    };
+
+    await previewPdf(new File(['x'], 'extrato.pdf', { type: 'application/pdf' }), 'wPDF', {
+      anoPadrao: 2026,
+      config,
+    });
+
+    const corpo = chamadas[0].init.body as FormData;
+    expect(JSON.parse(String(corpo.get('config')))).toEqual(config);
+  });
+
+  it('sem modelo NAO envia `config` (extração automática)', async () => {
+    const chamadas: { init: RequestInit }[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (_url: string, init: RequestInit) => {
+        chamadas.push({ init });
+        return new Response(JSON.stringify(PREVIA), { status: 200 });
+      }),
+    );
+
+    await previewPdf(new File(['x'], 'extrato.pdf', { type: 'application/pdf' }), 'wPDF');
+
+    expect((chamadas[0].init.body as FormData).get('config')).toBeNull();
+  });
 });
+
+describe('analisarPdf', () => {
+  beforeEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('manda o arquivo para /imports/pdf/analisar e devolve a estrutura', async () => {
+    const chamadas: { url: string; init: RequestInit }[] = [];
+    const analise = {
+      fileName: 'extrato.pdf',
+      chars: 120,
+      organization: 'TABLE',
+      confidence: 'high',
+      ambiguous: false,
+      columns: [{ index: 0, header: 'Data', startX: 0, tipo: 'date', ordinal: 0, classificacao: '', amostra: [], sugestao: 'date' }],
+      lines: [],
+      sample: [['15/08/2026']],
+      suggestedConfig: { mode: 'columns' },
+      avisos: [],
+      signature: 'sig-1',
+    };
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string, init: RequestInit) => {
+        chamadas.push({ url, init });
+        return new Response(JSON.stringify(analise), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }),
+    );
+
+    const resposta = await analisarPdf(
+      new File(['x'], 'extrato.pdf', { type: 'application/pdf' }),
+      'wPDF',
+      { anoPadrao: 2026 },
+    );
+
+    expect(resposta.organization).toBe('TABLE');
+    expect(chamadas[0].url).toContain('/imports/pdf/analisar');
+    const corpo = chamadas[0].init.body as FormData;
+    expect(corpo.get('workspaceId')).toBe('wPDF');
+    expect(corpo.get('anoPadrao')).toBe('2026');
+  });
+});
+

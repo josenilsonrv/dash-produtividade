@@ -8,6 +8,8 @@ import type { IconName } from '../lib/icons.tsx';
 import { ImportFileModal } from '../components/import/ImportFileModal.tsx';
 import type { ImportFormat } from '../components/import/ImportFileModal.tsx';
 import { ImportBatchDetails } from '../components/import/ImportBatchDetails.tsx';
+import { usosDosLotes } from '../services/pdfExtractModels.ts';
+import { estruturaDoLote } from '../lib/pdfEstrutura.ts';
 import { OpenFinanceModal } from '../components/import/OpenFinanceModal.tsx';
 import { MercadoPagoModal } from '../components/import/MercadoPagoModal.tsx';
 import { ItemActionsMenu } from '../components/ui/ItemActionsMenu.tsx';
@@ -247,7 +249,14 @@ export const ImportPage: React.FC = () => {
                       {aberto && (
                         <tr>
                           <td colSpan={9} className="p-0">
-                            <ImportBatchDetails job={item} transactions={transactions} categories={categories} />
+                            {/* §D10: lote importado com um modelo do usuário exibe a MESMA
+                                estrutura configurada (Data | Descrição | Valor). */}
+                            <ImportBatchDetails
+                              job={item}
+                              transactions={transactions}
+                              categories={categories}
+                              estrutura={estruturaDoLote(item, usosDosLotes())}
+                            />
                           </td>
                         </tr>
                       )}

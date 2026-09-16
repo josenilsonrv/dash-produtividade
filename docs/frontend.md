@@ -157,7 +157,9 @@ Onde cada coisa é persistida hoje — é aqui que se vê o que ainda **não** p
 | `src/services/categoryRules.ts` | **Categorização persistente** (§45): criar regra por estabelecimento/pessoa (pode reclassificar o histórico), pausar e excluir | `/api` (`categoryRules`) |
 | `src/lib/categorizer.ts` | **Palavras-chave** (§P12): casa a descrição pelo dicionário `categoryKeywords` — DADO semeado no servidor, lido no boot (prioridade + `categoryKey` + tipo). O antigo `RULES` embutido **não existe mais** | `/api` (`categoryKeywords`) |
 | `src/services/realtime.ts` | Canal de **tempo real** (WebSocket): recebe quais recursos mudaram; cada coleção se inscreve pelo próprio nome e recarrega pela API | `/api/ws` |
-| `src/services/importPdf.ts` | Leitura de extrato em **PDF**: manda o arquivo e recebe os lançamentos já interpretados pelo servidor | `/api` (`imports/pdf`) |
+| `src/services/importPdf.ts` | Leitura de extrato em **PDF**: `analisarPdf` traz a ESTRUTURA (colunas/elementos + papel sugerido) e `previewPdf` traz os lançamentos já interpretados pelo servidor — automático ou orientado pelo `config` (o modelo do usuário) | `/api` (`imports/pdf`, `imports/pdf/analisar`) |
+| `src/services/pdfExtractModels.ts` | **Modelos de extração salvos** (§18/§19) no `localStorage`: salvar/remover/reconhecer pela assinatura do documento e lembrar qual modelo cada lote usou (para o detalhe exibir a mesma estrutura) | `localStorage` (`src/services/storage.ts`) |
+| `src/lib/pdfEstrutura.ts` | **Regra pura** do modelo de extração: papéis (DATA/DESCRIÇÃO/VALOR/IGNORAR), validação do contrato, formato enviado ao servidor, compatibilidade de modelo salvo e a estrutura de visualização do lote | `src/lib/pdfEstrutura.ts` |
 | `src/services/statements.ts` | **Fatura de cartão**: `payStatement()` chama `POST /statements/pay` — o ÚNICO caminho de pagamento (§D3). O cliente não reimplementa (marcar `status`/criar pagamento via coleção dava 409/404 e o pagamento não persistia) | `/api` (`statements/pay`) |
 
 Cada dado tem **uma única fonte de verdade**: o servidor. O `localStorage` é apenas
@@ -203,7 +205,8 @@ produto, e reativar não exige nenhuma outra alteração.
 | **Open Finance** | **Implementado de verdade** (Pluggy): o widget oficial cuida de escolher a instituição, validar credenciais e pedir MFA; o app só registra o `itemId` e pede a sincronização ao backend. Nada de dado fictício — `mockAccount`/`mockTransactions`/`delay` foram removidos. Cada sincronização entra no **Histórico de importações** (formato `Open Finance`): dá para ver o que veio, o que já existia e desfazer o lote — sem mexer no saldo, que é da instituição | Configurar `PLUGGY_CLIENT_ID`/`SECRET` no `backend/.env` (ver `docs/operacao.md`) |
 | **Mercado Pago** | **Implementado, mas restrito ao dono** (recurso pessoal): card próprio em Importações que **só aparece** quando o backend confirma (`/api/mercadopago/status`) que o usuário é o dono. Sem OAuth nem widget — o backend usa a API do Mercado Pago e o navegador só pede a sincronização. Cada sync entra no **Histórico de importações** (formato `Mercado Pago`) e pode ser desfeito; o saldo da conta é calculado a partir das movimentações importadas. Traz os **pagamentos** em que você é pagador (despesas) **ou recebedor** (receitas, como Pix recebido); o saldo da carteira e transferências internas não são expostos pela API | Configurar `MERCADOPAGO_ENABLED`/credenciais e `MERCADOPAGO_OWNER_*` no `backend/.env` (ver `docs/operacao.md` §8). Desligado, o card não existe para ninguém |
 | **Import de PDF** | **Implementado**: o PDF é lido no **servidor** (`pypdf` + `backend/app/domain/pdf.py`) e volta como lançamentos prontos, que seguem o mesmo preview/confirmação/deduplicação do OFX. O `ImportFileModal` tem um seletor de **Destino — Conta ou Cartão**: no destino **Cartão** (card "PDF Fatura do Cartão") a leitura vai no `modo=fatura` (resumo e PAGAMENTO ignorados, ano do ciclo) e cada compra entra com `cardId` e **sem** conta; um cartão sincronizado (Open Finance) mostra aviso de possível duplicidade. PDF digitalizado (imagem) não tem texto — a API responde 422 explicando que aquele caso exigiria OCR | `src/components/import/ImportFileModal.tsx` + `backend/app/routers/imports.py` |
-| **Parsing de extrato** | OFX/CSV/Excel rodam no **navegador** (`read-excel-file`, `src/lib/csv.ts`, `src/lib/ofx.ts`); o **PDF** roda no servidor. O backend tem o pipeline equivalente em `POST /api/imports` | `src/components/import/ImportFileModal.tsx` |
+| **Extrator configurável (PDF Extrato)** | **Implementado**: depois de escolher o arquivo, a tela **analisa a estrutura** e pergunta *"Configurar estrutura do extrato?"* — **configurar é opcional**. `Continuar automaticamente` usa o extrator semântico (rótulos, colunas, continuidade de saldo); `Configurar estrutura` abre o `EstruturadorExtrato`, que mostra a tabela detectada com os valores reais e deixa o usuário marcar **DATA / DESCRIÇÃO / VALOR DA MOVIMENTAÇÃO / IGNORAR** por coluna (ou por linha, na leitura vertical). A ordem das colunas não define o significado e **saldo nunca vira `amount`** (§14). O modelo pode ser salvo (§18) e é reconhecido por **assinatura do documento** (§19); um modelo incompatível **não** é aplicado. Com baixa confiança, a prévia sugere `Configurar estrutura` sem bloquear nada | `src/components/import/EstruturadorExtrato.tsx` + `backend/app/domain/pdf_config.py` + `pdf_estrutura.py` |
+| **Parsing de extrato** | OFX/CSV/Excel rodam no **navegador** (`read-excel-file`, `src/lib/csv.ts`, `src/lib/ofx.ts`); o **PDF** roda no servidor (texto simples **e** modo layout). O backend tem o pipeline equivalente em `POST /api/imports`. **O MODELO não é o MOLDE**: a configuração do usuário é *coleta* (de onde ler); o molde (`domain/ingest.py::normalizar`) segue intocado e recebe `{date, description, amount, type}` já identificados | `src/components/import/ImportFileModal.tsx` |
 | **Dedup de importação** | Roda no **servidor** (`backend/app/domain/ingest.py` chama `dedup.py`): o cliente só faz a prévia. O portador é a **conta OU o cartão** (`accountId \|\| cardId`) — dois cartões diferentes com a mesma compra **não** são duplicata. `src/lib/importDedup.ts` espelha a regra (paridade testada) e faz só a **estimativa** de duplicadas na tela | `POST /api/imports` |
 | **Login** | Não existe. `setAuthToken()` está pronto em `api.ts`, mas ninguém o chama | — |
 
@@ -338,7 +341,9 @@ espelhando os testes de paridade do backend com **os mesmos vetores**:
 |---|---|
 | `src/lib/importDedup.test.ts` | hash djb2 (os vetores do Python), normalização, similaridade Jaccard, prioridade externalId→FITID→hash→similaridade, classificação do lote e o **portador conta-ou-cartão** (§P2) |
 | `src/lib/importDestination.test.ts` | destino do lote (§I1): cartão envia `cardId` e **não** `accountId` (e vice-versa), parcelas e override de categoria |
-| `src/services/importPdf.test.ts` | leitura do PDF no servidor: multipart, modo fatura (`modo`/`anoPadrao`/`cardId`) e erro de OCR |
+| `src/services/importPdf.test.ts` | leitura do PDF no servidor: multipart, modo fatura (`modo`/`anoPadrao`/`cardId`), erro de OCR, **análise da estrutura** (`/imports/pdf/analisar`) e o `config` do modelo (enviado só quando existe) |
+| `src/lib/pdfEstrutura.test.ts` | **modelo de extração**: papéis e rótulos, montagem a partir da sugestão do servidor, validação do contrato (1 data + descrição + valor), formato enviado ao servidor, compatibilidade de modelo salvo (§19) e a estrutura de visualização do lote (§D10) |
+| `src/services/pdfExtractModels.test.ts` | **modelos salvos no `localStorage`**: salvar/listar/remover, atualização sem duplicar, reconhecimento pela assinatura e o registro de qual modelo cada lote usou |
 | `src/lib/recurrence.test.ts` | aritmética de datas, próxima ocorrência por frequência, `nextDueDate` e equivalente mensal |
 | `src/lib/creditCardStatements.test.ts` | ciclo da fatura, rótulo do mês, compras e valor em aberto |
 | `src/lib/importBatch.test.ts` | **consulta do lote** (Histórico de Importações): ordem por `transactionIds`, transação do lote fora da lista (defensivo), veredito `renomeada` e resumo (total/renomeados) |
@@ -367,6 +372,36 @@ O valor trafega como **string já mascarada**, então as conversões dos formul�
   resolve a virada de ano (compras de dezembro num ciclo que fecha em janeiro).
 - **Linhas ignoradas**: a prévia do PDF mostra quantas linhas não eram lançamento (cabeçalho,
   resumo ou pagamento), quando houver — vale para extrato e fatura.
+
+**Prévia SEM categorizar (§D8).** A tabela da prévia mostra **Data | Descrição | Valor** — a coluna
+Categoria e o `<select>` por linha foram **removidos**. A categorização continua acontecendo no
+servidor (`ingerir_lote`: regra → aprendizado → palavras-chave), exatamente como quando nenhum
+override era enviado, e o usuário reclassifica **depois** (na edição do lançamento ou na
+Conciliação). O cliente deixou de mandar `categoryId`/`categorySource` no lote.
+
+**Detalhe do lote com a estrutura do modelo (§D10).** Quando o lote foi importado com um modelo de
+extração do usuário, o detalhe expandido do Histórico exibe a **mesma estrutura configurada** —
+`Data | Descrição | Valor` —, porque as demais informações do PDF (saldo, ID, agência) foram
+IGNORADAS na coleta. Lotes de outras origens, ou importados automaticamente, mantêm a tabela
+completa (Hora, Nome de origem/atual, Categoria) — **nada muda fora do PDF Extrato**. O vínculo
+lote→modelo fica no `localStorage` (`src/services/pdfExtractModels.ts`); se o storage for limpo, o
+lote apenas volta à tabela completa.
+
+**Limitações conhecidas do extrator de PDF** (e o motivo de cada uma):
+
+- **Modo layout é *best-effort*.** As colunas são lidas de `extraction_mode="layout"` do `pypdf`
+  (células separadas por 2+ espaços). Um PDF que **não aceite** esse modo perde a noção de coluna e
+  a análise cai para `LIST` / `MULTILINE` / `UNKNOWN` — a extração continua (texto simples + parser
+  conservador), mas a grade visual do configurador não aparece. A evolução natural, se algum PDF
+  real desalinhar, é o `visitor_text` do `pypdf` (coordenadas x/y em unidades PDF) em vez dos
+  deslocamentos de caractere.
+- **OCR continua fora de escopo.** PDF digitalizado (imagem) não tem camada de texto: a API responde
+  **422** explicando que aquele caso exigiria OCR (`pypdf` não faz reconhecimento de imagem). Vale
+  para extrato e fatura, com e sem configuração.
+- **Modelos salvos são locais ao navegador.** Ficam no `localStorage` (`fincontrol:pdfExtractModels`),
+  conforme decisão registrada (D9): não acompanham o usuário entre dispositivos e não vão para o
+  backup do servidor. Limpar os dados do site só faz o lote voltar à tabela completa — nenhum
+  lançamento é afetado.
 
 **Divergência encontrada pelos testes:** `cardPurchases` (TS) incluía compras **canceladas**,
 enquanto `card_purchases` (Python) as exclui — uma compra cancelada inflava o total da fatura
@@ -573,11 +608,11 @@ smoke roda com `--mode smoke` lendo `.env.smoke` (valores vazios): ele não pode
 
 | Verificação | Comando | Cobre |
 |---|---|---|
-| Unitários | `npm run test:frontend` | **157 testes** (25 arquivos): `src/lib/` (dedup, totais, recorrência, faturas, categorização e mensagens de login) com os mesmos vetores do Python, além do serviço de leitura de PDF |
+| Unitários | `npm run test:frontend` | **288 testes** (36 arquivos): `src/lib/` (dedup, totais, recorrência, faturas, categorização, estrutura do modelo de extração e mensagens de login) com os mesmos vetores do Python, além dos serviços de leitura de PDF e de modelos salvos |
 | Tipos | `npx tsc --noEmit` | Todo o `src/`, incluindo os arquivos de teste |
 | Render (SSR) | `npm run smoke` | **33 telas** + **6 guardas**, rodando em modo `smoke` determinístico (não depende do `.env` de quem roda) |
 | Build | `npm run build` | `tsc` + bundle de produção |
-| Backend | `npm run test:backend` | 387 testes (+5 de integração pulados sem `RUN_DB_TESTS=1`): paridade com `src/lib/`, regressões da auditoria, travas de segurança (`test_security.py`), normalização de URL e variáveis vazias (`test_config.py`), bootstrap com categorias padrão (`test_bootstrap.py`), o dicionário como dado (`test_category_keywords.py`, `test_naming_parity.py`), Open Finance com histórico de importação (`test_openfinance.py`, com a Pluggy simulada), leitura de PDF (`test_pdf.py`) e o fluxo único de importação (`test_ingest.py`, `test_fluxo_provedor.py`, `test_remocao_agnostica.py`). Com `RUN_DB_TESTS=1` os 5 de integração (RLS no Postgres real) rodam também — **392 no total** |
+| Backend | `npm run test:backend` | 484 testes (+5 de integração pulados sem `RUN_DB_TESTS=1`): paridade com `src/lib/`, regressões da auditoria, travas de segurança (`test_security.py`), normalização de URL e variáveis vazias (`test_config.py`), bootstrap com categorias padrão (`test_bootstrap.py`), o dicionário como dado (`test_category_keywords.py`, `test_naming_parity.py`), Open Finance com histórico de importação (`test_openfinance.py`, com a Pluggy simulada), leitura de PDF (`test_pdf.py`), **modelo/estrutura do PDF** (`test_pdf_config.py`, `test_pdf_estrutura.py`) e o fluxo único de importação (`test_ingest.py`, `test_fluxo_provedor.py`, `test_remocao_agnostica.py`). Com `RUN_DB_TESTS=1` os 5 de integração (RLS no Postgres real) rodam também — **489 no total** |
 
 ### Guardas de decisão de produto (no smoke)
 
@@ -720,5 +755,15 @@ Categorização: a decisão nasce na origem — `formToTransaction` marca `manua
 os fluxos de sistema (`inventoryFlow`, `payrollFlow`, `ProfitDistributionPage`, `ReceivablesPage`)
 marcam `system`; `AppContext.addTransaction` aplica o fallback `manual` quando a categoria vem sem
 rótulo (espelho da trava do backend). O modal de lançamento oferece "Categorização permanente" na
-**criação e na edição**. Ver `docs/plano-correcao-categorizacao.md`.
+**criação e na edição**, com a **palavra da regra editável** (palavra simples ou frase), o teto de
+120 caracteres (`LIMITE_DA_CHAVE`), o seletor de abrangência (*Despesas/Receitas/Ambas*) e a
+**prévia de alcance** (`alcanceDaRegra`) — o antigo bloqueio de "nome genérico" virou aviso
+informativo (`ehRotuloEstrutural`) com o número na mão. A mesma checagem vale para a ação em lote
+(*Transações → Tornar permanente*). Ver `docs/plano-correcao-categorizacao.md`.
+
+Fatos (§50): `keepFacts(original, edited, { liberar })` libera campos-fato **apenas** onde o domínio
+permite — hoje o **tipo** (e o destino) da transferência entre contas próprias (§47, `podeAjustarTipo`
++ `FATOS_DA_TRANSFERENCIA_INTERNA`). `TransactionFields` recebe `lockFacts` (trava tudo) e `lockType`
+(trava só o seletor de tipo); quando a transferência interna libera o tipo, o painel *Origem* troca a
+mensagem (`FACT_LOCK_MESSAGE_TRANSFERENCIA`).
 

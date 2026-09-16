@@ -274,14 +274,14 @@ movimentações parecerem grudadas. Guardado por `EstruturadorExtrato.test.tsx` 
 
   A contagem de "linhas de fora" caiu de 141 (27 fora da tabela + 114 não reconhecidas) para
   **38 (todas fora da tabela, 0 não reconhecidas)**.
-- **A deduplicação do lote é quadrática no tamanho do histórico**: a importação compara o arquivo
-  inteiro com os lançamentos do workspace (medido em SQLite local: ~3 s com 500 lançamentos,
-  ~10 s com 2.000 e ~27 s com 5.000 — num Postgres remoto cada consulta custa mais). O teto de
-  60 s de `src/services/api.ts` abortava a importação no meio; por isso o `POST /api/imports` usa
-  `api.postLote` (teto de 300 s). **Otimizar a deduplicação continua pendente** — fora do escopo
-  desta correção, porque mexe no fluxo único de ingestão. Ordem de grandeza do teto atual, para um
-  extrato de ~170 linhas: base de 20 mil lançamentos ≈ 110 s; 50 mil ≈ 270 s. Um extrato de mil
-  linhas multiplica esse tempo pelas linhas, e aí o gargalo passa a ser a ingestão, não a extração.
+- **A gravação do lote cresce com `linhas × histórico`**: a importação compara o arquivo inteiro com
+  os lançamentos do workspace. Medido em SQLite local, com um extrato de 166 linhas: base 0 → 0,5 s ·
+  500 → 3,0 s · 2.000 → 10,5 s · 5.000 → 27,2 s · 10.000 → 68,9 s · 20.000 → 149,7 s. O teto de 60 s
+  de `src/services/api.ts` abortava a importação no meio; por isso o `POST /api/imports` usa
+  `api.postLote` (teto de 300 s), e a prévia **avisa** quando o produto passa de 6 milhões.
+  **Otimizar a ingestão continua pendente** — fora do escopo desta correção, porque mexe no fluxo
+  único de ingestão: o plano completo (bloqueios, etapas, guardas e como medir) está em
+  **`docs/plano-escala-importacao.md`**.
 - **A prévia não desenha milhares de linhas de uma vez** (`LIMITE_VISIVEL = 200`, em
   `PreviaDoLote`): o resto sai em "Mostrar mais", e a contagem total ("Mostrando 200 de N") fica
   sempre visível. É limite de RENDERIZAÇÃO, não de dado — diferente do corte fixo em 50, que

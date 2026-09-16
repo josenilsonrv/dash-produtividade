@@ -33,10 +33,13 @@ export function rotuloDoBotaoDaImportacao(estado: EstadoDoBotaoDaImportacao): st
  *
  * A ingestão compara cada linha do arquivo com o histórico do workspace (deduplicação + pareamento),
  * então o tempo cresce com esse PRODUTO. Medido em SQLite local, com um extrato de 166 linhas:
- * base 5.000 → 27 s; 10.000 → 69 s; 20.000 → 150 s → ~3,3e-5 s por linha·lançamento. O teto de
- * 300 s de `api.postLote` fica perto de **9 milhões** desse produto (num Postgres remoto, menos).
+ * base 5.000 → 27 s; 10.000 → 69 s; 20.000 → 150 s. Os 300 s de `api.postLote` ficam entre 6 e 9
+ * milhões desse produto — usamos o **menor** valor medido (conservador) como orçamento.
+ * Num Postgres remoto cada consulta custa mais, então na prática é menor ainda.
+ *
+ * Detalhes e o plano de escala: `docs/plano-escala-importacao.md`.
  */
-export const ORCAMENTO_DE_INGESTAO = 9_000_000;
+export const ORCAMENTO_DE_INGESTAO = 6_000_000;
 
 /**
  * Aviso de volume: quando o lote é grande demais para o histórico, avisar ANTES de tentar.

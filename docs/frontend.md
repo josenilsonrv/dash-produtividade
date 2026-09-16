@@ -674,8 +674,12 @@ aplicar).
 | Pareamento (`parear_workspace`) | **1 consulta por lançamento do workspace**, a cada importação | — |
 
 Daí o **aviso de volume** na prévia (`avisoDeVolume`, `src/lib/importWindow.ts`): quando
-`linhas × histórico` passa de **9 milhões**, a janela avisa que a importação pode não concluir e
-sugere importar em partes — melhor do que esperar os 300 s e receber "tempo esgotado".
+`linhas × histórico` passa de **6 milhões** (o menor valor medido para os 300 s), a janela avisa que a
+importação pode não concluir e sugere importar em partes — melhor do que esperar os 300 s e receber
+"tempo esgotado".
+
+O plano completo de escala (bloqueios, etapas, guardas e como medir) está em
+**`docs/plano-escala-importacao.md`**.
 
 **1 milhão de linhas está FORA do envelope atual** (e não é ajuste de tuning). Os bloqueios:
 o payload único com o arquivo inteiro, a dedup e o pareamento em Python varrendo o histórico, e a

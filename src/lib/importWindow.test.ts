@@ -24,10 +24,10 @@ describe('avisoDeVolume', () => {
     expect(aviso).toContain('importe em partes');
   });
 
-  it('o orçamento é o da medição (300 s de gravação)', () => {
-    expect(ORCAMENTO_DE_INGESTAO).toBe(9_000_000);
-    expect(avisoDeVolume(1_000, 9_000)).toBeNull();
-    expect(avisoDeVolume(1_000, 9_001)).not.toBeNull();
+  it('o orçamento é o MENOR valor medido para os 300 s de gravação (conservador)', () => {
+    expect(ORCAMENTO_DE_INGESTAO).toBe(6_000_000);
+    expect(avisoDeVolume(1_000, 6_000)).toBeNull();
+    expect(avisoDeVolume(1_000, 6_001)).not.toBeNull();
   });
 });
 

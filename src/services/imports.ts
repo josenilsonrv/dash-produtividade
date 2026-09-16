@@ -29,7 +29,10 @@ export function importTransactionsRequest(payload: {
   meta: { file: string; format: ImportJob['format'] };
   items: ImportBatchItem[];
 }): Promise<ImportJob> {
-  return api.post<ImportJob>('/imports', payload);
+  // `postLote` (e não `post`): a deduplicação compara o arquivo inteiro com o histórico do
+  // workspace e passa dos 60 s numa base grande. Abortar no meio fazia a tela dizer que "nada foi
+  // gravado" com o servidor ainda trabalhando.
+  return api.postLote<ImportJob>('/imports', payload);
 }
 
 /** Desfaz um lote de importação no servidor (idempotente e atômico). */

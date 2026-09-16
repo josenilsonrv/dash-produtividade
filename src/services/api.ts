@@ -29,6 +29,18 @@ export function apiBaseUrl(): string {
  */
 const TIMEOUT_MS = 60_000;
 
+/**
+ * Teto das operações em LOTE (ex.: `POST /api/imports` com o extrato inteiro).
+ *
+ * A deduplicação do lote compara cada linha do arquivo com o histórico do workspace, então o
+ * tempo cresce junto com o tamanho da base (medido: ~3 s com 500 lançamentos, ~10 s com 2.000 e
+ * ~27 s com 5.000, **em SQLite local** — num Postgres remoto cada consulta custa mais). Com o
+ * teto de 60 s, uma base grande abortava a importação no meio: o servidor seguia trabalhando e o
+ * usuário via só "não foi possível importar o lote". O teto continua existindo, apenas maior para
+ * estas chamadas — nunca infinito.
+ */
+const TIMEOUT_LOTE_MS = 300_000;
+
 
 export class ApiError extends Error {
   status: number;
@@ -65,6 +77,7 @@ async function request<T>(
   path: string,
   body?: unknown,
   isForm = false,
+  timeoutMs: number = TIMEOUT_MS,
 ): Promise<T> {
   const headers: Record<string, string> = {};
   // Em `multipart/form-data` o `Content-Type` fica por conta do navegador, que inclui o
@@ -73,7 +86,7 @@ async function request<T>(
   if (authToken) headers.Authorization = `Bearer ${authToken}`;
 
   const controlador = new AbortController();
-  const relogio = setTimeout(() => controlador.abort(), TIMEOUT_MS);
+  const relogio = setTimeout(() => controlador.abort(), timeoutMs);
 
   let response: Response;
   try {
@@ -87,7 +100,7 @@ async function request<T>(
     // `AbortError` = estouro do nosso teto. Vale repetir (pode ser cold start), e a mensagem
     // diz o que aconteceu em vez de um "Failed to fetch" genérico.
     if (controlador.signal.aborted) {
-      throw new Error(`Tempo esgotado: o servidor não respondeu em ${TIMEOUT_MS / 1000} s.`);
+      throw new Error(`Tempo esgotado: o servidor não respondeu em ${timeoutMs / 1000} s.`);
     }
     throw erro;
   } finally {
@@ -111,6 +124,12 @@ async function request<T>(
 export const api = {
   get: <T>(path: string): Promise<T> => request<T>('GET', path),
   post: <T>(path: string, body?: unknown): Promise<T> => request<T>('POST', path, body),
+  /**
+   * `POST` de operação em LOTE (importação de arquivo inteiro). Mesma rota, teto maior: ver
+   * `TIMEOUT_LOTE_MS` — o trabalho do servidor cresce com o tamanho do HISTÓRICO do workspace.
+   */
+  postLote: <T>(path: string, body?: unknown): Promise<T> =>
+    request<T>('POST', path, body, false, TIMEOUT_LOTE_MS),
   /**
    * Envia `multipart/form-data` (upload de arquivo — ex.: extrato em PDF). O `Content-Type`
    * é definido pelo navegador, que inclui o *boundary*.

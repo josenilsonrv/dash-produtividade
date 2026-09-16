@@ -279,7 +279,21 @@ movimentações parecerem grudadas. Guardado por `EstruturadorExtrato.test.tsx` 
   ~10 s com 2.000 e ~27 s com 5.000 — num Postgres remoto cada consulta custa mais). O teto de
   60 s de `src/services/api.ts` abortava a importação no meio; por isso o `POST /api/imports` usa
   `api.postLote` (teto de 300 s). **Otimizar a deduplicação continua pendente** — fora do escopo
-  desta correção, porque mexe no fluxo único de ingestão.
+  desta correção, porque mexe no fluxo único de ingestão. Ordem de grandeza do teto atual, para um
+  extrato de ~170 linhas: base de 20 mil lançamentos ≈ 110 s; 50 mil ≈ 270 s. Um extrato de mil
+  linhas multiplica esse tempo pelas linhas, e aí o gargalo passa a ser a ingestão, não a extração.
+- **A prévia não desenha milhares de linhas de uma vez** (`LIMITE_VISIVEL = 200`, em
+  `PreviaDoLote`): o resto sai em "Mostrar mais", e a contagem total ("Mostrando 200 de N") fica
+  sempre visível. É limite de RENDERIZAÇÃO, não de dado — diferente do corte fixo em 50, que
+  escondia linhas sem avisar.
+- **Legenda com coluna fora do vocabulário (outros bancos)**: `_e_legenda_parcial` aceita a
+  primeira linha com ao menos DOIS rótulos conhecidos e nenhuma célula com data/valor — cobre
+  cabeçalhos como `Dependencia Origem` / `Data do Balancete` / `Numero do documento` (Banco do
+  Brasil) sem voltar a ancorar na legenda de uma página do meio. O vocabulário cobre os cabeçalhos
+  comuns do mercado (data/histórico/descrição/lançamento; valor/vl­r/débito/crédito/entrada/saída;
+  saldo; documento/id). **Para o que não casar, o caminho é o configurador**: escolher as colunas à
+  mão e salvar o modelo — ele é reaplicado automaticamente em extratos do mesmo layout, pela
+  assinatura do documento (§18/§19).
 
 ---
 

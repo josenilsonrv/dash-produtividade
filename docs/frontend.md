@@ -639,6 +639,11 @@ lembra que **dá para escolher quais colunas devem ser ignoradas** (saldo, ID da
 atalho "escolher colunas", que abre o configurador já existente. O botão principal da janela
 continua sendo **Importar N transações** (a escolha das colunas é opcional, nunca um passo a mais).
 
+**Listas longas (milhares de linhas):** `PreviaDoLote` desenha no máximo **200** linhas por vez
+(`LIMITE_VISIVEL`) e oferece "Mostrar mais", com a contagem "Mostrando 200 de N linhas lidas" sempre
+à vista. É limite de *renderização*, não de dado: nenhuma linha é escondida sem aviso — o problema
+do antigo corte fixo em 50 era justamente mentir sobre o que existia.
+
 **Barra de rolagem das janelas:** o corpo do `Modal` ganhou `min-h-0`. Sem ele, num flex em coluna,
 o corpo não encolhe abaixo do conteúdo: o `max-h-[90vh]` do modal cortava o excesso com
 `overflow-hidden` e o `overflow-y-auto` do corpo nunca entrava em ação — com conteúdo longo (prévia

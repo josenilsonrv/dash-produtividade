@@ -69,6 +69,7 @@ from ..services.mercadopago import (
     MercadoPagoError,
     mercadopago_client,
     registrar_aviso,
+    registrar_pull,
     ultimo_aviso,
 )
 from ..services.realtime import gerenciador
@@ -452,12 +453,17 @@ def pull(
     horas = _janela_de_horas(payload.get("hours")) or PULL_HORAS
     workspace_id = _workspace_do_dono(db)
     if not workspace_id:
+        registrar_pull(f"sem dono resolvivel (hours={horas})")
         return {"ok": False, "motivo": "dono nao resolvivel", "hours": horas, "transactionsCreated": 0}
 
     workspace = db.get(Workspace, workspace_id)
     dono_id = workspace.userId if workspace else None
     resumo = importar_do_provedor(
         db, workspace_id=workspace_id, dono_id=dono_id, horas=horas, dias=None
+    )
+    registrar_pull(
+        f"ok imported={resumo['transactionsCreated']} skipped={resumo['transactionsSkipped']} "
+        f"ignored={resumo['transactionsIgnored']} hours={horas}"
     )
     # Sem usuario logado, o middleware publicaria no canal ANONIMO. Avisamos por conta propria
     # para o dono (o caminho esta em `CAMINHOS_QUE_PUBLICAM_SOZINHOS`, `services/realtime`).

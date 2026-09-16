@@ -457,6 +457,9 @@ def test_pull_importa_a_ultima_hora_para_o_dono(
 
     external_ids = {t["externalId"] for t in client.get("/api/transactions").json()}
     assert {"mp-1", "mp-2", "mp-4"} <= external_ids
+    # O diagnostico de operador passa a saber QUANDO o cron rodou pela ultima vez.
+    assert mercadopago_service.ultimo_pull.em
+    assert "imported=3" in mercadopago_service.ultimo_pull.resultado
 
 
 def test_pull_sem_dono_resolvivel_nao_cria_nada(

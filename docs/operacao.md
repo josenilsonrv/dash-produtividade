@@ -374,6 +374,15 @@ A cada **5–15 minutos** é suficiente. Ele importa a janela para o workspace d
 (`MERCADOPAGO_OWNER_USER_IDS`) e **avisa as telas abertas** — o app recarrega sem F5. Sem dono
 resolvivel responde `{"ok": false, "motivo": "dono nao resolvivel"}` e **não cria nada**.
 
+**Como saber se o cron está rodando:** `GET /api/admin/mercadopago-check` (com `X-Admin-Key`)
+traz o bloco `pull` com `ultimoEm` e `ultimoResultado`. O intervalo entre execuções aparece ali —
+um cron parado deixa de avançar esse instante. Sem esse registro, a falha só seria notada pela
+**ausência** de lançamentos.
+
+> Como a janela (1 h) é bem maior que o intervalo, **uma execução perdida não deixa buraco**:
+> a seguinte cobre o mesmo período. O limite é o cron ficar parado por mais de 1 hora — aí a
+> recuperação é *Importar do Mercado Pago* com uma janela maior.
+
 > No plano gratuito o Render hiberna e a primeira notificação pode falhar (o Mercado Pago
 > reenvia por um tempo). Um *cron job* acordando o serviço a cada 15 minutos resolve.
 

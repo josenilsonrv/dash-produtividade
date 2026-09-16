@@ -61,12 +61,21 @@ class UltimoAviso:
 
 
 ultimo_aviso = UltimoAviso()
+# Ultimo PULL do cron (mesma ideia do aviso): e o que responde "o cron esta rodando?" sem
+# depender do log do Render nem do servico de cron.
+ultimo_pull = UltimoAviso()
 
 
 def registrar_aviso(resultado: str) -> None:
     """Guarda o instante e o resultado do ultimo aviso do webhook."""
     ultimo_aviso.em = datetime.now(timezone.utc).isoformat()
     ultimo_aviso.resultado = resultado
+
+
+def registrar_pull(resultado: str) -> None:
+    """Guarda o instante e o resultado do ultimo PULL do cron."""
+    ultimo_pull.em = datetime.now(timezone.utc).isoformat()
+    ultimo_pull.resultado = resultado
 
 
 @dataclass

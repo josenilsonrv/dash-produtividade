@@ -59,23 +59,18 @@ from ..domain.ingest import ingerir_candidatos, montar_import_job
 from ..domain.naming import palavras_chave
 from ..models import Account, Category, Transaction, Workspace
 from ..security import CurrentUser, get_current_user, owned_workspace_ids
-from ..services.mercadopago import MercadoPagoClient, MercadoPagoError, mercadopago_client
+from ..services.mercadopago import (
+    MercadoPagoClient,
+    MercadoPagoError,
+    mercadopago_client,
+    registrar_aviso,
+    ultimo_aviso,
+)
 from ..services.realtime import gerenciador
 
 router = APIRouter(prefix="/api/mercadopago", tags=["mercadopago"])
 
 logger = logging.getLogger(__name__)
-
-# Diagnostico do TEMPO REAL: ultimo aviso ACEITO do webhook. Fica em memoria, como as conexoes do
-# canal (`services/realtime`) — e telemetria de processo, nao dado do usuario. Existe para a tela
-# responder "o tempo real esta de fato chegando?" com data/hora, em vez de suposicao.
-_ULTIMO_WEBHOOK: dict[str, str] = {"at": "", "result": ""}
-
-
-def _registrar_webhook(resultado: str) -> None:
-    """Guarda o instante/resultado do ultimo aviso do webhook (diagnostico do tempo real)."""
-    _ULTIMO_WEBHOOK["at"] = datetime.now(timezone.utc).isoformat()
-    _ULTIMO_WEBHOOK["result"] = resultado
 
 
 def _novo_id(prefixo: str) -> str:
@@ -197,8 +192,8 @@ def status(user: CurrentUser | None = Depends(get_current_user)) -> dict[str, An
         "accountName": "Mercado Pago",
         "beginDays": max(1, int(settings.mercadopago_begin_days)),
         "webhookConfigured": bool(settings.mercadopago_webhook_secret.strip()),
-        "lastWebhookAt": _ULTIMO_WEBHOOK["at"],
-        "lastWebhookResult": _ULTIMO_WEBHOOK["result"],
+        "lastWebhookAt": ultimo_aviso.em,
+        "lastWebhookResult": ultimo_aviso.resultado,
     }
 
 
@@ -564,14 +559,14 @@ def webhook(
     raw_id = (payload.get("data") or {}).get("id") if isinstance(payload.get("data"), dict) else None
     payment_id = str(raw_id or payload.get("id") or "").strip()
     if not payment_id:
-        _registrar_webhook("ignored: sem id")
+        registrar_aviso("ignored: sem id")
         return {"ignored": True}
 
     cliente = _cliente()
     perfil = _mp(cliente.get_user)
     provedor_user_id = str(perfil.get("id") or "").strip()
     if not provedor_user_id:
-        _registrar_webhook("ignored: provedor sem usuario")
+        registrar_aviso("ignored: provedor sem usuario")
         return {"ignored": True}
 
     try:
@@ -582,7 +577,7 @@ def webhook(
         # "Simular" do painel manda um id ficticio e cai exatamente aqui). Falha de rede/5xx/429
         # continua 502/503 — essas fazem sentido reenviar.
         if erro.status == 404:
-            _registrar_webhook("ignored: pagamento inexistente")
+            registrar_aviso("ignored: pagamento inexistente")
             return {"ignored": True}
         logger.warning("Mercado Pago: a busca do pagamento falhou: %s", erro)
         raise HTTPException(502, str(erro)) from erro
@@ -593,13 +588,13 @@ def webhook(
         # Só cria a conta quando ha um pagamento REAL para entrar: um id desconhecido (ou um corpo
         # inventado) nao cria nada — o endpoint segue "nada criado a partir do corpo".
         if pagamento.get("id") in (None, "") or status_do_pagamento(pagamento.get("status")) is None:
-            _registrar_webhook("ignored: pagamento desconhecido")
+            registrar_aviso("ignored: pagamento desconhecido")
             return {"ignored": True}
         # Cria-la aqui (quando o dono e resolvivel) e o que faz o tempo real valer desde a
         # PRIMEIRA transacao — antes isso dependia do sync manual.
         destino = _workspace_do_dono(db)
         if not destino:
-            _registrar_webhook("ignored: sem conta sincronizada")
+            registrar_aviso("ignored: sem conta sincronizada")
             return {"ignored": True}
         conta = Account(id=_novo_id("acc"), **mapear_conta(provedor_user_id, destino))
         db.add(conta)
@@ -651,7 +646,7 @@ def webhook(
         ["accounts", "cards", "transactions", "importJobs"],
         source="mercadopago webhook",
     )
-    _registrar_webhook(
+    registrar_aviso(
         f"imported={len(criados)} skipped={resultado.pulados} ignored={resultado.ignorados}"
     )
     return {

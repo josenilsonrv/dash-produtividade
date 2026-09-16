@@ -35,7 +35,12 @@ from ..security import (
     user_id_or_anonymous,
 )
 from ..services.pluggy import PluggyError, pluggy_client
-from ..services.mercadopago import MercadoPagoError, formato_data, mercadopago_client
+from ..services.mercadopago import (
+    MercadoPagoError,
+    formato_data,
+    mercadopago_client,
+    ultimo_aviso,
+)
 from ..services.realtime import gerenciador
 
 router = APIRouter(prefix="/api", tags=["admin"])
@@ -534,6 +539,18 @@ def mercadopago_check(
             )
     resultado["pixSaidas"] = pix_saidas[:6]
     resultado["pixEntradas"] = pix_entradas[:6]
+
+    # TEMPO REAL: o ultimo aviso do webhook (instante + resultado). Responde "o Mercado Pago esta
+    # nos chamando?" sem depender do painel dele — e o mesmo dado do selo em `/mercadopago/status`.
+    # Zera quando o processo reinicia (e telemetria de processo, nao historico).
+    segredo = bool(settings.mercadopago_webhook_secret.strip())
+    resultado["webhook"] = {
+        "segredoConfigurado": segredo,
+        "urlRegistradaNoPainel": "/api/mercadopago/webhook"
+        + ("?secret=<SEGREDO>" if segredo else " (sem segredo)"),
+        "ultimoAvisoEm": ultimo_aviso.em,
+        "ultimoResultado": ultimo_aviso.resultado,
+    }
 
     return resultado
 

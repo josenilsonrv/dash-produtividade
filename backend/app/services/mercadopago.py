@@ -47,6 +47,29 @@ class MercadoPagoError(RuntimeError):
 
 
 @dataclass
+class UltimoAviso:
+    """Ultimo aviso ACEITO do webhook — o diagnostico do TEMPO REAL.
+
+    Fica em memoria, como as conexoes do canal (`services/realtime`): e telemetria de PROCESSO,
+    nao dado do usuario. Existe para responder "o webhook esta chegando?" sem depender do painel
+    do Mercado Pago — quem mostra e o `/api/mercadopago/status` (dono) e o
+    `/api/admin/mercadopago-check` (operador). Zera quando o processo reinicia.
+    """
+
+    em: str = ""
+    resultado: str = ""
+
+
+ultimo_aviso = UltimoAviso()
+
+
+def registrar_aviso(resultado: str) -> None:
+    """Guarda o instante e o resultado do ultimo aviso do webhook."""
+    ultimo_aviso.em = datetime.now(timezone.utc).isoformat()
+    ultimo_aviso.resultado = resultado
+
+
+@dataclass
 class _Token:
     valor: str
     expira_em: datetime

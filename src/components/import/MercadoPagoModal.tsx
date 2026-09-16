@@ -209,7 +209,8 @@ export const MercadoPagoModal: React.FC<MercadoPagoModalProps> = ({ isOpen, onCl
             o saldo da carteira. Lançamentos fora do período não são buscados.
           </p>
           <Button onClick={() => { void importar(); }} disabled={ocupado || !workspaceId}>
-            <Icon name="download" size={16} className={ocupado ? 'animate-spin' : ''} />
+            {/* Ícone `refresh` COM rotação enquanto trabalha — o botão continua o mesmo de antes. */}
+            <Icon name="refresh" size={16} className={ocupado ? 'animate-spin' : ''} />
             {ocupado ? 'Importando…' : 'Importar do Mercado Pago'}
           </Button>
         </div>

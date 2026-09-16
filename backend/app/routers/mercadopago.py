@@ -554,6 +554,10 @@ def webhook(
     if not settings.mercadopago_enabled:
         raise HTTPException(404, "Nao encontrado.")
     if settings.mercadopago_webhook_secret and secret != settings.mercadopago_webhook_secret:
+        # Registra ANTES de recusar: senao um 401 seria invisivel no diagnostico (o
+        # `registrar_aviso` roda depois da validacao) e "o MP nao chamou" pareceria a mesma coisa
+        # que "o MP chamou com o segredo errado".
+        registrar_aviso("recusado: segredo invalido")
         raise HTTPException(401, "Webhook sem segredo valido.")
 
     raw_id = (payload.get("data") or {}).get("id") if isinstance(payload.get("data"), dict) else None

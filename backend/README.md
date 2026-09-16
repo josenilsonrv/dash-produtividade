@@ -341,6 +341,11 @@ lançamento entra **sem gerar linha no Histórico**: a linha nasce depois, agrup
 **Atualizar histórico** (menu ⋮ do card), que reúne numa única linha expansível tudo o que chegou
 e ainda não foi documentado. Assim cada clique produz **uma** linha, em vez de uma por pagamento.
 
+Se o id **não existir** (ou não for acessível pelo token), o webhook responde
+**`200 {"ignored": true}`** — o *Simular* do painel manda um id fictício e cai nesse caso. É de
+propósito: nada há para importar e reenviar não mudaria nada. Falha de **rede/5xx/429** continua
+**502**, porque aí o reenvio do Mercado Pago é útil.
+
 A conta do Mercado Pago é criada automaticamente pelo webhook **quando o dono é resolvível sem
 ambiguidade** — `MERCADOPAGO_OWNER_USER_IDS` definido (o `sub` do Supabase, recomendado em
 produção) e exatamente um workspace para esses ids. É o que faz o tempo real valer desde a

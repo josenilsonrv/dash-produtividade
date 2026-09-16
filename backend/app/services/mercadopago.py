@@ -33,7 +33,17 @@ TAMANHO_DA_PAGINA = 50
 
 
 class MercadoPagoError(RuntimeError):
-    """Erro do Mercado Pago com mensagem ja pronta para mostrar ao usuario."""
+    """Erro do Mercado Pago com mensagem ja pronta para mostrar ao usuario.
+
+    `status` guarda o codigo HTTP quando a falha veio de uma RESPOSTA (nao de rede). Existe
+    porque o tratamento MUDA por codigo: um `404` ao buscar um pagamento notificado significa
+    "esse pagamento nao e acessivel por este token" — nao e erro nosso e o Mercado Pago nao
+    deve reenviar. Comparar pela MENSAGEM seria fragil (ela e texto de interface).
+    """
+
+    def __init__(self, mensagem: str, status: int | None = None) -> None:
+        super().__init__(mensagem)
+        self.status = status
 
 
 @dataclass
@@ -99,7 +109,9 @@ class MercadoPagoClient:
             raise MercadoPagoError(f"Nao foi possivel falar com o Mercado Pago: {erro}") from erro
 
         if resposta.status_code >= 400:
-            raise MercadoPagoError(self._mensagem_de_erro(resposta))
+            raise MercadoPagoError(
+                self._mensagem_de_erro(resposta), status=resposta.status_code
+            )
         if not resposta.content:
             return None
         try:
@@ -126,7 +138,9 @@ class MercadoPagoClient:
             raise MercadoPagoError(f"Nao foi possivel falar com o Mercado Pago: {erro}") from erro
 
         if resposta.status_code >= 400:
-            raise MercadoPagoError(self._mensagem_de_erro(resposta))
+            raise MercadoPagoError(
+                self._mensagem_de_erro(resposta), status=resposta.status_code
+            )
         try:
             dados = resposta.json() if resposta.content else {}
         except ValueError as erro:

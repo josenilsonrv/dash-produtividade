@@ -515,6 +515,9 @@ def webhook(
        (`MERCADOPAGO_OWNER_USER_IDS` + um unico workspace; veja `_workspace_do_dono`). E o que
        faz o tempo real funcionar desde a PRIMEIRA transacao. Sem isso a notificacao e ignorada
        ate a acao "Importar do Mercado Pago" criar a conta.
+    3. **404 do provedor vira `200 {"ignored": true}`**, nao erro. Um id que nao existe (ou que
+       nao e acessivel por este token) nao tem o que importar e reenviar nao muda nada — e por
+       isso o "Simular" do painel parava marcando falha. Falha de rede/5xx/429 continua 502.
 
     Com `MERCADOPAGO_WEBHOOK_SECRET` configurado, exige o mesmo valor em `?secret=` — a URL e
     registrada por nos no painel do Mercado Pago (*Webhooks > Pagamentos*):
@@ -539,7 +542,18 @@ def webhook(
         _registrar_webhook("ignored: provedor sem usuario")
         return {"ignored": True}
 
-    pagamento = _mp(cliente.get_payment, payment_id)
+    try:
+        pagamento = cliente.get_payment(payment_id)
+    except MercadoPagoError as erro:
+        # 404 = o pagamento nao existe (ou nao e acessivel por este token). NAO e erro nosso, e
+        # reenviar nao vai mudar nada: respondemos 200 para o Mercado Pago PARAR de reenviar (o
+        # "Simular" do painel manda um id ficticio e cai exatamente aqui). Falha de rede/5xx/429
+        # continua 502/503 — essas fazem sentido reenviar.
+        if erro.status == 404:
+            _registrar_webhook("ignored: pagamento inexistente")
+            return {"ignored": True}
+        logger.warning("Mercado Pago: a busca do pagamento falhou: %s", erro)
+        raise HTTPException(502, str(erro)) from erro
 
     externo = external_id_do_usuario(provedor_user_id)
     conta = db.execute(select(Account).where(Account.externalId == externo)).scalars().first()

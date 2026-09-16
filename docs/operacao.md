@@ -349,6 +349,11 @@ A **conta** é criada automaticamente pelo webhook quando o dono é resolvível 
 (`MERCADOPAGO_OWNER_USER_IDS` + um único workspace) — é o que faz o tempo real valer desde a
 primeira transação; sem isso, ela nasce no **Importar do Mercado Pago**.
 
+> O **Simular** do painel envia um id fictício: o webhook responde `200 {"ignored": true}`
+> (não há o que importar e nada a reenviar). Só uma transação **real** cria lançamento — e a
+> primeira também cria a conta do Mercado Pago, se `MERCADOPAGO_OWNER_USER_IDS` estiver definido.
+> Falha de rede/5xx continua **502**, para o Mercado Pago tentar de novo.
+
 > No plano gratuito o Render hiberna e a primeira notificação pode falhar (o Mercado Pago
 > reenvia por um tempo). Um *cron job* acordando o serviço a cada 15 minutos resolve.
 

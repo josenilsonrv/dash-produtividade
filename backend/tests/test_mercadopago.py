@@ -9,6 +9,7 @@ from __future__ import annotations
 from datetime import date, datetime, timedelta, timezone
 from typing import Any
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
@@ -459,10 +460,15 @@ class MercadoPagoFalsa:
             },
         ]
         self.erro: Exception | None = None
+        # Erro ESPECIFICO do `get_payment`: permite testar o 404 do webhook sem derrubar o
+        # `/users/me` (que vem antes e usa `erro`).
+        self.erro_pagamento: Exception | None = None
         # Detalhe por id, usado pelo webhook (`/v1/payments/{id}`).
         self.detalhes: dict[str, dict[str, object]] = {}
 
     def get_payment(self, payment_id: str) -> dict[str, object]:
+        if self.erro_pagamento:
+            raise self.erro_pagamento
         if self.erro:
             raise self.erro
         return dict(self.detalhes.get(str(payment_id), {}))
@@ -1339,4 +1345,65 @@ def test_webhook_cria_a_conta_quando_o_dono_e_resolvivel(
     assert resposta.json()["imported"] == 1
     contas = client.get("/api/accounts").json()
     assert any(str(conta.get("externalId") or "").startswith("mp:") for conta in contas)
+
+
+def test_cliente_preserva_o_status_http_no_erro(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """O webhook decide pelo STATUS (404 = nao existe); o cliente precisa preserva-lo."""
+    cliente = MercadoPagoClient("https://api.mercadopago.com", access_token="t")
+    cliente_real = httpx.Client  # capturado ANTES do patch (senao a fabrica chama a si mesma)
+
+    def fabrica(**kwargs: Any) -> httpx.Client:
+        return cliente_real(
+            transport=httpx.MockTransport(
+                lambda _pedido: httpx.Response(404, json={"message": "nao encontrado"})
+            ),
+            **kwargs,
+        )
+
+    monkeypatch.setattr(mercadopago_service.httpx, "Client", fabrica)
+
+    with pytest.raises(MercadoPagoError) as capturado:
+        cliente.get_payment("123")
+
+    assert capturado.value.status == 404
+
+
+def test_webhook_404_do_provedor_nao_pede_reenvio(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+    mercadopago_ligado: None,
+    mercadopago_falsa: MercadoPagoFalsa,
+) -> None:
+    """Id que nao existe (o "Simular" do painel manda um): 200, para o MP PARAR de reenviar."""
+    monkeypatch.setattr(settings, "mercadopago_webhook_secret", "")
+    mercadopago_falsa.erro_pagamento = MercadoPagoError(
+        "Recurso nao encontrado no Mercado Pago.", status=404
+    )
+
+    resposta = client.post(
+        "/api/mercadopago/webhook",
+        json={"action": "payment.updated", "type": "payment", "data": {"id": "123456"}},
+    )
+
+    assert resposta.status_code == 200, resposta.text
+    assert resposta.json() == {"ignored": True}
+
+
+def test_webhook_falha_temporaria_pede_reenvio(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+    mercadopago_ligado: None,
+    mercadopago_falsa: MercadoPagoFalsa,
+) -> None:
+    """Falha de rede/5xx NAO e "nao existe": mantem 502 para o Mercado Pago tentar de novo."""
+    monkeypatch.setattr(settings, "mercadopago_webhook_secret", "")
+    mercadopago_falsa.erro_pagamento = MercadoPagoError(
+        "Nao foi possivel falar com o Mercado Pago: timeout"
+    )
+
+    resposta = client.post("/api/mercadopago/webhook", json={"data": {"id": "123456"}})
+
+    assert resposta.status_code == 502
 

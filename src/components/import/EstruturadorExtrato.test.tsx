@@ -88,9 +88,6 @@ const render = (): string =>
       onChangeSalvar={vi.fn()}
       nomeModelo=""
       onChangeNomeModelo={vi.fn()}
-      onAplicar={vi.fn()}
-      onCancelar={vi.fn()}
-      aplicando={false}
     />,
   );
 
@@ -194,9 +191,6 @@ describe('EstruturadorExtrato — colunas de dinheiro ambíguas (§T7)', () => {
         onChangeSalvar={vi.fn()}
         nomeModelo=""
         onChangeNomeModelo={vi.fn()}
-        onAplicar={vi.fn()}
-        onCancelar={vi.fn()}
-        aplicando={false}
       />,
     );
 

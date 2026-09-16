@@ -12,6 +12,7 @@ import { contaPadrao } from '../../services/settings.ts';
 import { analisarPdf, previewPdf } from '../../services/importPdf.ts';
 import type { CandidatoIgnorado, PdfAnalise, PdfConfig } from '../../services/importPdf.ts';
 import { PreviaDoLote } from './PreviaDoLote.tsx';
+import { ajudaDoBotaoDaImportacao, rotuloDoBotaoDaImportacao } from '../../lib/importWindow.ts';
 import {
   configDoModelo,
   modeloCompativel,
@@ -61,7 +62,12 @@ interface ParsedRow {
   installmentTotal?: number;
 }
 
-type Step = 'file' | 'map' | 'preview' | 'estrutura-oferta' | 'estrutura';
+/**
+ * Passos da janela. A ESCOLHA DAS COLUNAS vive dentro do passo `preview` (§UX): não existe mais
+ * a janela separada de configurador — o botão da janela nasce como "Aplicar" (relê o arquivo com
+ * as colunas escolhidas) e, depois de aplicado, vira "Importar N transações".
+ */
+type Step = 'file' | 'map' | 'preview';
 
 
 const norm = (value: string) =>
@@ -200,6 +206,14 @@ export const ImportFileModal: React.FC<ImportFileModalProps> = ({ isOpen, onClos
   const [salvarModelo, setSalvarModelo] = useState(false);
   const [nomeModelo, setNomeModelo] = useState('');
   const [configAplicada, setConfigAplicada] = useState<PdfConfig | null>(null);
+  /**
+   * A estrutura das colunas já foi APLICADA nesta janela?
+   *
+   * Falso = o botão principal é "Aplicar" (relê o arquivo com as colunas escolhidas). Verdadeiro =
+   * o botão vira "Importar N transações". Trocar qualquer papel volta para "Aplicar": importar com
+   * uma estrutura que não foi lida seria gravar com a leitura velha.
+   */
+  const [estruturaAplicada, setEstruturaAplicada] = useState(true);
   /** Avisos do servidor na prévia — inclusive a sugestão de configurar a estrutura (§28). */
   const [avisos, setAvisos] = useState<string[]>([]);
   // Último mês/ano com que o PDF foi lido: trocar o campo NÃO pode re-ler em laço (§11).
@@ -247,6 +261,7 @@ export const ImportFileModal: React.FC<ImportFileModalProps> = ({ isOpen, onClos
     setCandidatosIgnorados([]);
     setAnalisePdf(null);
     setModeloEstrutura(null);
+    setEstruturaAplicada(true);
     setModeloReconhecido(null);
     setSalvarModelo(false);
     setNomeModelo('');
@@ -332,7 +347,11 @@ export const ImportFileModal: React.FC<ImportFileModalProps> = ({ isOpen, onClos
    * `config` é o MODELO do usuário (§5): quando vem, orienta a extração; quando é `null`, a
    * leitura é automática (configurar nunca é obrigatório).
    */
-  const lerPdf = async (file: File, mes: string = mesReferencia, config: PdfConfig | null = null) => {
+  const lerPdf = async (
+    file: File,
+    mes: string = mesReferencia,
+    config: PdfConfig | null = null,
+  ): Promise<boolean> => {
     setArquivoPdf(file);
     setLendo(true);
     setErroLeitura(null);
@@ -356,18 +375,23 @@ export const ImportFileModal: React.FC<ImportFileModalProps> = ({ isOpen, onClos
       setConfigAplicada(config);
       periodoLido.current = mes;
       setStep('preview');
+      return true;
     } catch (falha) {
       setErroLeitura(falha instanceof Error ? falha.message : String(falha));
+      return false;
     } finally {
       setLendo(false);
     }
   };
 
   /**
-   * Analisa a ESTRUTURA do PDF e oferece o configurador (§3). Nada é obrigatório: a tela só
-   * mostra a pergunta e o usuário decide. Um modelo salvo compatível é reconhecido aqui (§19).
+   * Analisa a ESTRUTURA do PDF e JA mostra a previa com as colunas (§UX).
+   *
+   * Nao existe mais a janela de "quer configurar?": a escolha das colunas fica na propria janela
+   * de importacao e e opcional — quem nao mexer em nada so clica em Importar depois de aplicar.
+   * Um modelo salvo compativel e reconhecido aqui (§19).
    */
-  const oferecerEstruturador = async (file: File) => {
+  const analisarEstrutura = async (file: File) => {
     setArquivoPdf(file);
     setLendo(true);
     setErroLeitura(null);
@@ -399,14 +423,18 @@ export const ImportFileModal: React.FC<ImportFileModalProps> = ({ isOpen, onClos
               .join(' / ')}`
           : 'Modelo de extração',
       );
-      setStep('estrutura-oferta');
+      // A previa ja entra com a extracao AUTOMATICA; o usuario mexe nas colunas se quiser e o
+      // botao principal ("Aplicar") rele o arquivo com a escolha dele.
+      const leu = await lerPdf(file, mesReferencia, null);
+      setEstruturaAplicada(leu);
     } catch (falha) {
       // A analise pode falhar (backend ainda sem a rota, PDF que ela nao conseguiu ler): em vez de
       // deixar o usuario preso na tela de arquivo, seguimos na extracao AUTOMATICA de sempre —
       // ela propria mostra a mensagem quando o PDF tambem nao puder ser lido. Configurar continua
       // sendo opcional: nunca e pre-requisito para importar.
       console.info('[FinControl] analise da estrutura indisponivel; usando a extracao automatica.');
-      await lerPdf(file, mesReferencia, null);
+      const leu = await lerPdf(file, mesReferencia, null);
+      setEstruturaAplicada(leu);
     } finally {
       setLendo(false);
     }
@@ -416,7 +444,12 @@ export const ImportFileModal: React.FC<ImportFileModalProps> = ({ isOpen, onClos
   const modeloCompativelCom = (analise: PdfAnalise): ModeloSalvo | null =>
     listarModelos().find((modelo) => modeloCompativel(modelo, analise)) ?? null;
 
-  /** Aplica um modelo salvo no configurador (§19) — o usuário ainda pode editar antes. */
+  /**
+   * Usa um modelo salvo (§19) — o usuário ainda pode editar antes de aplicar.
+   *
+   * Fica na MESMA janela: o modelo é só preenchido nas colunas, e o botão volta para "Aplicar"
+   * (importar com uma estrutura que não foi lida gravaria com a leitura anterior).
+   */
   const usarModeloSalvo = (salvo: ModeloSalvo) => {
     setModeloEstrutura({
       mode: salvo.mode,
@@ -426,7 +459,13 @@ export const ImportFileModal: React.FC<ImportFileModalProps> = ({ isOpen, onClos
       organization: salvo.organization,
       signature: salvo.signature,
     });
-    setStep('estrutura');
+    setEstruturaAplicada(false);
+  };
+
+  /** Troca de papel numa coluna/linha: a estrutura deixa de estar aplicada. */
+  const alterarModelo = (novo: ModeloEstrutura) => {
+    setModeloEstrutura(novo);
+    setEstruturaAplicada(false);
   };
 
   const excluirModeloSalvo = (id: string) => {
@@ -436,8 +475,10 @@ export const ImportFileModal: React.FC<ImportFileModalProps> = ({ isOpen, onClos
   };
 
   /**
-   * Aplica o modelo configurado: grava (se pedido), extrai com ele e mostra a prévia normal (§17).
-   * O modelo orienta a leitura; quem valida o resultado continua sendo o servidor (§13).
+   * Aplica o modelo configurado: grava (se pedido) e RELÊ o arquivo com as colunas escolhidas.
+   *
+   * É o "Aplicar" do botão principal desta janela (§UX): o modelo orienta a leitura, quem valida o
+   * resultado continua sendo o servidor (§13), e a prévia logo abaixo passa a refletir a escolha.
    */
   const aplicarConfiguracao = async () => {
     if (!arquivoPdf || !modeloEstrutura) return;
@@ -455,7 +496,10 @@ export const ImportFileModal: React.FC<ImportFileModalProps> = ({ isOpen, onClos
       });
       setModelosSalvos(listarModelos());
     }
-    await lerPdf(arquivoPdf, mesReferencia, config);
+    const leu = await lerPdf(arquivoPdf, mesReferencia, config);
+    // Só marca como aplicada quando a leitura DEU CERTO: se o servidor recusou a configuração
+    // (422 com o motivo), o botão continua "Aplicar" — e a mensagem fica na tela.
+    if (leu) setEstruturaAplicada(true);
   };
 
   /**
@@ -478,6 +522,8 @@ export const ImportFileModal: React.FC<ImportFileModalProps> = ({ isOpen, onClos
     setNaoReconhecidas(0);
     setMotivosIgnorados({});
     setCandidatosIgnorados([]);
+    // Arquivo novo = estrutura nova: nada aplicado até o usuário mandar aplicar.
+    setEstruturaAplicada(true);
 
     if (format === 'OFX') {
       const entries = parseOfx(await file.text());
@@ -488,9 +534,9 @@ export const ImportFileModal: React.FC<ImportFileModalProps> = ({ isOpen, onClos
 
     if (format === 'PDF') {
       // Destino CARTÃO é a FATURA: fluxo próprio, sem configurador (não mexemos nele — §34).
-      // Destino CONTA é o extrato: analisa a estrutura e OFERECE configurar (§3), sem obrigar.
+      // Destino CONTA é o extrato: analisa a estrutura e já mostra a prévia com as colunas (§UX).
       if (destino === 'card') await lerPdf(file);
-      else await oferecerEstruturador(file);
+      else await analisarEstrutura(file);
       return;
     }
 
@@ -573,6 +619,18 @@ export const ImportFileModal: React.FC<ImportFileModalProps> = ({ isOpen, onClos
    * ou na Conciliação). Por isso a tabela da prévia não tem mais a coluna Categoria.
    */
   const destinoEscolhido = destino === 'card' ? Boolean(cardId) : Boolean(accountId);
+
+  /**
+   * Estrutura de colunas desta janela (§UX): só existe no PDF de EXTRATO (o destino cartão é a
+   * fatura, que tem fluxo próprio). É ela que transforma o botão principal em "Aplicar".
+   */
+  const temEstrutura = Boolean(
+    format === 'PDF' && destino === 'account' && analisePdf && modeloEstrutura,
+  );
+  const pendenciaDaEstrutura =
+    temEstrutura && modeloEstrutura ? pendenciasDoModelo(modeloEstrutura) : null;
+  /** Enquanto a estrutura escolhida não foi lida, o botão principal é "Aplicar". */
+  const aguardandoAplicar = temEstrutura && !estruturaAplicada;
 
   /**
    * Envia o lote ao SERVIDOR (§2.4). A PRÉVIA fica no cliente; a GRAVAÇÃO, a deduplicação, a
@@ -700,119 +758,55 @@ export const ImportFileModal: React.FC<ImportFileModalProps> = ({ isOpen, onClos
           </>
         )}
 
-        {step === 'estrutura-oferta' && analisePdf && (
-          <>
-            <p className="text-sm text-gray-500 dark:text-gray-400">
-              Analisamos <span className="font-medium">{fileName}</span> e identificamos a estrutura
-              do documento.
-            </p>
-
-            <div className="p-4 rounded-xl bg-gray-50 dark:bg-gray-700/40 space-y-2">
-              <p className="text-sm font-medium text-gray-900 dark:text-white">
-                Configurar estrutura do extrato?
-              </p>
-              <p className="text-sm text-gray-500 dark:text-gray-400">
-                Você pode indicar onde estão <span className="font-medium">Data</span>,{' '}
-                <span className="font-medium">Descrição</span> e{' '}
-                <span className="font-medium">Valor</span> para aumentar a precisão da extração e
-                evitar que informações como saldo sejam interpretadas como movimentações. Esta
-                etapa é opcional.
-              </p>
-
-              {modeloReconhecido && (
-                <div className="flex flex-wrap items-center gap-2 text-xs text-indigo-600 dark:text-indigo-300">
-                  <Icon name="badgeCheck" size={14} />
-                  <span>
-                    Modelo de extração reconhecido: <span className="font-medium">{modeloReconhecido.nome}</span>
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => usarModeloSalvo(modeloReconhecido)}
-                    className="underline underline-offset-2"
-                  >
-                    Usar modelo
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setStep('estrutura')}
-                    className="underline underline-offset-2"
-                  >
-                    Editar configuração
-                  </button>
-                </div>
-              )}
-
-              {analisePdf.avisos.length > 0 && (
-                <ul className="space-y-1">
-                  {analisePdf.avisos.map((aviso, indice) => (
-                    <li
-                      key={indice}
-                      className="flex items-start gap-2 text-xs text-gray-500 dark:text-gray-400"
-                    >
-                      <Icon name="info" size={14} className="mt-0.5 shrink-0" />
-                      <span>{aviso}</span>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </div>
-
-            <div className="flex flex-wrap justify-between gap-3">
-              <Button variant="secondary" onClick={onClose}>
-                Cancelar
-              </Button>
-              <div className="flex flex-wrap gap-2">
-                <Button
-                  variant="ghost"
-                  disabled={lendo}
-                  onClick={() => {
-                    if (arquivoPdf) void lerPdf(arquivoPdf, mesReferencia, null);
-                  }}
-                >
-                  Continuar automaticamente
-                </Button>
-                <Button onClick={() => setStep('estrutura')} disabled={lendo}>
-                  Configurar estrutura
-                </Button>
-              </div>
-            </div>
-          </>
-        )}
-
-        {step === 'estrutura' && analisePdf && modeloEstrutura && (
-          <>
-            <EstruturadorExtrato
-              analise={analisePdf}
-              modelo={modeloEstrutura}
-              onChangeModelo={setModeloEstrutura}
-              modelosSalvos={modelosSalvos}
-              onUsarModelo={usarModeloSalvo}
-              onExcluirModelo={excluirModeloSalvo}
-              salvar={salvarModelo}
-              onChangeSalvar={setSalvarModelo}
-              nomeModelo={nomeModelo}
-              onChangeNomeModelo={setNomeModelo}
-              onAplicar={() => void aplicarConfiguracao()}
-              onCancelar={() => {
-                if (arquivoPdf) void lerPdf(arquivoPdf, mesReferencia, null);
-              }}
-              aplicando={lendo}
-            />
-            {/* O erro da EXTRAÇÃO aparece AQUI: sem isto, um mapa que não casa com o PDF não
-                dava sinal nenhum ao clicar em Salvar (a modal ficava parada). */}
-            {erroLeitura && (
-              <div className="flex items-start gap-2 p-3 rounded-xl bg-amber-50 dark:bg-amber-900/20 text-amber-700 dark:text-amber-300 text-sm">
-                <Icon name="alert" size={16} className="mt-0.5 shrink-0" />
-                <span>{erroLeitura}</span>
-              </div>
-            )}
-          </>
-        )}
-
         {step === 'preview' && (
           <>
             {!result ? (
               <>
+                {/* A ESCOLHA DAS COLUNAS fica NESTA janela (§UX): não existe mais a janela
+                    separada de configurador com o botão "Salvar". É opcional — quem não mexer em
+                    nada clica em Aplicar (o botão principal) e depois em Importar. */}
+                {temEstrutura && analisePdf && modeloEstrutura && (
+                  <div className="space-y-3 rounded-xl border border-gray-200 dark:border-gray-700 p-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <p className="text-sm font-medium text-gray-900 dark:text-white">
+                        Colunas do documento
+                      </p>
+                      {modeloReconhecido && (
+                        <p className="flex flex-wrap items-center gap-2 text-xs text-indigo-600 dark:text-indigo-300">
+                          <Icon name="badgeCheck" size={14} />
+                          <span>
+                            Modelo reconhecido:{' '}
+                            <span className="font-medium">{modeloReconhecido.nome}</span>
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => usarModeloSalvo(modeloReconhecido)}
+                            className="underline underline-offset-2"
+                          >
+                            Usar modelo
+                          </button>
+                        </p>
+                      )}
+                    </div>
+                    <p className="text-xs text-gray-400 dark:text-gray-500">
+                      Pode escolher quais colunas devem ser ignoradas (ex.: saldo, ID da operação)
+                      — ajuste abaixo e clique em Aplicar para reler o arquivo.
+                    </p>
+                    <EstruturadorExtrato
+                      analise={analisePdf}
+                      modelo={modeloEstrutura}
+                      onChangeModelo={alterarModelo}
+                      modelosSalvos={modelosSalvos}
+                      onUsarModelo={usarModeloSalvo}
+                      onExcluirModelo={excluirModeloSalvo}
+                      salvar={salvarModelo}
+                      onChangeSalvar={setSalvarModelo}
+                      nomeModelo={nomeModelo}
+                      onChangeNomeModelo={setNomeModelo}
+                    />
+                  </div>
+                )}
+
                 {/* Prévia conferível (§T2/§T5): contagens SEPARADAS por significado, TODAS as
                     linhas lidas (sem o corte de 50) e o detalhamento do que ficou de fora. */}
                 <PreviaDoLote
@@ -823,11 +817,6 @@ export const ImportFileModal: React.FC<ImportFileModalProps> = ({ isOpen, onClos
                   motivos={motivosIgnorados}
                   ignorados={candidatosIgnorados}
                   formatCurrency={formatCurrency}
-                  onConfigurarEstrutura={
-                    format === 'PDF' && destino === 'account' && analisePdf
-                      ? () => setStep('estrutura')
-                      : undefined
-                  }
                 />
 
                 {/* §28: baixa confiança do extrator sugere configurar a estrutura, sem obrigar. */}
@@ -838,15 +827,6 @@ export const ImportFileModal: React.FC<ImportFileModalProps> = ({ isOpen, onClos
                       {avisos.map((aviso, indice) => (
                         <p key={indice}>{aviso}</p>
                       ))}
-                      {format === 'PDF' && destino === 'account' && analisePdf && (
-                        <button
-                          type="button"
-                          onClick={() => setStep('estrutura')}
-                          className="font-medium underline underline-offset-2"
-                        >
-                          Escolher colunas
-                        </button>
-                      )}
                     </div>
                   </div>
                 )}
@@ -866,11 +846,46 @@ export const ImportFileModal: React.FC<ImportFileModalProps> = ({ isOpen, onClos
                 />
 
                 <div className="flex justify-between gap-3">
-                  <Button variant="ghost" onClick={() => setStep(format === 'OFX' || format === 'PDF' ? 'file' : 'map')} disabled={enviando}>Voltar</Button>
-                  <Button disabled={parsedRows.length === 0 || enviando || !destinoEscolhido} onClick={() => void handleImport()}>
-                    {enviando ? <Spinner size={16} /> : <Icon name="download" size={16} />}
-                    {enviando ? ' Importando…' : ` Importar ${parsedRows.length - duplicates} transações`}
-                  </Button>
+                  <Button variant="ghost" onClick={() => setStep(format === 'OFX' || format === 'PDF' ? 'file' : 'map')} disabled={enviando || lendo}>Voltar</Button>
+                  <div className="flex flex-col items-end gap-1">
+                    {/* Botão principal: "Aplicar" (relê com as colunas escolhidas) -> "Importar N
+                        transações" (grava o lote). Ver `src/lib/importWindow.ts`. */}
+                    <Button
+                      disabled={
+                        enviando ||
+                        lendo ||
+                        (aguardandoAplicar
+                          ? Boolean(pendenciaDaEstrutura)
+                          : parsedRows.length === 0 || !destinoEscolhido)
+                      }
+                      onClick={() =>
+                        aguardandoAplicar ? void aplicarConfiguracao() : void handleImport()
+                      }
+                    >
+                      {enviando || lendo ? (
+                        <Spinner size={16} />
+                      ) : (
+                        <Icon name={aguardandoAplicar ? 'check' : 'download'} size={16} />
+                      )}
+                      {rotuloDoBotaoDaImportacao({
+                        aguardandoAplicar,
+                        lendo,
+                        enviando,
+                        quantidade: parsedRows.length - duplicates,
+                      })}
+                    </Button>
+                    {ajudaDoBotaoDaImportacao({
+                      aguardandoAplicar,
+                      pendencia: pendenciaDaEstrutura,
+                    }) && (
+                      <p className="text-xs text-gray-400 dark:text-gray-500 max-w-xs text-right">
+                        {ajudaDoBotaoDaImportacao({
+                          aguardandoAplicar,
+                          pendencia: pendenciaDaEstrutura,
+                        })}
+                      </p>
+                    )}
+                  </div>
                 </div>
 
                 {erroLeitura && (

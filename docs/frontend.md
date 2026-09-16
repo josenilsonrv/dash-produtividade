@@ -634,10 +634,14 @@ Três defeitos reportados em uso (`IMPORTAÇÕES › PDF EXTRATO`) e o que mudou
 entradas R$ 5.272,80, saídas R$ 1.842,44 → **R$ 4.842,44**, saldo final R$ 3.430,36 → **R$ 430,36**
 — idêntico aos totais que o próprio PDF declara.
 
-**Aviso sutil da prévia:** logo acima da lista, uma linha discreta (`text-xs text-gray-400`)
-lembra que **dá para escolher quais colunas devem ser ignoradas** (saldo, ID da operação) — com o
-atalho "escolher colunas", que abre o configurador já existente. O botão principal da janela
-continua sendo **Importar N transações** (a escolha das colunas é opcional, nunca um passo a mais).
+**Escolha das colunas na própria janela:** não existe mais a janela de "Configurar estrutura do
+extrato?" nem o configurador separado com o botão **Salvar** — as duas confundiam o fluxo. A
+escolha vive **dentro da janela de importação**, no bloco "Colunas do documento", com um aviso
+discreto (`text-xs text-gray-400`) lembrando que **dá para escolher quais colunas devem ser
+ignoradas** (saldo, ID da operação). O botão principal da janela nasce como **Aplicar** (relê o
+arquivo com as colunas escolhidas) e vira **Importar N transações** depois de aplicado — regra pura
+em `src/lib/importWindow.ts`. Trocar qualquer papel volta o botão para "Aplicar": importar com uma
+estrutura que não foi lida gravaria com a leitura anterior.
 
 **Listas longas (milhares de linhas):** `PreviaDoLote` desenha no máximo **200** linhas por vez
 (`LIMITE_VISIVEL`) e oferece "Mostrar mais", com a contagem "Mostrando 200 de N linhas lidas" sempre

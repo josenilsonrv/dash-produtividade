@@ -213,7 +213,7 @@ movimentações parecerem grudadas. Guardado por `EstruturadorExtrato.test.tsx` 
 | # | Critério | Como foi atendido |
 |---|---|---|
 | 1 | Importar sem configurar nada | `Continuar automaticamente`; sem sugestão segura, `parse_linhas` (comportamento antigo) |
-| 2 | Configurar de forma opcional | Etapa `estrutura-oferta` + `EstruturadorExtrato` |
+| 2 | Configurar de forma opcional | A escolha das colunas vive **dentro da janela de importação** (bloco "Colunas do documento" + `EstruturadorExtrato`): não há mais a janela de oferta nem a de configurador. Opcional de verdade — o botão principal é "Aplicar" e depois "Importar" |
 | 3 | Identificar DATA / DESCRIÇÃO / VALOR / IGNORAR | Papéis em `pdf_config.ROLES` e nos `<select>` de cada coluna/elemento |
 | 4 | A ordem não define o significado | Teste crítico §31 A–D (`test_pdf_estrutura.py`) |
 | 5 | Saldo não vira `amount` | Classificação (`BALANCE`) + continuidade + avisos; testes de tabela e de coluna sem rótulo |
@@ -223,7 +223,7 @@ movimentações parecerem grudadas. Guardado por `EstruturadorExtrato.test.tsx` 
 | 9 | Salvar e reutilizar modelos | `pdfExtractModels` + **assinatura** do documento (§18/§19) |
 | 10 | Contrato final `{date, description, amount}` | `_item()` e o molde continuam produzindo exatamente isso |
 | **11** | **IMPORTAR TODAS as movimentações do arquivo** | A extração lê **tudo o que está abaixo da legenda** (não exige a grade: página com estrutura deslocada não perde lançamento), com data herdada, data por extenso (com ou sem ano), valor com espaço não separável/negativo entre parênteses, várias colunas de valor, coluna de valor de reserva, **último recurso em qualquer coluna de dinheiro**, descrição de continuação e **descrição vazia não descarta** o lançamento. As linhas de **legenda repetida** e de **resumo/rodapé** são descartadas pelo vocabulário (§25) — sem poluir a descrição vizinha. Guardado por `test_todas_as_movimentacoes_do_arquivo_sao_importadas` (8 movimentações com cabeçalho repetido, rodapé no meio e valores atípicos) |
-| **12** | O botão do configurador **salva** a estrutura | Rótulo **Salvar** (antes "Aplicar e pré-visualizar"); a pendência do contrato explica que o botão fica indisponível, e **o erro da extração aparece no próprio configurador** — antes uma configuração que não casava com o PDF falhava em silêncio |
+| **12** | O botão principal **aplica** a estrutura sem sair da janela | O botão da janela de importação nasce como **Aplicar** (relê o arquivo com as colunas escolhidas) e passa a **Importar N transações** depois de aplicado — `src/lib/importWindow.ts`. A pendência do contrato explica por que ele fica indisponível, e **o erro da extração aparece na própria janela**: antes uma configuração que não casava com o PDF falhava em silêncio (e havia um botão "Salvar" numa segunda janela, que confundia o fluxo) |
 | **13** | **Débito e crédito em colunas separadas** | `debito`, `credito`, `entrada`, `saida` e `lancamento` entraram em `ROTULOS_VALOR`; os TOTAIS são checados **antes** dos rótulos genéricos de valor (`Total de saídas` continua resumo). As DUAS colunas ficam como `TRANSACTION_AMOUNT` (nenhuma é rebaixada a `BALANCE`) e o **sinal pode vir da coluna** (`_sinal_do_valor`): um débito sem `-` no texto continua `expense`. Guardado por `test_debito_e_credito_em_colunas_separadas_sao_lidos` |
 | **14** | **Duas movimentações na MESMA linha visual** | `_dividir_linha_dobrada` agrupa por BANDA: quando cada banda tem exatamente duas células, a k-ésima ocorrência de cada banda forma a k-ésima linha lógica (o layout "duas por linha" intercala as células em x). Sem a evidência, a linha entra no diagnóstico como `ROW_NOT_SPLIT` — **nada é descartado em silêncio**. Guardado por `test_duas_movimentacoes_na_mesma_linha_visual_viram_duas` |
 | **15** | **Contagem honesta do que ficou de fora** | `_diagnostico` separa **`foraDaTabela`** (rodapé/resumo/legenda repetida — ruído do documento) de **`naoReconhecidas`** (sem data/valor — exige ação) e devolve `motivos` agregados; `ignored` continua sendo a SOMA. O detalhamento deixou de ser truncado em 20 (`LIMITE_IGNORADOS = 200`). Guardado por `test_rodape_e_resumo_contam_separado_do_que_nao_foi_reconhecido` |
@@ -286,6 +286,17 @@ movimentações parecerem grudadas. Guardado por `EstruturadorExtrato.test.tsx` 
   `PreviaDoLote`): o resto sai em "Mostrar mais", e a contagem total ("Mostrando 200 de N") fica
   sempre visível. É limite de RENDERIZAÇÃO, não de dado — diferente do corte fixo em 50, que
   escondia linhas sem avisar.
+- **Data agrupada COM a data dividindo a linha com o saldo (Banco Inter)**: o extrato traz
+  `19 de Junho de 2026 Saldo do dia: R$ 0,00` abrindo o dia e, abaixo, `descricao ... valor` com o
+  valor no FIM. A leitura por TABELA não dá conta (a legenda `Valor`/`Saldo por transação` fica
+  grudada na primeira data e as colunas projetadas não separam descrição de valor): o resultado era
+  **ZERO movimentação**. `_extrair_por_dia_agrupado` é a rede de segurança — só entra quando a
+  extração estruturada não produz nada — e usa `e_data_no_inicio` (data que abre a linha) e
+  `e_data_na_linha` (data no meio, quando a legenda vem antes). No arquivo real: **111 de 111
+  movimentações** (antes: 0). Vale registrar o detalhe que custou metade do extrato: a checagem de
+  vocabulário por substring casava o rótulo `id` de `ROTULOS_DOCUMENTO` dentro de "receb**id**o" e
+  descartava todas as ENTRADAS — por isso a rede usa o rótulo de SALDO (palavra longa) e o resumo
+  **ancorado no início**.
 - **Legenda com coluna fora do vocabulário (outros bancos)**: `_e_legenda_parcial` aceita a
   primeira linha com ao menos DOIS rótulos conhecidos e nenhuma célula com data/valor — cobre
   cabeçalhos como `Dependencia Origem` / `Data do Balancete` / `Numero do documento` (Banco do
@@ -299,8 +310,10 @@ movimentações parecerem grudadas. Guardado por `EstruturadorExtrato.test.tsx` 
 
 ## §9 — Armadilha conhecida: efeito de reset da modal × arrays do `AppContext`
 
-**Sintoma** (relatado em uso): a **janela de configuração do extrato sumia** — a modal voltava ao
-passo de escolher o arquivo, como se a análise nunca tivesse acontecido.
+**Sintoma** (relatado em uso): a **escolha das colunas do extrato sumia** — a modal voltava ao
+passo de escolher o arquivo, como se a análise nunca tivesse acontecido. (Na época era uma janela
+separada de configurador; hoje a escolha vive dentro da janela de importação, e o defeito seria
+ver as colunas voltarem ao estado inicial.)
 
 **Causa:** o `AppContext` monta o valor com `.filter(...)`:
 

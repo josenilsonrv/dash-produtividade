@@ -1,4 +1,3 @@
-import { Button } from '../ui/Button.tsx';
 import { Icon } from '../../lib/icons.tsx';
 import { Input, Select } from '../ui/Field.tsx';
 import {
@@ -13,11 +12,14 @@ import type { PapelDoElemento, PdfAnalise } from '../../services/importPdf.ts';
 import type { ModeloSalvo } from '../../services/pdfExtractModels.ts';
 
 /**
- * CONFIGURADOR DE ESTRUTURA DO EXTRATO (§5/§6/§9/§10).
+ * ESCOLHA DAS COLUNAS DO EXTRATO (§5/§6/§9/§10).
  *
  * O usuário só precisa dizer ONDE está a DATA, a DESCRIÇÃO e o VALOR da movimentação — e o
  * que IGNORAR (saldo, ID, agência). A tela mostra a MESMA representação usada no detalhe do
  * lote (linhas e colunas), com os valores reais detectados no PDF.
+ *
+ * NÃO tem botão próprio (§UX): vive DENTRO da janela de importação, e quem aplica a escolha é o
+ * botão principal dela ("Aplicar", que vira "Importar" depois de reler o arquivo).
  *
  * Componente de APRESENTAÇÃO: toda a regra vive em `src/lib/pdfEstrutura.ts`; a extração é do
  * servidor (a configuração apenas ORIENTA o mesmo pipeline).
@@ -33,9 +35,6 @@ export interface EstruturadorExtratoProps {
   onChangeSalvar: (valor: boolean) => void;
   nomeModelo: string;
   onChangeNomeModelo: (valor: string) => void;
-  onAplicar: () => void;
-  onCancelar: () => void;
-  aplicando: boolean;
 }
 
 const ROTULO_DA_ORGANIZACAO: Record<string, string> = {
@@ -76,9 +75,6 @@ export const EstruturadorExtrato: React.FC<EstruturadorExtratoProps> = ({
   onChangeSalvar,
   nomeModelo,
   onChangeNomeModelo,
-  onAplicar,
-  onCancelar,
-  aplicando,
 }) => {
   const pendencia = pendenciasDoModelo(modelo);
   const temTabela = modelo.mode === 'columns' && modelo.columns.length > 0;
@@ -314,14 +310,10 @@ export const EstruturadorExtrato: React.FC<EstruturadorExtratoProps> = ({
         />
       )}
 
-      <div className="flex justify-between gap-3">
-        <Button variant="ghost" onClick={onCancelar} disabled={aplicando}>
-          Continuar automaticamente
-        </Button>
-        <Button onClick={onAplicar} disabled={Boolean(pendencia) || aplicando}>
-          {aplicando ? 'Salvando…' : 'Salvar'}
-        </Button>
-      </div>
+      {/* Sem botões próprios (§UX): a escolha das colunas vive na JANELA de importação e quem
+          aplica é o botão principal dela — antes havia um "Salvar" aqui, numa segunda janela, o
+          que confundia o fluxo. A `pendencia` continua sendo exibida: é ela que explica por que o
+          botão principal fica desabilitado. */}
       {pendencia && (temTabela || temLinhas) && (
         <p className="text-xs text-gray-400">
           Enquanto a pendência acima existir, o botão <span className="font-medium">Salvar</span>{' '}

@@ -425,6 +425,20 @@ def test_pull_exige_a_chave_de_operador(
     assert com_chave.json()["ok"] is False
 
 
+def test_pull_registra_a_chave_invalida_no_diagnostico(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+    mercadopago_ligado: None,
+) -> None:
+    """"Cron com a chave errada" nao pode parecer "cron nao rodou" no diagnostico."""
+    monkeypatch.setattr(settings, "admin_api_key", "chave-123")
+    mercadopago_service.ultimo_pull.resultado = ""
+
+    assert client.post("/api/mercadopago/pull", json={}).status_code == 401
+
+    assert "recusado" in mercadopago_service.ultimo_pull.resultado
+
+
 def test_pull_importa_a_ultima_hora_para_o_dono(
     client: TestClient,
     monkeypatch: pytest.MonkeyPatch,

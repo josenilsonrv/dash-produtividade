@@ -19,10 +19,10 @@ from __future__ import annotations
 
 import logging
 from datetime import date, datetime, timedelta, timezone
-from typing import Any
+from typing import Annotated, Any
 from uuid import uuid4
 
-from fastapi import APIRouter, Body, Depends, HTTPException
+from fastapi import APIRouter, Body, Depends, Header, HTTPException
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -436,7 +436,7 @@ def sync(
 @router.post("/pull")
 def pull(
     payload: dict[str, Any] = Body(default={}),
-    _: None = Depends(require_operator_key),
+    x_admin_key: Annotated[str | None, Header()] = None,
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
     """PULL periodico para o CRON — exige `X-Admin-Key` (nao ha usuario logado).
@@ -451,6 +451,15 @@ def pull(
     resolvivel nao faz nada (nao adivinha destino).
     """
     horas = _janela_de_horas(payload.get("hours")) or PULL_HORAS
+    # Validacao EXPLICITA em vez de `Depends`: assim um 401 (chave errada no cron) APARECE no
+    # diagnostico. Com a dependencia, "cron com a chave errada" e "cron nao rodou" ficariam
+    # indistinguiveis — os dois deixariam `ultimoEm` vazio.
+    try:
+        require_operator_key(x_admin_key)
+    except HTTPException:
+        registrar_pull("recusado: chave de operador invalida")
+        raise
+
     workspace_id = _workspace_do_dono(db)
     if not workspace_id:
         registrar_pull(f"sem dono resolvivel (hours={horas})")

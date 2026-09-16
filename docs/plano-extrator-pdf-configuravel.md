@@ -167,6 +167,13 @@ IMPORTAR PDF EXTRATO → escolher arquivo → /imports/pdf/analisar
    CONFIRMAR → POST /api/imports → Histórico
 ```
 
+**O configurador mostra a TABELA LIDA, não uma lista de colunas.** As legendas ficam na
+horizontal (uma por coluna, cada uma com o seletor de FUNÇÃO e a dica do tipo lido —
+`data`/`dinheiro`/`saldo`/`texto`) e **cada linha de exemplo é uma movimentação**, com as células
+na coluna certa. É correção de uso: a primeira versão listava uma coluna por linha da tela e
+concatenava os valores (`a · b · c`), o que fazia as legendas parecerem empilhadas na vertical e as
+movimentações parecerem grudadas. Guardado por `EstruturadorExtrato.test.tsx` (render SSR).
+
 - Modelo salvo compatível aparece discreto: `Modelo de extração reconhecido: <nome>` com
   `[Usar modelo] [Editar configuração]`.
 - `Modelos salvos (N)` abre a lista (aplicar/excluir) dentro da própria modal.

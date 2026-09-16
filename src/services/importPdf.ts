@@ -23,7 +23,9 @@ export type OrganizacaoDoExtrato = 'TABLE' | 'LIST' | 'GROUPED_DATE' | 'MULTILIN
 export interface ColunaDoPdf {
   index: number;
   header: string;
+  /** Posição (e fim) da faixa da coluna no PDF — vem do agrupamento por coordenadas. */
   startX: number;
+  endX?: number;
   /** `date` | `money` | `text` | `empty`. */
   tipo: string;
   ordinal: number;

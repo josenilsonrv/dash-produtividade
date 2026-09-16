@@ -167,7 +167,10 @@ def agrupar_fragmentos(
     for pagina, lista in por_pagina.items():
         tamanhos = [float(item.get("size") or 0) for item in lista if item.get("size")]
         base = sorted(tamanhos)[len(tamanhos) // 2] if tamanhos else 10.0
-        tolerancia = tolerancia_y if tolerancia_y is not None else max(2.0, base * 0.6)
+        # Tolerancia ESTREITA de proposito: fragmentos da MESMA linha visual compartilham a
+        # baseline; folgar aqui juntaria duas movimentacoes numa linha so (o que o usuario ve
+        # como "linhas grudadas").
+        tolerancia = tolerancia_y if tolerancia_y is not None else max(1.5, base * 0.4)
         atual: dict[str, Any] | None = None
         for fragmento in sorted(
             lista, key=lambda item: (-float(item.get("y") or 0), float(item.get("x") or 0))

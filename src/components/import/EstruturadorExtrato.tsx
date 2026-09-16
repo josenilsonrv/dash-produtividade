@@ -46,6 +46,14 @@ const ROTULO_DA_ORGANIZACAO: Record<string, string> = {
   UNKNOWN: 'Não identificada',
 };
 
+/** Tipo LIDO de cada coluna, como dica na tabela (§6) — ajuda a conferir antes de aplicar. */
+const ROTULO_DO_TIPO: Record<string, string> = {
+  date: 'data',
+  money: 'dinheiro',
+  text: 'texto',
+  empty: 'vazio',
+};
+
 const OpcoesDePapel: React.FC = () => (
   <>
     {PAPEIS.map((papel) => (
@@ -75,6 +83,8 @@ export const EstruturadorExtrato: React.FC<EstruturadorExtratoProps> = ({
   const pendencia = pendenciasDoModelo(modelo);
   const temTabela = modelo.mode === 'columns' && modelo.columns.length > 0;
   const temLinhas = modelo.mode === 'lines' && modelo.lines.length > 0;
+  /** Linhas de exemplo: cada linha é uma movimentação do PDF, com as células na coluna certa. */
+  const amostra = analise.sample ?? [];
 
   return (
     <div className="space-y-4">
@@ -110,48 +120,81 @@ export const EstruturadorExtrato: React.FC<EstruturadorExtratoProps> = ({
       )}
 
       {temTabela && (
-        <div className="overflow-auto rounded-xl border border-gray-200 dark:border-gray-700">
-          <table className="w-full min-w-[560px]">
-            <thead className="bg-gray-50 dark:bg-gray-700/50">
-              <tr>
-                <th className="text-left px-3 py-2 text-xs font-medium text-gray-500 uppercase">
-                  Informação
-                </th>
-                <th className="text-left px-3 py-2 text-xs font-medium text-gray-500 uppercase">
-                  Exemplo no PDF
-                </th>
-                <th className="text-left px-3 py-2 text-xs font-medium text-gray-500 uppercase">
-                  Função
-                </th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-gray-100 dark:divide-gray-700">
-              {modelo.columns.map((coluna) => (
-                <tr key={coluna.index}>
-                  <td className="px-3 py-2 text-sm text-gray-900 dark:text-white whitespace-nowrap">
-                    {coluna.header || `Coluna ${coluna.index + 1}`}
-                  </td>
-                  <td className="px-3 py-2 text-sm text-gray-500 dark:text-gray-400">
-                    {(analise.columns[coluna.index]?.amostra ?? []).join(' · ') || '—'}
-                  </td>
-                  <td className="px-3 py-2">
-                    <Select
-                      value={coluna.role}
-                      onChange={(e) =>
-                        onChangeModelo(
-                          trocarPapelColuna(modelo, coluna.index, e.target.value as PapelDoElemento),
-                        )
-                      }
-                      aria-label={`Função da coluna ${coluna.index + 1}`}
-                      className="min-w-48"
-                    >
-                      <OpcoesDePapel />
-                    </Select>
-                  </td>
+        <div className="space-y-2">
+          <p className="text-xs text-gray-500 dark:text-gray-400">
+            A tabela abaixo é o que o sistema leu do PDF: as <span className="font-medium">legendas
+            ficam nas colunas</span> e cada <span className="font-medium">linha é uma
+            movimentação</span>. Confira a <span className="font-medium">Função</span> de cada
+            coluna antes de aplicar.
+          </p>
+          <div className="overflow-auto rounded-xl border border-gray-200 dark:border-gray-700">
+            <table className="w-full min-w-[640px]">
+              <thead className="bg-gray-50 dark:bg-gray-700/50 align-top">
+                <tr>
+                  {modelo.columns.map((coluna) => {
+                    const lida = analise.columns[coluna.index];
+                    return (
+                      <th
+                        key={coluna.index}
+                        className="px-3 py-2 text-left align-top border-b border-gray-200 dark:border-gray-700"
+                      >
+                        <div className="flex flex-col gap-1 min-w-36">
+                          <span className="text-xs font-semibold text-gray-900 dark:text-white whitespace-nowrap">
+                            {coluna.header || `Coluna ${coluna.index + 1}`}
+                          </span>
+                          {/* Dica do TIPO lido (data/dinheiro/texto) — ajuda a conferir a coluna. */}
+                          <span className="text-[10px] uppercase tracking-wide text-gray-400">
+                            {ROTULO_DO_TIPO[lida?.tipo ?? ''] ?? lida?.tipo ?? ''}
+                            {lida?.classificacao === 'BALANCE' ? ' · saldo' : ''}
+                          </span>
+                          <Select
+                            value={coluna.role}
+                            onChange={(e) =>
+                              onChangeModelo(
+                                trocarPapelColuna(
+                                  modelo,
+                                  coluna.index,
+                                  e.target.value as PapelDoElemento,
+                                ),
+                              )
+                            }
+                            aria-label={`Função da coluna ${coluna.index + 1}`}
+                            className="text-xs"
+                          >
+                            <OpcoesDePapel />
+                          </Select>
+                        </div>
+                      </th>
+                    );
+                  })}
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody className="divide-y divide-gray-100 dark:divide-gray-700">
+                {amostra.map((linha, posicao) => (
+                  <tr key={posicao} className="align-top">
+                    {modelo.columns.map((coluna) => (
+                      <td
+                        key={coluna.index}
+                        className={`px-3 py-1.5 text-sm whitespace-nowrap ${
+                          coluna.role === 'ignore'
+                            ? 'text-gray-400 dark:text-gray-500'
+                            : 'text-gray-900 dark:text-white'
+                        }`}
+                        title={linha[coluna.index] ?? ''}
+                      >
+                        {linha[coluna.index] || '—'}
+                      </td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          {amostra.length === 0 && (
+            <p className="text-xs text-gray-400">
+              Sem linhas de exemplo para mostrar — confira a coluna pela legenda.
+            </p>
+          )}
         </div>
       )}
 

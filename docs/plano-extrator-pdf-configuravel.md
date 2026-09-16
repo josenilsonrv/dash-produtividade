@@ -229,6 +229,9 @@ movimentações parecerem grudadas. Guardado por `EstruturadorExtrato.test.tsx` 
 | **15** | **Contagem honesta do que ficou de fora** | `_diagnostico` separa **`foraDaTabela`** (rodapé/resumo/legenda repetida — ruído do documento) de **`naoReconhecidas`** (sem data/valor — exige ação) e devolve `motivos` agregados; `ignored` continua sendo a SOMA. O detalhamento deixou de ser truncado em 20 (`LIMITE_IGNORADOS = 200`). Guardado por `test_rodape_e_resumo_contam_separado_do_que_nao_foi_reconhecido` |
 | **16** | **A prévia é conferível** | A tabela renderiza **todas** as linhas lidas (antes cortava em 50) e as três origens aparecem separadas: movimentações lidas, fora da tabela e não reconhecidas. "Ver o que ficou de fora" mostra cada linha descartada com o motivo traduzido (`PreviaDoLote`). Guardado por `PreviaDoLote.test.tsx` |
 | **17** | **O erro real da importação aparece** | O toast de `importTransactions` passou a mostrar a **mensagem do servidor** (`mensagemDaFalhaDeImportacao`, com o status no `console.error`), em vez do texto genérico "Não foi possível importar o lote". Guardado por `importMessages.test.ts` |
+| **18** | **A legenda que delimita o corpo é a PRIMEIRA** | Extratos repetem a legenda no topo de CADA página. Escolher pela pontuação elegia a legenda de uma página do MEIO e tudo o que vinha antes era descartado como se estivesse "acima da legenda": **3 das 13 páginas do extrato real do Mercado Pago** sumiam (130 de 166 movimentações), sem entrar em `ignoradas`. Guardado por `test_legenda_repetida_em_cada_pagina_nao_corta_as_primeiras` |
+| **19** | **Célula que disputa uma banda ocupada não é descartada** | Um valor longo começa um pouco à ESQUERDA da coluna; ele caía na banda do ID (já ocupada) e `mapear_linha` **descartava em silêncio** — a última linha do extrato real (`R$ -3.000,00`) desaparecia e as saídas ficavam exatamente R$ 3.000,00 menores que as do próprio PDF. Agora a célula ocupa a banda livre mais adequada (`_banda_livre_mais_proxima`). Guardado por `test_valor_deslocado_para_a_esquerda_nao_e_perdido` |
+| **20** | **Continuar a descrição não é "ficar de fora"** | No extrato real a descrição é quebrada em 2-3 linhas que vêm ANTES da linha do valor. Essa continuação entra na descrição da movimentação seguinte, mas era contada como "não reconhecida": 114 das 141 "linhas que ficaram de fora" eram texto já aproveitado. Agora a contagem é 27 + 0 |
 
 
 ---
@@ -258,12 +261,25 @@ movimentações parecerem grudadas. Guardado por `EstruturadorExtrato.test.tsx` 
   (`AUTOMATIC_LEGACY`) o servidor não separa os motivos: `foraDaTabela` fica 0 e `naoReconhecidas`
   recebe o total, para a soma continuar fechando com `ignored`. A tela mostra as duas contagens
   como uma só nesse caso.
-- **Validação com o arquivo real pendente**: o defeito de recall ("não estão aparecendo todas as
-  transações") foi corrigido por leitura de código e por fixtures sintéticas (débito/crédito e
-  linha dobrada). A conferência `movimentações do PDF × extraídas × fora da tabela × não
-  reconhecidas` no PDF do usuário (~272 movimentações, segundo a tela) **ainda não foi feita** e
-  depende do arquivo: sem ele não há como confirmar a distribuição real em
-  `diagnostics.ignoredCandidates`.
+- **Validação com o arquivo real (feita)**: no extrato do Mercado Pago usado como referência
+  (13 páginas, período 01-08-2026 a 31-08-2026), a extração passou de **130 para 166
+  movimentações** e a soma fecha com os totais que o PRÓPRIO PDF declara:
+
+  | | Antes | Depois | PDF |
+  |---|---|---|---|
+  | movimentações | 130 | **166** | 166 linhas com data + valor |
+  | entradas | R$ 5.272,80 | R$ 5.272,80 | R$ 5.272,80 |
+  | saídas | R$ 1.842,44 | **R$ 4.842,44** | R$ 4.842,44 |
+  | saldo final | R$ 3.430,36 | **R$ 430,36** | R$ 430,36 |
+
+  A contagem de "linhas de fora" caiu de 141 (27 fora da tabela + 114 não reconhecidas) para
+  **38 (todas fora da tabela, 0 não reconhecidas)**.
+- **A deduplicação do lote é quadrática no tamanho do histórico**: a importação compara o arquivo
+  inteiro com os lançamentos do workspace (medido em SQLite local: ~3 s com 500 lançamentos,
+  ~10 s com 2.000 e ~27 s com 5.000 — num Postgres remoto cada consulta custa mais). O teto de
+  60 s de `src/services/api.ts` abortava a importação no meio; por isso o `POST /api/imports` usa
+  `api.postLote` (teto de 300 s). **Otimizar a deduplicação continua pendente** — fora do escopo
+  desta correção, porque mexe no fluxo único de ingestão.
 
 ---
 

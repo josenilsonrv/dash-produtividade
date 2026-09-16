@@ -626,12 +626,20 @@ Três defeitos reportados em uso (`IMPORTAÇÕES › PDF EXTRATO`) e o que mudou
 | idem, em página com **duas movimentações por linha** | `mapear_linha` guardava só a **primeira** célula de cada coluna: a 2ª movimentação desaparecia **sem contar** em `ignoradas` | `_dividir_linha_dobrada` divide por BANDA (cada banda com exatamente duas células); sem evidência, vira `ROW_NOT_SPLIT` no diagnóstico. `test_duas_movimentacoes_na_mesma_linha_visual_viram_duas` |
 | Números da prévia sem correspondência ("141 fora", "131 transações") | O aviso somava dois significados diferentes e a tabela cortava em 50 linhas | Contagens separadas (`foraDaTabela` × `naoReconhecidas` × `motivos`), TODAS as linhas na tabela e "Ver o que ficou de fora" (`PreviaDoLote`) |
 | "Não foi possível importar o lote. Nada foi gravado." sem motivo | O toast era um texto fixo; a mensagem do servidor ficava só no console | `importMessages.ts`: a mensagem do servidor prevalece e o status sai no `console.error` |
+| **Páginas inteiras faltando** (extrato real do Mercado Pago, 13 páginas: 130 de 166) | A legenda se repete no topo de cada página e `_indice_do_cabecalho` escolhia pela PONTUAÇÃO — elegia a legenda de uma página do MEIO e tudo o que vinha antes era descartado como "acima da legenda", **sem entrar em `ignoradas`** | A PRIMEIRA linha que é só rótulos delimita o corpo; as repetições seguintes são `REPEATED_HEADER`. `test_legenda_repetida_em_cada_pagina_nao_corta_as_primeiras` |
+| **Uma movimentação faltando** (`R$ -3.000,00`, o saldo final não fechava) | Um valor longo começa um pouco à ESQUERDA da coluna, caía na banda do ID (já ocupada) e `mapear_linha` **descartava a célula em silêncio** | A célula vai para a banda livre mais adequada (`_banda_livre_mais_proxima`). `test_valor_deslocado_para_a_esquerda_nao_e_perdido` |
+| "141 linhas ficaram de fora" com poucas perdidas de verdade | A continuação da descrição (2-3 linhas antes do valor) já era aproveitada, mas contava como "não reconhecida": 114 de 141 | A continuação sai da contagem; sobra o ruído real (27 rodapé/legenda repetida) |
 
-**Pendente de confirmação com o arquivo real:** a conferência
-`movimentações do PDF × extraídas × fora da tabela × não reconhecidas` e o **status/body** do
-`POST /api/imports` que falhava. Sem o PDF e sem a resposta da rede não há como afirmar qual era a
-causa da falha do lote (as candidatas são 422 de destino, 403, 500 ou o **tempo esgotado de 60 s**
-de `src/services/api.ts` com lote grande).
+**Resultado no arquivo real** (13 páginas, 01-08-2026 a 31-08-2026): 130 → **166 movimentações**,
+entradas R$ 5.272,80, saídas R$ 1.842,44 → **R$ 4.842,44**, saldo final R$ 3.430,36 → **R$ 430,36**
+— idêntico aos totais que o próprio PDF declara.
+
+**Importação do lote:** o `POST /api/imports` com as 166 linhas responde **201** (todos importados)
+numa base limpa. A deduplicação, porém, é **quadrática no tamanho do histórico** (medido em SQLite
+local: ~3 s com 500 lançamentos, ~10 s com 2.000, ~27 s com 5.000), então o teto de 60 s era o
+suspeito número um para a falha em produção: o `POST /api/imports` passou a usar `api.postLote`
+(teto de 300 s). Se a falha persistir, a mensagem agora diz o motivo e o status. **Otimizar a
+deduplicação não foi feito** (mexe no fluxo único de ingestão).
 
 ## Testes
 

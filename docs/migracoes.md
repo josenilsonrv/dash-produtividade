@@ -68,6 +68,7 @@ Isso aplica, **em ordem**, as revisões abaixo (as já aplicadas são puladas):
 | 10 | `f2b3c4d5e6a7` | alinhamento de tipos/defaults com os modelos: `accounts.balanceAnchor`/`balanceDivergence` (`double precision` → `numeric(14,2)`), `transactions.absorbedExternalIds` (`json` → `jsonb`) e o `server_default` de `ignoredMovements.kind` |
 | 11 | `a1b2c3d4e5f6` | `importJobs.ignored` — movimentos que o usuário desfez passam a ter contagem própria (não somam em `duplicates`) |
 | 12 | `a2c4e6b8d0f1` | tabela `categoryKeywords` (+ RLS de leitura para `authenticated` + **backfill**) — o dicionário de palavras-chave vira DADO (§P12) |
+| 13 | `b3c5d7e9f1a2` | `transactions.occurredAt` — a **hora** da transação (ISO do provedor), para o Histórico de Importações mostrar nome de origem, data e hora |
 
 > As revisões 1 e 2 declaram `if_not_exists=True` de propósito: se o `create_all` de um boot
 > antigo já tiver criado a tabela, a revisão **não aborta** — ela segue e aplica o que importa
@@ -76,8 +77,8 @@ Isso aplica, **em ordem**, as revisões abaixo (as já aplicadas são puladas):
 ## 3. Conferir
 
 ```powershell
-.venv\Scripts\python.exe -m alembic current   # deve mostrar f2b3c4d5e6a7 (head)
-.venv\Scripts\python.exe -m alembic heads     # deve mostrar UMA linha: f2b3c4d5e6a7 (head)
+.venv\Scripts\python.exe -m alembic current   # deve mostrar b3c5d7e9f1a2 (head)
+.venv\Scripts\python.exe -m alembic heads     # deve mostrar UMA linha: b3c5d7e9f1a2 (head)
 .venv\Scripts\python.exe -m alembic check     # deve dizer "No new upgrade operations detected."
 ```
 
@@ -114,5 +115,6 @@ valendo para o downgrade — remover uma coluna apaga o que estava nela.
 | `transactions.originalDescription` nos lançamentos **antigos** | fica **vazio** — o texto de origem foi sobrescrito quando o usuário renomeou e não há de onde recuperá-lo. A tela trata como "sem nome original" |
 | `accounts.balanceAnchor` / `balanceAnchorDate` / `balanceCheckedAt` / `balanceDivergence` | ficam **nulos** = **"ainda não conferido"** (que é diferente de "está certo"). São preenchidos na primeira sincronização do Open Finance |
 | `ignoredMovements.kind` no histórico | assume `undone` (o significado que a coluna já tinha). O `server_default` cobre as linhas existentes na criação da coluna |
+| `transactions.occurredAt` nos lançamentos **antigos** | fica **nulo** — a hora era descartada na importação e não há de onde recuperá-la no banco. A linha do Histórico mostra `—`, e a ação **Importar do Mercado Pago** preenche quem casar por `externalId` |
 
 Nenhum valor de negócio (alíquota, data, saldo) é preenchido por migração.

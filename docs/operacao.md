@@ -356,35 +356,24 @@ primeira transação; sem isso, ela nasce no **Importar do Mercado Pago**.
 > primeira também cria a conta do Mercado Pago, se `MERCADOPAGO_OWNER_USER_IDS` estiver definido.
 > Falha de rede/5xx continua **502**, para o Mercado Pago tentar de novo.
 
-### Pull periódico pelo cron (o caso do Pix na carteira)
+### Pix recebido na carteira (o que o webhook não cobre)
 
 O tópico **`payment`** cobre **eventos da aplicação** (Checkout Pro/Transparente, Bricks,
 Assinaturas, Point, Wallet Connect). Um **Pix recebido direto na carteira não é evento da
-aplicação** — logo, **não gera notificação**. Sem nada mais, ele só apareceria quando você
-clicasse em *Importar*.
+aplicação** — logo, **não gera notificação**. Ele entra pela ação **Importar do Mercado Pago**
+(`POST /api/mercadopago/sync`, restrita ao dono), com a janela que você escolher (`hours` ou
+`days`); a partir daí o tempo real cuida das próximas.
 
-Para o sistema se atualizar sozinho, o **cron job** (o mesmo que mantém o Render acordado) chama:
+> **O PULL periódico pelo cron foi removido** — junto com o endpoint `POST|GET
+> /api/mercadopago/pull`, a telemetria `pull` do `/api/admin/mercadopago-check` e o `PULL_HORAS`.
+> Motivo: era uma peça externa a mais para manter (job + `X-Admin-Key` no header) e o ganho era
+> apenas não esperar até a próxima abertura do app. Hoje a implantação **não depende de nenhum
+> cron job**: toda importação do provedor é uma ação do app. Numa implantação antiga, o job
+> externo pode ser apagado do painel do cron.
 
-```
-POST https://<sua-api>/api/mercadopago/pull      header: X-Admin-Key: <ADMIN_API_KEY>
-corpo opcional: {"hours": 1}                      (padrão: 1 hora)
-```
-
-A cada **5–15 minutos** é suficiente. Ele importa a janela para o workspace do dono
-(`MERCADOPAGO_OWNER_USER_IDS`) e **avisa as telas abertas** — o app recarrega sem F5. Sem dono
-resolvivel responde `{"ok": false, "motivo": "dono nao resolvivel"}` e **não cria nada**.
-
-**Como saber se o cron está rodando:** `GET /api/admin/mercadopago-check` (com `X-Admin-Key`)
-traz o bloco `pull` com `ultimoEm` e `ultimoResultado`. O intervalo entre execuções aparece ali —
-um cron parado deixa de avançar esse instante. Sem esse registro, a falha só seria notada pela
-**ausência** de lançamentos.
-
-> Como a janela (1 h) é bem maior que o intervalo, **uma execução perdida não deixa buraco**:
-> a seguinte cobre o mesmo período. O limite é o cron ficar parado por mais de 1 hora — aí a
-> recuperação é *Importar do Mercado Pago* com uma janela maior.
-
-> No plano gratuito o Render hiberna e a primeira notificação pode falhar (o Mercado Pago
-> reenvia por um tempo). Um *cron job* acordando o serviço a cada 15 minutos resolve.
+> No plano gratuito o Render hiberna: a primeira requisição depois disso demora (o app mostra
+> *"Acordando o servidor…"* e repete sozinho — `src/lib/retry.ts`). Sem o cron, a primeira
+> notificação do webhook depois da hibernação pode falhar; o Mercado Pago reenvia por um período.
 
 Para conferir o acesso da aplicação aos endpoints de conta **de dentro do servidor**:
 

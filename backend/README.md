@@ -97,7 +97,6 @@ usado pelo `Collection.replace()` do frontend). Para os recursos com regra de ne
 | GET | `/api/mercadopago/status` | Estado da integração **pessoal** do Mercado Pago para o usuário atual (decide se o card aparece) e o **diagnóstico do tempo real** (`webhookConfigured`, `lastWebhookAt`) |
 | POST | `/api/mercadopago/sync` | **Importar do Mercado Pago** (backfill por janela): traz o que falta, preenche a hora (`occurredAt`) dos lançamentos existentes e atualiza o saldo — **restrito ao dono** (`MERCADOPAGO_OWNER_*`) |
 | POST | `/api/mercadopago/historico` | **Atualizar histórico**: agrupa numa nova linha do Histórico os lançamentos que o tempo real trouxe e ainda não têm lote. **Não consulta o provedor**. Restrito ao dono |
-| POST | `/api/mercadopago/pull` | **PULL para o cron** (`X-Admin-Key`): importa a última hora para o workspace do dono **sem usuário logado** e avisa as telas. Cobre o que o webhook não vê — o Pix recebido direto na carteira não é "evento da aplicação" e não gera notificação |
 | POST | `/api/mercadopago/webhook` | Notificação do Mercado Pago (pagamento criado/atualizado) para atualização em tempo real — público, com `?secret=` opcional |
 | GET | `/api/admin/mercadopago-check` | Diagnóstico do Mercado Pago feito **de dentro do servidor** (credenciais, `/users/me`, saldo e movimentações) — **exige `X-Admin-Key`** |
 | GET | `/api/admin/counts` | Quantos registros existem por recurso (e quantos sem dono/workspace) — diagnóstico **só com números**, exige `X-Admin-Key` |
@@ -353,9 +352,12 @@ produção) e exatamente um workspace para esses ids. É o que faz o tempo real 
 primeira transação. Sem isso, a notificação é ignorada até a ação **Importar do Mercado Pago**
 criar a conta (e o `/status` mostra `webhookConfigured`/`lastWebhookAt` para conferir).
 
-> No plano gratuito do Render o serviço hiberna e a primeira notificação pode falhar — o Mercado
-> Pago reenvia por um período. Um *cron job* externo acordando o serviço a cada 15 minutos elimina
-> o problema (é o que o dono desta implantação faz).
+> No plano gratuito do Render o serviço hiberna: a primeira requisição depois disso demora (o app
+> avisa *"Acordando o servidor…"* e repete sozinho — `src/lib/retry.ts`) e a primeira notificação
+> do webhook nesse estado pode falhar (o Mercado Pago reenvia por um período). Esta implantação
+> **não usa nenhum cron job**: o pior caso é a notificação chegar alguns segundos depois, e o que
+> o webhook não cobre (Pix recebido direto na carteira) entra pela ação **Importar do Mercado
+> Pago**.
 
 Para diagnosticar **de dentro do servidor**, `GET /api/admin/mercadopago-check` com
 `X-Admin-Key` testa credenciais, `/users/me`, saldo e movimentações — é assim que se confirma

@@ -41,9 +41,6 @@ RECURSOS_POR_PREFIXO: dict[str, tuple[str, ...]] = {
 # Sem esta excecao, o aviso do webhook cairia no canal anonimo e ninguem veria.
 CAMINHOS_QUE_PUBLICAM_SOZINHOS = {
     "/api/mercadopago/webhook",
-    # PULL do cron: tambem nao tem usuario logado (usa X-Admin-Key) e avisa o dono por conta
-    # propria — sem a excecao, o aviso cairia no canal anonimo e ninguem veria.
-    "/api/mercadopago/pull",
 }
 
 

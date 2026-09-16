@@ -22,7 +22,7 @@ from datetime import date, datetime, timedelta, timezone
 from typing import Annotated, Any
 from uuid import uuid4
 
-from fastapi import APIRouter, Body, Depends, Header, HTTPException
+from fastapi import APIRouter, Body, Depends, HTTPException
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
@@ -62,14 +62,12 @@ from ..security import (
     CurrentUser,
     get_current_user,
     owned_workspace_ids,
-    require_operator_key,
 )
 from ..services.mercadopago import (
     MercadoPagoClient,
     MercadoPagoError,
     mercadopago_client,
     registrar_aviso,
-    registrar_pull,
     ultimo_aviso,
 )
 from ..services.realtime import gerenciador
@@ -151,10 +149,6 @@ def _janela_de_dias(valor: Any) -> int:
 
 # Teto da janela em HORAS: cobre o mesmo alcance, para as buscas CURTAS ("ultima hora").
 LIMITE_DE_HORAS = LIMITE_DE_DIAS * 24
-
-# Janela padrao do PULL do cron: a ultima hora. O cron roda de tempos em tempos (o mesmo que
-# mantem o Render acordado), entao 1h cobre com folga o intervalo entre execucoes.
-PULL_HORAS = 1
 
 
 def _janela_de_horas(valor: Any) -> int | None:
@@ -384,8 +378,8 @@ def _restaurar_desfeitos(db: Session, pagamentos: list[dict[str, Any]]) -> int:
     E o UNICO caminho que reverte o "o desfazer prevalece": sem isso, o que o usuario desfez
     fica bloqueado para sempre (o provedor continua mandando e nos pulamos de proposito).
 
-    Roda apenas quando o usuario PEDE. O PULL do cron nunca pede — sem tela, ele mantem o
-    comportamento seguro de nao ressuscitar o que foi apagado.
+    Roda apenas quando o usuario PEDE (`trazerDeVolta` no corpo do `/sync`): a importacao, por
+    padrao, mantem o comportamento seguro de nao ressuscitar o que foi apagado.
     """
     ids = [
         identificador
@@ -448,8 +442,9 @@ def sync(
 ) -> dict[str, Any]:
     """Acao "Importar do Mercado Pago" (o dono pede).
 
-    Resolve o workspace e delega para `importar_do_provedor` — o MESMO nucleo que o PULL do
-    cron usa, para os dois caminhos nunca divergirem.
+    Resolve o workspace e delega para `importar_do_provedor`, o **unico** caminho de importacao
+    do provedor (o PULL periodico que existia para o cron foi removido — veja `docs/operacao.md`
+    §8: um Pix recebido direto na carteira nao gera webhook e chega por esta acao).
 
     `trazerDeVolta` (opcional) refaz o que o usuario DESFEZ: sem ele, os `externalId` que
     passaram pelo "Desfazer" continuam sendo pulados (o desfazer prevalece).
@@ -475,57 +470,6 @@ def sync(
     )
 
 
-@router.post("/pull")
-def pull(
-    payload: dict[str, Any] = Body(default={}),
-    x_admin_key: Annotated[str | None, Header()] = None,
-    db: Session = Depends(get_db),
-) -> dict[str, Any]:
-    """PULL periodico para o CRON — exige `X-Admin-Key` (nao ha usuario logado).
-
-    Por que existe: o webhook do Mercado Pago cobre eventos DA APLICACAO (Checkout Pro,
-    Transparente, Bricks, Assinaturas, Point, Wallet Connect). Um PIX recebido direto na
-    CARTEIRA nao e evento da aplicacao e, por isso, NAO gera notificacao. Sem este pull, esses
-    movimentos so apareceriam quando o usuario clicasse em "Importar".
-
-    `hours` (padrao `PULL_HORAS` = 1) e a janela para tras. O alvo e o workspace do dono
-    configurado (`MERCADOPAGO_OWNER_USER_IDS`) — o MESMO que o webhook usaria. Sem dono
-    resolvivel nao faz nada (nao adivinha destino).
-    """
-    horas = _janela_de_horas(payload.get("hours")) or PULL_HORAS
-    # Validacao EXPLICITA em vez de `Depends`: assim um 401 (chave errada no cron) APARECE no
-    # diagnostico. Com a dependencia, "cron com a chave errada" e "cron nao rodou" ficariam
-    # indistinguiveis — os dois deixariam `ultimoEm` vazio.
-    try:
-        require_operator_key(x_admin_key)
-    except HTTPException:
-        registrar_pull("recusado: chave de operador invalida")
-        raise
-
-    workspace_id = _workspace_do_dono(db)
-    if not workspace_id:
-        registrar_pull(f"sem dono resolvivel (hours={horas})")
-        return {"ok": False, "motivo": "dono nao resolvivel", "hours": horas, "transactionsCreated": 0}
-
-    workspace = db.get(Workspace, workspace_id)
-    dono_id = workspace.userId if workspace else None
-    resumo = importar_do_provedor(
-        db, workspace_id=workspace_id, dono_id=dono_id, horas=horas, dias=None
-    )
-    registrar_pull(
-        f"ok imported={resumo['transactionsCreated']} skipped={resumo['transactionsSkipped']} "
-        f"ignored={resumo['transactionsIgnored']} hours={horas}"
-    )
-    # Sem usuario logado, o middleware publicaria no canal ANONIMO. Avisamos por conta propria
-    # para o dono (o caminho esta em `CAMINHOS_QUE_PUBLICAM_SOZINHOS`, `services/realtime`).
-    gerenciador.publicar(
-        dono_id,
-        ["accounts", "cards", "transactions", "importJobs"],
-        source="mercadopago pull",
-    )
-    return {"ok": True, "workspaceId": workspace_id, **resumo}
-
-
 def importar_do_provedor(
     db: Session,
     *,
@@ -539,8 +483,8 @@ def importar_do_provedor(
 
     `horas` tem PRIORIDADE sobre `dias` (a janela curta usa o instante exato).
 
-    `trazer_de_volta` e usado SO pela acao manual: refaz o que o usuario havia desfeito. O pull
-    do cron nunca liga isso — sem tela, ele mantem o comportamento de nao ressuscitar nada.
+    `trazer_de_volta` e ligado SO pela acao manual ("Importar do Mercado Pago" com a opcao de
+    refazer): sem ele, mantemos o comportamento seguro de nao ressuscitar o que o usuario apagou.
     """
     """Traz as movimentacoes da conta do Mercado Pago para o workspace.
 

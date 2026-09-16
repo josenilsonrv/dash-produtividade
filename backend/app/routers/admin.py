@@ -40,7 +40,6 @@ from ..services.mercadopago import (
     formato_data,
     mercadopago_client,
     ultimo_aviso,
-    ultimo_pull,
 )
 from ..services.realtime import gerenciador
 
@@ -552,10 +551,6 @@ def mercadopago_check(
         "ultimoAvisoEm": ultimo_aviso.em,
         "ultimoResultado": ultimo_aviso.resultado,
     }
-
-    # PULL do cron: e o que responde "o cron esta rodando?". Sem isso, um cron parado so seria
-    # notado pela AUSENCIA de lancamentos — o instante aqui mostra o intervalo real entre execucoes.
-    resultado["pull"] = {"ultimoEm": ultimo_pull.em, "ultimoResultado": ultimo_pull.resultado}
 
     return resultado
 

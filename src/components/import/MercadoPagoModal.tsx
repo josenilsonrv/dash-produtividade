@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { ConfirmDialog } from '../ui/ConfirmDialog.tsx';
 import { Modal } from '../ui/Modal.tsx';
 import { Button } from '../ui/Button.tsx';
 import { Icon } from '../../lib/icons.tsx';
@@ -88,6 +89,13 @@ export const MercadoPagoModal: React.FC<MercadoPagoModalProps> = ({ isOpen, onCl
   const tempoReal = seloDoTempoReal(status);
   /** Janela escolhida no seletor: `hours` nas curtas ("Última hora"/"Último dia"), `days` no resto. */
   const janela = PERIODOS[periodo].janela;
+  /**
+   * "Trazer de volta": refaz o que foi DESFEITO dentro da janela pedida. Fica **desligado** por
+   * padrão — é a única ação que reverte o "o desfazer prevalece" (recria o que você apagou).
+   * O cron nunca a usa: sem tela, ele não tem como confirmar.
+   */
+  const [trazerDeVolta, setTrazerDeVolta] = useState(false);
+  const [confirmandoRetorno, setConfirmandoRetorno] = useState(false);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -95,7 +103,7 @@ export const MercadoPagoModal: React.FC<MercadoPagoModalProps> = ({ isOpen, onCl
     setResumo(null);
   }, [isOpen]);
 
-  const importar = async (): Promise<void> => {
+  const importar = async (trazer: boolean): Promise<void> => {
     if (!workspaceId) {
       setErro('Selecione um workspace antes de importar.');
       return;
@@ -104,7 +112,7 @@ export const MercadoPagoModal: React.FC<MercadoPagoModalProps> = ({ isOpen, onCl
     setResumo(null);
     setOcupado(true);
     try {
-      const dados = await importarDoMercadoPago(workspaceId, janela);
+      const dados = await importarDoMercadoPago(workspaceId, janela, trazer);
       // Atualiza as TELAS (contas, lançamentos e o Histórico de Importações). O `importar` do
       // serviço só recarrega o cache das coleções; sem isto, o resumo diz "218 novos" e a
       // lista continua vazia até recarregar a página.
@@ -119,7 +127,8 @@ export const MercadoPagoModal: React.FC<MercadoPagoModalProps> = ({ isOpen, onCl
   };
 
   return (
-    <Modal isOpen={isOpen} onClose={onClose} title="Mercado Pago" size="lg">
+    <>
+      <Modal isOpen={isOpen} onClose={onClose} title="Mercado Pago" size="lg">
       <div className="space-y-5">
         <p className="text-sm text-gray-500 dark:text-gray-400">
           Importa as movimentações da sua conta do Mercado Pago para o workspace{' '}
@@ -179,9 +188,36 @@ export const MercadoPagoModal: React.FC<MercadoPagoModalProps> = ({ isOpen, onCl
                   extrato (o Mercado Pago ainda os envia, mas a sua escolha prevalece).
                 </li>
               )}
+              {(resumo.transactionsRestored ?? 0) > 0 && (
+                <li>
+                  {resumo.transactionsRestored} lançamento(s) que você havia desfeito{' '}
+                  <strong>voltaram</strong>.
+                </li>
+              )}
             </ul>
           </div>
         )}
+
+        {/*
+          "Trazer de volta" fica FORA do rodapé: é uma decisão à parte do período e vem com
+          aviso, porque recria o que foi apagado de propósito. Desligado por padrão.
+        */}
+        <label className="flex items-start gap-2 text-sm text-gray-600 dark:text-gray-300">
+          <input
+            type="checkbox"
+            checked={trazerDeVolta}
+            onChange={(e) => setTrazerDeVolta(e.target.checked)}
+            disabled={ocupado}
+            className="mt-0.5"
+          />
+          <span>
+            Trazer de volta os lançamentos que eu <strong>desfiz</strong> neste período
+            <span className="block text-xs text-gray-400">
+              Sem esta opção eles ficam fora para sempre ("o desfazer prevalece"). A importação
+              automática do cron nunca traz de volta.
+            </span>
+          </span>
+        </label>
 
         <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
           <label className="flex items-center gap-2 text-sm text-gray-600 dark:text-gray-300">
@@ -208,13 +244,41 @@ export const MercadoPagoModal: React.FC<MercadoPagoModalProps> = ({ isOpen, onCl
             O saldo da conta é calculado a partir das movimentações importadas — a API não expõe
             o saldo da carteira. Lançamentos fora do período não são buscados.
           </p>
-          <Button onClick={() => { void importar(); }} disabled={ocupado || !workspaceId}>
+          <Button
+            onClick={() => {
+              // Com a opção ligada, CONFIRMA antes: a ação recria lançamentos apagados.
+              if (trazerDeVolta) {
+                setConfirmandoRetorno(true);
+                return;
+              }
+              void importar(false);
+            }}
+            disabled={ocupado || !workspaceId}
+          >
             {/* Ícone `refresh` COM rotação enquanto trabalha — o botão continua o mesmo de antes. */}
             <Icon name="refresh" size={16} className={ocupado ? 'animate-spin' : ''} />
             {ocupado ? 'Importando…' : 'Importar do Mercado Pago'}
           </Button>
         </div>
       </div>
-    </Modal>
+      </Modal>
+
+      {/*
+        Confirmacao ANTES de trazer de volta: e uma acao sem volta (recria lancamentos que o
+        usuario apagou de proposito). So aparece quando a opcao esta ligada — o cron, que nao
+        tem tela, nunca passa por aqui.
+      */}
+      <ConfirmDialog
+        isOpen={confirmandoRetorno}
+        title="Trazer de volta o que foi desfeito"
+        message={`Os lançamentos que você desfez DENTRO do período escolhido (${PERIODOS[periodo].label}) voltarão a ser importados. Se você apagou algo de propósito, ele será recriado. Continuar?`}
+        confirmLabel="Trazer de volta"
+        onConfirm={() => {
+          setConfirmandoRetorno(false);
+          void importar(true);
+        }}
+        onClose={() => setConfirmandoRetorno(false)}
+      />
+    </>
   );
 };

@@ -496,6 +496,71 @@ def test_pull_sem_dono_resolvivel_nao_cria_nada(
     assert client.get("/api/transactions").json() == []
 
 
+def test_sync_traz_de_volta_o_que_foi_desfeito(
+    client: TestClient,
+    mercadopago_ligado: None,
+    mercadopago_falsa: MercadoPagoFalsa,
+) -> None:
+    """`trazerDeVolta` e o UNICO caminho que reverte o desfazer (so a acao manual pede)."""
+    _base(client)
+    client.post("/api/mercadopago/sync", json={"workspaceId": "wMP"})
+    lote = client.get("/api/importJobs").json()[0]
+    assert len(client.get("/api/transactions").json()) == 3
+
+    # Desfazer: os `externalId` ficam bloqueados — a importacao seguinte PULA os tres.
+    assert client.post(f"/api/imports/{lote['id']}/undo").json()["removed"] == 3
+    sem_retorno = client.post("/api/mercadopago/sync", json={"workspaceId": "wMP"}).json()
+    assert sem_retorno["transactionsCreated"] == 0
+    assert sem_retorno["transactionsIgnored"] == 3
+    assert sem_retorno["transactionsRestored"] == 0
+    assert client.get("/api/transactions").json() == []
+
+    # "Trazer de volta": libera os desfeitos e recria.
+    com_retorno = client.post(
+        "/api/mercadopago/sync", json={"workspaceId": "wMP", "trazerDeVolta": True}
+    ).json()
+
+    assert com_retorno["transactionsRestored"] == 3
+    assert com_retorno["transactionsCreated"] == 3
+    assert com_retorno["transactionsIgnored"] == 0
+    assert {t["externalId"] for t in client.get("/api/transactions").json()} == {
+        "mp-1",
+        "mp-2",
+        "mp-4",
+    }
+
+
+def test_pull_nunca_traz_de_volta_o_que_foi_desfeito(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+    mercadopago_falsa: MercadoPagoFalsa,
+) -> None:
+    """O cron roda SEM TELA: ele nunca ressuscita o que o usuario desfez.
+
+    E o que responde "a janela de confirmacao vai abrir toda vida?" — nao: quem pede o retorno e
+    a acao manual do app; o pull mantem o comportamento seguro.
+    """
+    _ligar(monkeypatch)
+    monkeypatch.setattr(settings, "mercadopago_owner_user_ids", "dono-1")
+    monkeypatch.setattr(settings, "mercadopago_owner_emails", "")
+    monkeypatch.setattr(settings, "admin_api_key", "")
+    client.post(
+        "/api/workspaces",
+        json={"id": "wDono", "name": "Dono", "type": "personal"},
+        headers={"X-User-Id": "dono-1"},
+    )
+    client.post("/api/mercadopago/pull", json={})
+    lote = client.get("/api/importJobs").json()[0]
+    client.post(f"/api/imports/{lote['id']}/undo")
+
+    resposta = client.post("/api/mercadopago/pull", json={}).json()
+
+    assert resposta["transactionsRestored"] == 0
+    assert resposta["transactionsCreated"] == 0
+    assert resposta["transactionsIgnored"] == 3
+    assert client.get("/api/transactions").json() == []
+
+
 def test_pagamentos_paginam_por_offset(monkeypatch: pytest.MonkeyPatch) -> None:
     """O Mercado Pago usa `offset`/`limit` (nao o cursor da Pluggy) e exige datas ISO."""
     cliente = MercadoPagoClient("https://api.mercadopago.com", access_token="t")

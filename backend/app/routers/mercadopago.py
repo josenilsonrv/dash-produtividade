@@ -23,7 +23,7 @@ from typing import Annotated, Any
 from uuid import uuid4
 
 from fastapi import APIRouter, Body, Depends, Header, HTTPException
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from ..config import settings
@@ -57,7 +57,7 @@ from ..domain.ignored import external_ids_ignorados
 from ..domain.dates import today_iso
 from ..domain.ingest import ingerir_candidatos, montar_import_job
 from ..domain.naming import palavras_chave
-from ..models import Account, Category, Transaction, Workspace
+from ..models import Account, Category, IgnoredMovement, Transaction, Workspace
 from ..security import (
     CurrentUser,
     get_current_user,
@@ -367,6 +367,48 @@ def _preparar_pagamentos(
     return candidatos, pulados, ignorados, remover
 
 
+def _external_ids_do_pagamento(pagamento: dict[str, Any]) -> list[str]:
+    """Todos os `externalId` que um pagamento gera (um por parcela, quando parcelado)."""
+    base = external_id_do_pagamento(pagamento)
+    parcelas = parcelas_do_pagamento(
+        pagamento, data_iso_para_date(instante_do_pagamento(pagamento))
+    )
+    if not parcelas:
+        return [base]
+    return [f"{base}-{parcela['numero']}" for parcela in parcelas]
+
+
+def _restaurar_desfeitos(db: Session, pagamentos: list[dict[str, Any]]) -> int:
+    """Apaga os `ignoredMovements` dos pagamentos desta janela — a acao "trazer de volta".
+
+    E o UNICO caminho que reverte o "o desfazer prevalece": sem isso, o que o usuario desfez
+    fica bloqueado para sempre (o provedor continua mandando e nos pulamos de proposito).
+
+    Roda apenas quando o usuario PEDE. O PULL do cron nunca pede — sem tela, ele mantem o
+    comportamento seguro de nao ressuscitar o que foi apagado.
+    """
+    ids = [
+        identificador
+        for pagamento in pagamentos
+        for identificador in _external_ids_do_pagamento(pagamento)
+    ]
+    if not ids:
+        return 0
+
+    removidos = (
+        db.execute(
+            delete(IgnoredMovement).where(
+                IgnoredMovement.source == "mercadopago",
+                IgnoredMovement.externalId.in_(ids),
+                IgnoredMovement.kind == "undone",
+            )
+        ).rowcount
+        or 0
+    )
+    db.flush()
+    return removidos
+
+
 def _preencher_ocorrencias(
     db: Session, pagamentos: list[dict[str, Any]], workspace_id: str
 ) -> None:
@@ -382,13 +424,8 @@ def _preencher_ocorrencias(
         instante = instante_do_pagamento(pagamento)
         if not instante:
             continue
-        base = external_id_do_pagamento(pagamento)
-        parcelas = parcelas_do_pagamento(pagamento, data_iso_para_date(instante))
-        if not parcelas:
-            instantes[base] = instante
-            continue
-        for parcela in parcelas:
-            instantes[f"{base}-{parcela['numero']}"] = instante
+        for identificador in _external_ids_do_pagamento(pagamento):
+            instantes[identificador] = instante
     if not instantes:
         return
 
@@ -413,6 +450,9 @@ def sync(
 
     Resolve o workspace e delega para `importar_do_provedor` — o MESMO nucleo que o PULL do
     cron usa, para os dois caminhos nunca divergirem.
+
+    `trazerDeVolta` (opcional) refaz o que o usuario DESFEZ: sem ele, os `externalId` que
+    passaram pelo "Desfazer" continuam sendo pulados (o desfazer prevalece).
     """
     user_id = user.id if user else None
     workspace_id = str(payload.get("workspaceId") or "").strip()
@@ -430,6 +470,8 @@ def sync(
         dono_id=user_id,
         horas=horas,
         dias=None if horas is not None else _janela_de_dias(payload.get("days")),
+        # So a acao MANUAL pede: e o que traz de volta o que foi desfeito.
+        trazer_de_volta=bool(payload.get("trazerDeVolta")),
     )
 
 
@@ -491,10 +533,14 @@ def importar_do_provedor(
     dono_id: str | None,
     horas: int | None,
     dias: int | None,
+    trazer_de_volta: bool = False,
 ) -> dict[str, Any]:
     """Nucleo da importacao: busca no provedor, cria/atualiza a conta, ingere e resume.
 
     `horas` tem PRIORIDADE sobre `dias` (a janela curta usa o instante exato).
+
+    `trazer_de_volta` e usado SO pela acao manual: refaz o que o usuario havia desfeito. O pull
+    do cron nunca liga isso — sem tela, ele mantem o comportamento de nao ressuscitar nada.
     """
     """Traz as movimentacoes da conta do Mercado Pago para o workspace.
 
@@ -530,6 +576,10 @@ def importar_do_provedor(
         inicio = (hoje - timedelta(days=janela)).isoformat()
         fim = hoje.isoformat()
     pagamentos = _mp(cliente.list_payments, provedor_user_id, inicio, fim)
+
+    # "TRAZER DE VOLTA": reverte o desfazer (o unico caminho que faz isso). Precisa vir ANTES da
+    # preparacao — e o que libera os `ignoredMovements` para os lancamentos serem recriados.
+    restaurados = _restaurar_desfeitos(db, pagamentos) if trazer_de_volta else 0
 
     external_id = external_id_do_usuario(provedor_user_id)
     conta = db.execute(
@@ -602,6 +652,9 @@ def importar_do_provedor(
         "transactionsCreated": len(criados),
         "transactionsSkipped": resultado.pulados,
         "transactionsIgnored": resultado.ignorados,
+        # Quantos lancamentos que o usuario havia DESFEITO voltaram nesta importacao (0 quando
+        # `trazerDeVolta` nao foi pedido).
+        "transactionsRestored": restaurados,
         # Janela usada nesta busca (o usuario ve o que foi pedido ao provedor). `hours` vem
         # preenchido quando a busca foi CURTA ("ultima hora"); nesse caso `days` e 0.
         "days": janela,

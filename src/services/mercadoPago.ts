@@ -47,6 +47,11 @@ export interface MercadoPagoSyncSummary {
   transactionsSkipped: number;
   /** Movimentos que VOCÊ desfez: continuam fora, mesmo que o provedor mande de novo. */
   transactionsIgnored: number;
+  /**
+   * Quantos lançamentos que você havia **desfeito** voltaram nesta importação.
+   * Sempre 0 quando `trazerDeVolta` não foi pedido (e o cron nunca pede).
+   */
+  transactionsRestored?: number;
   /** Janela de busca usada nesta sincronização, em dias (0 quando a busca foi em horas). */
   days: number;
   /** Horas usadas na busca CURTA ("última hora"/"último dia"); `null` nas demais. */
@@ -84,14 +89,20 @@ export function status(): Promise<MercadoPagoStatus> {
  * `janela` diz o período a buscar: `hours` para as buscas curtas ("última hora"/"último dia") e
  * `days` para o histórico. Sem ela vale o padrão do servidor. Esta é a ação de BACKFILL: além de
  * importar o que falta, ela preenche a hora (`occurredAt`) dos lançamentos já existentes.
+ *
+ * `trazerDeVolta` refaz o que você DESFEZ **dentro do período escolhido** — é o único caminho que
+ * reverte o "o desfazer prevalece". Sem ele (e é assim que o cron chama), os `externalId`
+ * desfeitos continuam sendo pulados.
  */
 export async function importarDoMercadoPago(
   workspaceId: string,
   janela: MercadoPagoWindow = {},
+  trazerDeVolta = false,
 ): Promise<MercadoPagoSyncSummary> {
   const resumo = await api.post<MercadoPagoSyncSummary>('/mercadopago/sync', {
     workspaceId,
     ...janela,
+    ...(trazerDeVolta ? { trazerDeVolta: true } : {}),
   });
   await refreshAfterSync();
   return resumo;

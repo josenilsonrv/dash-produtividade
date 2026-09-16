@@ -124,3 +124,86 @@ describe('EstruturadorExtrato (§6)', () => {
     expect(html).toContain('· saldo');
   });
 });
+
+/**
+ * §T7: com MAIS DE UMA coluna de dinheiro sem rótulo claro, a lista de valores reais de cada
+ * coluna é o que permite ao usuário decidir qual é a movimentação — antes a tela só dizia
+ * "alguns valores são incertos" e não mostrava com o que comparar.
+ */
+describe('EstruturadorExtrato — colunas de dinheiro ambíguas (§T7)', () => {
+  const COLUNAS_AMBIGUAS: PdfAnalise['columns'] = [
+    {
+      index: 0,
+      header: 'Data',
+      startX: 30,
+      endX: 120,
+      tipo: 'date',
+      ordinal: 0,
+      classificacao: '',
+      amostra: [],
+      sugestao: 'date',
+    },
+    {
+      index: 1,
+      header: '',
+      startX: 120,
+      endX: 300,
+      tipo: 'money',
+      ordinal: 0,
+      classificacao: 'TRANSACTION_AMOUNT',
+      amostra: ['10,00', '7,55', '32,90'],
+      sugestao: 'amount',
+    },
+    {
+      index: 2,
+      header: '',
+      startX: 300,
+      endX: 400,
+      tipo: 'money',
+      ordinal: 1,
+      classificacao: 'BALANCE',
+      amostra: ['39,83', '12,00', '99,99'],
+      sugestao: 'ignore',
+    },
+  ];
+
+  const ANALISE_AMBIGUA: PdfAnalise = {
+    fileName: 'extrato.pdf',
+    chars: 100,
+    organization: 'TABLE',
+    confidence: 'low',
+    ambiguous: true,
+    columns: COLUNAS_AMBIGUAS,
+    lines: [],
+    sample: [],
+    suggestedConfig: null,
+    avisos: [],
+    signature: 'sig-2',
+  };
+
+  it('mostra os valores de cada coluna de dinheiro para o usuário decidir', () => {
+    const html = renderToString(
+      <EstruturadorExtrato
+        analise={ANALISE_AMBIGUA}
+        modelo={modeloDeColunas(COLUNAS_AMBIGUAS, { organization: 'TABLE', signature: 'sig-2' })}
+        onChangeModelo={vi.fn()}
+        modelosSalvos={[]}
+        onUsarModelo={vi.fn()}
+        onExcluirModelo={vi.fn()}
+        salvar={false}
+        onChangeSalvar={vi.fn()}
+        nomeModelo=""
+        onChangeNomeModelo={vi.fn()}
+        onAplicar={vi.fn()}
+        onCancelar={vi.fn()}
+        aplicando={false}
+      />,
+    );
+
+    expect(html).toContain('10,00 · 7,55 · 32,90');
+    expect(html).toContain('39,83 · 12,00 · 99,99');
+    expect(html).toContain('· saldo');
+    expect(html).toContain('· movimentação');
+    expect(html).toContain('compare os valores de cada coluna');
+  });
+});

@@ -10,7 +10,8 @@ import { parseOfx } from '../../lib/ofx.ts';
 import { classifyCandidates } from '../../lib/importDedup.ts';
 import { contaPadrao } from '../../services/settings.ts';
 import { analisarPdf, previewPdf } from '../../services/importPdf.ts';
-import type { PdfAnalise, PdfConfig } from '../../services/importPdf.ts';
+import type { CandidatoIgnorado, PdfAnalise, PdfConfig } from '../../services/importPdf.ts';
+import { PreviaDoLote } from './PreviaDoLote.tsx';
 import {
   configDoModelo,
   modeloCompativel,
@@ -182,8 +183,14 @@ export const ImportFileModal: React.FC<ImportFileModalProps> = ({ isOpen, onClos
   // Mês/ano de referência da fatura (§6/M1) e o arquivo guardado para permitir a re-leitura.
   const [mesReferencia, setMesReferencia] = useState(getCurrentMonth());
   const [arquivoPdf, setArquivoPdf] = useState<File | null>(null);
-  // Linhas que o parser do PDF ignorou (cabeçalho/resumo/pagamento) — Melhoria 2 (M2).
-  const [ignoradas, setIgnoradas] = useState(0);
+  // Linhas que o parser do PDF deixou de fora (cabeçalho/resumo/pagamento) — Melhoria 2 (M2).
+  // A contagem vem SEPARADA por significado (§T5): "fora da tabela" (ruído do documento) e
+  // "não reconhecidas" (sem data/valor). Antes eram um número só, exibido com uma frase que
+  // juntava as duas coisas — a tela mentia sobre o que exigia ação.
+  const [foraDaTabela, setForaDaTabela] = useState(0);
+  const [naoReconhecidas, setNaoReconhecidas] = useState(0);
+  const [motivosIgnorados, setMotivosIgnorados] = useState<Record<string, number>>({});
+  const [candidatosIgnorados, setCandidatosIgnorados] = useState<CandidatoIgnorado[]>([]);
   // ESTRUTURA do PDF (§3/§5): a análise alimenta o configurador; o modelo é a escolha do
   // usuário e só existe quando ele decide configurar. Sem nada disso, a extração é automática.
   const [analisePdf, setAnalisePdf] = useState<PdfAnalise | null>(null);
@@ -234,7 +241,10 @@ export const ImportFileModal: React.FC<ImportFileModalProps> = ({ isOpen, onClos
     setEnviando(false);
     setMesReferencia(getCurrentMonth());
     setArquivoPdf(null);
-    setIgnoradas(0);
+    setForaDaTabela(0);
+    setNaoReconhecidas(0);
+    setMotivosIgnorados({});
+    setCandidatosIgnorados([]);
     setAnalisePdf(null);
     setModeloEstrutura(null);
     setModeloReconhecido(null);
@@ -335,8 +345,14 @@ export const ImportFileModal: React.FC<ImportFileModalProps> = ({ isOpen, onClos
       });
       if (previa.fileName) setFileName(previa.fileName);
       setLinhasProntas(previa.rows.map((row) => ({ ...row, date: row.date || todayISO() })));
-      setIgnoradas(previa.ignored);
       setAvisos(previa.avisos ?? []);
+      // Contagem SEPARADA por significado (§T5). `naoReconhecidas` cai no complemento quando o
+      // servidor não separa (modo fatura) — a soma continua fechando com `ignored`.
+      const fora = previa.foraDaTabela ?? 0;
+      setForaDaTabela(fora);
+      setNaoReconhecidas(previa.naoReconhecidas ?? Math.max(previa.ignored - fora, 0));
+      setMotivosIgnorados(previa.motivos ?? {});
+      setCandidatosIgnorados(previa.diagnostics?.ignoredCandidates ?? []);
       setConfigAplicada(config);
       periodoLido.current = mes;
       setStep('preview');
@@ -458,7 +474,10 @@ export const ImportFileModal: React.FC<ImportFileModalProps> = ({ isOpen, onClos
     setFileName(file.name);
     setErroLeitura(null);
     // Cada arquivo tem a própria contagem de linhas ignoradas (só o PDF preenche).
-    setIgnoradas(0);
+    setForaDaTabela(0);
+    setNaoReconhecidas(0);
+    setMotivosIgnorados({});
+    setCandidatosIgnorados([]);
 
     if (format === 'OFX') {
       const entries = parseOfx(await file.text());
@@ -794,43 +813,22 @@ export const ImportFileModal: React.FC<ImportFileModalProps> = ({ isOpen, onClos
           <>
             {!result ? (
               <>
-                <div className="grid grid-cols-3 gap-3">
-                  <div className="p-3 rounded-xl bg-gray-50 dark:bg-gray-700/50 text-center">
-                    <p className="text-xs text-gray-500">Encontradas</p>
-                    <p className="text-lg font-bold text-gray-900 dark:text-white">{parsedRows.length}</p>
-                  </div>
-                  <div className="p-3 rounded-xl bg-yellow-50 dark:bg-yellow-900/20 text-center">
-                    <p className="text-xs text-yellow-600 dark:text-yellow-400">Duplicadas</p>
-                    <p className="text-lg font-bold text-yellow-700 dark:text-yellow-300">{duplicates}</p>
-                  </div>
-                  <div className="p-3 rounded-xl bg-green-50 dark:bg-green-900/20 text-center">
-                    <p className="text-xs text-green-600 dark:text-green-400">Serão importadas</p>
-                    <p className="text-lg font-bold text-green-700 dark:text-green-300">{parsedRows.length - duplicates}</p>
-                  </div>
-                </div>
-
-                {/* M2 (§7): o parser do PDF ignora cabeçalho, resumo e rodapé — avisar quando há. */}
-                {ignoradas > 0 && (
-                  <div className="flex items-start gap-2 p-3 rounded-xl bg-amber-50 dark:bg-amber-900/20 text-amber-700 dark:text-amber-300 text-sm">
-                    <Icon name="alert" size={16} className="mt-0.5 shrink-0" />
-                    <div className="space-y-1">
-                      <p>
-                        {ignoradas} linha(s) ficaram fora (resumo, cabeçalho ou rodapé). Confira se
-                        <span className="font-medium"> todas as movimentações apareceram</span> —
-                        se faltar alguma, use &ldquo;Configurar estrutura&rdquo;.
-                      </p>
-                      {format === 'PDF' && destino === 'account' && analisePdf && (
-                        <button
-                          type="button"
-                          onClick={() => setStep('estrutura')}
-                          className="font-medium underline underline-offset-2"
-                        >
-                          Configurar estrutura
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                )}
+                {/* Prévia conferível (§T2/§T5): contagens SEPARADAS por significado, TODAS as
+                    linhas lidas (sem o corte de 50) e o detalhamento do que ficou de fora. */}
+                <PreviaDoLote
+                  linhas={parsedRows}
+                  duplicadas={duplicates}
+                  foraDaTabela={foraDaTabela}
+                  naoReconhecidas={naoReconhecidas}
+                  motivos={motivosIgnorados}
+                  ignorados={candidatosIgnorados}
+                  formatCurrency={formatCurrency}
+                  onConfigurarEstrutura={
+                    format === 'PDF' && destino === 'account' && analisePdf
+                      ? () => setStep('estrutura')
+                      : undefined
+                  }
+                />
 
                 {/* §28: baixa confiança do extrator sugere configurar a estrutura, sem obrigar. */}
                 {avisos.length > 0 && (
@@ -851,35 +849,6 @@ export const ImportFileModal: React.FC<ImportFileModalProps> = ({ isOpen, onClos
                       )}
                     </div>
                   </div>
-                )}
-
-                <div className="max-h-56 overflow-auto rounded-xl border border-gray-200 dark:border-gray-700">
-                  <table className="w-full min-w-[480px]">
-                    <thead className="bg-gray-50 dark:bg-gray-700/50 sticky top-0">
-                      <tr>
-                        <th className="text-left px-3 py-2 text-xs font-medium text-gray-500 uppercase">Data</th>
-                        <th className="text-left px-3 py-2 text-xs font-medium text-gray-500 uppercase">Descrição</th>
-                        <th className="text-right px-3 py-2 text-xs font-medium text-gray-500 uppercase">Valor</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-gray-100 dark:divide-gray-700">
-                      {parsedRows.slice(0, 50).map((r, i) => (
-                        <tr key={i}>
-                          <td className="px-3 py-2 text-sm text-gray-600 dark:text-gray-300 whitespace-nowrap">{r.date}</td>
-                          <td className="px-3 py-2 text-sm text-gray-900 dark:text-white">{r.description}</td>
-                          <td className={`px-3 py-2 text-sm text-right font-medium whitespace-nowrap ${r.type === 'income' ? 'text-green-600' : 'text-red-500'}`}>
-                            {r.type === 'income' ? '+' : '-'} {formatCurrency(r.amount)}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-
-                {parsedRows.length === 0 && (
-                  <p className="text-sm text-amber-600 dark:text-amber-400">
-                    Nenhum lançamento válido encontrado. Verifique o mapeamento das colunas.
-                  </p>
                 )}
 
                 <SeletorDeDestino

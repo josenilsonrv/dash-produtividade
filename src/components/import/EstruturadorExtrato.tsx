@@ -100,7 +100,8 @@ export const EstruturadorExtrato: React.FC<EstruturadorExtratoProps> = ({
         </span>
         {analise.ambiguous && (
           <span className="px-2 py-1 rounded-lg bg-amber-50 dark:bg-amber-900/30 text-amber-700 dark:text-amber-300">
-            Alguns valores são incertos — confirme abaixo.
+            Alguns valores são incertos — compare os valores de cada coluna abaixo e marque a
+            movimentação.
           </span>
         )}
       </div>
@@ -146,7 +147,15 @@ export const EstruturadorExtrato: React.FC<EstruturadorExtratoProps> = ({
                           <span className="text-[10px] uppercase tracking-wide text-gray-400">
                             {ROTULO_DO_TIPO[lida?.tipo ?? ''] ?? lida?.tipo ?? ''}
                             {lida?.classificacao === 'BALANCE' ? ' · saldo' : ''}
+                            {lida?.classificacao === 'TRANSACTION_AMOUNT' ? ' · movimentação' : ''}
                           </span>
+                          {/* §T7: com MAIS DE UMA coluna de dinheiro, a lista de valores reais e o
+                              que permite ao usuário decidir qual é a movimentação e qual é saldo. */}
+                          {lida?.tipo === 'money' && (lida?.amostra?.length ?? 0) > 0 && (
+                            <span className="text-[10px] text-gray-400">
+                              {lida.amostra.slice(0, 3).join(' · ')}
+                            </span>
+                          )}
                           <Select
                             value={coluna.role}
                             onChange={(e) =>

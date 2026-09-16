@@ -18,9 +18,16 @@ from ..domain.ignored import (
 )
 from ..domain.ingest import ingerir_lote
 from ..domain.lancamentos import criar as criar_lancamento
-from ..domain.pdf import extrair_texto, extrair_texto_layout, parse_linhas, parse_linhas_fatura
+from ..domain.pdf import (
+    extrair_fragmentos,
+    extrair_texto,
+    extrair_texto_layout,
+    parse_linhas,
+    parse_linhas_fatura,
+)
 from ..domain.pdf_config import ConfiguracaoInvalida, normalizar_config
 from ..domain.pdf_estrutura import (
+    agrupar_fragmentos,
     analisar,
     parse_com_configuracao,
     parse_extrato_automatico,
@@ -133,8 +140,13 @@ def _config_do_formulario(config: str) -> dict[str, Any] | None:
         raise HTTPException(422, str(erro)) from erro
 
 
-async def _ler_pdf(file: UploadFile) -> tuple[str, str]:
-    """Texto SIMPLES e texto em MODO LAYOUT do PDF (o layout e best-effort)."""
+async def _ler_pdf(file: UploadFile) -> tuple[str, str, list[dict[str, Any]]]:
+    """Texto simples, texto em MODO LAYOUT e as LINHAS POSICIONADAS (x/y) do PDF.
+
+    Os dois textos sao best-effort; as linhas posicionadas (`visitor_text`) sao o caminho
+    confiavel para enxergar colunas — sem elas a analise cai no espacamento do modo layout,
+    que estima a largura da fonte e pode juntar duas colunas.
+    """
     conteudo = await file.read()
     if not conteudo:
         raise HTTPException(422, "Arquivo vazio.")
@@ -152,7 +164,12 @@ async def _ler_pdf(file: UploadFile) -> tuple[str, str]:
     except Exception as erro:  # noqa: BLE001 - sem layout a analise ainda funciona
         logger.info("PDF sem modo layout (%s): %s", file.filename, erro)
         layout = ""
-    return texto, layout
+    try:
+        posicionado = agrupar_fragmentos(extrair_fragmentos(conteudo))
+    except Exception as erro:  # noqa: BLE001 - sem coordenadas resta o texto
+        logger.info("PDF sem fragmentos posicionados (%s): %s", file.filename, erro)
+        posicionado = []
+    return texto, layout, posicionado
 
 
 @router.post("/pdf/analisar")
@@ -173,7 +190,7 @@ async def analisar_pdf(
     if workspaceId:
         _workspace_of({"workspaceId": workspaceId}, user_id, db)
 
-    texto, layout = await _ler_pdf(file)
+    texto, layout, posicionado = await _ler_pdf(file)
     if not (texto.strip() or layout.strip()):
         raise HTTPException(
             422,
@@ -184,7 +201,7 @@ async def analisar_pdf(
     return {
         "fileName": file.filename or "extrato.pdf",
         "chars": len(texto),
-        **analisar(texto, layout or None, anoPadrao),
+        **analisar(texto, layout or None, anoPadrao, posicionado),
     }
 
 
@@ -224,7 +241,7 @@ async def preview_pdf(
     if workspaceId:
         _workspace_of({"workspaceId": workspaceId}, user_id, db)
 
-    texto, layout = await _ler_pdf(file)
+    texto, layout, posicionado = await _ler_pdf(file)
 
     if modo.strip().lower() == "fatura":
         lancamentos, ignoradas = parse_linhas_fatura(
@@ -245,7 +262,7 @@ async def preview_pdf(
     if configuracao is not None:
         try:
             lancamentos, ignoradas, diagnostico = parse_com_configuracao(
-                texto, configuracao, anoPadrao, layout or None
+                texto, configuracao, anoPadrao, layout or None, None, posicionado
             )
         except ConfiguracaoInvalida as erro:
             raise HTTPException(422, str(erro)) from erro
@@ -256,8 +273,10 @@ async def preview_pdf(
                 "antes de importar."
             )
     else:
-        analise = analisar(texto, layout or None, anoPadrao)
-        automatico = parse_extrato_automatico(texto, layout or None, anoPadrao, analise)
+        analise = analisar(texto, layout or None, anoPadrao, posicionado)
+        automatico = parse_extrato_automatico(
+            texto, layout or None, anoPadrao, analise, posicionado
+        )
         if automatico is not None:
             lancamentos, ignoradas, diagnostico, analise = automatico
             confianca = str(analise.get("confidence") or "high")

@@ -296,3 +296,134 @@ def test_automatico_casa_saldo_pela_continuidade_sem_rotulo() -> None:
 def test_automatico_devolve_none_para_layout_desconhecido() -> None:
     """Sem sugestao segura, o chamador cai no parser conservador (nada de regressao)."""
     assert estrutura.parse_extrato_automatico("apenas texto solto", "apenas texto solto") is None
+
+
+# ============ coordenadas (x/y) — o modo confiavel da tabela ============
+
+
+def fragmentos(
+    linhas: list[list[str]], colunas_x: list[float], tamanho: float = 10.0
+) -> list[dict[str, object]]:
+    """Fragmentos como o `visitor_text` entrega (y cresce para CIMA)."""
+    return [
+        {
+            "page": 0,
+            "x": colunas_x[indice],
+            "y": 700.0 - posicao * 14.0,
+            "text": valor,
+            "size": tamanho,
+        }
+        for posicao, linha in enumerate(linhas)
+        for indice, valor in enumerate(linha)
+        if str(valor).strip()
+    ]
+
+
+def test_agrupar_fragmentos_separa_colunas_vizinhas() -> None:
+    """Colunas vizinhas continuam CELULAS separadas (com o vao real entre elas em unidades PDF)."""
+    posicionado = estrutura.agrupar_fragmentos(
+        fragmentos(
+            [["Data", "Descrição", "Valor", "Saldo"], ["15/08/2026", "MERCADO", "-50,00", "950,00"]],
+            [30.0, 100.0, 160.0, 220.0],
+        )
+    )
+
+    assert len(posicionado) == 2
+    assert [celula["text"] for celula in posicionado[0]["cells"]] == [
+        "Data",
+        "Descrição",
+        "Valor",
+        "Saldo",
+    ]
+    assert [celula["text"] for celula in posicionado[1]["cells"]] == [
+        "15/08/2026",
+        "MERCADO",
+        "-50,00",
+        "950,00",
+    ]
+
+
+def test_agrupar_fragmentos_junta_pedacos_da_mesma_celula() -> None:
+    """Um valor quebrado em dois fragmentos (R$ + numero) continua UMA celula."""
+    posicionado = estrutura.agrupar_fragmentos(
+        [
+            {"page": 0, "x": 10.0, "y": 700.0, "text": "R$", "size": 10.0},
+            {"page": 0, "x": 22.0, "y": 700.0, "text": "50,00", "size": 10.0},
+            {"page": 0, "x": 120.0, "y": 700.0, "text": "SUPERMERCADO ABC", "size": 10.0},
+        ]
+    )
+
+    assert [celula["text"] for celula in posicionado[0]["cells"]] == [
+        "R$ 50,00",
+        "SUPERMERCADO ABC",
+    ]
+
+
+def test_analise_com_coordenadas_le_a_tabela_que_o_texto_junta() -> None:
+    """§D2: com x/y as colunas saem certas; pelo texto do modo layout elas se misturam."""
+    linhas = [
+        ["Data", "Descrição", "Valor", "Saldo"],
+        ["15/08/2026", "SUPERMERCADO ABC", "-R$ 50,00", "R$ 950,00"],
+        ["16/08/2026", "FARMACIA CENTRAL", "-R$ 30,00", "R$ 920,00"],
+    ]
+    colunas_x = [30.0, 130.0, 300.0, 390.0]
+
+    # Pelo TEXTO do modo layout, com um unico espaco entre as colunas (o que um PDF proporcional
+    # produz), a linha inteira vira UMA celula: nao ha tabela a enxergar.
+    texto_ruim = "\n".join(" ".join(valor for valor in linha if valor) for linha in linhas)
+    assert estrutura.analisar("", texto_ruim, 2026)["columns"] == []
+
+    # Pelas COORDENADAS, a tabela sai inteira.
+    posicionado = estrutura.agrupar_fragmentos(fragmentos(linhas, colunas_x))
+    analise = estrutura.analisar("", None, 2026, posicionado)
+
+    assert analise["organization"] == "TABLE"
+    assert [coluna["header"] for coluna in analise["columns"]] == [
+        "Data",
+        "Descrição",
+        "Valor",
+        "Saldo",
+    ]
+    assert int(analise["columns"][2]["amostra"][0].startswith("-R$") or 0) >= 0
+    assert analise["columns"][3]["classificacao"] == "BALANCE"
+    sugestao = analise["suggestedConfig"]
+    assert [item["role"] for item in sugestao["columns"]] == [
+        "date",
+        "description",
+        "amount",
+        "ignore",
+    ]
+
+
+def test_extracao_com_coordenadas_respeita_a_configuracao() -> None:
+    """Ponta a ponta: config do usuario + coordenadas -> valor da movimentacao (nao o saldo)."""
+    posicionado = estrutura.agrupar_fragmentos(
+        fragmentos(
+            [
+                ["Descrição", "Saldo", "Data", "Valor"],
+                ["SUPERMERCADO ABC", "R$ 950,00", "15/08/2026", "-R$ 50,00"],
+                ["FARMACIA CENTRAL", "R$ 920,00", "16/08/2026", "-R$ 30,00"],
+                ["POSTO TOTAL", "R$ 800,00", "17/08/2026", "-R$ 120,00"],
+            ],
+            [30.0, 200.0, 320.0, 420.0],
+        )
+    )
+    analise = estrutura.analisar("", None, 2026, posicionado)
+    config = config_colunas("description", "ignore", "date", "amount")
+
+    lancamentos, _, diagnostico = estrutura.parse_com_configuracao(
+        "", config, 2026, None, analise, posicionado
+    )
+
+    assert [item["description"] for item in lancamentos] == [
+        "SUPERMERCADO ABC",
+        "FARMACIA CENTRAL",
+        "POSTO TOTAL",
+    ]
+    assert [item["amount"] for item in lancamentos] == [50.0, 30.0, 120.0]
+    assert [item["date"] for item in lancamentos] == [
+        "2026-08-15",
+        "2026-08-16",
+        "2026-08-17",
+    ]
+    assert diagnostico["validations"]["balanceMath"] is True

@@ -97,6 +97,11 @@ def extrair_texto_layout(conteudo: bytes) -> str:
 
     Best-effort: um PDF que nao aceite o modo layout cai no texto simples — a analise continua e
     apenas perde as colunas (organizacao vira LIST/GROUPED_DATE/UNKNOWN).
+
+    ATENCAO: a largura e ESTIMADA por caractere (`space_width`), entao em fonte proporcional ela
+    erra — chegando a separar duas colunas por UM espaco (que a leitura por texto nao distingue de
+    duas palavras da mesma celula). Para a tabela, o caminho confiavel e `extrair_fragmentos`
+    (coordenadas x/y); este texto continua servindo de reserva e para a leitura vertical.
     """
     leitor = PdfReader(BytesIO(conteudo))
     paginas: list[str] = []
@@ -106,6 +111,48 @@ def extrair_texto_layout(conteudo: bytes) -> str:
         except Exception:  # noqa: BLE001 - modo layout e otimizacao, nunca pre-requisito
             paginas.append(pagina.extract_text() or "")
     return "\n".join(paginas)
+
+
+def extrair_fragmentos(conteudo: bytes) -> list[dict[str, Any]]:
+    """Fragmentos de texto COM POSICAO (x/y em unidades PDF), na ordem do documento.
+
+    E a base da deteccao de colunas: `visitor_text` entrega a matriz do texto (`tm`) e a matriz
+    corrente do conteudo (`cm`); a posicao real e a composicao das duas. Diferente do modo layout,
+    a coordenada NAO depende de estimativa de largura de fonte — e o que impede juntar duas
+    colunas quando o espacamento entre elas sai como um unico espaco.
+
+    Cada fragmento: `{page, x, y, text, size}`. A juncao em linhas/celulas acontece em
+    `pdf_estrutura.agrupar_fragmentos` (funcao PURA, testavel sem PDF).
+    """
+    leitor = PdfReader(BytesIO(conteudo))
+    fragmentos: list[dict[str, Any]] = []
+
+    def visitante(text: str, cm: Any, tm: Any, _fonte: Any, tamanho: Any, pagina: int) -> None:
+        if not text:
+            return
+        for pedaco in str(text).split("\n"):
+            pedaco = pedaco.strip()
+            if not pedaco:
+                continue
+            x = tm[4] * cm[0] + tm[5] * cm[2] + cm[4]
+            y = tm[4] * cm[1] + tm[5] * cm[3] + cm[5]
+            fragmentos.append(
+                {
+                    "page": pagina,
+                    "x": float(x),
+                    "y": float(y),
+                    "text": pedaco,
+                    "size": float(tamanho or 0.0),
+                }
+            )
+
+    for indice, pagina in enumerate(leitor.pages):
+        try:
+            pagina.extract_text(visitor_text=lambda *args, _i=indice: visitante(*args, _i))
+        except Exception:  # noqa: BLE001 - pagina que nao aceita o visitante nao derruba o resto
+            continue
+    return fragmentos
+
 
 
 def _normalizar(valor: str) -> str:

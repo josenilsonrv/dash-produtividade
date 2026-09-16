@@ -377,6 +377,10 @@ O valor trafega como **string já mascarada**, então as conversões dos formul�
   da modal usa `useRef` + `isOpen`, e o preenchimento de conta/cartão padrão só age quando o campo
   está vazio. Foi esse acoplamento que fazia a janela de configuração do extrato “sumir”
   (ver `docs/plano-extrator-pdf-configuravel.md` §9).
+- **Como as colunas são lidas**: por **coordenadas x/y** do PDF (`visitor_text` no servidor →
+  `pdf_estrutura.agrupar_fragmentos`), que é o que impede juntar duas colunas quando o texto do modo
+  layout vem com um único espaço entre elas. O texto do modo layout fica como reserva e, se um PDF
+  não entregar coordenadas, a grade do configurador sai imprecisa (a extração automática continua).
 
 **Prévia SEM categorizar (§D8).** A tabela da prévia mostra **Data | Descrição | Valor** — a coluna
 Categoria e o `<select>` por linha foram **removidos**. A categorização continua acontecendo no

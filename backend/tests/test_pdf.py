@@ -307,6 +307,62 @@ def test_endpoint_pdf_analisar_respeita_o_dono(
     assert resposta.status_code == 403, resposta.text
 
 
+def _fragmentos_de(linhas: list[list[str]], colunas_x: list[float]) -> list[dict]:
+    return [
+        {"page": 0, "x": colunas_x[indice], "y": 700.0 - posicao * 14.0, "text": valor, "size": 10.0}
+        for posicao, linha in enumerate(linhas)
+        for indice, valor in enumerate(linha)
+        if str(valor).strip()
+    ]
+
+
+def test_endpoint_pdf_usa_as_coordenadas_quando_o_texto_junta_as_colunas(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """O texto do modo layout junta as colunas; as coordenadas (x/y) entregam a tabela certa."""
+    client.post("/api/workspaces", json={"id": "wCoord", "name": "Coordenadas", "type": "personal"})
+    linhas = [
+        ["Data", "Descrição", "Valor", "Saldo"],
+        ["15/08/2026", "SUPERMERCADO ABC", "-R$ 50,00", "R$ 950,00"],
+        ["16/08/2026", "FARMACIA CENTRAL", "-R$ 30,00", "R$ 920,00"],
+        ["17/08/2026", "PIX RECEBIDO JOAO", "R$ 100,00", "R$ 1.020,00"],
+    ]
+    # Texto SEM os separadores de coluna (o que um PDF proporcional produz no modo layout).
+    texto_junto = "\n".join(" ".join(valor for valor in linha if valor) for linha in linhas)
+    monkeypatch.setattr(imports, "extrair_texto", lambda _conteudo: texto_junto)
+    monkeypatch.setattr(imports, "extrair_texto_layout", lambda _conteudo: texto_junto)
+    monkeypatch.setattr(
+        imports, "extrair_fragmentos", lambda _conteudo: _fragmentos_de(linhas, [30.0, 130.0, 300.0, 390.0])
+    )
+
+    analise = client.post(
+        "/api/imports/pdf/analisar",
+        data={"workspaceId": "wCoord", "anoPadrao": "2026"},
+        files={"file": ("extrato.pdf", b"%PDF-1.4", "application/pdf")},
+    ).json()
+
+    assert [coluna["header"] for coluna in analise["columns"]] == [
+        "Data",
+        "Descrição",
+        "Valor",
+        "Saldo",
+    ]
+    assert analise["columns"][3]["sugestao"] == "ignore"
+
+    previa = client.post(
+        "/api/imports/pdf",
+        data={"workspaceId": "wCoord", "anoPadrao": "2026"},
+        files={"file": ("extrato.pdf", b"%PDF-1.4", "application/pdf")},
+    ).json()
+
+    assert [row["amount"] for row in previa["rows"]] == [50.0, 30.0, 100.0]
+    assert [row["date"] for row in previa["rows"]] == [
+        "2026-08-15",
+        "2026-08-16",
+        "2026-08-17",
+    ]
+
+
 def test_endpoint_pdf_automatico_nao_confunde_saldo_com_valor(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:

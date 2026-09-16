@@ -104,13 +104,13 @@ usado pelo `Collection.replace()` do frontend). Para os recursos com regra de ne
 | GET | `/api/dashboard/summary` | Totais de receita/despesa/resultado/saldo |
 | WS | `/api/ws` | Canal de **tempo real**: avisa as telas abertas que algo mudou (token na query, porque o navegador não define header em WebSocket) |
 
-**Limitacoes do extrator de PDF (registradas).** O modo *layout* do `pypdf` e **best-effort**: um PDF
-que nao o aceite perde as colunas e a analise cai para `LIST`/`MULTILINE`/`UNKNOWN` — a extracao
-continua pelo texto simples, mas a grade do configurador nao aparece (`visitor_text` com x/y e a
-evolucao natural se algum PDF real desalinhar). **PDF de imagem continua exigindo OCR**: a resposta e
-**422** explicando o motivo, com ou sem configuracao. E os **modelos salvos** vivem no `localStorage`
-do navegador — nao seguem o usuario entre dispositivos (decisao D9 do plano
-`docs/plano-extrator-pdf-configuravel.md`).
+**Limitacoes do extrator de PDF (registradas).** As colunas sao lidas pelas **coordenadas x/y** do PDF
+(`visitor_text`); o texto do modo *layout* (que estima a largura da fonte e pode separar duas colunas
+por um unico espaco) fica so como reserva — sem coordenadas a grade do configurador sai imprecisa e a
+analise cai para `LIST`/`GROUPED_DATE`/`UNKNOWN`, mas a extracao continua. **PDF de imagem continua
+exigindo OCR**: a resposta e **422** explicando o motivo, com ou sem configuracao. E os **modelos
+salvos** vivem no `localStorage` do navegador — nao seguem o usuario entre dispositivos (decisao D9 do
+plano `docs/plano-extrator-pdf-configuravel.md`).
 
 A referência completa e interativa fica em **`/docs`** (Swagger UI), com o backend no ar.
 

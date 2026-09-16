@@ -46,7 +46,7 @@ financeiro, não VARIAÇÃO.
 | # | Decisão |
 |---|---|
 | **D1** | Evoluir o extrator existente (`domain/pdf.py`), **sem** um segundo extrator paralelo. Novos módulos puros: `pdf_config.py` (modelo/assinatura/resolução) e `pdf_estrutura.py` (análise + extração). |
-| **D2** | As posições vêm do **modo layout** do `pypdf` (`extraction_mode="layout"`): células separadas por 2+ espaços. Testável sem PDF real (o texto é injetado, como já se fazia). |
+| **D2** | As colunas vêm das **coordenadas reais x/y** do PDF (`visitor_text` composto com `cm`×`tm`), agrupadas por linha/célula em `pdf_estrutura.agrupar_fragmentos` (função pura, testável sem PDF). O texto do **modo layout** (`extraction_mode="layout"`) fica como **reserva**: ele estima a largura da fonte e, em PDF de fonte proporcional, chega a separar duas colunas por um único espaço (que a leitura por texto não distingue de duas palavras da mesma célula). |
 | **D3** | O contrato da **coleta** segue `{date, description, amount, type}` (o mesmo do OFX/CSV). Internamente o valor é lido em **centavos inteiros**; na fronteira vira `amount` positivo + `type` (§24). |
 | **D4** | A configuração do usuário **tem prioridade** sobre a inferência de posição (§12), mas o motor continua **validando** (§13). |
 | **D5** | O modelo é resolvido por **cabeçalho → tipo/ordinal → posição**, nunca só por posição (§11). |
@@ -90,9 +90,9 @@ Pluggy / Mercado Pago (adaptadores)                ──────►
 
 | Arquivo | Papel |
 |---|---|
-| `backend/app/domain/pdf.py` | Núcleo: texto simples/layout, `parse_linhas` (conservador), `parse_linhas_fatura`, primitivas (`para_centavos`, `e_data`, `normalizar_texto`) |
+| `backend/app/domain/pdf.py` | Núcleo: texto simples, `extrair_fragmentos` (x/y por `visitor_text`), texto em modo layout (reserva), `parse_linhas` (conservador), `parse_linhas_fatura`, primitivas (`para_centavos`, `e_data`, `normalizar_texto`) |
 | `backend/app/domain/pdf_config.py` | **Modelo**: papéis, validação/normalização, **assinatura** do documento e resolução por cabeçalho/tipo/posição |
-| `backend/app/domain/pdf_estrutura.py` | **Análise** (organização, colunas, classificação de valores) e **extração** (configurada ou automática) |
+| `backend/app/domain/pdf_estrutura.py` | **Análise** (agrupamento por coordenadas, organização, colunas, classificação de valores) e **extração** (configurada ou automática) |
 | `backend/app/routers/imports.py` | `POST /imports/pdf/analisar` (novo) e `config` opcional no `POST /imports/pdf` |
 | `src/services/importPdf.ts` | `analisarPdf`, `previewPdf({config})` e os tipos |
 | `src/lib/pdfEstrutura.ts` | Regra pura do modelo (papéis, contrato, compatibilidade, estrutura do lote) |
@@ -192,9 +192,15 @@ IMPORTAR PDF EXTRATO → escolher arquivo → /imports/pdf/analisar
 
 ## §8 — Limitações conhecidas (conscientes)
 
-- **Modo layout é best-effort**: um PDF que não aceite `extraction_mode="layout"` cai no texto
-  simples e perde as colunas (a análise vira `LIST`/`GROUPED_DATE`/`UNKNOWN`). `visitor_text`
-  (x/y em unidades PDF) é a evolução natural se algum PDF real desalinhar.
+- **A leitura por TEXTO do modo layout é reserva, não o caminho principal.** As colunas vêm das
+  **coordenadas x/y** do PDF (`visitor_text`). Se o PDF não entregar fragmentos posicionados (raro),
+  a análise cai no texto do modo layout — que estima a largura da fonte e, em fonte proporcional,
+  pode juntar duas colunas (a linha inteira vira uma célula) e a organização cai para
+  `LIST`/`GROUPED_DATE`/`UNKNOWN`. Nesse caso a extração automática continua (texto simples + parser
+  conservador), mas a grade do configurador fica imprecisa — motivo: `docs/plano-…` §D2.
+- **A estimativa de largura é conservadora de propósito** (~0,3 em por caractere): superestimar
+  comeria o vão real entre colunas e voltaria a juntar células. Subestimar, no pior caso, cria uma
+  coluna a mais — e o agrupamento de inícios vizinhos resolve.
 - **OCR continua fora de escopo**: PDF de imagem responde 422 com a explicação de sempre.
 - **Modelos são locais ao navegador** (D9): não acompanham o usuário entre dispositivos.
 - **O caminho automático só decide quando tem evidência**; caso contrário devolve

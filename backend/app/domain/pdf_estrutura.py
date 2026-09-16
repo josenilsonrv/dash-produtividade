@@ -81,65 +81,163 @@ UNKNOWN_VALUE = "UNKNOWN"
 
 # Teto da amostra enviada para a tela do configurador (§6). Nao vai o PDF inteiro.
 LIMITE_AMOSTRA = 12
-# Tolerancia (em caracteres) para considerar dois inicios de celula a MESMA coluna.
-TOLERANCIA_COLUNA = 3
-# Distancia maxima para casar uma celula com uma coluna detectada.
-DISTANCIA_COLUNA = 8
 
 _SEPARADOR = re.compile(r"[ \t]{2,}|\t+")
 _PEDACO = re.compile(r"[^ \t]+(?:[ \t][^ \t]+)*")
 
+# Tolerancias do modo TEXTO (as posicoes sao caracteres). No modo POSICIONADO (x/y do PDF) as
+# tolerancias sao relativas ao tamanho da fonte — ver `agrupar_fragmentos`.
+TOLERANCIA_CARACTERE = 3.0
+DISTANCIA_CARACTERE = 8.0
+
 
 def celulas(linha: str) -> list[dict[str, Any]]:
-    """Celulas de UMA linha de layout: `[{start, text}]` (separador = 2+ espacos ou tab).
+    """Celulas de UMA linha de LAYOUT: `[{pos, text}]` (`pos` em caracteres).
 
-    Espaco simples NAO separa: `R$ 10,00` e uma celula so. E o que permite enxergar colunas
-    reais sem depender de regua fixa (§6/§9).
+    Espaco simples NAO separa: `R$ 10,00` e uma celula so. Ressalva conhecida: quando o modo
+    layout estima um unico espaco entre DUAS colunas, elas saem juntas — por isso a tabela usa
+    `agrupar_fragmentos` (x/y reais) e este texto fica como reserva.
     """
     if not linha:
         return []
     return [
-        {"start": achado.start(), "text": achado.group(0).strip()}
+        {"pos": float(achado.start()), "text": achado.group(0).strip()}
         for achado in _PEDACO.finditer(linha)
         if achado.group(0).strip()
     ]
 
 
-def _colunas_de(linhas: list[list[dict[str, Any]]]) -> list[int]:
+def _largura_estimada(texto: str, tamanho: float) -> float:
+    """Largura aproximada de um trecho em unidades PDF (~0,3 em por caractere).
+
+    A estimativa e DELIBERADAMENTE conservadora: superestimar a largura come o vao real entre
+    duas colunas e faz juntar celulas (o defeito que a leitura por coordenadas veio resolver).
+    Subestimar, no pior caso, cria uma coluna a mais — e o agrupamento de inicios vizinhos
+    resolve isso na hora de detectar as colunas.
+    """
+    return len(texto) * max(tamanho, 1.0) * 0.3
+
+
+def _celulas_da_linha(fragmentos: list[dict[str, Any]], base: float) -> list[dict[str, Any]]:
+    """Fragmentos de UMA linha (por x) -> celulas: vao grande separa coluna, espaco fino junta."""
+    limite = max(2.0, base * 0.7)
+    celulas: list[dict[str, Any]] = []
+    for fragmento in sorted(fragmentos, key=lambda item: float(item.get("x") or 0)):
+        texto = str(fragmento.get("text") or "").strip()
+        if not texto:
+            continue
+        x = float(fragmento.get("x") or 0)
+        tamanho = float(fragmento.get("size") or base)
+        fim = x + _largura_estimada(texto, tamanho)
+        if not celulas:
+            celulas.append({"pos": x, "text": texto, "fim": fim})
+            continue
+        anterior = celulas[-1]
+        vao = x - float(anterior["fim"])
+        if vao > limite:
+            celulas.append({"pos": x, "text": texto, "fim": fim})
+        else:
+            separador = " " if vao > max(0.6, tamanho * 0.15) else ""
+            anterior["text"] = f"{anterior['text']}{separador}{texto}"
+            anterior["fim"] = fim
+    return [{"pos": celula["pos"], "text": celula["text"]} for celula in celulas]
+
+
+def agrupar_fragmentos(
+    fragmentos: list[dict[str, Any]], tolerancia_y: float | None = None
+) -> list[dict[str, Any]]:
+    """Fragmentos com x/y -> LINHAS posicionadas: `[{page, y, size, cells:[{pos, text}]}]`.
+
+    Agrupa por pagina e por `y` (tolerancia proporcional ao tamanho da fonte), ordena cada linha
+    por `x` e junta fragmentos vizinhos em celulas. E PURA de proposito: o teste injeta
+    fragmentos (inclusive de duas colunas com pouco espaco entre elas) sem precisar de PDF.
+    """
+    por_pagina: dict[Any, list[dict[str, Any]]] = {}
+    for fragmento in fragmentos or []:
+        if str(fragmento.get("text") or "").strip():
+            por_pagina.setdefault(fragmento.get("page", 0), []).append(fragmento)
+
+    linhas: list[dict[str, Any]] = []
+    for pagina, lista in por_pagina.items():
+        tamanhos = [float(item.get("size") or 0) for item in lista if item.get("size")]
+        base = sorted(tamanhos)[len(tamanhos) // 2] if tamanhos else 10.0
+        tolerancia = tolerancia_y if tolerancia_y is not None else max(2.0, base * 0.6)
+        atual: dict[str, Any] | None = None
+        for fragmento in sorted(
+            lista, key=lambda item: (-float(item.get("y") or 0), float(item.get("x") or 0))
+        ):
+            y = float(fragmento.get("y") or 0)
+            if atual is None or abs(atual["y"] - y) > tolerancia:
+                atual = {"page": pagina, "y": y, "size": base, "fragmentos": []}
+                linhas.append(atual)
+            atual["fragmentos"].append(fragmento)
+
+    resultado: list[dict[str, Any]] = []
+    for linha in linhas:
+        celulas_da_linha = _celulas_da_linha(linha["fragmentos"], linha["size"])
+        if celulas_da_linha:
+            resultado.append(
+                {
+                    "page": linha["page"],
+                    "y": linha["y"],
+                    "size": linha["size"],
+                    "cells": celulas_da_linha,
+                }
+            )
+    return resultado
+
+
+
+def _colunas_de(
+    linhas: list[list[dict[str, Any]]], tolerancia: float = TOLERANCIA_CARACTERE
+) -> list[float]:
     """Inicios de coluna agrupados: dois inicios proximos sao a MESMA coluna.
 
-    Numeros alinhados a direita comecam alguns caracteres depois do cabecalho; o agrupamento
-    por proximidade resolve isso sem tabela fixa.
+    Numeros alinhados a direita comecam alguns caracteres/unidades depois do cabecalho; o
+    agrupamento por proximidade resolve isso sem regua fixa.
     """
-    inicios = sorted({celula["start"] for linha in linhas for celula in linha})
-    grupos: list[list[int]] = []
+    inicios = sorted({round(float(celula["pos"]), 3) for linha in linhas for celula in linha})
+    grupos: list[list[float]] = []
     for inicio in inicios:
         if grupos:
             centro = sum(grupos[-1]) / len(grupos[-1])
-            if inicio - centro <= TOLERANCIA_COLUNA:
+            if inicio - centro <= tolerancia:
                 grupos[-1].append(inicio)
                 continue
         grupos.append([inicio])
-    return [int(round(sum(grupo) / len(grupo))) for grupo in grupos]
+    return [float(round(sum(grupo) / len(grupo), 3)) for grupo in grupos]
 
 
-def _coluna_mais_proxima(start: int, colunas: list[int]) -> int | None:
+def _coluna_mais_proxima(pos: float, colunas: list[float], tolerancia: float) -> int | None:
     if not colunas:
         return None
-    indice = min(range(len(colunas)), key=lambda posicao: abs(colunas[posicao] - start))
-    return indice if abs(colunas[indice] - start) <= DISTANCIA_COLUNA else None
+    indice = min(range(len(colunas)), key=lambda posicao: abs(colunas[posicao] - pos))
+    return indice if abs(colunas[indice] - pos) <= tolerancia else None
 
 
-def mapear_linha(linha: list[dict[str, Any]], colunas: list[int]) -> dict[int, str]:
+def _tolerancia_de_casamento(colunas: list[float], base: float) -> float:
+    """Metade do MENOR vao entre colunas: uma celula nunca "rouba" o texto da vizinha."""
+    if len(colunas) < 2:
+        return max(base, 1.0)
+    menor = min(colunas[i + 1] - colunas[i] for i in range(len(colunas) - 1))
+    return max(base, menor * 0.45)
+
+
+def mapear_linha(
+    linha: list[dict[str, Any]],
+    colunas: list[float],
+    tolerancia: float = DISTANCIA_CARACTERE,
+) -> dict[int, str]:
     """Celulas da linha -> `{indice_da_coluna: texto}` (por proximidade, com fallback posicional)."""
     mapa: dict[int, str] = {}
     for celula in linha:
-        indice = _coluna_mais_proxima(celula["start"], colunas)
+        indice = _coluna_mais_proxima(float(celula["pos"]), colunas, tolerancia)
         if indice is not None and indice not in mapa:
             mapa[indice] = celula["text"]
     if not mapa and len(linha) == len(colunas):
         return {posicao: celula["text"] for posicao, celula in enumerate(linha)}
     return mapa
+
 
 
 def tipo_do_texto(valor: str, ano_padrao: int | None = None) -> str:
@@ -379,19 +477,32 @@ def analisar(
     texto: str,
     texto_layout: str | None = None,
     ano_padrao: int | None = None,
+    posicionado: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Analise estrutural do PDF para o configurador (§6/§8) e para a extracao automatica.
 
     Devolve SEMPRE o mesmo formato: organizacao detectada, colunas (quando ha tabela),
     elementos (quando a leitura e por linhas), amostra para a tela, configuracao SUGERIDA,
     assinatura do documento e avisos/confianca.
-    """
-    linhas = _linhas_layout(texto_layout or texto or "")
-    linhas_celulas = [celulas(linha) for linha in linhas]
-    organization = detectar_organizacao(linhas, linhas_celulas)
 
+    `posicionado` (x/y reais, de `pdf.extrair_fragmentos` + `agrupar_fragmentos`) e o caminho
+    CONFIRMAVEL da tabela; sem ele a leitura cai no texto do modo layout (estimativa de largura,
+    que erra em fonte proporcional).
+    """
+    if posicionado:
+        linhas_celulas = [list(linha.get("cells") or []) for linha in posicionado]
+        linhas = ["  ".join(celula["text"] for celula in cells) for cells in linhas_celulas]
+        tamanhos = [float(linha.get("size") or 0) for linha in posicionado if linha.get("size")]
+        base = sorted(tamanhos)[len(tamanhos) // 2] if tamanhos else 10.0
+        tolerancia = max(TOLERANCIA_CARACTERE, base * 0.6)
+    else:
+        linhas = _linhas_layout(texto_layout or texto or "")
+        linhas_celulas = [celulas(linha) for linha in linhas]
+        tolerancia = TOLERANCIA_CARACTERE
+
+    organization = detectar_organizacao(linhas, linhas_celulas)
     if organization == ORG_TABLE:
-        return _analisar_tabela(linhas, linhas_celulas, organization, ano_padrao)
+        return _analisar_tabela(linhas, linhas_celulas, organization, ano_padrao, tolerancia)
     return _analisar_por_linhas(texto or texto_layout or "", organization, ano_padrao)
 
 
@@ -404,16 +515,22 @@ def _analisar_tabela(
     linhas_celulas: list[list[dict[str, Any]]],
     organization: str,
     ano_padrao: int | None,
+    tolerancia: float = TOLERANCIA_CARACTERE,
 ) -> dict[str, Any]:
     """Leitura de TABELA: colunas detectadas, tipos e classificacao dos valores (§6/§9/§14)."""
     tabulares = [linha for linha in linhas_celulas if len(linha) >= 2]
-    colunas_inicio = _colunas_de(tabulares)
+    colunas_inicio = _colunas_de(tabulares, tolerancia)
+    casamento = _tolerancia_de_casamento(colunas_inicio, tolerancia)
     cabecalho_em = _indice_do_cabecalho(linhas, linhas_celulas)
     dados = linhas_celulas[cabecalho_em + 1 :] if cabecalho_em >= 0 else linhas_celulas
     dados = [linha for linha in dados if linha]
 
-    cabecalho = mapear_linha(linhas_celulas[cabecalho_em], colunas_inicio) if cabecalho_em >= 0 else {}
-    valores = [mapear_linha(linha, colunas_inicio) for linha in dados]
+    cabecalho = (
+        mapear_linha(linhas_celulas[cabecalho_em], colunas_inicio, casamento)
+        if cabecalho_em >= 0
+        else {}
+    )
+    valores = [mapear_linha(linha, colunas_inicio, casamento) for linha in dados]
 
     colunas: list[dict[str, Any]] = []
     for indice in range(len(colunas_inicio)):
@@ -436,6 +553,7 @@ def _analisar_tabela(
 
     avisos, ambiguous = _classificar_colunas_de_dinheiro(colunas, valores, avisos=list())
     _resolver_data_e_descricao(colunas)
+
     sugestao = _montar_config(colunas, None, organization, ano_padrao)
     return _resultado(organization, colunas, [], valores, sugestao, avisos, ambiguous, ano_padrao, dados)
 
@@ -679,6 +797,7 @@ def parse_com_configuracao(
     ano_padrao: int | None = None,
     texto_layout: str | None = None,
     analise: dict[str, Any] | None = None,
+    posicionado: list[dict[str, Any]] | None = None,
 ) -> tuple[list[dict[str, Any]], int, dict[str, Any]]:
     """Extracao orientada pela configuracao (ou pela sugestao automatica) -> lancamentos.
 
@@ -688,10 +807,10 @@ def parse_com_configuracao(
 
     Devolve `(lancamentos, ignoradas, diagnostico)` com a observabilidade de §29.
     """
-    analise = analise or analisar(texto, texto_layout, ano_padrao)
+    analise = analise or analisar(texto, texto_layout, ano_padrao, posicionado)
     if config.get("mode") == MODE_LINES:
         return _extrair_por_linhas(texto, config, analise, ano_padrao)
-    return _extrair_por_colunas(texto_layout or texto, config, analise, ano_padrao)
+    return _extrair_por_colunas(texto_layout or texto, config, analise, ano_padrao, posicionado)
 
 
 def _diagnostico(
@@ -715,6 +834,7 @@ def _extrair_por_colunas(
     config: dict[str, Any],
     analise: dict[str, Any],
     ano_padrao: int | None,
+    posicionado: list[dict[str, Any]] | None = None,
 ) -> tuple[list[dict[str, Any]], int, dict[str, Any]]:
     """Leitura de TABELA: a coluna marcada pelo usuario manda, inclusive contra o saldo (§12)."""
     colunas = analise.get("columns") or []
@@ -727,8 +847,17 @@ def _extrair_por_colunas(
             "A estrutura configurada nao casa com este PDF. Revise a configuracao."
         )
 
-    inicio_colunas = [int(coluna.get("startX", 0)) for coluna in colunas]
-    linhas = _linhas_layout(texto_layout)
+    inicio_colunas = [float(coluna.get("startX", 0)) for coluna in colunas]
+    tamanhos = [float(linha.get("size") or 0) for linha in (posicionado or []) if linha.get("size")]
+    base = sorted(tamanhos)[len(tamanhos) // 2] if tamanhos else TOLERANCIA_CARACTERE
+    casamento = _tolerancia_de_casamento(inicio_colunas, base)
+    # Caminho CONFIRMAVEL: as celulas vem com x/y reais. Sem ele, cai no texto do modo layout.
+    celulas_das_linhas = (
+        [list(linha.get("cells") or []) for linha in posicionado]
+        if posicionado
+        else [celulas(linha) for linha in _linhas_layout(texto_layout)]
+    )
+
     lancamentos: list[dict[str, Any]] = []
     ignoradas = 0
     ignorados: list[dict[str, str]] = []
@@ -738,13 +867,13 @@ def _extrair_por_colunas(
     valores_saldo: list[int | None] = []
     coluna_saldo = next((c["index"] for c in colunas if c.get("classificacao") == BALANCE), None)
 
-    for linha in linhas:
-        celulas_linha = celulas(linha)
+    for celulas_linha in celulas_das_linhas:
         if not celulas_linha:
             continue
-        mapa_linha = mapear_linha(celulas_linha, inicio_colunas)
+        mapa_linha = mapear_linha(celulas_linha, inicio_colunas, casamento)
         texto_data = mapa_linha.get(indice_data, "")
         data = e_data(texto_data, ano_padrao)
+
         descricao = " ".join(
             texto for indice in indices_desc if (texto := mapa_linha.get(indice))
         ).strip()
@@ -761,7 +890,12 @@ def _extrair_por_colunas(
             continue
         if not data_corrente:
             ignoradas += 1
-            ignorados.append({"raw": linha, "reason": "WITHOUT_DATE"})
+            ignorados.append(
+                {
+                    "raw": " ".join(celula["text"] for celula in celulas_linha),
+                    "reason": "WITHOUT_DATE",
+                }
+            )
             continue
         if not descricao:
             ignoradas += 1
@@ -784,7 +918,7 @@ def _extrair_por_colunas(
                 if texto:
                     ignorados.append({"raw": texto, "reason": f"IGNORED/{coluna['classificacao']}"})
 
-    validacoes: dict[str, Any] = {"lines": len(linhas)}
+    validacoes: dict[str, Any] = {"lines": len(celulas_das_linhas)}
     if coluna_saldo is not None:
         validacoes["balanceMath"] = validar_continuidade(valores_amount, valores_saldo)
     return (
@@ -892,6 +1026,7 @@ def parse_extrato_automatico(
     texto_layout: str | None = None,
     ano_padrao: int | None = None,
     analise: dict[str, Any] | None = None,
+    posicionado: list[dict[str, Any]] | None = None,
 ) -> tuple[list[dict[str, Any]], int, dict[str, Any], dict[str, Any]] | None:
     """Extracao AUTOMATICA usando a MESMA analise/motor — sem o usuario configurar nada (§20).
 
@@ -901,13 +1036,13 @@ def parse_extrato_automatico(
     Devolve `None` quando nao ha sugestao segura — o chamador cai no parser conservador, de
     modo que nenhum PDF que hoje funciona deixe de funcionar.
     """
-    analise = analise or analisar(texto, texto_layout, ano_padrao)
+    analise = analise or analisar(texto, texto_layout, ano_padrao, posicionado)
     sugestao = analise.get("suggestedConfig")
     if not sugestao:
         return None
     try:
         lancamentos, ignoradas, diagnostico = parse_com_configuracao(
-            texto, sugestao, ano_padrao, texto_layout, analise
+            texto, sugestao, ano_padrao, texto_layout, analise, posicionado
         )
     except ConfiguracaoInvalida:
         return None

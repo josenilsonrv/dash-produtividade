@@ -22,7 +22,13 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from .pdf import centavos_para_reais, e_data, normalizar_texto, para_centavos
+from .pdf import (
+    NAO_E_LANCAMENTO,
+    centavos_para_reais,
+    e_data,
+    normalizar_texto,
+    para_centavos,
+)
 from .pdf_config import (
     MODE_COLUMNS,
     MODE_LINES,
@@ -92,7 +98,7 @@ DISTANCIA_CARACTERE = 8.0
 
 
 def celulas(linha: str) -> list[dict[str, Any]]:
-    """Celulas de UMA linha de LAYOUT: `[{pos, text}]` (`pos` em caracteres).
+    """Celulas de UMA linha de LAYOUT: `[{pos, text, fim}]` (`pos`/`fim` em caracteres).
 
     Espaco simples NAO separa: `R$ 10,00` e uma celula so. Ressalva conhecida: quando o modo
     layout estima um unico espaco entre DUAS colunas, elas saem juntas — por isso a tabela usa
@@ -101,7 +107,7 @@ def celulas(linha: str) -> list[dict[str, Any]]:
     if not linha:
         return []
     return [
-        {"pos": float(achado.start()), "text": achado.group(0).strip()}
+        {"pos": float(achado.start()), "text": achado.group(0).strip(), "fim": float(achado.end())}
         for achado in _PEDACO.finditer(linha)
         if achado.group(0).strip()
     ]
@@ -140,7 +146,7 @@ def _celulas_da_linha(fragmentos: list[dict[str, Any]], base: float) -> list[dic
             separador = " " if vao > max(0.6, tamanho * 0.15) else ""
             anterior["text"] = f"{anterior['text']}{separador}{texto}"
             anterior["fim"] = fim
-    return [{"pos": celula["pos"], "text": celula["text"]} for celula in celulas]
+    return [{"pos": celula["pos"], "text": celula["text"], "fim": celula["fim"]} for celula in celulas]
 
 
 def agrupar_fragmentos(
@@ -188,55 +194,209 @@ def agrupar_fragmentos(
 
 
 
-def _colunas_de(
-    linhas: list[list[dict[str, Any]]], tolerancia: float = TOLERANCIA_CARACTERE
-) -> list[float]:
-    """Inicios de coluna agrupados: dois inicios proximos sao a MESMA coluna.
+def _intervalo_da_celula(celula: dict[str, Any], base: float) -> tuple[float, float]:
+    """Intervalo `[inicio, fim]` de uma celula (usa `fim` quando existe; senao estima)."""
+    inicio = float(celula["pos"])
+    fim = celula.get("fim")
+    if fim is None:
+        return inicio, inicio + _largura_estimada(str(celula.get("text") or ""), base)
+    return inicio, max(float(fim), inicio)
 
-    Numeros alinhados a direita comecam alguns caracteres/unidades depois do cabecalho; o
-    agrupamento por proximidade resolve isso sem regua fixa.
+
+def bandas_por_projecao(
+    linhas_celulas: list[list[dict[str, Any]]], base: float, vazio_minimo: float
+) -> list[dict[str, float]]:
+    """COLUNAS por PROJECAO no eixo X — a tecnica classica do modo *stream*.
+
+    Projeta os intervalos das celulas e corta onde NAO passa nada: o "corredor" vazio entre duas
+    colunas e o separador. Vantagem sobre agrupar inicios: um numero alinhado a direita (que
+    comeca depois do cabecalho) e um texto longo continuam caindo na MESMA banda, porque o que
+    conta e a sobreposicao, nao o ponto de partida.
+
+    Devolve `[{start, end}]` em ordem, ja sem corredores e sem faixas vazias.
     """
-    inicios = sorted({round(float(celula["pos"]), 3) for linha in linhas for celula in linha})
-    grupos: list[list[float]] = []
-    for inicio in inicios:
-        if grupos:
-            centro = sum(grupos[-1]) / len(grupos[-1])
-            if inicio - centro <= tolerancia:
-                grupos[-1].append(inicio)
-                continue
-        grupos.append([inicio])
-    return [float(round(sum(grupo) / len(grupo), 3)) for grupo in grupos]
+    intervalos = [
+        _intervalo_da_celula(celula, base)
+        for linha in linhas_celulas
+        for celula in linha
+        if str(celula.get("text") or "").strip()
+    ]
+    if not intervalos:
+        return []
+    esquerda = min(inicio for inicio, _ in intervalos)
+    direita = max(fim for _, fim in intervalos)
+    largura = int(direita - esquerda) + 2
+    if largura <= 0 or largura > 200_000:  # sanidade (PDF com coordenada absurda)
+        return []
+    ocupado = [False] * largura
+    for inicio, fim in intervalos:
+        for posicao in range(max(0, int(inicio - esquerda)), min(largura, int(fim - esquerda) + 1)):
+            ocupado[posicao] = True
+
+    bandas: list[dict[str, float]] = []
+    faixa: list[int] | None = None
+    vazios = 0
+    for posicao, cheio in enumerate(ocupado):
+        if cheio:
+            if faixa is None:
+                faixa = [posicao, posicao]
+            else:
+                faixa[1] = posicao
+            vazios = 0
+            continue
+        if faixa is not None:
+            vazios += 1
+            if vazios >= vazio_minimo:
+                bandas.append({"start": esquerda + faixa[0], "end": esquerda + faixa[1] + 1})
+                faixa = None
+    if faixa is not None:
+        bandas.append({"start": esquerda + faixa[0], "end": esquerda + faixa[1] + 1})
+    return [banda for banda in bandas if banda["end"] > banda["start"]]
 
 
-def _coluna_mais_proxima(pos: float, colunas: list[float], tolerancia: float) -> int | None:
-    if not colunas:
+def _banda_da_celula(
+    celula: dict[str, Any], bandas: list[dict[str, float]], base: float, tolerancia: float
+) -> int | None:
+    """Indice da coluna da celula: MAIOR SOBREPOSICAO; sem sobreposicao, a banda mais proxima."""
+    if not bandas:
         return None
-    indice = min(range(len(colunas)), key=lambda posicao: abs(colunas[posicao] - pos))
-    return indice if abs(colunas[indice] - pos) <= tolerancia else None
-
-
-def _tolerancia_de_casamento(colunas: list[float], base: float) -> float:
-    """Metade do MENOR vao entre colunas: uma celula nunca "rouba" o texto da vizinha."""
-    if len(colunas) < 2:
-        return max(base, 1.0)
-    menor = min(colunas[i + 1] - colunas[i] for i in range(len(colunas) - 1))
-    return max(base, menor * 0.45)
+    inicio, fim = _intervalo_da_celula(celula, base)
+    melhor = None
+    melhor_sobreposicao = 0.0
+    for indice, banda in enumerate(bandas):
+        sobreposicao = min(fim, banda["end"]) - max(inicio, banda["start"])
+        if sobreposicao > melhor_sobreposicao:
+            melhor, melhor_sobreposicao = indice, sobreposicao
+    if melhor is not None:
+        return melhor
+    indice = min(
+        range(len(bandas)),
+        key=lambda posicao: min(
+            abs(inicio - bandas[posicao]["start"]), abs(inicio - bandas[posicao]["end"])
+        ),
+    )
+    distancia = min(abs(inicio - bandas[indice]["start"]), abs(inicio - bandas[indice]["end"]))
+    return indice if distancia <= tolerancia else None
 
 
 def mapear_linha(
     linha: list[dict[str, Any]],
-    colunas: list[float],
+    bandas: list[dict[str, float]],
+    base: float = 1.0,
     tolerancia: float = DISTANCIA_CARACTERE,
 ) -> dict[int, str]:
-    """Celulas da linha -> `{indice_da_coluna: texto}` (por proximidade, com fallback posicional)."""
+    """Celulas da linha -> `{indice_da_coluna: texto}` (por cobertura, com fallback posicional)."""
     mapa: dict[int, str] = {}
     for celula in linha:
-        indice = _coluna_mais_proxima(float(celula["pos"]), colunas, tolerancia)
+        indice = _banda_da_celula(celula, bandas, base, tolerancia)
         if indice is not None and indice not in mapa:
             mapa[indice] = celula["text"]
-    if not mapa and len(linha) == len(colunas):
+    if not mapa and len(linha) == len(bandas):
         return {posicao: celula["text"] for posicao, celula in enumerate(linha)}
     return mapa
+
+
+def bandas_por_reguas(reguas: list[dict[str, Any]] | None) -> list[dict[str, float]]:
+    """COLUNAS pelas REGUAS VERTICAIS do PDF — o modo *lattice* (Camelot) dos extratos com grade.
+
+    Regua curta (que nao atravessa a tabela) NAO vira coluna: fica so a que cobre ao menos metade
+    da altura das reguas (evita criar coluna a partir de um traco decorativo).
+    """
+    verticais = [regua for regua in (reguas or []) if str(regua.get("tipo")) == "vertical"]
+    if len(verticais) < 3:
+        return []
+    alturas = [abs(float(r.get("y1", 0)) - float(r.get("y0", 0))) for r in verticais]
+    minimo = max(alturas) * 0.5
+    xis = sorted(
+        float(regua["x"])
+        for regua, altura in zip(verticais, alturas)
+        if altura >= minimo
+    )
+    unicos: list[float] = []
+    for x in xis:
+        if not unicos or x - unicos[-1] > 2.0:
+            unicos.append(x)
+    if len(unicos) < 3:
+        return []
+    return [{"start": unicos[i], "end": unicos[i + 1]} for i in range(len(unicos) - 1)]
+
+
+def regiao_horizontal(reguas: list[dict[str, Any]] | None, margem: float = 0.0) -> tuple[float, float] | None:
+    """Faixa vertical da TABELA segundo as reguas HORIZONTAIS: `(y_minimo, y_maximo)`.
+
+    O que fica acima da primeira regua e abaixo da ultima (cabecalho do banco, rodape, resumo em
+    bloco separado) nao pertence a tabela.
+    """
+    horizontais = [regua for regua in (reguas or []) if str(regua.get("tipo")) == "horizontal"]
+    if len(horizontais) < 2:
+        return None
+    alturas = [float(regua["y"]) for regua in horizontais]
+    return min(alturas) - margem, max(alturas) + margem
+
+
+def _bandas_da_legenda(
+    cabecalho: list[dict[str, Any]],
+    referencia: list[list[dict[str, Any]]],
+    base: float,
+    vazio_minimo: float,
+) -> list[dict[str, float]]:
+    """COLUNAS ancoradas na LEGENDA — o ajuste que a projecao sozinha nao faz.
+
+    Cada celula da legenda abre uma coluna, que vai ATE a proxima: e o que mantem o rotulo
+    (`Valor`, alinhado a esquerda) e o valor (`10,60`, alinhado a DIREITA, bem mais a direita) na
+    MESMA coluna. O inicio de cada faixa desce ate o texto mais a esquerda que ainda pertence a
+    ela (o que respeita a coluna anterior pelo `vazio_minimo`), e a ultima faixa termina na borda
+    direita do texto.
+    """
+    ancoras = sorted(float(celula["pos"]) for celula in cabecalho)
+    if len(ancoras) < 2:
+        return []
+    bandas: list[dict[str, float]] = []
+    for indice, ancora in enumerate(ancoras):
+        esquerda = ancoras[indice - 1] + vazio_minimo if indice > 0 else ancora
+        inicio = ancora
+        for linha in referencia:
+            for celula in linha:
+                posicao = float(celula["pos"])
+                if esquerda <= posicao <= ancora and posicao < inicio:
+                    inicio = posicao
+        bandas.append(
+            {
+                "start": inicio,
+                "end": ancoras[indice + 1] if indice + 1 < len(ancoras) else inicio + 1.0,
+            }
+        )
+    ultima = bandas[-1]
+    ultima["end"] = max(
+        (
+            _intervalo_da_celula(celula, base)[1]
+            for linha in referencia
+            for celula in linha
+            if float(celula["pos"]) >= ultima["start"]
+        ),
+        default=ultima["start"] + 1.0,
+    )
+    return bandas
+
+
+def _tolerancia_de_casamento(bandas: list[dict[str, float]], base: float) -> float:
+    """Folga para casar uma celula que nao sobrepoe nenhuma banda (metade da menor coluna)."""
+    larguras = [banda["end"] - banda["start"] for banda in bandas]
+    return max(base, min(larguras) * 0.5) if larguras else max(base, 1.0)
+
+
+def _bandas_das_colunas(colunas: list[dict[str, Any]]) -> list[dict[str, float]]:
+    """Reconstroi as bandas a partir das colunas da analise (`startX`/`endX`)."""
+    bandas: list[dict[str, float]] = []
+    for posicao, coluna in enumerate(colunas):
+        inicio = float(coluna.get("startX", 0))
+        fim = coluna.get("endX")
+        if fim is None:
+            seguinte = colunas[posicao + 1].get("startX") if posicao + 1 < len(colunas) else None
+            fim = float(seguinte) if seguinte is not None else inicio + 1.0
+        bandas.append({"start": inicio, "end": max(float(fim), inicio + 1.0)})
+    return bandas
+
 
 
 
@@ -297,24 +457,101 @@ def validar_continuidade(valores_amount: list[int | None], valores_saldo: list[i
     return acertos / (len(pares) - 1) >= 0.6
 
 
-def _indice_do_cabecalho(linhas: list[str], linhas_celulas: list[list[dict[str, Any]]]) -> int:
-    """Linha de cabecalho: primeira com >= 2 celulas SEM data nem dinheiro (§6).
+def _indice_do_cabecalho(
+    linhas: list[str],
+    linhas_celulas: list[list[dict[str, Any]]],
+    tolerancia: float = TOLERANCIA_CARACTERE,
+) -> int:
+    """Linha de LEGENDA: a que MELHOR explica as colunas das linhas seguintes (§6).
 
-    Devolve -1 quando nao ha cabecalho (a tabela comeca direto nos lancamentos).
+    Pontua cada candidata:
+
+    - **rotulos conhecidos** (`data`, `descricao`, `valor`, `saldo`, `id`...) — cada celula que
+      casa vale 1 ponto;
+    - **alinhamento**: quantas das proximas linhas comecam numa `x` proxima das celulas dela —
+      e o que distingue a legenda de um titulo solto (ex.: `Periodo: 01/09 a 30/09/2026`);
+    - **nunca** pode ter data nem valor em nenhuma celula (legenda e texto).
+
+    Devolve `-1` quando nenhuma candidata se sustenta (tabela sem cabecalho).
     """
+    melhor = -1
+    melhor_pontos = 0
     for posicao, linha in enumerate(linhas_celulas):
         if len(linha) < 2:
             continue
         tipos = {tipo_do_texto(celula["text"]) for celula in linha}
         if "date" in tipos or "money" in tipos:
             continue
-        # Precisa haver linhas de dados DEPOIS — senao e so um titulo solto.
-        if any(
-            "money" in {tipo_do_texto(celula["text"]) for celula in seguinte}
-            for seguinte in linhas_celulas[posicao + 1 : posicao + 6]
-        ):
-            return posicao
-    return -1
+        pontos = sum(
+            1
+            for celula in linha
+            if _rotulado(
+                celula["text"],
+                ROTULOS_DATA
+                + ROTULOS_DESCRICAO
+                + ROTULOS_VALOR
+                + ROTULOS_SALDO
+                + ROTULOS_DOCUMENTO,
+            )
+        )
+        inicios = [float(celula["pos"]) for celula in linha]
+        alinhadas = 0
+        for seguinte in linhas_celulas[posicao + 1 : posicao + 21]:
+            if len(seguinte) < 2:
+                continue
+            if any(
+                abs(float(celula["pos"]) - inicio) <= tolerancia
+                for celula in seguinte
+                for inicio in inicios
+            ):
+                alinhadas += 1
+        if alinhadas == 0:
+            continue
+        pontos += alinhadas
+        if pontos > melhor_pontos:
+            melhor, melhor_pontos = posicao, pontos
+    return melhor
+
+
+def _encaixa(
+    linha: list[dict[str, Any]], bandas: list[dict[str, float]], base: float, casamento: float
+) -> bool:
+    """A linha pertence a tabela? Todas as celulas na mesma grade (ou ao menos duas)."""
+    if not linha or not bandas:
+        return False
+    if len(linha) > len(bandas) + 1:
+        return False
+    mapeados = mapear_linha(linha, bandas, base, casamento)
+    return len(mapeados) == len(linha) or len(mapeados) >= 2
+
+
+def corpo_da_tabela(
+    linhas_celulas: list[list[dict[str, Any]]],
+    bandas: list[dict[str, float]],
+    casamento: float,
+    base: float = 1.0,
+    comeca_em: int = 0,
+    toleradas: int = 2,
+) -> list[int]:
+    """Indices das linhas do CORPO da tabela (§6): abaixo da legenda e na mesma grade.
+
+    Termina na primeira sequencia de `toleradas` linhas que NAO encaixam nas colunas — e o que
+    deixa de fora rodape, resumo e qualquer bloco alheio a tabela (antes ou depois dela).
+    """
+    corpo: list[int] = []
+    sem_encaixe = 0
+    for posicao in range(max(comeca_em, 0), len(linhas_celulas)):
+        linha = linhas_celulas[posicao]
+        if not linha:
+            continue
+        if _encaixa(linha, bandas, base, casamento):
+            corpo.append(posicao)
+            sem_encaixe = 0
+            continue
+        sem_encaixe += 1
+        if sem_encaixe >= toleradas:
+            break
+    return corpo
 
 
 def _classificar_valor(header: str, valores: list[str]) -> str:
@@ -478,6 +715,7 @@ def analisar(
     texto_layout: str | None = None,
     ano_padrao: int | None = None,
     posicionado: list[dict[str, Any]] | None = None,
+    reguas: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Analise estrutural do PDF para o configurador (§6/§8) e para a extracao automatica.
 
@@ -486,23 +724,38 @@ def analisar(
     assinatura do documento e avisos/confianca.
 
     `posicionado` (x/y reais, de `pdf.extrair_fragmentos` + `agrupar_fragmentos`) e o caminho
-    CONFIRMAVEL da tabela; sem ele a leitura cai no texto do modo layout (estimativa de largura,
-    que erra em fonte proporcional).
+    CONFIRMAVEL da tabela; `reguas` (linhas/retangulos desenhados no PDF) refinam a grade —
+    colunas pelas verticais e faixa da tabela pelas horizontais. Sem coordenadas a leitura cai no
+    texto do modo layout (estimativa de largura, que erra em fonte proporcional).
     """
     if posicionado:
-        linhas_celulas = [list(linha.get("cells") or []) for linha in posicionado]
+        linhas_posicionadas = list(posicionado)
+        faixa = regiao_horizontal(reguas)
+        if faixa is not None:
+            minimo, maximo = faixa
+            filtradas = [
+                linha
+                for linha in linhas_posicionadas
+                if minimo <= float(linha.get("y") or 0) <= maximo
+            ]
+            if len(filtradas) >= 2:
+                linhas_posicionadas = filtradas
+        linhas_celulas = [list(linha.get("cells") or []) for linha in linhas_posicionadas]
         linhas = ["  ".join(celula["text"] for celula in cells) for cells in linhas_celulas]
-        tamanhos = [float(linha.get("size") or 0) for linha in posicionado if linha.get("size")]
+        tamanhos = [float(linha.get("size") or 0) for linha in linhas_posicionadas if linha.get("size")]
         base = sorted(tamanhos)[len(tamanhos) // 2] if tamanhos else 10.0
-        tolerancia = max(TOLERANCIA_CARACTERE, base * 0.6)
+        vazio_minimo = max(3.0, base * 1.2)
     else:
         linhas = _linhas_layout(texto_layout or texto or "")
         linhas_celulas = [celulas(linha) for linha in linhas]
-        tolerancia = TOLERANCIA_CARACTERE
+        base = 1.0
+        vazio_minimo = 2.0
 
     organization = detectar_organizacao(linhas, linhas_celulas)
     if organization == ORG_TABLE:
-        return _analisar_tabela(linhas, linhas_celulas, organization, ano_padrao, tolerancia)
+        return _analisar_tabela(
+            linhas, linhas_celulas, organization, ano_padrao, base, vazio_minimo, reguas
+        )
     return _analisar_por_linhas(texto or texto_layout or "", organization, ano_padrao)
 
 
@@ -515,25 +768,46 @@ def _analisar_tabela(
     linhas_celulas: list[list[dict[str, Any]]],
     organization: str,
     ano_padrao: int | None,
-    tolerancia: float = TOLERANCIA_CARACTERE,
+    base: float = 1.0,
+    vazio_minimo: float = 2.0,
+    reguas: list[dict[str, float]] | None = None,
 ) -> dict[str, Any]:
-    """Leitura de TABELA: colunas detectadas, tipos e classificacao dos valores (§6/§9/§14)."""
-    tabulares = [linha for linha in linhas_celulas if len(linha) >= 2]
-    colunas_inicio = _colunas_de(tabulares, tolerancia)
-    casamento = _tolerancia_de_casamento(colunas_inicio, tolerancia)
-    cabecalho_em = _indice_do_cabecalho(linhas, linhas_celulas)
-    dados = linhas_celulas[cabecalho_em + 1 :] if cabecalho_em >= 0 else linhas_celulas
-    dados = [linha for linha in dados if linha]
+    """Leitura de TABELA: legenda, corpo, colunas e classificacao dos valores (§6/§9/§14)."""
+    # 1) A LEGENDA primeiro: e ela que define as colunas (e o que fica de fora).
+    cabecalho_em = _indice_do_cabecalho(linhas, linhas_celulas, base)
+    if cabecalho_em >= 0:
+        referencia = [
+            linha
+            for linha in linhas_celulas[cabecalho_em : cabecalho_em + 16]
+            if len(linha) >= 2
+        ]
+    else:
+        referencia = [linha for linha in linhas_celulas if len(linha) >= 2]
+
+    # 2) As COLUNAS, em ordem de evidencia: reguas verticais ("lattice") -> LEGENDA (ancora cada
+    #    coluna) -> projecao no eixo X ("stream", corta nos corredores vazios).
+    bandas = bandas_por_reguas(reguas) if reguas else []
+    if not bandas and cabecalho_em >= 0:
+        bandas = _bandas_da_legenda(
+            linhas_celulas[cabecalho_em], referencia, base, vazio_minimo
+        )
+    if not bandas:
+        bandas = bandas_por_projecao(referencia, base, vazio_minimo)
+    casamento = _tolerancia_de_casamento(bandas, base)
+
+    # 3) O CORPO: so o que esta ABAIXO da legenda e na mesma grade da tabela.
+    corpo_em = corpo_da_tabela(linhas_celulas, bandas, casamento, base, cabecalho_em + 1)
+    dados = [linhas_celulas[posicao] for posicao in corpo_em]
 
     cabecalho = (
-        mapear_linha(linhas_celulas[cabecalho_em], colunas_inicio, casamento)
+        mapear_linha(linhas_celulas[cabecalho_em], bandas, base, casamento)
         if cabecalho_em >= 0
         else {}
     )
-    valores = [mapear_linha(linha, colunas_inicio, casamento) for linha in dados]
+    valores = [mapear_linha(linha, bandas, base, casamento) for linha in dados]
 
     colunas: list[dict[str, Any]] = []
-    for indice in range(len(colunas_inicio)):
+    for indice, banda in enumerate(bandas):
         celulas_coluna = [linha.get(indice, "") for linha in valores]
         header = cabecalho.get(indice, "")
         tipo = _tipo_da_coluna(celulas_coluna, ano_padrao)
@@ -542,7 +816,8 @@ def _analisar_tabela(
             {
                 "index": indice,
                 "header": header,
-                "startX": colunas_inicio[indice],
+                "startX": banda["start"],
+                "endX": banda["end"],
                 "tipo": tipo,
                 "ordinal": ordinal,
                 "classificacao": _classificar_valor(header, celulas_coluna) if tipo == "money" else "",
@@ -555,7 +830,12 @@ def _analisar_tabela(
     _resolver_data_e_descricao(colunas)
 
     sugestao = _montar_config(colunas, None, organization, ano_padrao)
-    return _resultado(organization, colunas, [], valores, sugestao, avisos, ambiguous, ano_padrao, dados)
+    resultado = _resultado(
+        organization, colunas, [], valores, sugestao, avisos, ambiguous, ano_padrao, dados
+    )
+    resultado["headerRow"] = cabecalho_em
+    resultado["bodyRows"] = len(dados)
+    return resultado
 
 
 def _classificar_colunas_de_dinheiro(
@@ -798,6 +1078,7 @@ def parse_com_configuracao(
     texto_layout: str | None = None,
     analise: dict[str, Any] | None = None,
     posicionado: list[dict[str, Any]] | None = None,
+    reguas: list[dict[str, Any]] | None = None,
 ) -> tuple[list[dict[str, Any]], int, dict[str, Any]]:
     """Extracao orientada pela configuracao (ou pela sugestao automatica) -> lancamentos.
 
@@ -807,7 +1088,7 @@ def parse_com_configuracao(
 
     Devolve `(lancamentos, ignoradas, diagnostico)` com a observabilidade de §29.
     """
-    analise = analise or analisar(texto, texto_layout, ano_padrao, posicionado)
+    analise = analise or analisar(texto, texto_layout, ano_padrao, posicionado, reguas)
     if config.get("mode") == MODE_LINES:
         return _extrair_por_linhas(texto, config, analise, ano_padrao)
     return _extrair_por_colunas(texto_layout or texto, config, analise, ano_padrao, posicionado)
@@ -829,6 +1110,15 @@ def _diagnostico(
     }
 
 
+def _e_resumo(descricao: str) -> bool:
+    """A descricao ABRE com vocabulario de resumo/cabecalho (§25)?
+
+    Ancorado no INICIO de proposito (mesma regra do parser conservador): `SALDO FINAL` e resumo,
+    `POSTO TOTAL` (comercio) e movimentacao.
+    """
+    return bool(NAO_E_LANCAMENTO.search(str(descricao or "").strip()))
+
+
 def _extrair_por_colunas(
     texto_layout: str,
     config: dict[str, Any],
@@ -841,48 +1131,72 @@ def _extrair_por_colunas(
     mapa = resolver_config(colunas, config)
     indice_data = next(iter(mapa.get(ROLE_DATE) or []), None)
     indices_desc = mapa.get(ROLE_DESCRIPTION) or []
-    indice_valor = next(iter(mapa.get(ROLE_AMOUNT) or []), None)
-    if indice_data is None or indice_valor is None:
+    indices_valor = mapa.get(ROLE_AMOUNT) or []
+    if indice_data is None or not indices_valor:
         raise ConfiguracaoInvalida(
             "A estrutura configurada nao casa com este PDF. Revise a configuracao."
         )
+    # Coluna de valor de RESERVA: a que a analise classificou como movimentacao. Serve de rede
+    # quando a linha nao tem valor na coluna escolhida pelo usuario (estrutura um pouco diferente
+    # em alguma pagina) — melhor ler a movimentacao do que perde-la.
+    reserva_valor = next(
+        (c["index"] for c in colunas if c.get("classificacao") == AMOUNT), None
+    )
 
-    inicio_colunas = [float(coluna.get("startX", 0)) for coluna in colunas]
+    bandas = _bandas_das_colunas(colunas)
     tamanhos = [float(linha.get("size") or 0) for linha in (posicionado or []) if linha.get("size")]
-    base = sorted(tamanhos)[len(tamanhos) // 2] if tamanhos else TOLERANCIA_CARACTERE
-    casamento = _tolerancia_de_casamento(inicio_colunas, base)
+    base = sorted(tamanhos)[len(tamanhos) // 2] if tamanhos else 1.0
+    casamento = _tolerancia_de_casamento(bandas, base)
     # Caminho CONFIRMAVEL: as celulas vem com x/y reais. Sem ele, cai no texto do modo layout.
     celulas_das_linhas = (
         [list(linha.get("cells") or []) for linha in posicionado]
         if posicionado
         else [celulas(linha) for linha in _linhas_layout(texto_layout)]
     )
+    # O CORPO: abaixo da legenda, na mesma grade. Fora dele nao ha movimentacao.
+    corpo = set(corpo_da_tabela(celulas_das_linhas, bandas, casamento, base, int(analise.get("headerRow", -1)) + 1))
 
     lancamentos: list[dict[str, Any]] = []
     ignoradas = 0
     ignorados: list[dict[str, str]] = []
     selecionado: dict[str, Any] | None = None
     data_corrente = ""
+    descricoes_pendentes: list[str] = []
     valores_amount: list[int | None] = []
     valores_saldo: list[int | None] = []
     coluna_saldo = next((c["index"] for c in colunas if c.get("classificacao") == BALANCE), None)
 
-    for celulas_linha in celulas_das_linhas:
-        if not celulas_linha:
+    for posicao, celulas_linha in enumerate(celulas_das_linhas):
+        if not celulas_linha or (corpo and posicao not in corpo):
             continue
-        mapa_linha = mapear_linha(celulas_linha, inicio_colunas, casamento)
+        mapa_linha = mapear_linha(celulas_linha, bandas, base, casamento)
         texto_data = mapa_linha.get(indice_data, "")
         data = e_data(texto_data, ano_padrao)
 
         descricao = " ".join(
             texto for indice in indices_desc if (texto := mapa_linha.get(indice))
         ).strip()
-        texto_valor = mapa_linha.get(indice_valor, "")
-        centavos = valor_em_texto(texto_valor)
+        # Varias colunas de valor (ex.: debito/credito): vale a primeira que tiver conteudo.
+        texto_valor = ""
+        centavos = None
+        for indice in indices_valor:
+            texto_valor = mapa_linha.get(indice, "")
+            centavos = valor_em_texto(texto_valor)
+            if centavos:
+                break
+        if (centavos is None or centavos == 0) and reserva_valor is not None:
+            texto_reserva = mapa_linha.get(reserva_valor, "")
+            centavos = valor_em_texto(texto_reserva)
+            if centavos:
+                texto_valor = texto_reserva
 
         if data:
             data_corrente = data
         if centavos is None or centavos == 0:
+            # Linha de CONTINUACAO da descricao (movimentacao quebrada em duas linhas, §22/§26):
+            # guarda o texto para juntar na proxima movimentacao em vez de perder a informacao.
+            if descricao and len(descricoes_pendentes) < 5:
+                descricoes_pendentes.append(descricao)
             if texto_data or texto_valor or descricao:
                 ignoradas += 1
                 if texto_valor:
@@ -898,9 +1212,25 @@ def _extrair_por_colunas(
             )
             continue
         if not descricao:
+            # Sem texto na coluna de descricao: se a linha fala de saldo/total/rodape, ela NAO e
+            # movimentacao (§25) — e o caso de `Saldo final`, `Total de entradas`, `SAC`.
+            texto_da_linha = " ".join(celula["text"] for celula in celulas_linha)
+            if _rotulado(texto_da_linha, ROTULOS_SALDO + ROTULOS_RESUMO + ROTULOS_DOCUMENTO):
+                ignoradas += 1
+                ignorados.append({"raw": texto_da_linha, "reason": "SUMMARY_OR_FOOTER"})
+                continue
+            # Sem descricao NAO se perde a movimentacao (o contrato garante o campo): usa o texto
+            # pendente da linha anterior ou o rotulo padrao do molde (§22).
+            descricao = " ".join(descricoes_pendentes).strip()
+        elif _e_resumo(descricao):
+            # O resumo pode cair DENTRO da coluna de descricao (`Saldo final`, `Total de entradas`):
+            # ele continua sendo resumo e nao vira movimentacao (§25).
             ignoradas += 1
-            ignorados.append({"raw": texto_valor, "reason": "WITHOUT_DESCRIPTION"})
+            ignorados.append({"raw": descricao, "reason": "SUMMARY_OR_FOOTER"})
             continue
+        if descricoes_pendentes:
+            descricao = " ".join([*descricoes_pendentes, descricao]).strip()
+            descricoes_pendentes = []
 
         item = _item(data_corrente, descricao, centavos)
         lancamentos.append(item)
@@ -1027,6 +1357,7 @@ def parse_extrato_automatico(
     ano_padrao: int | None = None,
     analise: dict[str, Any] | None = None,
     posicionado: list[dict[str, Any]] | None = None,
+    reguas: list[dict[str, Any]] | None = None,
 ) -> tuple[list[dict[str, Any]], int, dict[str, Any], dict[str, Any]] | None:
     """Extracao AUTOMATICA usando a MESMA analise/motor — sem o usuario configurar nada (§20).
 
@@ -1036,13 +1367,13 @@ def parse_extrato_automatico(
     Devolve `None` quando nao ha sugestao segura — o chamador cai no parser conservador, de
     modo que nenhum PDF que hoje funciona deixe de funcionar.
     """
-    analise = analise or analisar(texto, texto_layout, ano_padrao, posicionado)
+    analise = analise or analisar(texto, texto_layout, ano_padrao, posicionado, reguas)
     sugestao = analise.get("suggestedConfig")
     if not sugestao:
         return None
     try:
         lancamentos, ignoradas, diagnostico = parse_com_configuracao(
-            texto, sugestao, ano_padrao, texto_layout, analise, posicionado
+            texto, sugestao, ano_padrao, texto_layout, analise, posicionado, reguas
         )
     except ConfiguracaoInvalida:
         return None

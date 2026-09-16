@@ -125,9 +125,35 @@ Ordem de evidência: **rótulo do cabeçalho** (`valor`/`saldo`/`total`/...) →
 `TRANSACTION_AMOUNT` vira `amount`; na dúvida a resposta sai com `ambiguous: true` e
 `confidence: "low"` — e a tela sugere configurar (§28), em vez de escolher arbitrariamente.
 
----
+### §3.3 Pipeline geométrico — o que o mercado faz (e foi replicado)
 
-## §4 — Fluxo da tela
+Ordem de evidência, da mais forte para a mais fraca — é assim que ferramentas consagradas
+(Camelot, pdfplumber, Tabula) e os extratos dos bancos são tratados:
+
+1. **Células com coordenadas** (`pdf.extrair_fragmentos` via `visitor_text`, compondo `cm`×`tm`) —
+   a base de tudo; sem posição não há tabela, só texto.
+2. **Réguas do PDF** (`pdf.extrair_reguas`, modo *lattice*): os operadores `re`/`m`/`l` são lidos
+   acompanhando a matriz corrente (`q`/`Q`/`cm`). Verticais → **colunas**; horizontais → **faixa da
+   tabela** (tudo o que está acima da primeira régua e abaixo da última está fora dela).
+3. **Legenda** (`_indice_do_cabecalho`): a linha que mais se explica — **rótulos conhecidos**
+   (`data`, `descrição`, `valor`, `saldo`, `id`…) + **alinhamento** com as linhas seguintes. Só
+   depois de achá-la é que se definem as colunas.
+4. **Colunas**: cada célula da legenda **ancora** uma coluna, que vai até a próxima
+   (`_bandas_da_legenda`) — é o que mantém `Valor` (rótulo à esquerda) e `10,60` (número à DIREITA)
+   na mesma coluna. Sem legenda, **projeção no eixo X** (`bandas_por_projecao`, modo *stream*):
+   corta nos **corredores vazios** entre colunas.
+5. **Corpo da tabela** (`corpo_da_tabela`): só as linhas **abaixo da legenda** e **na mesma grade**;
+   termina na primeira sequência de linhas que não encaixam (resumo, rodapé, outro bloco).
+6. **Atribuição por SOBREPOSIÇÃO de intervalo** (`_banda_da_celula`), não por "ponto mais próximo"
+   — uma célula nunca rouba o texto da coluna vizinha.
+7. **Semântica por último**: tipo por coluna (data/dinheiro/texto), rótulo do cabeçalho
+   (`Valor` × `Saldo`), continuidade dos saldos (§16) e o vocabulário de resumo/cabeçalho (§25).
+8. **Modelo do usuário por cima**, com prioridade sobre a inferência (§12) e o motor validando (§13).
+
+O texto do **modo layout** do `pypdf` (estimativa de largura por caractere) fica como **reserva**
+para quando o PDF não entregar coordenadas — nesse caso a grade pode sair imprecisa, mas a extração
+automática continua.
+
 
 ```
 IMPORTAR PDF EXTRATO → escolher arquivo → /imports/pdf/analisar

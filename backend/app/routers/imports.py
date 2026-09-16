@@ -20,6 +20,7 @@ from ..domain.ingest import ingerir_lote
 from ..domain.lancamentos import criar as criar_lancamento
 from ..domain.pdf import (
     extrair_fragmentos,
+    extrair_reguas,
     extrair_texto,
     extrair_texto_layout,
     parse_linhas,
@@ -140,12 +141,17 @@ def _config_do_formulario(config: str) -> dict[str, Any] | None:
         raise HTTPException(422, str(erro)) from erro
 
 
-async def _ler_pdf(file: UploadFile) -> tuple[str, str, list[dict[str, Any]]]:
-    """Texto simples, texto em MODO LAYOUT e as LINHAS POSICIONADAS (x/y) do PDF.
+async def _ler_pdf(file: UploadFile) -> tuple[str, str, list[dict[str, Any]], list[dict[str, Any]]]:
+    """Texto simples, texto em MODO LAYOUT, LINHAS POSICIONADAS (x/y) e REGUAS do PDF.
 
-    Os dois textos sao best-effort; as linhas posicionadas (`visitor_text`) sao o caminho
-    confiavel para enxergar colunas — sem elas a analise cai no espacamento do modo layout,
-    que estima a largura da fonte e pode juntar duas colunas.
+    Os textos sao best-effort; as linhas posicionadas (`visitor_text`) sao o caminho confiavel
+    para enxergar colunas e as reguas (`re`/`m`/`l`) dao a grade exata quando o extrato e
+    desenhado com linhas.
+
+    ATENCAO: a largura e ESTIMADA por caractere (`space_width`), entao em fonte proporcional ela
+    erra — chegando a separar duas colunas por UM espaco (que a leitura por texto nao distingue de
+    duas palavras da mesma celula). Para a tabela, o caminho confiavel e `extrair_fragmentos`
+    (coordenadas x/y); este texto continua servindo de reserva e para a leitura vertical.
     """
     conteudo = await file.read()
     if not conteudo:
@@ -169,7 +175,12 @@ async def _ler_pdf(file: UploadFile) -> tuple[str, str, list[dict[str, Any]]]:
     except Exception as erro:  # noqa: BLE001 - sem coordenadas resta o texto
         logger.info("PDF sem fragmentos posicionados (%s): %s", file.filename, erro)
         posicionado = []
-    return texto, layout, posicionado
+    try:
+        reguas = extrair_reguas(conteudo)
+    except Exception as erro:  # noqa: BLE001 - sem reguas a grade e inferida pelo espaco
+        logger.info("PDF sem reguas legiveis (%s): %s", file.filename, erro)
+        reguas = []
+    return texto, layout, posicionado, reguas
 
 
 @router.post("/pdf/analisar")
@@ -190,7 +201,7 @@ async def analisar_pdf(
     if workspaceId:
         _workspace_of({"workspaceId": workspaceId}, user_id, db)
 
-    texto, layout, posicionado = await _ler_pdf(file)
+    texto, layout, posicionado, reguas = await _ler_pdf(file)
     if not (texto.strip() or layout.strip()):
         raise HTTPException(
             422,
@@ -201,7 +212,7 @@ async def analisar_pdf(
     return {
         "fileName": file.filename or "extrato.pdf",
         "chars": len(texto),
-        **analisar(texto, layout or None, anoPadrao, posicionado),
+        **analisar(texto, layout or None, anoPadrao, posicionado, reguas),
     }
 
 
@@ -241,7 +252,7 @@ async def preview_pdf(
     if workspaceId:
         _workspace_of({"workspaceId": workspaceId}, user_id, db)
 
-    texto, layout, posicionado = await _ler_pdf(file)
+    texto, layout, posicionado, reguas = await _ler_pdf(file)
 
     if modo.strip().lower() == "fatura":
         lancamentos, ignoradas = parse_linhas_fatura(
@@ -262,7 +273,7 @@ async def preview_pdf(
     if configuracao is not None:
         try:
             lancamentos, ignoradas, diagnostico = parse_com_configuracao(
-                texto, configuracao, anoPadrao, layout or None, None, posicionado
+                texto, configuracao, anoPadrao, layout or None, None, posicionado, reguas
             )
         except ConfiguracaoInvalida as erro:
             raise HTTPException(422, str(erro)) from erro
@@ -273,9 +284,9 @@ async def preview_pdf(
                 "antes de importar."
             )
     else:
-        analise = analisar(texto, layout or None, anoPadrao, posicionado)
+        analise = analisar(texto, layout or None, anoPadrao, posicionado, reguas)
         automatico = parse_extrato_automatico(
-            texto, layout or None, anoPadrao, analise, posicionado
+            texto, layout or None, anoPadrao, analise, posicionado, reguas
         )
         if automatico is not None:
             lancamentos, ignoradas, diagnostico, analise = automatico

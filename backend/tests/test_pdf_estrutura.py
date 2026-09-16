@@ -298,6 +298,153 @@ def test_automatico_devolve_none_para_layout_desconhecido() -> None:
     assert estrutura.parse_extrato_automatico("apenas texto solto", "apenas texto solto") is None
 
 
+# ============ legenda, corpo e geometria (padrao de mercado) ============
+
+
+def test_legenda_e_escolhida_por_rotulo_e_alinhamento() -> None:
+    """O titulo e o `Periodo:` NAO viram legenda; a legenda e a linha dos rotulos."""
+    linhas = [
+        ["Extrato de conta corrente"],
+        ["Período:", "01/08/2026 a 31/08/2026"],
+        ["Data", "Descrição", "Valor", "Saldo"],
+        ["15/08/2026", "SUPERMERCADO ABC", "-R$ 50,00", "R$ 950,00"],
+        ["16/08/2026", "FARMACIA CENTRAL", "-R$ 30,00", "R$ 920,00"],
+        ["17/08/2026", "PIX RECEBIDO JOAO", "R$ 100,00", "R$ 1.020,00"],
+    ]
+    posicionado = estrutura.agrupar_fragmentos(fragmentos(linhas, [30.0, 120.0, 300.0, 400.0]))
+
+    analise = estrutura.analisar("", None, 2026, posicionado)
+
+    assert analise["headerRow"] == 2
+    assert [coluna["header"] for coluna in analise["columns"]] == [
+        "Data",
+        "Descrição",
+        "Valor",
+        "Saldo",
+    ]
+    assert analise["columns"][3]["sugestao"] == "ignore"
+    assert analise["bodyRows"] == 3
+
+
+def test_valor_alinhado_a_direita_fica_na_coluna_do_rotulo() -> None:
+    """`Valor` (rotulo a esquerda) e `10,60` (numero a direita) sao a MESMA coluna."""
+    posicionado = estrutura.agrupar_fragmentos(
+        fragmentos(
+            [
+                ["Data", "Descrição", "Valor", "Saldo"],
+                ["14/08/2026", "PIX RECEBIDO JOAO", "10,60", "39,83"],
+                ["14/08/2026", "PAGAMENTO MERCADO", "-2,50", "37,33"],
+            ],
+            [30.0, 130.0, 300.0, 400.0],
+        )
+    )
+    # O numero comeca BEM depois do rotulo (alinhado a direita).
+    for linha in posicionado:
+        if len(linha["cells"]) == 4:
+            linha["cells"][2]["pos"] += 45
+            linha["cells"][2]["fim"] += 45
+
+    analise = estrutura.analisar("", None, 2026, posicionado)
+
+    assert [coluna["header"] for coluna in analise["columns"]] == [
+        "Data",
+        "Descrição",
+        "Valor",
+        "Saldo",
+    ]
+    assert analise["columns"][2]["sugestao"] == "amount"
+    assert analise["columns"][2]["amostra"][0] == "10,60"
+    assert analise["columns"][3]["amostra"][0] == "39,83"
+
+
+def test_resumo_e_rodape_nao_viram_movimentacao() -> None:
+    """§25: `Saldo final` fica FORA, mesmo com data e valor na mesma linha da tabela."""
+    linhas = [
+        ["Data", "Descrição", "Valor", "Saldo"],
+        ["15/08/2026", "SUPERMERCADO ABC", "-R$ 50,00", "R$ 950,00"],
+        ["16/08/2026", "FARMACIA CENTRAL", "-R$ 30,00", "R$ 920,00"],
+        ["17/08/2026", "PIX RECEBIDO JOAO", "R$ 100,00", "R$ 1.020,00"],
+        ["31/08/2026", "Saldo final", "R$ 1.020,00", "R$ 1.020,00"],
+    ]
+    posicionado = estrutura.agrupar_fragmentos(fragmentos(linhas, [30.0, 120.0, 320.0, 420.0]))
+    analise = estrutura.analisar("", None, 2026, posicionado)
+
+    lancamentos, _, diagnostico = estrutura.parse_com_configuracao(
+        "", analise["suggestedConfig"], 2026, None, analise, posicionado
+    )
+
+    assert [item["description"] for item in lancamentos] == [
+        "SUPERMERCADO ABC",
+        "FARMACIA CENTRAL",
+        "PIX RECEBIDO JOAO",
+    ]
+    assert [item["amount"] for item in lancamentos] == [50.0, 30.0, 100.0]
+    assert any("SUMMARY" in item["reason"] for item in diagnostico["ignoredCandidates"])
+
+
+def test_colunas_e_faixa_pelas_reguas_do_pdf() -> None:
+    """Modo *lattice*: verticais dao as colunas; horizontais delimitam a tabela."""
+    reguas = [
+        {"tipo": "vertical", "x": 20.0, "y0": 620.0, "y1": 700.0, "page": 0},
+        {"tipo": "vertical", "x": 120.0, "y0": 620.0, "y1": 700.0, "page": 0},
+        {"tipo": "vertical", "x": 300.0, "y0": 620.0, "y1": 700.0, "page": 0},
+        {"tipo": "vertical", "x": 400.0, "y0": 620.0, "y1": 700.0, "page": 0},
+        {"tipo": "horizontal", "y": 700.0, "x0": 20.0, "x1": 400.0, "page": 0},
+        {"tipo": "horizontal", "y": 620.0, "x0": 20.0, "x1": 400.0, "page": 0},
+    ]
+    assert [banda["start"] for banda in estrutura.bandas_por_reguas(reguas)] == [20.0, 120.0, 300.0]
+    assert estrutura.regiao_horizontal(reguas) == (620.0, 700.0)
+
+    # O titulo do banco fica ACIMA da primeira regua: fora da tabela.
+    corpo = estrutura.agrupar_fragmentos(
+        fragmentos(
+            [
+                ["Data", "Descrição", "Valor", "Saldo"],
+                ["15/08/2026", "SUPERMERCADO ABC", "-R$ 50,00", "R$ 950,00"],
+                ["16/08/2026", "FARMACIA CENTRAL", "-R$ 30,00", "R$ 920,00"],
+            ],
+            [30.0, 130.0, 320.0, 410.0],
+        )
+    )
+    titulo = {"page": 0, "x": 30.0, "y": 760.0, "text": "Banco Exemplo", "size": 10.0}
+
+    analise = estrutura.analisar("", None, 2026, [*titulo_fragmento(titulo), *corpo], reguas)
+
+    assert analise["organization"] == "TABLE"
+    assert "Banco Exemplo" not in " ".join(
+        amostra for coluna in analise["columns"] for amostra in coluna["amostra"]
+    )
+    assert analise["columns"][0]["header"] == "Data"
+
+
+def titulo_fragmento(fragmento: dict[str, object]) -> list[dict[str, object]]:
+    """Um fragmento so, na forma que `agrupar_fragmentos` espera (helper do teste acima)."""
+    return [fragmento]
+
+
+def test_descricao_de_continuacao_nao_perde_a_movimentacao() -> None:
+    """Movimentacao quebrada em duas linhas: o texto pendente entra na descricao (§22/§26)."""
+    posicionado = estrutura.agrupar_fragmentos(
+        fragmentos(
+            [
+                ["Data", "Descrição", "Valor", "Saldo"],
+                ["15/08/2026", "Pagamento com QR Pix", "", ""],
+                ["", "SUPERMERCADO ABC LTDA", "-R$ 52,90", "R$ 947,10"],
+            ],
+            [30.0, 120.0, 320.0, 420.0],
+        )
+    )
+    analise = estrutura.analisar("", None, 2026, posicionado)
+
+    lancamentos, _, _ = estrutura.parse_com_configuracao(
+        "", analise["suggestedConfig"], 2026, None, analise, posicionado
+    )
+
+    assert len(lancamentos) == 1
+    assert lancamentos[0]["description"] == "Pagamento com QR Pix SUPERMERCADO ABC LTDA"
+    assert lancamentos[0]["amount"] == 52.9
+
+
 # ============ coordenadas (x/y) — o modo confiavel da tabela ============
 
 

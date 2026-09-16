@@ -27,6 +27,7 @@ from io import BytesIO
 from typing import Any
 
 from pypdf import PdfReader
+from pypdf.generic import ContentStream
 
 # Linha que nao e lancamento (saldo, cabecalho, rodape). A ancora `^` e proposital: a palavra
 # so indica resumo/cabecalho quando ABRE a descricao — assim "POSTO TOTAL" (um posto de
@@ -111,6 +112,104 @@ def extrair_texto_layout(conteudo: bytes) -> str:
         except Exception:  # noqa: BLE001 - modo layout e otimizacao, nunca pre-requisito
             paginas.append(pagina.extract_text() or "")
     return "\n".join(paginas)
+
+
+def extrair_reguas(conteudo: bytes) -> list[dict[str, Any]]:
+    """REGUAS desenhadas no PDF (retangulos e segmentos) — o modo *lattice* dos extratos com grade.
+
+    Os extratos serios desenham a tabela: linha horizontal entre as movimentacoes, vertical entre
+    as colunas. Quando existem, elas sao a evidencia MAIS FORTE de onde a tabela comeca e termina
+    e de onde estao as colunas — muito melhor que inferir pelo espaco.
+
+    Le os operadores do conteudo (`re`, `m`, `l`, `cm`, `q`/`Q`) e devolve:
+
+    - `{"tipo": "horizontal", "y", "x0", "x1", "page"}`;
+    - `{"tipo": "vertical", "x", "y0", "y1", "page"}`.
+
+    Best-effort: conteudo que nao puder ser lido apenas nao acrescenta reguas.
+    """
+    leitor = PdfReader(BytesIO(conteudo))
+    reguas: list[dict[str, Any]] = []
+    for indice, pagina in enumerate(leitor.pages):
+        try:
+            operacoes = ContentStream(pagina.get_contents(), leitor).operations
+        except Exception:  # noqa: BLE001 - sem conteudo legivel, segue sem reguas
+            continue
+        reguas.extend(_reguas_das_operacoes(operacoes, indice))
+    return reguas
+
+
+def _reguas_das_operacoes(operacoes: list[Any], pagina: int) -> list[dict[str, Any]]:
+    """Operadores do conteudo -> reguas, acompanhando a matriz corrente (`q`/`Q`/`cm`)."""
+    identidade = (1.0, 0.0, 0.0, 1.0, 0.0, 0.0)
+    pilha: list[tuple[float, ...]] = [identidade]
+    matriz = identidade
+    ponto: tuple[float, float] | None = None
+    reguas: list[dict[str, Any]] = []
+
+    def aplicar(x: float, y: float) -> tuple[float, float]:
+        a, b, c, d, e, f = matriz
+        return (a * x + c * y + e, b * x + d * y + f)
+
+    def segmento(inicio: tuple[float, float], fim: tuple[float, float]) -> None:
+        (x0, y0), (x1, y1) = aplicar(*inicio), aplicar(*fim)
+        if abs(y1 - y0) <= 0.6 and abs(x1 - x0) >= 5:
+            reguas.append(
+                {
+                    "tipo": "horizontal",
+                    "y": round((y0 + y1) / 2, 2),
+                    "x0": round(min(x0, x1), 2),
+                    "x1": round(max(x0, x1), 2),
+                    "page": pagina,
+                }
+            )
+        elif abs(x1 - x0) <= 0.6 and abs(y1 - y0) >= 5:
+            reguas.append(
+                {
+                    "tipo": "vertical",
+                    "x": round((x0 + x1) / 2, 2),
+                    "y0": round(min(y0, y1), 2),
+                    "y1": round(max(y0, y1), 2),
+                    "page": pagina,
+                }
+            )
+
+    for operandos, operador in operacoes or []:
+        try:
+            nome = operador.decode("latin-1") if isinstance(operador, bytes) else str(operador)
+        except Exception:  # noqa: BLE001
+            continue
+        if nome == "q":
+            pilha.append(matriz)
+        elif nome == "Q":
+            matriz = pilha.pop() if len(pilha) > 1 else identidade
+        elif nome == "cm" and len(operandos) >= 6:
+            valores = [float(valor) for valor in operandos[:6]]
+            a1, b1, c1, d1, e1, f1 = matriz
+            a2, b2, c2, d2, e2, f2 = valores
+            matriz = (
+                a2 * a1 + b2 * c1,
+                a2 * b1 + b2 * d1,
+                c2 * a1 + d2 * c1,
+                c2 * b1 + d2 * d1,
+                e2 * a1 + f2 * c1 + e1,
+                e2 * b1 + f2 * d1 + f1,
+            )
+        elif nome == "m" and len(operandos) >= 2:
+            ponto = (float(operandos[0]), float(operandos[1]))
+        elif nome == "l" and len(operandos) >= 2 and ponto is not None:
+            destino = (float(operandos[0]), float(operandos[1]))
+            segmento(ponto, destino)
+            ponto = destino
+        elif nome == "re" and len(operandos) >= 4:
+            x, y, largura, altura = (float(valor) for valor in operandos[:4])
+            segmento((x, y), (x + largura, y))
+            segmento((x, y + altura), (x + largura, y + altura))
+            segmento((x, y), (x, y + altura))
+            segmento((x + largura, y), (x + largura, y + altura))
+        elif nome in ("S", "s", "f", "F", "f*", "B", "b", "B*", "b*"):
+            ponto = None
+    return reguas
 
 
 def extrair_fragmentos(conteudo: bytes) -> list[dict[str, Any]]:

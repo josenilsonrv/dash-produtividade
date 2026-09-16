@@ -48,7 +48,14 @@ export const Modal: React.FC<ModalProps> = ({ isOpen, onClose, title, children, 
               <Icon name="close" size={20} />
             </button>
           </div>
-          <div className="p-6 overflow-y-auto">{children}</div>
+          {/*
+            `min-h-0` é obrigatório: num flex em coluna o item tem `min-height: auto` e, sem isto,
+            ele NÃO encolhe abaixo do conteúdo — o `max-h-[90vh]` do modal corta o excesso com
+            `overflow-hidden` e o `overflow-y-auto` daqui nunca entra em ação. Era o que acontecia
+            com conteúdo longo (prévia de um extrato com centenas de linhas, configurador): o
+            rodapé do modal, com os botões, ficava fora da tela e impossível de alcançar.
+          */}
+          <div className="p-6 min-h-0 overflow-y-auto">{children}</div>
         </motion.div>
       </div>
     </AnimatePresence>

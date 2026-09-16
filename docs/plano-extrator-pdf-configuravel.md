@@ -296,7 +296,10 @@ movimentações parecerem grudadas. Guardado por `EstruturadorExtrato.test.tsx` 
   movimentações** (antes: 0). Vale registrar o detalhe que custou metade do extrato: a checagem de
   vocabulário por substring casava o rótulo `id` de `ROTULOS_DOCUMENTO` dentro de "receb**id**o" e
   descartava todas as ENTRADAS — por isso a rede usa o rótulo de SALDO (palavra longa) e o resumo
-  **ancorado no início**.
+  **ancorado no início**. Nesse layout a janela de importação **não oferece o editor de colunas**
+  (`temColunasUteis`): não há coluna de data/valor a escolher nem nada a ignorar — a análise devolve
+  só duas colunas de texto sem cabeçalho. No lugar do editor a tela **explica o motivo** ("lido pela
+  data e pelo valor de cada linha"), para a ausência da opção não parecer um defeito.
 - **Legenda com coluna fora do vocabulário (outros bancos)**: `_e_legenda_parcial` aceita a
   primeira linha com ao menos DOIS rótulos conhecidos e nenhuma célula com data/valor — cobre
   cabeçalhos como `Dependencia Origem` / `Data do Balancete` / `Numero do documento` (Banco do

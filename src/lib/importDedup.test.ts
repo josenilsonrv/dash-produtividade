@@ -6,6 +6,7 @@ import {
   findDuplicate,
   findDuplicateEntreContas,
   hashString,
+  indexarExistentes,
   normalizeText,
   summarizeLevels,
   transactionHash,
@@ -153,6 +154,76 @@ describe('importDedup — classificação do lote', () => {
     const segunda = classifyCandidates(rows, jaImportado);
     expect(segunda.unique).toHaveLength(0);
     expect(segunda.duplicates).toHaveLength(2);
+  });
+});
+
+/**
+ * ROBUSTEZ com histórico grande (§UX): a prévia estima as duplicadas NO NAVEGADOR a cada
+ * render, então a comparação precisa ser barata. Antes, cada linha varria a lista inteira
+ * (`filter` por portador) e recalculava o hash de todos os lançamentos da conta: medido, 2.000
+ * linhas contra 5.000 lançamentos levavam ~4 s e congelavam a janela.
+ */
+describe('importDedup — índice dos lançamentos existentes', () => {
+  it('o índice devolve o mesmo resultado da busca direta (mesma evidência, mesma ordem)', () => {
+    const existing = [
+      tx({ id: 't1', workspaceId: 'w1', description: 'Cafe', externalId: 'EXT-1' }),
+      tx({ id: 't2', workspaceId: 'w1', description: 'Pao', fitid: 'FIT-1' }),
+      tx({
+        id: 't3',
+        workspaceId: 'w1',
+        description: 'Supermercado Extra',
+        date: '2025-03-05',
+        amount: 100,
+      }),
+      tx({ id: 't4', workspaceId: 'outra', description: 'Cafe', externalId: 'EXT-1' }),
+    ];
+    const indice = indexarExistentes(existing);
+    const casos: Candidate[] = [
+      row({ workspaceId: 'w1', externalId: 'EXT-1' }),
+      row({ workspaceId: 'w1', fitid: 'FIT-1' }),
+      row({ workspaceId: 'w1', date: '2025-03-05', amount: 100, description: 'Supermercado Extra' }),
+      row({
+        workspaceId: 'w1',
+        date: '2025-03-06',
+        amount: 100,
+        description: 'Supermercado Extra ME',
+      }),
+      row({ workspaceId: 'outra', externalId: 'EXT-1' }),
+      row({ workspaceId: 'w1', date: '2025-09-09', amount: 77, description: 'Nada a ver' }),
+    ];
+
+    for (const caso of casos) {
+      expect(findDuplicate(caso, existing, indice)).toEqual(findDuplicate(caso, existing));
+    }
+  });
+
+  it('aguenta milhares de linhas contra milhares de lançamentos (sem travar a prévia)', () => {
+    const existing = Array.from({ length: 3000 }, (_, indice) =>
+      tx({
+        id: `t${indice}`,
+        workspaceId: 'w1',
+        description: `LANCAMENTO ANTIGO ${indice}`,
+        amount: 10 + (indice % 500),
+        date: '2026-07-01',
+      }),
+    );
+    const rows = Array.from({ length: 1000 }, (_, indice) =>
+      row({
+        workspaceId: 'w1',
+        description: `LANCAMENTO ANTIGO ${indice}`,
+        amount: 10 + (indice % 500),
+        date: '2026-07-01',
+      }),
+    );
+
+    const inicio = performance.now();
+    const { duplicates } = classifyCandidates(rows, existing);
+    const decorrido = performance.now() - inicio;
+
+    // Todas as 1.000 linhas JÁ existem (mesma data/valor/descrição)…
+    expect(duplicates).toHaveLength(1000);
+    // …e a estimativa continua barata (a varredura antiga levava segundos neste tamanho).
+    expect(decorrido).toBeLessThan(1000);
   });
 });
 

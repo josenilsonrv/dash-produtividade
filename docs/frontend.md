@@ -643,6 +643,26 @@ arquivo com as colunas escolhidas) e vira **Importar N transações** depois de 
 em `src/lib/importWindow.ts`. Trocar qualquer papel volta o botão para "Aplicar": importar com uma
 estrutura que não foi lida gravaria com a leitura anterior.
 
+**Quando o editor de colunas não aparece é de propósito:** ele exige uma coluna de **data** e uma de
+**valor** na análise (`temColunasUteis`). Extratos lidos por **data agrupada** (Banco Inter: a data
+divide a linha com o saldo do dia) não têm colunas a escolher nem nada a ignorar; em vez de mostrar um
+editor inútil, a janela diz: *"Este extrato é lido pela data e pelo valor de cada linha (a data vem
+junto com o saldo do dia): não há colunas a escolher ou ignorar — as informações da movimentação são
+essenciais."* Nesse caso o botão principal vai direto para **Importar N transações** (não há o que
+aplicar).
+
+**Estimativa de duplicadas com histórico grande:** a prévia estima as duplicadas **no navegador**
+(quem decide é o servidor) e isso rodava a cada render. Duas correções:
+
+1. **Índice dos lançamentos existentes** (`indexarExistentes` em `importDedup.ts`): antes, CADA linha
+   do arquivo varria a lista inteira (`filter` por portador) e recalculava o `transactionHash` de
+   todos os lançamentos da conta. Medido com 2.000 linhas × 5.000 lançamentos: **~4 s → ~8 ms**.
+   O índice é montado uma vez por lote (cache por referência de lista) e responde às mesmas perguntas
+   na mesma ordem (externalId → fitid → hash → similaridade) — o resultado não muda.
+2. **O `workspaceId` ia `undefined`** na comparação, e o workspace faz parte da identidade
+   (`sameWorkspace`): a estimativa era **sempre 0** — a tela dizia que nada era duplicata e o botão
+   anunciava todas as linhas. Agora usa o workspace atual.
+
 **Listas longas (milhares de linhas):** `PreviaDoLote` desenha no máximo **200** linhas por vez
 (`LIMITE_VISIVEL`) e oferece "Mostrar mais", com a contagem "Mostrando 200 de N linhas lidas" sempre
 à vista. É limite de *renderização*, não de dado: nenhuma linha é escondida sem aviso — o problema

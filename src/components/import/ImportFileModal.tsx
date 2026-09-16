@@ -216,6 +216,8 @@ export const ImportFileModal: React.FC<ImportFileModalProps> = ({ isOpen, onClos
   const [estruturaAplicada, setEstruturaAplicada] = useState(true);
   /** Avisos do servidor na prévia — inclusive a sugestão de configurar a estrutura (§28). */
   const [avisos, setAvisos] = useState<string[]>([]);
+  /** Como o servidor leu o arquivo (`AUTOMATIC`, `USER_CONFIGURED`, `AUTOMATIC_GROUPED`...). */
+  const [modoExtracao, setModoExtracao] = useState('');
   // Último mês/ano com que o PDF foi lido: trocar o campo NÃO pode re-ler em laço (§11).
   const periodoLido = useRef('');
   // O reset roda UMA vez por abertura (ver comentário no efeito abaixo).
@@ -365,6 +367,7 @@ export const ImportFileModal: React.FC<ImportFileModalProps> = ({ isOpen, onClos
       if (previa.fileName) setFileName(previa.fileName);
       setLinhasProntas(previa.rows.map((row) => ({ ...row, date: row.date || todayISO() })));
       setAvisos(previa.avisos ?? []);
+      setModoExtracao(previa.extractionMode ?? '');
       // Contagem SEPARADA por significado (§T5). `naoReconhecidas` cai no complemento quando o
       // servidor não separa (modo fatura) — a soma continua fechando com `ignored`.
       const fora = previa.foraDaTabela ?? 0;
@@ -602,7 +605,9 @@ export const ImportFileModal: React.FC<ImportFileModalProps> = ({ isOpen, onClos
         description: r.description,
         accountId: alvo.accountId ?? '',
         cardId: alvo.cardId,
-        workspaceId: undefined,
+        // O workspace FAZ PARTE da identidade da duplicata (`sameWorkspace`): sem ele a comparação
+        // nunca casava e a estimativa era SEMPRE 0 — a tela dizia que nada era duplicata.
+        workspaceId: currentWorkspace?.id,
         fitid: r.fitid,
       })),
       transactions,
@@ -621,12 +626,29 @@ export const ImportFileModal: React.FC<ImportFileModalProps> = ({ isOpen, onClos
   const destinoEscolhido = destino === 'card' ? Boolean(cardId) : Boolean(accountId);
 
   /**
-   * Estrutura de colunas desta janela (§UX): só existe no PDF de EXTRATO (o destino cartão é a
-   * fatura, que tem fluxo próprio). É ela que transforma o botão principal em "Aplicar".
+   * O editor de colunas SÓ ajuda quando a análise encontrou uma coluna de DATA e uma de VALOR:
+   * sem elas não há papel a atribuir nem coluna a ignorar.
+   *
+   * É o caso do extrato do Banco Inter, lido por DATA AGRUPADA (a data divide a linha com o saldo
+   * do dia): a análise devolve colunas de texto sem cabeçalho e a extração vem do leitor de dia
+   * agrupado (`AUTOMATIC_GROUPED`). Oferecer o editor ali seria ruído — melhor dizer por que não
+   * há o que escolher.
+   */
+  const temColunasUteis = Boolean(
+    analisePdf &&
+      (analisePdf.lines.length > 0 ||
+        (analisePdf.columns.some((coluna) => coluna.tipo === 'date') &&
+          analisePdf.columns.some((coluna) => coluna.tipo === 'money'))),
+  );
+  /**
+   * Estrutura de colunas desta janela (§UX): só existe no PDF de EXTRATO com colunas úteis (o
+   * destino cartão é a fatura, que tem fluxo próprio). É ela que transforma o botão em "Aplicar".
    */
   const temEstrutura = Boolean(
-    format === 'PDF' && destino === 'account' && analisePdf && modeloEstrutura,
+    format === 'PDF' && destino === 'account' && analisePdf && modeloEstrutura && temColunasUteis,
   );
+  /** O extrato foi lido pela data agrupada? (§recall de outros bancos) */
+  const lidoPorDataAgrupada = modoExtracao === 'AUTOMATIC_GROUPED';
   const pendenciaDaEstrutura =
     temEstrutura && modeloEstrutura ? pendenciasDoModelo(modeloEstrutura) : null;
   /** Enquanto a estrutura escolhida não foi lida, o botão principal é "Aplicar". */
@@ -762,9 +784,22 @@ export const ImportFileModal: React.FC<ImportFileModalProps> = ({ isOpen, onClos
           <>
             {!result ? (
               <>
-                {/* A ESCOLHA DAS COLUNAS fica NESTA janela (§UX): não existe mais a janela
-                    separada de configurador com o botão "Salvar". É opcional — quem não mexer em
-                    nada clica em Aplicar (o botão principal) e depois em Importar. */}
+                {/* Prévia conferível (§T2/§T5): contagens SEPARADAS por significado, TODAS as
+                    linhas lidas (sem o corte de 50) e o detalhamento do que ficou de fora. */}
+                <PreviaDoLote
+                  linhas={parsedRows}
+                  duplicadas={duplicates}
+                  foraDaTabela={foraDaTabela}
+                  naoReconhecidas={naoReconhecidas}
+                  motivos={motivosIgnorados}
+                  ignorados={candidatosIgnorados}
+                  formatCurrency={formatCurrency}
+                />
+
+                {/* A ESCOLHA DAS COLUNAS fica ABAIXO da lista (§UX): o usuário confere as
+                    movimentações lidas e, logo depois, diz quais colunas entram. Sem a janela
+                    separada de configurador ("Salvar") que confundia o fluxo, e sem repetir as
+                    movimentações aqui — nesta seção aparecem só as LEGENDAS. */}
                 {temEstrutura && analisePdf && modeloEstrutura && (
                   <div className="space-y-3 rounded-xl border border-gray-200 dark:border-gray-700 p-3">
                     <div className="flex flex-wrap items-center justify-between gap-2">
@@ -789,8 +824,10 @@ export const ImportFileModal: React.FC<ImportFileModalProps> = ({ isOpen, onClos
                       )}
                     </div>
                     <p className="text-xs text-gray-400 dark:text-gray-500">
-                      Pode escolher quais colunas devem ser ignoradas (ex.: saldo, ID da operação)
-                      — ajuste abaixo e clique em Aplicar para reler o arquivo.
+                      Escolha as <span className="font-medium">colunas que devem entrar</span> na
+                      importação — o que ficar como <span className="font-medium">Ignorar</span> não
+                      vira movimentação (é assim que saldo e ID da operação deixam de ser lidos como
+                      lançamento). Ajuste abaixo e clique em Aplicar para reler o arquivo.
                     </p>
                     <EstruturadorExtrato
                       analise={analisePdf}
@@ -807,17 +844,16 @@ export const ImportFileModal: React.FC<ImportFileModalProps> = ({ isOpen, onClos
                   </div>
                 )}
 
-                {/* Prévia conferível (§T2/§T5): contagens SEPARADAS por significado, TODAS as
-                    linhas lidas (sem o corte de 50) e o detalhamento do que ficou de fora. */}
-                <PreviaDoLote
-                  linhas={parsedRows}
-                  duplicadas={duplicates}
-                  foraDaTabela={foraDaTabela}
-                  naoReconhecidas={naoReconhecidas}
-                  motivos={motivosIgnorados}
-                  ignorados={candidatosIgnorados}
-                  formatCurrency={formatCurrency}
-                />
+                {/* Sem colunas úteis NÃO há o que escolher nem ignorar — e o usuário precisa saber
+                    POR QUÊ, em vez de achar que a opção sumiu (extrato do Inter: data agrupada na
+                    linha do saldo do dia, sem coluna de saldo/ID por movimentação). */}
+                {format === 'PDF' && destino === 'account' && analisePdf && !temColunasUteis && (
+                  <p className="text-xs text-gray-400 dark:text-gray-500">
+                    {lidoPorDataAgrupada
+                      ? 'Este extrato é lido pela data e pelo valor de cada linha (a data vem junto com o saldo do dia): não há colunas a escolher ou ignorar — as informações da movimentação são essenciais.'
+                      : 'Este arquivo não tem colunas de data e valor para escolher — a leitura é feita linha a linha, sem nada a ignorar.'}
+                  </p>
+                )}
 
                 {/* §28: baixa confiança do extrator sugere configurar a estrutura, sem obrigar. */}
                 {avisos.length > 0 && (

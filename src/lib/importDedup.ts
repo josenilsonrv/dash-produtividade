@@ -113,34 +113,96 @@ export const SIMILARITY_WINDOW_DAYS = 3;
 const sameWorkspace = (a: DedupSource, b: DedupSource): boolean =>
   (a.workspaceId ?? '') === (b.workspaceId ?? '');
 
-/** Procura a melhor correspondência de um candidato entre os lançamentos existentes. */
+/**
+ * Índice dos lançamentos EXISTENTES para a deduplicação.
+ *
+ * Antes, CADA candidato varria a lista inteira (`filter` por portador) e recalculava o
+ * `transactionHash` de todos os lançamentos da mesma conta. Com um histórico de milhares de
+ * lançamentos e um extrato de milhares de linhas isso travava a janela — medido: 2.000 linhas ×
+ * 5.000 lançamentos levavam ~4 s só para a ESTIMATIVA da prévia.
+ *
+ * O índice é montado UMA vez e responde exatamente às mesmas perguntas, na MESMA ordem de
+ * evidência (externalId → fitid → hash → similaridade): o resultado da deduplicação não muda.
+ */
+export interface DedupIndex {
+  byExternalId: Map<string, Transaction[]>;
+  byFitid: Map<string, Transaction[]>;
+  byHash: Map<string, Transaction[]>;
+  byPortador: Map<string, Transaction[]>;
+}
+
+/** Chave composta: o workspace faz parte da identidade (ver `sameWorkspace`). */
+const chaveComWorkspace = (t: DedupSource, chave: string): string =>
+  `${t.workspaceId ?? ''}\u0000${chave}`;
+
+const chaveDoPortador = (t: DedupSource): string => chaveComWorkspace(t, portador(t));
+
+/** Monta o índice (uma passada) — use `classifyCandidates` para aproveitar o cache. */
+export function indexarExistentes(existing: Transaction[]): DedupIndex {
+  const indice: DedupIndex = {
+    byExternalId: new Map(),
+    byFitid: new Map(),
+    byHash: new Map(),
+    byPortador: new Map(),
+  };
+  const empilhar = (mapa: Map<string, Transaction[]>, chave: string, item: Transaction): void => {
+    const lista = mapa.get(chave);
+    if (lista) lista.push(item);
+    else mapa.set(chave, [item]);
+  };
+  existing.forEach((t) => {
+    if (t.externalId) empilhar(indice.byExternalId, chaveComWorkspace(t, t.externalId), t);
+    if (t.fitid) empilhar(indice.byFitid, chaveComWorkspace(t, t.fitid), t);
+    // O hash ja embute workspace + portador + data + valor + descricao: a igualdade de hash
+    // implica a mesma conta (§2.6), entao a lista dispensa o filtro.
+    empilhar(indice.byHash, transactionHash(t), t);
+    empilhar(indice.byPortador, chaveDoPortador(t), t);
+  });
+  return indice;
+}
+
+/**
+ * Cache do índice por LISTA: o React troca o array a cada sincronizacao, entao a chave fraca faz
+ * o indice ser refeito exatamente quando o historico muda — e reaproveitado quando nao muda.
+ */
+const indicesPorLista = new WeakMap<Transaction[], DedupIndex>();
+
+function indiceDe(existing: Transaction[]): DedupIndex {
+  const guardado = indicesPorLista.get(existing);
+  if (guardado) return guardado;
+  const novo = indexarExistentes(existing);
+  indicesPorLista.set(existing, novo);
+  return novo;
+}
+
+/**
+ * Procura a melhor correspondência de um candidato entre os lançamentos existentes.
+ *
+ * `indice` é opcional: sem ele o índice da lista é montado/recuperado uma única vez (cache por
+ * referência). Passar o mesmo índice em um lote evita qualquer recompilação no meio.
+ */
 export function findDuplicate(
   candidate: DedupSource & DedupCandidate,
   existing: Transaction[],
+  indice: DedupIndex = indiceDe(existing),
 ): DuplicateMatch | null {
   // 1) External ID
   if (candidate.externalId) {
-    const hit = existing.find(
-      (t) => t.externalId && t.externalId === candidate.externalId && sameWorkspace(t, candidate),
-    );
+    const hit = indice.byExternalId.get(chaveComWorkspace(candidate, candidate.externalId))?.[0];
     if (hit) return { level: 'externalId', transactionId: hit.id };
   }
 
   // 2) FITID (identificador do OFX)
   if (candidate.fitid) {
-    const hit = existing.find(
-      (t) => t.fitid && t.fitid === candidate.fitid && sameWorkspace(t, candidate),
-    );
+    const hit = indice.byFitid.get(chaveComWorkspace(candidate, candidate.fitid))?.[0];
     if (hit) return { level: 'fitid', transactionId: hit.id };
   }
 
-  const sameAccount = existing.filter(
-    (t) => portador(t) === portador(candidate) && sameWorkspace(t, candidate),
-  );
+  const sameAccount = indice.byPortador.get(chaveDoPortador(candidate)) ?? [];
 
   // 3) Hash exato
   const hash = transactionHash(candidate);
-  const byHash = sameAccount.find((t) => transactionHash(t) === hash);
+  const byHash = indice.byHash.get(hash)?.[0];
   if (byHash) return { level: 'hash', transactionId: byHash.id };
 
   // 4) Similaridade (mesmo valor e data próxima)
@@ -178,9 +240,11 @@ export function classifyCandidates<
 >(candidates: T[], existing: Transaction[]): DedupResult<T> {
   const unique: T[] = [];
   const duplicates: { item: T; match: DuplicateMatch }[] = [];
+  // Índice montado UMA vez para o lote inteiro (antes era uma varredura por candidato).
+  const indice = indiceDe(existing);
 
   candidates.forEach((candidate) => {
-    const match = findDuplicate(candidate, existing);
+    const match = findDuplicate(candidate, existing, indice);
     if (match) duplicates.push({ item: candidate, match });
     else unique.push(candidate);
   });

@@ -100,16 +100,17 @@ describe('EstruturadorExtrato (§6)', () => {
     expect(posicoes).toEqual([...posicoes].sort((a, b) => a - b));
   });
 
-  it('mostra cada movimentação em sua própria linha, com a célula na coluna certa', () => {
+  it('mostra SÓ as legendas — as movimentações ficam na lista da prévia (§UX)', () => {
     const html = render();
 
-    // Duas movimentações = duas linhas na tabela de amostra (uma célula cada).
-    expect(html.match(/>SUPERMERCADO ABC</g)).toHaveLength(1);
-    expect(html.match(/>FARMACIA CENTRAL</g)).toHaveLength(1);
-    // A linha de uma movimentação traz as 4 células juntas (data, descrição, valor, saldo).
-    const linha = html.slice(html.indexOf('SUPERMERCADO ABC'), html.indexOf('FARMACIA CENTRAL'));
-    expect(linha).toContain('-R$ 50,00');
-    expect(linha).toContain('R$ 950,00');
+    // Cada legenda aparece na sua coluna, com o seletor de Função ao lado.
+    expect(html.match(/>Data</g)?.length).toBeGreaterThan(0);
+    expect(html.match(/>Valor</g)?.length).toBeGreaterThan(0);
+    expect(html).toContain('Função da coluna 1');
+    // As movimentações NÃO são repetidas nesta seção (elas já estão na lista da prévia).
+    expect(html).not.toContain('SUPERMERCADO ABC');
+    expect(html).not.toContain('FARMACIA CENTRAL');
+    expect(html).not.toContain('-R$ 50,00');
   });
 
   it('oferece as quatro funções e distingue o que é dinheiro e o que é saldo', () => {

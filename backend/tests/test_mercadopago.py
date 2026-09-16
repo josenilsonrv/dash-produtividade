@@ -11,10 +11,12 @@ from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy.orm import Session
 
 from backend.app.config import settings
 from backend.app.domain import mercadopago
 from backend.app.domain.seed import SEED_CATEGORY_KEYWORDS
+from backend.app.models import Transaction
 from backend.app.routers import mercadopago as mercadopago_router
 from backend.app.services import mercadopago as mercadopago_service
 from backend.app.services.mercadopago import MercadoPagoClient, MercadoPagoError
@@ -1148,4 +1150,193 @@ def test_webhook_ignora_quando_nao_ha_conta_sincronizada(
 
     assert resposta.status_code == 200
     assert resposta.json() == {"ignored": True}
+
+
+# ============ hora do lancamento + Historico (documentacao) ============
+
+
+def test_mapear_pagamento_guarda_a_hora() -> None:
+    """`date` continua sendo o dia; `occurredAt` preserva o INSTANTE (com hora)."""
+    campos = mercadopago.mapear_pagamento(
+        {
+            "id": 7,
+            "description": "Padaria",
+            "transaction_amount": 12,
+            "date_created": "2026-07-20T14:32:07.000-03:00",
+            "status": "approved",
+            "payer_id": 123,
+            "collector": {"id": 999},
+        },
+        workspace_id="w1",
+        account_id="acc1",
+        category_id="cat2",
+        user_id="123",
+    )
+
+    assert campos["date"] == "2026-07-20"
+    assert campos["occurredAt"] == "2026-07-20T14:32:07.000-03:00"
+
+
+def test_mapear_pagamento_sem_data_nao_inventa_hora() -> None:
+    campos = mercadopago.mapear_pagamento(
+        {
+            "id": 8,
+            "transaction_amount": 5,
+            "status": "approved",
+            "payer_id": 123,
+            "collector": {"id": 999},
+        },
+        workspace_id="w1",
+        account_id="acc1",
+        category_id="cat2",
+        user_id="123",
+    )
+
+    assert campos["occurredAt"] == ""
+
+
+def _pagamento_detalhado(payment_id: int, *, hora: str) -> dict[str, object]:
+    return {
+        "id": payment_id,
+        "description": "Compra nova",
+        "transaction_amount": 42,
+        "date_created": hora,
+        "status": "approved",
+        "payer_id": 12345,
+        "collector_id": 999,
+        "payment_type_id": "credit_card",
+    }
+
+
+def test_webhook_nao_cria_linha_ate_atualizar_o_historico(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+    mercadopago_ligado: None,
+    mercadopago_falsa: MercadoPagoFalsa,
+) -> None:
+    """O tempo real cria a TRANSACAO; a LINHA do Historico nasce na acao "Atualizar historico"."""
+    monkeypatch.setattr(settings, "mercadopago_webhook_secret", "")
+    _base(client)
+    # O primeiro import cria a conta (o webhook so atualiza conta ja sincronizada).
+    mercadopago_falsa.pagamentos = []
+    client.post("/api/mercadopago/sync", json={"workspaceId": "wMP"})
+
+    mercadopago_falsa.detalhes["77"] = _pagamento_detalhado(
+        77, hora="2026-07-12T09:15:00.000-03:00"
+    )
+    client.post("/api/mercadopago/webhook", json={"data": {"id": 77}})
+
+    criada = next(
+        t for t in client.get("/api/transactions").json() if t["externalId"] == "mp-77"
+    )
+    # Chegou com a HORA e SEM lote: a linha do Historico e criada depois, pela acao.
+    assert criada["occurredAt"] == "2026-07-12T09:15:00.000-03:00"
+    assert not criada.get("importJobId")
+    assert [j for j in client.get("/api/importJobs").json() if j["format"] == "Mercado Pago"] == []
+
+    resposta = client.post("/api/mercadopago/historico", json={"workspaceId": "wMP"})
+    assert resposta.status_code == 200, resposta.text
+    assert resposta.json()["documented"] == 1
+
+    lotes = [j for j in client.get("/api/importJobs").json() if j["format"] == "Mercado Pago"]
+    assert len(lotes) == 1
+    assert lotes[0]["transactionIds"] == [criada["id"]]
+
+    documentada = next(
+        t for t in client.get("/api/transactions").json() if t["externalId"] == "mp-77"
+    )
+    assert documentada["importJobId"] == lotes[0]["id"]
+
+
+def test_historico_sem_pendentes_nao_cria_linha(
+    client: TestClient,
+    mercadopago_ligado: None,
+    mercadopago_falsa: MercadoPagoFalsa,
+) -> None:
+    """O Historico nao acumula linhas vazias: sem transacao pendente, nada e criado."""
+    _base(client)
+    mercadopago_falsa.pagamentos = []
+    client.post("/api/mercadopago/sync", json={"workspaceId": "wMP"})
+
+    resposta = client.post("/api/mercadopago/historico", json={"workspaceId": "wMP"})
+
+    assert resposta.status_code == 200
+    assert resposta.json() == {"documented": 0, "jobId": None}
+    assert [j for j in client.get("/api/importJobs").json() if j["format"] == "Mercado Pago"] == []
+
+
+def test_importar_preenche_a_hora_dos_lancamentos_existentes(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+    db_session: Session,
+    mercadopago_ligado: None,
+    mercadopago_falsa: MercadoPagoFalsa,
+) -> None:
+    """Quem foi gravado quando a hora era descartada ganha `occurredAt` na importacao.
+
+    E o que faz a acao "Importar do Mercado Pago" tambem CONSERTAR o acervo antigo: casa pelo
+    `externalId` e so preenche o que esta vazio.
+    """
+    monkeypatch.setattr(settings, "mercadopago_webhook_secret", "")
+    _base(client)
+    client.post("/api/mercadopago/sync", json={"workspaceId": "wMP"})
+
+    # Simula o lancamento ANTIGO: existe, mas sem hora (o campo nao existia na epoca).
+    antiga = db_session.query(Transaction).filter(Transaction.externalId == "mp-1").one()
+    antiga.occurredAt = None
+    db_session.commit()
+
+    client.post("/api/mercadopago/sync", json={"workspaceId": "wMP"})
+
+    db_session.expire_all()
+    atualizada = db_session.query(Transaction).filter(Transaction.externalId == "mp-1").one()
+    assert atualizada.occurredAt == "2026-07-05T00:00:00.000-03:00"
+
+
+def test_status_informa_o_tempo_real(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+    mercadopago_ligado: None,
+) -> None:
+    """A tela precisa saber se o webhook esta configurado (selo \"Tempo real ativo\")."""
+    monkeypatch.setattr(settings, "mercadopago_webhook_secret", "segredo-123")
+    com_segredo = client.get("/api/mercadopago/status").json()
+    assert com_segredo["webhookConfigured"] is True
+    assert "lastWebhookAt" in com_segredo
+
+    monkeypatch.setattr(settings, "mercadopago_webhook_secret", "")
+    sem_segredo = client.get("/api/mercadopago/status").json()
+    assert sem_segredo["webhookConfigured"] is False
+
+
+def test_webhook_cria_a_conta_quando_o_dono_e_resolvivel(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+    mercadopago_falsa: MercadoPagoFalsa,
+) -> None:
+    """Tempo real desde a PRIMEIRA transacao: com o dono resolvivel, o webhook cria a conta.
+
+    E o que dispensa o import manual no primeiro uso. Depende de `MERCADOPAGO_OWNER_USER_IDS` e
+    de UM workspace para esses ids (veja `_workspace_do_dono`).
+    """
+    _ligar(monkeypatch)
+    monkeypatch.setattr(settings, "mercadopago_owner_user_ids", "dono-1")
+    monkeypatch.setattr(settings, "mercadopago_owner_emails", "")
+    monkeypatch.setattr(settings, "mercadopago_webhook_secret", "")
+    # Workspace do dono — `X-User-Id` e o caminho de desenvolvimento (AUTH_ENABLED=false).
+    client.post(
+        "/api/workspaces",
+        json={"id": "wDono", "name": "Dono", "type": "personal"},
+        headers={"X-User-Id": "dono-1"},
+    )
+    mercadopago_falsa.detalhes["55"] = _pagamento_detalhado(
+        55, hora="2026-07-15T08:00:00.000-03:00"
+    )
+
+    resposta = client.post("/api/mercadopago/webhook", json={"data": {"id": 55}})
+
+    assert resposta.status_code == 200, resposta.text
+    assert resposta.json()["imported"] == 1
+    contas = client.get("/api/accounts").json()
+    assert any(str(conta.get("externalId") or "").startswith("mp:") for conta in contas)
 

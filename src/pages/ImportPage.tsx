@@ -10,7 +10,13 @@ import type { ImportFormat } from '../components/import/ImportFileModal.tsx';
 import { ImportBatchDetails } from '../components/import/ImportBatchDetails.tsx';
 import { OpenFinanceModal } from '../components/import/OpenFinanceModal.tsx';
 import { MercadoPagoModal } from '../components/import/MercadoPagoModal.tsx';
-import { status as mercadoPagoStatus } from '../services/mercadoPago.ts';
+import { ItemActionsMenu } from '../components/ui/ItemActionsMenu.tsx';
+import {
+  atualizarHistorico,
+  describeMercadoPagoError,
+  status as mercadoPagoStatus,
+} from '../services/mercadoPago.ts';
+import type { MercadoPagoStatus } from '../services/mercadoPago.ts';
 import { tentarAteAcordar } from '../services/collection.ts';
 import type { ImportJob } from '../types/index.ts';
 
@@ -41,7 +47,7 @@ interface FileModalConfig {
  */
 const FORMATO_MERCADO_PAGO: { title: string; desc: string; icon: IconName; color: string; kind: FormatKind } = {
   title: 'Mercado Pago',
-  desc: 'Sincronizar via API do Mercado Pago',
+  desc: 'Atualizar histórico ou importar via API',
   icon: 'dollar',
   color: '#0ea5e9',
   kind: 'mercadopago',
@@ -64,11 +70,11 @@ const avisoDoDesfazer = (job: ImportJob): string =>
     : '';
 
 export const ImportPage: React.FC = () => {
-  const { importJobs, transactions, categories, undoImport, formatDate } = useApp();
+  const { importJobs, transactions, categories, undoImport, formatDate, currentWorkspace, pushToast, refreshAfterSync } = useApp();
   const [fileConfig, setFileConfig] = useState<FileModalConfig | null>(null);
   const [ofOpen, setOfOpen] = useState(false);
   const [mpOpen, setMpOpen] = useState(false);
-  const [mpDisponivel, setMpDisponivel] = useState(false);
+  const [mpEstado, setMpEstado] = useState<MercadoPagoStatus | null>(null);
   const [toUndo, setToUndo] = useState<ImportJob | null>(null);
   // Lote aberto no detalhe EXPANSÍVEL (H1): só o lote aberto é calculado/renderizado (§11).
   const [loteAberto, setLoteAberto] = useState<string | null>(null);
@@ -80,7 +86,7 @@ export const ImportPage: React.FC = () => {
     let ativo = true;
     tentarAteAcordar(() => mercadoPagoStatus())
       .then((estado) => {
-        if (ativo) setMpDisponivel(Boolean(estado.isOwner));
+        if (ativo) setMpEstado(estado);
       })
       .catch(() => {
         /* integração privada: sem resposta do backend, não mostra o card */
@@ -90,10 +96,38 @@ export const ImportPage: React.FC = () => {
     };
   }, []);
 
+  const mpDisponivel = Boolean(mpEstado?.isOwner);
+
   const formatos = useMemo(
     () => (mpDisponivel ? [...FORMATS, FORMATO_MERCADO_PAGO] : FORMATS),
     [mpDisponivel],
   );
+
+  /**
+   * "Atualizar histórico": agrupa numa NOVA linha do Histórico os lançamentos do Mercado Pago que
+   * o tempo real (webhook) trouxe e ainda não foram documentados. NÃO consulta o provedor — por
+   * isso é instantâneo e não depende da API do Mercado Pago.
+   */
+  const atualizarHistoricoDoMercadoPago = async (): Promise<void> => {
+    const workspaceId = currentWorkspace?.id;
+    if (!workspaceId) {
+      pushToast('Selecione um workspace antes de atualizar o histórico.', 'error');
+      return;
+    }
+    try {
+      const dados = await atualizarHistorico(workspaceId);
+      // Atualiza o ESTADO das telas (o serviço já recarregou o cache das coleções).
+      await refreshAfterSync();
+      pushToast(
+        dados.documented > 0
+          ? `Histórico atualizado: ${dados.documented} lançamento(s) documentado(s).`
+          : 'O histórico já está atualizado — nada pendente.',
+        dados.documented > 0 ? 'success' : 'info',
+      );
+    } catch (falha) {
+      pushToast(describeMercadoPagoError(falha), 'error');
+    }
+  };
 
   const handleCard = (kind: FormatKind, title: string) => {
     if (kind === 'openfinance') setOfOpen(true);
@@ -117,7 +151,31 @@ export const ImportPage: React.FC = () => {
       {/* Opções */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
         {formatos.map((item) => (
-          <Card key={item.title} className="p-5" onClick={() => handleCard(item.kind, item.title)}>
+          <Card key={item.title} className="p-5 relative" onClick={() => handleCard(item.kind, item.title)}>
+            {/*
+              Menu do card do Mercado Pago (⋮): as duas AÇÕES da integração, com rótulo.
+              "Atualizar histórico" documenta o que o tempo real já trouxe; "Importar do Mercado
+              Pago" é o backfill (consulta a API). O `stopPropagation` interno do menu impede que
+              o clique abra o card.
+            */}
+            {item.kind === 'mercadopago' && (
+              <ItemActionsMenu
+                className="absolute right-3 top-3 z-10"
+                itemLabel="Mercado Pago"
+                actions={[
+                  {
+                    label: 'Atualizar histórico',
+                    icon: 'refresh',
+                    onClick: () => { void atualizarHistoricoDoMercadoPago(); },
+                  },
+                  {
+                    label: 'Importar do Mercado Pago',
+                    icon: 'download',
+                    onClick: () => setMpOpen(true),
+                  },
+                ]}
+              />
+            )}
             <div className="flex items-center gap-3 mb-2">
               <div className="w-12 h-12 rounded-xl flex items-center justify-center" style={{ backgroundColor: item.color + '20', color: item.color }}>
                 <Icon name={item.icon} size={22} />
@@ -212,7 +270,7 @@ export const ImportPage: React.FC = () => {
       )}
 
       <OpenFinanceModal isOpen={ofOpen} onClose={() => setOfOpen(false)} />
-      <MercadoPagoModal isOpen={mpOpen} onClose={() => setMpOpen(false)} />
+      <MercadoPagoModal isOpen={mpOpen} onClose={() => setMpOpen(false)} status={mpEstado} />
 
       <ConfirmDialog
         isOpen={!!toUndo}

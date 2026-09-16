@@ -306,10 +306,17 @@ sai **desligada** — os demais usuários não veem o card nem conseguem chamar 
    ```
    e reinicie a API. Como alternativa ao par de credenciais, `MERCADOPAGO_ACCESS_TOKEN`
    aceita o Access Token do painel.
-3. No app: **Importar → Mercado Pago → Sincronizar agora**. O card **só aparece** para o dono
-   configurado; o saldo e as movimentações vão para o workspace escolhido e cada
-   sincronização entra no **Histórico de importações** (formato `Mercado Pago`), de onde dá
-   para ver e desfazer o lote.
+3. No app: **Importar → Mercado Pago**. O card **aparece só para o dono** e tem um menu (⋮) com
+   duas ações:
+   - **Importar do Mercado Pago** (backfill): consulta a API pela janela escolhida (90 dias a 5
+     anos), traz o que falta, preenche a **hora** dos lançamentos existentes e atualiza o saldo.
+     É o que cria a conta na primeira vez.
+   - **Atualizar histórico**: agrupa numa **nova linha** do Histórico de importações os
+     lançamentos que o **tempo real** (webhook) trouxe e ainda não foram documentados. Não
+     consulta o provedor. A linha é expansível e mostra nome de origem, data e hora.
+
+   As transações novas entram sozinhas pelo webhook (veja abaixo); o menu só *documenta* o que
+   chegou, de onde dá para ver e desfazer cada lote.
 
 ### Regras que evitam surpresa
 
@@ -318,19 +325,29 @@ sai **desligada** — os demais usuários não veem o card nem conseguem chamar 
 | `MERCADOPAGO_ENABLED` ausente/`false` | O card não aparece e `/api/mercadopago/*` responde **404** |
 | Função ligada, mas **sem dono configurado em produção** | **Ninguém** usa (negar por padrão) — evita expor a função por esquecimento |
 | Outro usuário logado chama `/api/mercadopago/sync` | **403** (as credenciais são globais, então a trava é no servidor) |
-| Sincronizar de novo | Atualiza o saldo e **não duplica** o extrato (idempotência por `externalId`) |
+| Sincronizar de novo | Atualiza o saldo e **não duplica** o extrato (idempotência por `externalId`); também preenche a **hora** dos lançamentos já existentes |
+| O que entra no Histórico | A chegada em **tempo real** não cria linha: ela nasce na ação **Atualizar histórico**, uma linha por clique com tudo o que ainda não foi documentado. **Importar do Mercado Pago** cria o lote do que ela trouxe |
 | O saldo da conta | E calculado pela soma das movimentacoes importadas (a API publica do Mercado Pago nao expoe o saldo da carteira) |
 | O que a sincronizacao traz | Os **pagamentos** em que voce aparece como pagador (saida) ou recebedor (entrada) — Pix, boleto, cartao e saldo. O **saldo da carteira** e movimentacoes que nao sao pagamento (retirada para banco) nao sao expostos pela API; para isso use o **Open Finance (Pluggy)** |
 | Transferencia entre contas proprias | Entra com a categoria **"Transferências"** (criada na primeira vez, e uma categoria normal: renomeie ou troque no lançamento quando quiser). Aplica-se a `money_transfer` e a **Pix recebido de banco** (carga da carteira) |
-| Atualizacao em tempo real | Registre em *sua aplicacao → Webhooks → Pagamentos* a URL `https://<sua-api>/api/mercadopago/webhook?secret=<SEGREDO>` e defina `MERCADOPAGO_WEBHOOK_SECRET` no backend. Sem ele o webhook aceita qualquer chamada (mas nunca cria nada a partir do corpo) |
+| Atualizacao em tempo real | Registre em *sua aplicacao → Webhooks → Pagamentos* a URL `https://<sua-api>/api/mercadopago/webhook?secret=<SEGREDO>` e defina `MERCADOPAGO_WEBHOOK_SECRET` no backend. O modal mostra o selo **"Tempo real ativo"** com o último aviso recebido (`/mercadopago/status`). Sem o segredo o webhook aceita qualquer chamada (mas nunca cria nada a partir do corpo) |
+| Primeira transacao em tempo real | Defina `MERCADOPAGO_OWNER_USER_IDS` (o `sub` do Supabase) para o webhook **criar a conta sozinho**; sem isso a conta nasce na ação **Importar do Mercado Pago** e, até lá, as notificações são ignoradas |
 | Compra no cartao | **Nao vira fatura** (`cardId` fica vazio, de proposito): o saldo da conta ja e a soma das movimentacoes, entao marcar a compra num cartao contaria a mesma despesa duas vezes |
 | Categorizacao persistente | Categorizar um lancamento uma vez da a opcao de "sempre categorizar este estabelecimento/pessoa" (ver §9). A regra vale no Mercado Pago **e** no Open Finance, e sobrevive a mudanca da legenda |
 
 ### Atualização em tempo real (webhook)
 
-O webhook faz o lançamento aparecer **no momento da transação**, sem esperar o próximo sync. O
-endpoint é público e trata o corpo como não confiável: usa o id apenas para **buscar** o
-pagamento na API e, se ele for de uma conta já sincronizada, importa na hora.
+O webhook faz o lançamento aparecer **no momento da transação**, sem esperar nada: a transação é
+criada e as telas abertas recarregam pelo canal de tempo real (WebSocket). O endpoint é público e
+trata o corpo como não confiável — usa o id apenas para **buscar** o pagamento na API.
+
+O lançamento entra **sem linha no Histórico**: a linha é criada depois pelo menu ⋮ →
+**Atualizar histórico**, que agrupa numa única linha expansível tudo o que chegou e ainda não foi
+documentado. A linha mostra **nome de origem, data e hora** (a hora vem de `occurredAt`).
+
+A **conta** é criada automaticamente pelo webhook quando o dono é resolvível sem ambiguidade
+(`MERCADOPAGO_OWNER_USER_IDS` + um único workspace) — é o que faz o tempo real valer desde a
+primeira transação; sem isso, ela nasce no **Importar do Mercado Pago**.
 
 > No plano gratuito o Render hiberna e a primeira notificação pode falhar (o Mercado Pago
 > reenvia por um tempo). Um *cron job* acordando o serviço a cada 15 minutos resolve.

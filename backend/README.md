@@ -94,8 +94,9 @@ usado pelo `Collection.replace()` do frontend). Para os recursos com regra de ne
 | POST | `/api/openfinance/connections/{id}/sync` | Traz contas, cartões e lançamentos da instituição (idempotente) |
 | DELETE | `/api/openfinance/connections/{id}` | Revoga a conexão (apaga o item na Pluggy; os lançamentos ficam) |
 | POST | `/api/openfinance/webhook` | Eventos de item (opcional; exige `?secret=` quando configurado) |
-| GET | `/api/mercadopago/status` | Estado da integração **pessoal** do Mercado Pago para o usuário atual (decide se o card aparece) |
-| POST | `/api/mercadopago/sync` | Sincroniza saldo e movimentações da conta do Mercado Pago — **restrito ao dono** (`MERCADOPAGO_OWNER_*`) |
+| GET | `/api/mercadopago/status` | Estado da integração **pessoal** do Mercado Pago para o usuário atual (decide se o card aparece) e o **diagnóstico do tempo real** (`webhookConfigured`, `lastWebhookAt`) |
+| POST | `/api/mercadopago/sync` | **Importar do Mercado Pago** (backfill por janela): traz o que falta, preenche a hora (`occurredAt`) dos lançamentos existentes e atualiza o saldo — **restrito ao dono** (`MERCADOPAGO_OWNER_*`) |
+| POST | `/api/mercadopago/historico` | **Atualizar histórico**: agrupa numa nova linha do Histórico os lançamentos que o tempo real trouxe e ainda não têm lote. **Não consulta o provedor**. Restrito ao dono |
 | POST | `/api/mercadopago/webhook` | Notificação do Mercado Pago (pagamento criado/atualizado) para atualização em tempo real — público, com `?secret=` opcional |
 | GET | `/api/admin/mercadopago-check` | Diagnóstico do Mercado Pago feito **de dentro do servidor** (credenciais, `/users/me`, saldo e movimentações) — **exige `X-Admin-Key`** |
 | GET | `/api/admin/counts` | Quantos registros existem por recurso (e quantos sem dono/workspace) — diagnóstico **só com números**, exige `X-Admin-Key` |
@@ -314,7 +315,8 @@ Decisões que valem registro:
 |---|---|
 | **O saldo é calculado no app** | A API pública não expõe o saldo da carteira (o endpoint de conta é recusado). O saldo mostrado é a soma das movimentações **já realizadas** (`status: paid`), recalculada a cada sync: parcela futura fica no extrato e em Parcelamentos, não no saldo |
 | **`externalId` do movimento** | Torna o sync idempotente: rodar de novo atualiza o saldo e não duplica extrato |
-| **Histórico de importação** | Cada sync vira um `ImportJob` com `format: "Mercado Pago"`, então dá para ver e **desfazer** o lote na mesma tela do extrato. O `undo` reconhece esse formato e não mexe no saldo |
+| **Histórico de importação** | O **tempo real** entra sem linha (o lançamento chega e já aparece nas telas); a linha do Histórico nasce na ação **Atualizar histórico**, que agrupa numa única linha expansível o que ainda não foi documentado — o `undo` reconhece o formato `Mercado Pago` e não mexe no saldo. A ação **Importar do Mercado Pago** (backfill) também cria o lote do que ela trouxe |
+| **Hora do lançamento (`occurredAt`)** | O `date` continua sendo o dia (`YYYY-MM-DD`) usado por toda a regra; `occurredAt` guarda o instante **com hora** (do provedor) e é o que a linha do Histórico mostra na coluna "Hora". Sem backfill automático: o que foi gravado antes deste campo existir fica com `—`, e a ação **Importar do Mercado Pago** preenche quem casa por `externalId` |
 | **O desfazer prevalece** | Desfazer grava os `externalId` em `ignoredMovements` (`domain/ignored.py`). Sem isso o extrato continuaria no provedor e a sincronização seguinte **recriaria** os lançamentos, porque a deduplicação só compara com o que existe no banco |
 | **Compra parcelada vira N lançamentos** | `installments`/`installment_amount` são usados para dividir a compra em parcelas mensais ligadas por `installmentGroup` (parcelas já vencidas = `paid`, futuras = `pending`). Antes a compra entrava inteira no mês da compra: o extrato ficava "achatado" e a tela de Parcelamentos não via nada. Quem tinha o formato antigo tem o lançamento único **substituído** pelo conjunto (a soma não muda) |
 | **Janela de busca escolhida na tela** | `/api/mercadopago/sync` aceita `days` (teto de `LIMITE_DE_DIAS` = 10 anos); sem ele vale `MERCADOPAGO_BEGIN_DAYS`. A janela era fixa, e um lançamento mais antigo simplesmente não existia para o app — a leitura era "vem incompleto" |
@@ -325,6 +327,7 @@ Decisões que valem registro:
 | **Compra no cartão não vira fatura** | `cardId` fica nulo de propósito: o saldo da conta já é a soma das movimentações, então marcar a compra também num cartão a contaria duas vezes (saída da conta + fatura). O cartão aparece no nome ("Cartão Mastercard") |
 
 ### Atualização em tempo real (webhook)
+
 O painel do Mercado Pago (sua aplicação → **Webhooks → Pagamentos**) permite registrar uma URL
 HTTPS. Configure:
 
@@ -333,9 +336,16 @@ https://<sua-api>/api/mercadopago/webhook?secret=<SEGREDO>   # e MERCADOPAGO_WEB
 ```
 
 O endpoint é **público**, então trata o corpo como não confiável: nada é criado a partir dele —
-o id recebido só serve para **buscar o pagamento na API** (com as nossas credenciais) e, se ele
-pertencer a uma conta que já sincronizamos, o lançamento entra na hora. Sem conta sincronizada,
-a notificação é ignorada (o sync inicial é que cria a conta).
+o id recebido só serve para **buscar o pagamento na API** (com as nossas credenciais). O
+lançamento entra **sem gerar linha no Histórico**: a linha nasce depois, agrupada pela ação
+**Atualizar histórico** (menu ⋮ do card), que reúne numa única linha expansível tudo o que chegou
+e ainda não foi documentado. Assim cada clique produz **uma** linha, em vez de uma por pagamento.
+
+A conta do Mercado Pago é criada automaticamente pelo webhook **quando o dono é resolvível sem
+ambiguidade** — `MERCADOPAGO_OWNER_USER_IDS` definido (o `sub` do Supabase, recomendado em
+produção) e exatamente um workspace para esses ids. É o que faz o tempo real valer desde a
+primeira transação. Sem isso, a notificação é ignorada até a ação **Importar do Mercado Pago**
+criar a conta (e o `/status` mostra `webhookConfigured`/`lastWebhookAt` para conferir).
 
 > No plano gratuito do Render o serviço hiberna e a primeira notificação pode falhar — o Mercado
 > Pago reenvia por um período. Um *cron job* externo acordando o serviço a cada 15 minutos elimina
@@ -345,9 +355,10 @@ Para diagnosticar **de dentro do servidor**, `GET /api/admin/mercadopago-check` 
 `X-Admin-Key` testa credenciais, `/users/me`, saldo e movimentações — é assim que se confirma
 o acesso da aplicação aos endpoints de conta sem expor segredo nenhum.
 
-Testes: `tests/test_mercadopago.py` (27 casos) cobre o mapeamento puro, o cliente
-(token/`offset`), o **gate do dono** (inclusive "não dono recebe 403") e o fluxo de sync
-idempotente com um **Mercado Pago simulado**.
+Testes: `tests/test_mercadopago.py` cobre o mapeamento puro (incluindo a hora), o cliente
+(token/`offset`), o **gate do dono** (inclusive "não dono recebe 403"), o fluxo de importação
+idempotente e o **tempo real** (webhook sem lote → "Atualizar histórico" documenta) com um
+**Mercado Pago simulado**.
 
 ## Tempo real (WebSocket)
 

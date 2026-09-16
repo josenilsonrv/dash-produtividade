@@ -3,13 +3,37 @@ import { Modal } from '../ui/Modal.tsx';
 import { Button } from '../ui/Button.tsx';
 import { Icon } from '../../lib/icons.tsx';
 import { useApp } from '../../context/AppContext.tsx';
-import { describeMercadoPagoError, sync } from '../../services/mercadoPago.ts';
-import type { MercadoPagoSyncSummary } from '../../services/mercadoPago.ts';
+import { describeMercadoPagoError, importarDoMercadoPago } from '../../services/mercadoPago.ts';
+import type { MercadoPagoStatus, MercadoPagoSyncSummary } from '../../services/mercadoPago.ts';
 
 export interface MercadoPagoModalProps {
   isOpen: boolean;
   onClose: () => void;
+  /** Estado da integração — é o que alimenta o selo "Tempo real ativo". */
+  status?: MercadoPagoStatus | null;
 }
+
+/**
+ * Sela o TEMPO REAL com fato, não com suposição: o backend diz se o webhook está configurado e
+ * quando foi o último aviso aceito (`lastWebhookAt`). Sem isso o usuário não teria como saber se
+ * as transações estão mesmo chegando sozinhas.
+ */
+const seloDoTempoReal = (estado?: MercadoPagoStatus | null): { ativo: boolean; texto: string } => {
+  if (!estado?.webhookConfigured) {
+    return {
+      ativo: false,
+      texto: 'Tempo real desligado — defina MERCADOPAGO_WEBHOOK_SECRET e registre a URL do webhook.',
+    };
+  }
+  if (!estado.lastWebhookAt) {
+    return { ativo: true, texto: 'Tempo real ativo — nenhum aviso recebido ainda.' };
+  }
+  const quando = new Date(estado.lastWebhookAt).toLocaleString('pt-BR');
+  return {
+    ativo: true,
+    texto: `Tempo real ativo — último aviso em ${quando}${estado.lastWebhookResult ? ` (${estado.lastWebhookResult})` : ''}.`,
+  };
+};
 
 /**
  * Períodos oferecidos na sincronização.
@@ -26,16 +50,18 @@ const PERIODOS = [
 ];
 
 /**
- * Mercado Pago (integração pessoal).
+ * Mercado Pago (integração pessoal) — ação "Importar do Mercado Pago".
  *
  * O backend guarda as credenciais e fala com a API do Mercado Pago; aqui só pedimos a
- * sincronização e mostramos o resultado.
+ * importação (backfill por período) e mostramos o resultado. As transações NOVAS chegam sozinhas
+ * pelo tempo real (webhook); o que ainda não tem linha no Histórico é documentado pela ação
+ * "Atualizar histórico" (menu ⋮ do card).
  *
  * O saldo da conta é o **resultado das movimentações já realizadas** que estão no app: a API
  * não expõe o saldo da carteira. Compra parcelada entra como um lançamento por parcela (as
  * futuras ficam pendentes e aparecem em Parcelamentos).
  */
-export const MercadoPagoModal: React.FC<MercadoPagoModalProps> = ({ isOpen, onClose }) => {
+export const MercadoPagoModal: React.FC<MercadoPagoModalProps> = ({ isOpen, onClose, status }) => {
   const { currentWorkspace, pushToast, refreshAfterSync } = useApp();
   const [ocupado, setOcupado] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
@@ -43,6 +69,7 @@ export const MercadoPagoModal: React.FC<MercadoPagoModalProps> = ({ isOpen, onCl
   const [dias, setDias] = useState(PERIODOS[0].days);
 
   const workspaceId = currentWorkspace?.id ?? '';
+  const tempoReal = seloDoTempoReal(status);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -50,22 +77,22 @@ export const MercadoPagoModal: React.FC<MercadoPagoModalProps> = ({ isOpen, onCl
     setResumo(null);
   }, [isOpen]);
 
-  const sincronizar = async (): Promise<void> => {
+  const importar = async (): Promise<void> => {
     if (!workspaceId) {
-      setErro('Selecione um workspace antes de sincronizar.');
+      setErro('Selecione um workspace antes de importar.');
       return;
     }
     setErro(null);
     setResumo(null);
     setOcupado(true);
     try {
-      const dados = await sync(workspaceId, dias);
-      // Atualiza as TELAS (contas, lançamentos e o Histórico de Importações). O `sync` do
+      const dados = await importarDoMercadoPago(workspaceId, dias);
+      // Atualiza as TELAS (contas, lançamentos e o Histórico de Importações). O `importar` do
       // serviço só recarrega o cache das coleções; sem isto, o resumo diz "218 novos" e a
       // lista continua vazia até recarregar a página.
       await refreshAfterSync();
       setResumo(dados);
-      pushToast('Conta do Mercado Pago sincronizada.', 'success');
+      pushToast('Importação do Mercado Pago concluída.', 'success');
     } catch (falha) {
       setErro(describeMercadoPagoError(falha));
     } finally {
@@ -77,10 +104,25 @@ export const MercadoPagoModal: React.FC<MercadoPagoModalProps> = ({ isOpen, onCl
     <Modal isOpen={isOpen} onClose={onClose} title="Mercado Pago" size="lg">
       <div className="space-y-5">
         <p className="text-sm text-gray-500 dark:text-gray-400">
-          Sincroniza as movimentações da sua conta do Mercado Pago para o workspace{' '}
-          <strong>{currentWorkspace?.name ?? '—'}</strong>. Recurso pessoal: apenas a sua conta
-          tem acesso a esta integração.
+          Importa as movimentações da sua conta do Mercado Pago para o workspace{' '}
+          <strong>{currentWorkspace?.name ?? '—'}</strong>. Use quando precisar buscar o histórico
+          (o provedor só devolve um intervalo por vez). As transações <strong>novas</strong> chegam
+          sozinhas pelo tempo real; o botão <strong>Atualizar histórico</strong> (menu ⋮ do card)
+          documenta o que já chegou. Recurso pessoal: apenas a sua conta tem acesso a esta
+          integração.
         </p>
+
+        {/* Selo do TEMPO REAL: configurado? quando foi o último aviso? (vem do /mercadopago/status) */}
+        <div
+          className={`flex items-start gap-2 p-3 rounded-xl text-sm ${
+            tempoReal.ativo
+              ? 'bg-emerald-50 dark:bg-emerald-900/20 text-emerald-800 dark:text-emerald-200'
+              : 'bg-gray-100 dark:bg-gray-700/40 text-gray-600 dark:text-gray-300'
+          }`}
+        >
+          <Icon name={tempoReal.ativo ? 'check' : 'circleAlert'} size={16} className="mt-0.5 shrink-0" />
+          <span>{tempoReal.texto}</span>
+        </div>
 
         <div className="flex items-start gap-2 p-3 rounded-xl bg-amber-50 dark:bg-amber-900/20 text-sm text-amber-800 dark:text-amber-200">
           <Icon name="info" size={16} className="mt-0.5 shrink-0" />
@@ -141,9 +183,9 @@ export const MercadoPagoModal: React.FC<MercadoPagoModalProps> = ({ isOpen, onCl
             O saldo da conta é calculado a partir das movimentações importadas — a API não expõe
             o saldo da carteira. Lançamentos fora do período não são buscados.
           </p>
-          <Button onClick={() => { void sincronizar(); }} disabled={ocupado || !workspaceId}>
-            <Icon name="refresh" size={16} className={ocupado ? 'animate-spin' : ''} />
-            {ocupado ? 'Sincronizando…' : 'Sincronizar agora'}
+          <Button onClick={() => { void importar(); }} disabled={ocupado || !workspaceId}>
+            <Icon name="download" size={16} className={ocupado ? 'animate-spin' : ''} />
+            {ocupado ? 'Importando…' : 'Importar do Mercado Pago'}
           </Button>
         </div>
       </div>

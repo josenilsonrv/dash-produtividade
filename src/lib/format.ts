@@ -9,6 +9,19 @@ export const formatDate = (date: string): string =>
 export const formatDateShort = (date: string): string =>
   new Date(`${date}T00:00:00`).toLocaleDateString('pt-BR', { day: '2-digit', month: 'short' });
 
+/**
+ * Hora (`HH:MM`) do instante ISO do lançamento — vazio quando não houver hora.
+ *
+ * O `occurredAt` chega com o fuso do provedor (`...-03:00`), então convertemos para o fuso do
+ * navegador. Valor ausente/ inválido devolve `''` e a tela mostra `—`, sem inventar hora.
+ */
+export const formatTime = (occurredAt?: string): string => {
+  if (!occurredAt) return '';
+  const instante = new Date(occurredAt);
+  if (Number.isNaN(instante.getTime())) return '';
+  return instante.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+};
+
 /** Retorna a chave do mês atual no formato `YYYY-MM`. */
 export const getCurrentMonth = (): string => {
   const now = new Date();

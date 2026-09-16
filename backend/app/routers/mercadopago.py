@@ -18,7 +18,7 @@ Duas decisoes que valem registro:
 from __future__ import annotations
 
 import logging
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 from typing import Any
 from uuid import uuid4
 
@@ -39,19 +39,23 @@ from ..domain.mercadopago import (
     CATEGORIA_TRANSFERENCIA,
     categoria_por_nome,
     contrapartes_do_pagamento,
+    data_iso_para_date,
+    data_iso_para_ocorrencia,
     direcao_do_pagamento,
     eh_transferencia_interna,
     external_id_do_pagamento,
     external_id_do_usuario,
+    instante_do_pagamento,
     mapear_conta,
     nome_do_item,
+    parcelas_do_pagamento,
     status_do_pagamento,
     transacoes_do_pagamento,
     valor_do_pagamento,
 )
 from ..domain.ignored import external_ids_ignorados
 from ..domain.dates import today_iso
-from ..domain.ingest import ingerir_candidatos
+from ..domain.ingest import ingerir_candidatos, montar_import_job
 from ..domain.naming import palavras_chave
 from ..models import Account, Category, Transaction, Workspace
 from ..security import CurrentUser, get_current_user, owned_workspace_ids
@@ -61,6 +65,17 @@ from ..services.realtime import gerenciador
 router = APIRouter(prefix="/api/mercadopago", tags=["mercadopago"])
 
 logger = logging.getLogger(__name__)
+
+# Diagnostico do TEMPO REAL: ultimo aviso ACEITO do webhook. Fica em memoria, como as conexoes do
+# canal (`services/realtime`) — e telemetria de processo, nao dado do usuario. Existe para a tela
+# responder "o tempo real esta de fato chegando?" com data/hora, em vez de suposicao.
+_ULTIMO_WEBHOOK: dict[str, str] = {"at": "", "result": ""}
+
+
+def _registrar_webhook(resultado: str) -> None:
+    """Guarda o instante/resultado do ultimo aviso do webhook (diagnostico do tempo real)."""
+    _ULTIMO_WEBHOOK["at"] = datetime.now(timezone.utc).isoformat()
+    _ULTIMO_WEBHOOK["result"] = resultado
 
 
 def _novo_id(prefixo: str) -> str:
@@ -89,6 +104,23 @@ def require_mercadopago_owner(
     if not _liberado(user):
         raise HTTPException(403, "Recurso indisponivel para esta conta.")
     return user
+
+
+def _workspace_do_dono(db: Session) -> str:
+    """Workspace do dono configurado — quando da para resolver SEM ambiguidade.
+
+    O webhook e publico e nao tem usuario logado: para criar a conta sozinho ele precisa saber
+    ONDE. Isso so acontece com `MERCADOPAGO_OWNER_USER_IDS` preenchido (o `sub` do Supabase, o
+    identificador estavel recomendado em producao) e **exatamente um** workspace para esses ids.
+
+    Sem isso devolve `""` e o webhook segue ignorando — a conta e criada pela acao "Importar do
+    Mercado Pago" — em vez de adivinhar o destino a partir de uma chamada anonima.
+    """
+    donos = settings.mercadopago_owner_user_id_list
+    if not donos:
+        return ""
+    linhas = db.execute(select(Workspace.id).where(Workspace.userId.in_(donos))).scalars().all()
+    return str(linhas[0]) if len(linhas) == 1 else ""
 
 
 def _cliente() -> MercadoPagoClient:
@@ -135,6 +167,9 @@ def status(user: CurrentUser | None = Depends(get_current_user)) -> dict[str, An
     `beginDays` e a JANELA PADRAO da busca (o Mercado Pago so devolve pagamentos recentes
     quando nada mais e pedido): o frontend mostra o numero, para o usuario saber por que um
     lancamento antigo nao apareceu.
+
+    `webhookConfigured`/`lastWebhookAt` sao o diagnostico do TEMPO REAL: dizem se o aviso esta
+    configurado e quando foi o ultimo aceito — e como a tela mostra "Tempo real ativo" com fato.
     """
     if not _liberado(user):
         return {"enabled": False, "configured": False, "isOwner": False}
@@ -144,6 +179,9 @@ def status(user: CurrentUser | None = Depends(get_current_user)) -> dict[str, An
         "isOwner": True,
         "accountName": "Mercado Pago",
         "beginDays": max(1, int(settings.mercadopago_begin_days)),
+        "webhookConfigured": bool(settings.mercadopago_webhook_secret.strip()),
+        "lastWebhookAt": _ULTIMO_WEBHOOK["at"],
+        "lastWebhookResult": _ULTIMO_WEBHOOK["result"],
     }
 
 
@@ -307,6 +345,42 @@ def _preparar_pagamentos(
     return candidatos, pulados, ignorados, remover
 
 
+def _preencher_ocorrencias(
+    db: Session, pagamentos: list[dict[str, Any]], workspace_id: str
+) -> None:
+    """Preenche `occurredAt` dos lancamentos existentes a partir dos pagamentos do provedor.
+
+    Casa por `externalId` (a MESMA identidade que o dedup usa) e so preenche o que esta **vazio** —
+    nunca sobrescreve. E assim que a acao "Importar do Mercado Pago" conserta a hora dos
+    lancamentos gravados antes deste campo existir. Pagamento sem hora no provedor nao mexe em
+    nada; as parcelas compartilham o instante da compra.
+    """
+    instantes: dict[str, str] = {}
+    for pagamento in pagamentos:
+        instante = instante_do_pagamento(pagamento)
+        if not instante:
+            continue
+        base = external_id_do_pagamento(pagamento)
+        parcelas = parcelas_do_pagamento(pagamento, data_iso_para_date(instante))
+        if not parcelas:
+            instantes[base] = instante
+            continue
+        for parcela in parcelas:
+            instantes[f"{base}-{parcela['numero']}"] = instante
+    if not instantes:
+        return
+
+    linhas = db.execute(
+        select(Transaction).where(
+            Transaction.workspaceId == workspace_id,
+            Transaction.externalId.in_(list(instantes)),
+        )
+    ).scalars().all()
+    for row in linhas:
+        if not str(row.occurredAt or "").strip():
+            row.occurredAt = instantes[str(row.externalId)]
+
+
 @router.post("/sync")
 def sync(
     payload: dict[str, Any] = Body(default={}),
@@ -395,6 +469,11 @@ def sync(
     )
     criados = resultado.criados
 
+    # BACKFILL DA HORA: quem ja estava no extrato ganha `occurredAt` a partir do pagamento
+    # correspondente (so preenche o que esta vazio). Assim esta acao tambem conserta os
+    # lancamentos antigos, gravados quando a hora ainda era descartada.
+    _preencher_ocorrencias(db, pagamentos, workspace_id)
+
     # O saldo da conta e a soma das movimentacoes importadas (a API nao devolve o saldo da
     # carteira). Recalcular do zero a cada sync evita acumular diferenca ao repetir.
     db.flush()
@@ -421,12 +500,21 @@ def webhook(
     secret: str = "",
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
-    """Notificacao do Mercado Pago (pagamento criado/atualizado) — atualizacao em tempo real.
+    """Notificacao do Mercado Pago (pagamento criado/atualizado) — atualizacao em TEMPO REAL.
 
     Endpoint **publico**, entao o corpo e tratado como NAO confiavel: nada e criado a partir
-    dele. O id recebido serve apenas para BUSCAR o pagamento na API (com as nossas
-    credenciais) e, se ele pertencer a uma conta que ja sincronizamos, o lancamento entra (ou
-    e ignorado, se ja existe) na hora.
+    dele. O id recebido serve apenas para BUSCAR o pagamento na API (com as nossas credenciais).
+
+    Duas coisas que valem registro:
+
+    1. **O lancamento NAO gera lote aqui.** A chegada em tempo real so cria a transacao; a LINHA
+       do Historico de Importacoes nasce depois, agrupada pela acao "Atualizar historico" (uma
+       linha por clique, com as transacoes que estavam faltando). Sem isso, cada pagamento
+       notificado viraria uma linha propria no Historico.
+    2. **A conta pode ser criada aqui** — mas so quando o dono e resolvivel sem ambiguidade
+       (`MERCADOPAGO_OWNER_USER_IDS` + um unico workspace; veja `_workspace_do_dono`). E o que
+       faz o tempo real funcionar desde a PRIMEIRA transacao. Sem isso a notificacao e ignorada
+       ate a acao "Importar do Mercado Pago" criar a conta.
 
     Com `MERCADOPAGO_WEBHOOK_SECRET` configurado, exige o mesmo valor em `?secret=` — a URL e
     registrada por nos no painel do Mercado Pago (*Webhooks > Pagamentos*):
@@ -441,26 +529,39 @@ def webhook(
     raw_id = (payload.get("data") or {}).get("id") if isinstance(payload.get("data"), dict) else None
     payment_id = str(raw_id or payload.get("id") or "").strip()
     if not payment_id:
+        _registrar_webhook("ignored: sem id")
         return {"ignored": True}
 
     cliente = _cliente()
     perfil = _mp(cliente.get_user)
     provedor_user_id = str(perfil.get("id") or "").strip()
     if not provedor_user_id:
+        _registrar_webhook("ignored: provedor sem usuario")
         return {"ignored": True}
 
-    conta = db.execute(
-        select(Account).where(Account.externalId == external_id_do_usuario(provedor_user_id))
-    ).scalars().first()
+    pagamento = _mp(cliente.get_payment, payment_id)
+
+    externo = external_id_do_usuario(provedor_user_id)
+    conta = db.execute(select(Account).where(Account.externalId == externo)).scalars().first()
     if conta is None:
-        return {"ignored": True}  # nunca sincronizou: o sync inicial cria a conta
+        # Só cria a conta quando ha um pagamento REAL para entrar: um id desconhecido (ou um corpo
+        # inventado) nao cria nada — o endpoint segue "nada criado a partir do corpo".
+        if pagamento.get("id") in (None, "") or status_do_pagamento(pagamento.get("status")) is None:
+            _registrar_webhook("ignored: pagamento desconhecido")
+            return {"ignored": True}
+        # Cria-la aqui (quando o dono e resolvivel) e o que faz o tempo real valer desde a
+        # PRIMEIRA transacao — antes isso dependia do sync manual.
+        destino = _workspace_do_dono(db)
+        if not destino:
+            _registrar_webhook("ignored: sem conta sincronizada")
+            return {"ignored": True}
+        conta = Account(id=_novo_id("acc"), **mapear_conta(provedor_user_id, destino))
+        db.add(conta)
+        db.flush()
 
     workspace = db.get(Workspace, conta.workspaceId) if conta.workspaceId else None
     dono_id = workspace.userId if workspace else None
 
-    pagamento = _mp(cliente.get_payment, payment_id)
-    # O lote tambem e criado aqui (§46): sem ele o lancamento ficaria com um `importJobId`
-    # orfao — e a Conciliação nao teria como rastrear/desfazer o que chegou por webhook.
     data_hoje = today_iso()
     candidatos, pulados, ignorados, remover = _preparar_pagamentos(
         db,
@@ -474,9 +575,10 @@ def webhook(
         dono_id=dono_id,
         hoje=data_hoje,
     )
-    # §1: mesmo TRATAMENTO (criar + parear + recibo) do arquivo, do Open Finance e do sync.
-    # `exigir_criados`: sem lancamento novo nao ha recibo a mostrar; `conciliacao_cruzada_depois`
-    # fica desligada porque a chegada em tempo real nao abre a Conciliação.
+    # §1: mesmo TRATAMENTO (criar + parear) do arquivo, do Open Finance e da importacao.
+    # `registrar_recibo=False`: a LINHA do Historico e criada depois, pela acao "Atualizar
+    # historico" — aqui a TRANSACAO entra. `conciliacao_cruzada_depois` fica desligada porque a
+    # chegada em tempo real nao abre a Conciliação.
     resultado = ingerir_candidatos(
         db,
         candidatos,
@@ -485,12 +587,11 @@ def webhook(
         formato="Mercado Pago",
         source="mercadopago",
         user_id=dono_id,
-        job_id=_novo_id("job"),
         pulados=pulados,
         ignorados=ignorados,
         aplicar_saldo=False,
         remover=remover,
-        exigir_criados=True,
+        registrar_recibo=False,
     )
     criados = resultado.criados
 
@@ -504,9 +605,89 @@ def webhook(
         ["accounts", "cards", "transactions", "importJobs"],
         source="mercadopago webhook",
     )
+    _registrar_webhook(
+        f"imported={len(criados)} skipped={resultado.pulados} ignored={resultado.ignorados}"
+    )
     return {
         "ok": True,
         "imported": len(criados),
         "skipped": resultado.pulados,
         "ignored": resultado.ignorados,
     }
+
+
+@router.post("/historico")
+def atualizar_historico(
+    payload: dict[str, Any] = Body(default={}),
+    db: Session = Depends(get_db),
+    user: CurrentUser | None = Depends(require_mercadopago_owner),
+) -> dict[str, Any]:
+    """Documenta no Historico os lancamentos do Mercado Pago que ainda NAO tem linha.
+
+    NAO consulta o Mercado Pago: agrupa o que o tempo real (webhook) ja trouxe para o sistema e
+    que ainda nao aparece em nenhuma linha do Historico de Importacoes. Cria UMA linha com esse
+    lote — a linha E o recibo e, expandida, mostra as transacoes (nome de origem, data e hora),
+    no mesmo padrao de visualizacao das demais origens.
+
+    Sem lancamento pendente NADA e criado: o Historico nao acumula linhas vazias.
+    """
+    user_id = user.id if user else None
+    workspace_id = str(payload.get("workspaceId") or "").strip()
+    if not workspace_id and user_id:
+        workspace_id = (owned_workspace_ids(db, user_id) or [""])[0]
+    if not workspace_id:
+        raise HTTPException(422, "Informe o workspace que recebera os dados.")
+    if user_id is not None and workspace_id not in owned_workspace_ids(db, user_id):
+        raise HTTPException(403, "Workspace nao pertence ao usuario.")
+
+    contas = db.execute(
+        select(Account.id).where(
+            Account.workspaceId == workspace_id,
+            Account.externalId.like("mp:%"),
+        )
+    ).scalars().all()
+    if not contas:
+        return {"documented": 0, "jobId": None}
+
+    pendentes = db.execute(
+        select(Transaction)
+        .where(
+            Transaction.workspaceId == workspace_id,
+            Transaction.accountId.in_(list(contas)),
+            Transaction.source == "mercadopago",
+            Transaction.importJobId.is_(None),
+        )
+        .order_by(Transaction.date, Transaction.id)
+    ).scalars().all()
+    if not pendentes:
+        return {"documented": 0, "jobId": None}
+
+    hoje = today_iso()
+    job = montar_import_job(
+        job_id=_novo_id("job"),
+        workspace_id=workspace_id,
+        arquivo=f"Mercado Pago — {hoje}",
+        formato="Mercado Pago",
+        considerados=len(pendentes),
+        importados=len(pendentes),
+        duplicados=0,
+        ignorados=0,
+        para_conciliar=0,
+        erros=0,
+        niveis={},
+        transaction_ids=[row.id for row in pendentes],
+        possible_items=[],
+    )
+    db.add(job)
+    for row in pendentes:
+        row.importJobId = job.id
+    db.commit()
+    # O middleware de tempo real ja avisa (o caminho `/api/mercadopago/*` mapeia para
+    # accounts/cards/transactions/importJobs) — por isso nao ha publicacao manual aqui.
+    logger.info(
+        "Mercado Pago: %s lancamento(s) documentado(s) no historico (workspace %s).",
+        len(pendentes),
+        workspace_id,
+    )
+    return {"documented": len(pendentes), "jobId": job.id}
+

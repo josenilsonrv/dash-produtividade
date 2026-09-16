@@ -33,6 +33,12 @@ export interface Transaction {
   recurrenceId?: string;
   /** Data da ocorrência gerada (`YYYY-MM-DD`) — junto com `recurrenceId` garante a idempotência. */
   occurrenceDate?: string;
+  /**
+   * INSTANTE da transação, **com hora** (ISO do provedor) — é o que o Histórico de Importações
+   * mostra na coluna "Hora". O `date` continua sendo o dia (`YYYY-MM-DD`) usado por toda a regra
+   * de negócio. Vazio nos lançamentos que não têm hora (arquivo/manual) ou gravados antes disso.
+   */
+  occurredAt?: string;
   /** Lote de importação que trouxe este lançamento. */
   importJobId?: string;
   /** Identificador externo (banco/Open Finance) — prioridade máxima na deduplicação. */

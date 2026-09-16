@@ -334,6 +334,11 @@ class Transaction(Base):
     )
     amount: Mapped[float] = mapped_column(Money, nullable=False, default=0)
     date: Mapped[str] = mapped_column(String(10), nullable=False, default="", index=True)
+    # INSTANTE da transacao, COM HORA (ISO do provedor). `date` continua sendo o DIA usado por
+    # toda a regra de negocio; este campo preserva o momento exato para o Historico de
+    # Importacoes (nome de origem, data e hora). Vazio quando a fonte nao informa hora (arquivo,
+    # lancamento manual) ou nos lancamentos gravados antes deste campo existir.
+    occurredAt: Mapped[str | None] = mapped_column("occurredAt", String(32), nullable=True)
     categoryId: Mapped[str] = mapped_column("categoryId", String(64), nullable=False, default="")
     subcategoryId: Mapped[str | None] = mapped_column("subcategoryId", String(64), nullable=True)
     costCenterId: Mapped[str | None] = mapped_column("costCenterId", String(64), nullable=True)

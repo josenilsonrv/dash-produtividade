@@ -101,6 +101,11 @@ def normalizar(
 
     data["status"] = _status(data.get("status"))
 
+    # HORA da ocorrencia: preservada quando a fonte informa (Mercado Pago). O `date` continua
+    # sendo o dia — este campo e so para a leitura no Historico de Importacoes.
+    ocorrencia = str(data.get("occurredAt") or "").strip()[:32]
+    data["occurredAt"] = ocorrencia or None
+
     # Contrapartes no contrato canonico (§45): quando a fonte nao manda fator estruturado, o
     # fator e `unknown` com a descricao — o mesmo caminho de MP/OF.
     data["counterparties"] = data.get("counterparties") or [
@@ -215,6 +220,7 @@ def ingerir_candidatos(
     considerados: int | None = None,
     remover: list[str] | None = None,
     exigir_criados: bool = False,
+    registrar_recibo: bool = True,
 ) -> ResultadoIngestao:
     """TRATAMENTO unico (§1): candidatos ja formalizados -> lancamentos + `ImportJob`.
 
@@ -227,7 +233,9 @@ def ingerir_candidatos(
     - `aplicar_saldo`: `False` quando quem manda no saldo e a instituicao (Open Finance) ou
       quando a origem recalcula o saldo (Mercado Pago);
     - `conciliacao_cruzada_depois`: o provedor compara o que criou agora com as OUTRAS contas
-      depois de gravar (a Conciliação decide).
+      depois de gravar (a Conciliação decide);
+    - `registrar_recibo`: `False` na chegada em TEMPO REAL — o lancamento entra agora e a LINHA
+      do Historico e criada depois, agrupada pela acao "Atualizar historico".
     """
     lista = [{**dict(item), "workspaceId": workspace_id} for item in candidatos]
     job_id = job_id or str(uuid.uuid4())
@@ -280,7 +288,7 @@ def ingerir_candidatos(
                 source=source,
                 workspace_id=workspace_id,
                 contexto=contexto,
-                import_job_id=job_id,
+                import_job_id=job_id if registrar_recibo else None,
                 reconciled=False,
                 aplicar_saldo=aplicar_saldo,
             )
@@ -319,6 +327,13 @@ def ingerir_candidatos(
         erros=erros,
         pareados=pareados,
     )
+
+    # SEM RECIBO (chegada em TEMPO REAL): o lancamento entra agora e a LINHA do Historico nasce
+    # depois, agrupada pela acao "Atualizar historico". Sem isto, cada aviso do webhook viraria
+    # uma linha propria no Historico de Importacoes.
+    if not registrar_recibo:
+        db.commit()
+        return resultado
 
     # Sem nada a registrar, nao ha recibo (a sincronizacao que nao ve nada nao polui o Historico).
     # `exigir_criados` e para a chegada em TEMPO REAL: sem lancamento novo, nao ha o que mostrar.

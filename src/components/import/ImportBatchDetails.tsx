@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { formatCurrency, formatDate } from '../../lib/format.ts';
+import { formatCurrency, formatDate, formatTime } from '../../lib/format.ts';
 import { categorySourceLabel } from '../../lib/transactionSource.ts';
 import { nomeDeOrigem, resumoDoLote, transacoesDoLote } from '../../lib/importBatch.ts';
 import { Icon } from '../../lib/icons.tsx';
@@ -36,10 +36,11 @@ export const ImportBatchDetails: React.FC<ImportBatchDetailsProps> = ({ job, tra
 
       {linhas.length > 0 ? (
         <div className="overflow-auto rounded-xl border border-gray-200 dark:border-gray-700">
-          <table className="w-full min-w-[720px]">
+          <table className="w-full min-w-[780px]">
             <thead className="bg-gray-100 dark:bg-gray-700/50">
               <tr>
                 <th className="text-left px-3 py-2 text-xs font-medium text-gray-500 uppercase">Data</th>
+                <th className="text-left px-3 py-2 text-xs font-medium text-gray-500 uppercase">Hora</th>
                 <th className="text-left px-3 py-2 text-xs font-medium text-gray-500 uppercase">Nome de origem</th>
                 <th className="text-left px-3 py-2 text-xs font-medium text-gray-500 uppercase">Nome atual</th>
                 <th className="text-left px-3 py-2 text-xs font-medium text-gray-500 uppercase">Categoria (origem)</th>
@@ -51,6 +52,10 @@ export const ImportBatchDetails: React.FC<ImportBatchDetailsProps> = ({ job, tra
                 <tr key={transaction.id}>
                   <td className="px-3 py-2 text-sm text-gray-600 dark:text-gray-300 whitespace-nowrap">
                     {formatDate(transaction.date)}
+                  </td>
+                  {/* HORA da transação (vem do provedor). Sem hora gravada, `—` — nunca inventada. */}
+                  <td className="px-3 py-2 text-sm text-gray-600 dark:text-gray-300 whitespace-nowrap">
+                    {formatTime(transaction.occurredAt) || '—'}
                   </td>
                   <td className="px-3 py-2 text-sm">
                     {/* H2/H3: o nome de origem em tom suave quando o usuário o renomeou. */}

@@ -164,6 +164,30 @@ def data_iso_para_date(valor: str | None) -> str:
     return (valor or "")[:10]
 
 
+def instante_do_pagamento(pagamento: dict[str, Any]) -> str:
+    """ISO do momento da transacao: aprovacao, criacao ou ultima atualizacao.
+
+    `date_approved` e quando o dinheiro andou de verdade; sem ele, a criacao e, na falta das
+    duas, a ultima atualizacao (pagamento ainda em processo). Vazio quando o provedor nao manda
+    nenhuma das tres.
+    """
+    return str(
+        pagamento.get("date_approved")
+        or pagamento.get("date_created")
+        or pagamento.get("date_last_updated")
+        or ""
+    ).strip()
+
+
+def data_iso_para_ocorrencia(valor: str | None) -> str:
+    """ISO original do provedor, **preservando a hora** (`occurredAt` do lancamento).
+
+    Diferente de `data_iso_para_date`, que guarda so o dia, este campo existe para o Historico
+    de Importacoes mostrar o instante exato. Ausente/vazio -> `""` (a tela mostra "—").
+    """
+    return str(valor or "").strip()[:32]
+
+
 def external_id_do_usuario(user_id: str) -> str:
     """Id da conta sincronizada: `mp:<id do usuario no Mercado Pago>`.
 
@@ -364,11 +388,10 @@ def mapear_pagamento(
         "amount": valor_do_pagamento(pagamento),
         # `date_approved` e quando o dinheiro andou de verdade; sem ele, a criacao e, na
         # falta das duas, a ultima atualizacao (pagamento ainda em processo).
-        "date": data_iso_para_date(
-            pagamento.get("date_approved")
-            or pagamento.get("date_created")
-            or pagamento.get("date_last_updated")
-        ),
+        "date": data_iso_para_date(instante_do_pagamento(pagamento)),
+        # A HORA original vai junto: `date` continua sendo o DIA (contrato de negocio) e o
+        # Historico de Importacoes mostra o instante exato da transacao.
+        "occurredAt": data_iso_para_ocorrencia(instante_do_pagamento(pagamento)),
         "categoryId": category_id,
         "accountId": account_id,
         "toAccountId": None,

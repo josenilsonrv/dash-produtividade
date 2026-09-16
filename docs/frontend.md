@@ -634,6 +634,16 @@ Três defeitos reportados em uso (`IMPORTAÇÕES › PDF EXTRATO`) e o que mudou
 entradas R$ 5.272,80, saídas R$ 1.842,44 → **R$ 4.842,44**, saldo final R$ 3.430,36 → **R$ 430,36**
 — idêntico aos totais que o próprio PDF declara.
 
+**Aviso sutil da prévia:** logo acima da lista, uma linha discreta (`text-xs text-gray-400`)
+lembra que **dá para escolher quais colunas devem ser ignoradas** (saldo, ID da operação) — com o
+atalho "escolher colunas", que abre o configurador já existente. O botão principal da janela
+continua sendo **Importar N transações** (a escolha das colunas é opcional, nunca um passo a mais).
+
+**Barra de rolagem das janelas:** o corpo do `Modal` ganhou `min-h-0`. Sem ele, num flex em coluna,
+o corpo não encolhe abaixo do conteúdo: o `max-h-[90vh]` do modal cortava o excesso com
+`overflow-hidden` e o `overflow-y-auto` do corpo nunca entrava em ação — com conteúdo longo (prévia
+de centenas de linhas, configurador), o rodapé do modal ficava fora da tela, sem rolagem.
+
 **Importação do lote:** o `POST /api/imports` com as 166 linhas responde **201** (todos importados)
 numa base limpa. A deduplicação, porém, é **quadrática no tamanho do histórico** (medido em SQLite
 local: ~3 s com 500 lançamentos, ~10 s com 2.000, ~27 s com 5.000), então o teto de 60 s era o

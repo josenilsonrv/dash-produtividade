@@ -139,7 +139,7 @@ export const PreviaDoLote: React.FC<PreviaDoLoteProps> = ({
                   onClick={onConfigurarEstrutura}
                   className="font-medium underline underline-offset-2"
                 >
-                  Configurar estrutura
+                  Escolher colunas
                 </button>
               )}
             </div>
@@ -182,6 +182,23 @@ export const PreviaDoLote: React.FC<PreviaDoLoteProps> = ({
             </p>
           )}
         </div>
+      )}
+
+      {/* Aviso SUTIL (§UX): a lista abaixo é o que o sistema leu, e o usuário pode dizer o que
+          IGNORAR (saldo, ID da operação...) para o extrator não confundir esses valores com
+          movimentação. Fica discreto de propósito: é uma opção, não um passo obrigatório. */}
+      {onConfigurarEstrutura && (
+        <p className="text-xs text-gray-400 dark:text-gray-500">
+          Pode escolher quais colunas devem ser ignoradas (ex.: saldo, ID da operação) —{' '}
+          <button
+            type="button"
+            onClick={onConfigurarEstrutura}
+            className="underline underline-offset-2"
+          >
+            escolher colunas
+          </button>
+          .
+        </p>
       )}
 
       {/* TODAS as linhas lidas: a tabela deixou de cortar em 50 (§T2). */}

@@ -76,7 +76,19 @@ describe('PreviaDoLote (§T2/§T5)', () => {
     });
 
     expect(html).toContain('Ver o que ficou de fora');
-    expect(html).toContain('Configurar estrutura');
+    expect(html).toContain('Escolher colunas');
+  });
+
+  it('avisa, de forma sutil, que dá para escolher as colunas ignoradas (§UX)', () => {
+    // Mesmo SEM nenhuma linha descartada: a opção precisa estar visível, porque é ela que evita
+    // o saldo e o ID da operação serem lidos como movimentação.
+    const html = render({ onConfigurarEstrutura: () => undefined });
+
+    expect(html).toContain('quais colunas devem ser ignoradas');
+    expect(html).toContain('saldo, ID da operação');
+    expect(html).toContain('escolher colunas');
+    // Sem a opção (arquivos que não são PDF de extrato), o aviso não aparece.
+    expect(render()).not.toContain('quais colunas devem ser ignoradas');
   });
 
   it('traduz o motivo técnico do servidor', () => {

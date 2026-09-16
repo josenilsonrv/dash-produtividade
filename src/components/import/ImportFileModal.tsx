@@ -844,7 +844,7 @@ export const ImportFileModal: React.FC<ImportFileModalProps> = ({ isOpen, onClos
                           onClick={() => setStep('estrutura')}
                           className="font-medium underline underline-offset-2"
                         >
-                          Configurar estrutura
+                          Escolher colunas
                         </button>
                       )}
                     </div>

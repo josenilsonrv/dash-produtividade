@@ -42,6 +42,19 @@ describe('PreviaDoLote (§T2/§T5)', () => {
     expect(html.match(/MOVIMENTACAO /g)).toHaveLength(60);
     expect(html).toContain('MOVIMENTACAO 60');
     expect(html).not.toContain('MOVIMENTACAO 61');
+    // Lista curta: nada de "Mostrar mais".
+    expect(html).not.toContain('Mostrar mais');
+  });
+
+  it('não trava com MILHARES de linhas: desenha um lote e deixa o resto a um clique', () => {
+    const html = render({ linhas: linhas(5000) });
+
+    // Desenha o primeiro lote (a janela não trava com 5.000 linhas)…
+    expect(html.match(/MOVIMENTACAO /g)).toHaveLength(200);
+    // …e diz quantas existem (5000), com o atalho para o resto: nada escondido em silêncio.
+    expect(html).toContain('linhas lidas');
+    expect(html).toContain('5000');
+    expect(html).toContain('Mostrar mais');
   });
 
   it('mostra as três origens separadas e a conta do que será importado', () => {

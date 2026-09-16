@@ -69,6 +69,16 @@ const Cartao: React.FC<{ rotulo: string; valor: number; tom: string }> = ({
   </div>
 );
 
+/**
+ * Quantas linhas a lista desenha de uma vez.
+ *
+ * Extrato de MILHARES de movimentações: renderizar 5.000 linhas de uma vez trava a janela. O
+ * limite é de RENDERIZAÇÃO, não de dado — a contagem total continua na tela e "Mostrar mais"
+ * libera o resto, sem esconder nada em silêncio (o defeito antigo era o corte fixo em 50, que
+ * mentia sobre o que existia).
+ */
+const LIMITE_VISIVEL = 200;
+
 export const PreviaDoLote: React.FC<PreviaDoLoteProps> = ({
   linhas,
   duplicadas,
@@ -80,6 +90,8 @@ export const PreviaDoLote: React.FC<PreviaDoLoteProps> = ({
   onConfigurarEstrutura,
 }) => {
   const [mostrarFora, setMostrarFora] = useState(false);
+  const [janela, setJanela] = useState(LIMITE_VISIVEL);
+  const visiveis = linhas.slice(0, janela);
   const totalDeFora = foraDaTabela + naoReconhecidas;
   const motivosOrdenados = Object.entries(motivos).sort(([, a], [, b]) => b - a);
 
@@ -212,7 +224,7 @@ export const PreviaDoLote: React.FC<PreviaDoLoteProps> = ({
             </tr>
           </thead>
           <tbody className="divide-y divide-gray-100 dark:divide-gray-700">
-            {linhas.map((linha, indice) => (
+            {visiveis.map((linha, indice) => (
               <tr key={indice}>
                 <td className="px-3 py-2 text-sm text-gray-600 dark:text-gray-300 whitespace-nowrap">
                   {linha.date}
@@ -232,6 +244,22 @@ export const PreviaDoLote: React.FC<PreviaDoLoteProps> = ({
           </tbody>
         </table>
       </div>
+
+      {/* Lista longa (milhares de linhas): o resto fica a um clique e a contagem é explícita. */}
+      {visiveis.length < linhas.length && (
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="text-xs text-gray-400 dark:text-gray-500">
+            Mostrando {visiveis.length} de {linhas.length} linhas lidas.
+          </p>
+          <button
+            type="button"
+            onClick={() => setJanela((valor) => valor + LIMITE_VISIVEL)}
+            className="text-xs font-medium text-indigo-600 dark:text-indigo-400 underline underline-offset-2"
+          >
+            Mostrar mais {Math.min(LIMITE_VISIVEL, linhas.length - visiveis.length)}
+          </button>
+        </div>
+      )}
 
       {linhas.length === 0 && (
         <p className="text-sm text-amber-600 dark:text-amber-400">

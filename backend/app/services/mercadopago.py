@@ -193,7 +193,9 @@ class MercadoPagoClient:
         enquanto este responde com o token de producao.
 
         As datas vao no formato ISO completo com fuso (`formato_data`) — a API recusa
-        `YYYY-MM-DD` com "Invalid date parameter".
+        `YYYY-MM-DD` com "Invalid date parameter". Os limites podem vir como DIA (`2026-08-15`)
+        ou como INSTANTE (`2026-08-15T14:30:00-03:00`), o que permite a busca curta
+        ("ultima hora").
         """
         todos: list[dict[str, Any]] = []
         offset = 0
@@ -263,9 +265,15 @@ def formato_data(valor: str, fim_do_dia: bool = False) -> str:
     A API recusa `2026-08-15` ("Invalid date parameter"): o formato aceito e ISO completo com
     milissegundos e fuso, ex.: `2026-08-15T00:00:00.000-03:00`. O site e o Brasil (MLB), dai o
     offset fixo `-03:00`.
+
+    Um valor que **ja vem completo** (com hora) e devolvido como esta — e o que permite a janela
+    de "ultima hora": o inicio do dia seria grosseiro demais para conferir um Pix recem-caido.
     """
+    texto = (valor or "").strip()
+    if len(texto) > 10:
+        return texto
     hora = "23:59:59.999" if fim_do_dia else "00:00:00.000"
-    return f"{valor}T{hora}-03:00"
+    return f"{texto}T{hora}-03:00"
 
 
 def mercadopago_client() -> MercadoPagoClient:

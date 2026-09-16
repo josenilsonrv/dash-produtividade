@@ -148,6 +148,23 @@ def _janela_de_dias(valor: Any) -> int:
     return max(1, min(dias, LIMITE_DE_DIAS))
 
 
+# Teto da janela em HORAS: cobre o mesmo alcance, para as buscas CURTAS ("ultima hora").
+LIMITE_DE_HORAS = LIMITE_DE_DIAS * 24
+
+
+def _janela_de_horas(valor: Any) -> int | None:
+    """Quantas horas para tras buscar — `None` quando o pedido NAO usa janela em horas.
+
+    Existe para a busca curta ("ultima hora" / "ultimo dia" = 24h): conferir algo que acabou de
+    cair sem varrer 90 dias. No servidor, `hours` tem prioridade sobre `days`.
+    """
+    try:
+        horas = int(valor)
+    except (TypeError, ValueError):
+        return None
+    return max(1, min(horas, LIMITE_DE_HORAS))
+
+
 def _mp(chamada: Any, *args: Any, **kwargs: Any) -> Any:
     """Executa uma chamada do Mercado Pago traduzindo falha em `502` com a mensagem real."""
     try:
@@ -397,6 +414,9 @@ def sync(
     `days` (opcional) e a janela de busca em dias: sem ele vale `MERCADOPAGO_BEGIN_DAYS`.
     Existe porque a API so devolve um intervalo por vez — quem quer o historico mais antigo
     pede uma janela maior em vez de achar que "faltam lancamentos".
+
+    `hours` (opcional) tem **prioridade** e usa o instante exato: e a busca CURTA ("ultima hora"
+    / "ultimo dia"), para conferir algo que acabou de cair sem varrer 90 dias.
     """
     user_id = user.id if user else None
     workspace_id = str(payload.get("workspaceId") or "").strip()
@@ -414,9 +434,19 @@ def sync(
         raise HTTPException(502, "O Mercado Pago nao devolveu o id do usuario.")
 
     hoje = date.today()
-    janela = _janela_de_dias(payload.get("days"))
-    inicio = (hoje - timedelta(days=janela)).isoformat()
-    pagamentos = _mp(cliente.list_payments, provedor_user_id, inicio, hoje.isoformat())
+    # Janela CURTA (com hora exata) tem prioridade: e o que permite buscar so a ULTIMA HORA. O
+    # fuso e fixo em UTC-3 (o site e o Brasil/MLB), o mesmo que `formato_data` usa no cliente.
+    horas = _janela_de_horas(payload.get("hours"))
+    if horas is not None:
+        agora = datetime.now(timezone(timedelta(hours=-3)))
+        janela = 0
+        inicio = (agora - timedelta(hours=horas)).isoformat()
+        fim = agora.isoformat()
+    else:
+        janela = _janela_de_dias(payload.get("days"))
+        inicio = (hoje - timedelta(days=janela)).isoformat()
+        fim = hoje.isoformat()
+    pagamentos = _mp(cliente.list_payments, provedor_user_id, inicio, fim)
 
     external_id = external_id_do_usuario(provedor_user_id)
     conta = db.execute(
@@ -489,8 +519,10 @@ def sync(
         "transactionsCreated": len(criados),
         "transactionsSkipped": resultado.pulados,
         "transactionsIgnored": resultado.ignorados,
-        # Janela usada nesta busca (o usuario ve o que foi pedido ao provedor).
+        # Janela usada nesta busca (o usuario ve o que foi pedido ao provedor). `hours` vem
+        # preenchido quando a busca foi CURTA ("ultima hora"); nesse caso `days` e 0.
         "days": janela,
+        "hours": horas,
     }
 
 

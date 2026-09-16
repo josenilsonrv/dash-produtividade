@@ -308,9 +308,11 @@ sai **desligada** — os demais usuários não veem o card nem conseguem chamar 
    aceita o Access Token do painel.
 3. No app: **Importar → Mercado Pago**. O card **aparece só para o dono** e tem um menu (⋮) com
    duas ações:
-   - **Importar do Mercado Pago** (backfill): consulta a API pela janela escolhida (90 dias a 5
-     anos), traz o que falta, preenche a **hora** dos lançamentos existentes e atualiza o saldo.
-     É o que cria a conta na primeira vez.
+   - **Importar do Mercado Pago** (backfill): consulta a API pela janela escolhida — **Última
+     hora / Último dia / Último mês / 3 meses / 6 meses / 1 ano / 5 anos**, agrupadas no seletor
+     entre *Recentes* e *Histórico* (as curtas usam o instante exato, para conferir um Pix
+     recém-caído) —, traz o que falta, preenche a **hora** dos lançamentos existentes e atualiza o
+     saldo. É o que cria a conta na primeira vez.
    - **Atualizar histórico**: agrupa numa **nova linha** do Histórico de importações os
      lançamentos que o **tempo real** (webhook) trouxe e ainda não foram documentados. Não
      consulta o provedor. A linha é expansível e mostra nome de origem, data e hora.

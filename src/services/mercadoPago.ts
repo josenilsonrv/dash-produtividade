@@ -47,8 +47,22 @@ export interface MercadoPagoSyncSummary {
   transactionsSkipped: number;
   /** Movimentos que VOCÊ desfez: continuam fora, mesmo que o provedor mande de novo. */
   transactionsIgnored: number;
-  /** Janela de busca usada nesta sincronização, em dias. */
+  /** Janela de busca usada nesta sincronização, em dias (0 quando a busca foi em horas). */
   days: number;
+  /** Horas usadas na busca CURTA ("última hora"/"último dia"); `null` nas demais. */
+  hours?: number | null;
+}
+
+/**
+ * Janela da importação.
+ *
+ * `hours` = busca CURTA, com instante exato ("última hora", "último dia" = 24). O servidor dá
+ * prioridade a ele; o dia inteiro seria grosseiro demais para conferir um Pix recém-caído.
+ * `days` cobre o histórico (último mês, 3 meses, 1 ano...).
+ */
+export interface MercadoPagoWindow {
+  hours?: number;
+  days?: number;
 }
 
 /** O que a atualização do Histórico documentou (lote criado, se houve pendentes). */
@@ -67,17 +81,17 @@ export function status(): Promise<MercadoPagoStatus> {
 /**
  * "Importar do Mercado Pago": traz saldo e movimentações da conta para o workspace (idempotente).
  *
- * `days` é a janela de busca (o provedor só devolve um intervalo por vez): sem ele vale o padrão
- * do servidor, mas o usuário pode pedir um histórico maior. Esta é a ação de BACKFILL: além de
+ * `janela` diz o período a buscar: `hours` para as buscas curtas ("última hora"/"último dia") e
+ * `days` para o histórico. Sem ela vale o padrão do servidor. Esta é a ação de BACKFILL: além de
  * importar o que falta, ela preenche a hora (`occurredAt`) dos lançamentos já existentes.
  */
 export async function importarDoMercadoPago(
   workspaceId: string,
-  days?: number,
+  janela: MercadoPagoWindow = {},
 ): Promise<MercadoPagoSyncSummary> {
   const resumo = await api.post<MercadoPagoSyncSummary>('/mercadopago/sync', {
     workspaceId,
-    ...(days ? { days } : {}),
+    ...janela,
   });
   await refreshAfterSync();
   return resumo;

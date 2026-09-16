@@ -4,7 +4,7 @@ import { Button } from '../ui/Button.tsx';
 import { Icon } from '../../lib/icons.tsx';
 import { useApp } from '../../context/AppContext.tsx';
 import { describeMercadoPagoError, importarDoMercadoPago } from '../../services/mercadoPago.ts';
-import type { MercadoPagoStatus, MercadoPagoSyncSummary } from '../../services/mercadoPago.ts';
+import type { MercadoPagoStatus, MercadoPagoSyncSummary, MercadoPagoWindow } from '../../services/mercadoPago.ts';
 
 export interface MercadoPagoModalProps {
   isOpen: boolean;
@@ -36,18 +36,34 @@ const seloDoTempoReal = (estado?: MercadoPagoStatus | null): { ativo: boolean; t
 };
 
 /**
- * Períodos oferecidos na sincronização.
+ * Períodos oferecidos na importação — AGRUPADOS no seletor (`<optgroup>`), para o usuário achar
+ * rápido o que quer.
  *
- * O provedor devolve os pagamentos por INTERVALO: se o usuário só pedir o padrão (90 dias),
- * um lançamento mais antigo simplesmente não aparece — e a leitura era "os dados vêm
- * incompletos". Aqui ele escolhe o quanto buscar.
+ * O provedor devolve os pagamentos por INTERVALO: se o usuário só pedir o padrão, um lançamento
+ * mais antigo simplesmente não aparece — e a leitura era "os dados vêm incompletos".
+ *
+ * - **Recentes** usa `hours`: busca com instante exato, para conferir algo que acabou de cair
+ *   ("Última hora" não pode virar "o dia inteiro").
+ * - **Histórico** usa `days`: traz o acervo, do último mês até 5 anos.
  */
-const PERIODOS = [
-  { days: 90, label: 'Últimos 90 dias' },
-  { days: 180, label: 'Últimos 6 meses' },
-  { days: 365, label: 'Último ano' },
-  { days: 1825, label: 'Últimos 5 anos' },
+const PERIODOS: { grupo: 'Recentes' | 'Histórico'; label: string; janela: MercadoPagoWindow }[] = [
+  { grupo: 'Recentes', label: 'Última hora', janela: { hours: 1 } },
+  { grupo: 'Recentes', label: 'Último dia', janela: { hours: 24 } },
+  { grupo: 'Recentes', label: 'Último mês', janela: { days: 30 } },
+  { grupo: 'Histórico', label: 'Últimos 3 meses', janela: { days: 90 } },
+  { grupo: 'Histórico', label: 'Últimos 6 meses', janela: { days: 180 } },
+  { grupo: 'Histórico', label: 'Último ano', janela: { days: 365 } },
+  { grupo: 'Histórico', label: 'Últimos 5 anos', janela: { days: 1825 } },
 ];
+
+/** Grupos na ordem em que aparecem (derivados da lista, sem repetir a ordem na mão). */
+const GRUPOS = Array.from(new Set(PERIODOS.map((periodo) => periodo.grupo)));
+
+/**
+ * Seleção inicial: **Últimos 3 meses** — o MESMO período que o servidor usa por padrão. Começar
+ * em "Última hora" faria o clique em "Importar" trazer quase nada para quem não mexeu no seletor.
+ */
+const PERIODO_PADRAO = PERIODOS.findIndex((periodo) => periodo.janela.days === 90);
 
 /**
  * Mercado Pago (integração pessoal) — ação "Importar do Mercado Pago".
@@ -66,10 +82,12 @@ export const MercadoPagoModal: React.FC<MercadoPagoModalProps> = ({ isOpen, onCl
   const [ocupado, setOcupado] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
   const [resumo, setResumo] = useState<MercadoPagoSyncSummary | null>(null);
-  const [dias, setDias] = useState(PERIODOS[0].days);
+  const [periodo, setPeriodo] = useState(PERIODO_PADRAO);
 
   const workspaceId = currentWorkspace?.id ?? '';
   const tempoReal = seloDoTempoReal(status);
+  /** Janela escolhida no seletor: `hours` nas curtas ("Última hora"/"Último dia"), `days` no resto. */
+  const janela = PERIODOS[periodo].janela;
 
   useEffect(() => {
     if (!isOpen) return;
@@ -86,7 +104,7 @@ export const MercadoPagoModal: React.FC<MercadoPagoModalProps> = ({ isOpen, onCl
     setResumo(null);
     setOcupado(true);
     try {
-      const dados = await importarDoMercadoPago(workspaceId, dias);
+      const dados = await importarDoMercadoPago(workspaceId, janela);
       // Atualiza as TELAS (contas, lançamentos e o Histórico de Importações). O `importar` do
       // serviço só recarrega o cache das coleções; sem isto, o resumo diz "218 novos" e a
       // lista continua vazia até recarregar a página.
@@ -169,13 +187,20 @@ export const MercadoPagoModal: React.FC<MercadoPagoModalProps> = ({ isOpen, onCl
           <label className="flex items-center gap-2 text-sm text-gray-600 dark:text-gray-300">
             <span>Período</span>
             <select
-              value={dias}
-              onChange={(e) => setDias(Number(e.target.value))}
+              value={periodo}
+              onChange={(e) => setPeriodo(Number(e.target.value))}
               disabled={ocupado}
               className="px-3 py-2 rounded-xl border border-gray-200 dark:border-gray-600 bg-white dark:bg-gray-700 text-gray-900 dark:text-white text-sm"
             >
-              {PERIODOS.map((periodo) => (
-                <option key={periodo.days} value={periodo.days}>{periodo.label}</option>
+              {/* Agrupado: "Recentes" (busca com hora exata) × "Histórico" (o acervo). */}
+              {GRUPOS.map((grupo) => (
+                <optgroup key={grupo} label={grupo}>
+                  {PERIODOS.map((opcao, indice) =>
+                    opcao.grupo === grupo ? (
+                      <option key={opcao.label} value={indice}>{opcao.label}</option>
+                    ) : null,
+                  )}
+                </optgroup>
               ))}
             </select>
           </label>

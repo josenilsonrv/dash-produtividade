@@ -330,6 +330,66 @@ def test_formato_data_exige_iso_completo() -> None:
     )
 
 
+def test_formato_data_preserva_o_instante_ja_completo() -> None:
+    """"Ultima hora" precisa do instante exato: um ISO completo passa como esta."""
+    iso = "2026-09-16T14:30:00-03:00"
+    assert mercadopago_service.formato_data(iso) == iso
+    assert mercadopago_service.formato_data(iso, fim_do_dia=True) == iso
+
+
+def test_list_payments_manda_o_instante_quando_a_janela_tem_hora(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A busca curta nao pode virar "o dia inteiro": os limites vao com hora."""
+    cliente = MercadoPagoClient("https://api.mercadopago.com", access_token="t")
+    capturado: dict[str, Any] = {}
+
+    def falso_pedir(
+        metodo: str, caminho: str, *, token: str, json: Any = None, params: Any = None
+    ) -> Any:
+        capturado.update(params or {})
+        return {"results": []}
+
+    monkeypatch.setattr(cliente, "_pedir", falso_pedir)
+
+    cliente.list_payments("123", "2026-09-16T13:30:00-03:00", "2026-09-16T14:30:00-03:00")
+
+    assert capturado["begin_date"] == "2026-09-16T13:30:00-03:00"
+    assert capturado["end_date"] == "2026-09-16T14:30:00-03:00"
+
+
+def test_sync_aceita_janela_em_horas(
+    client: TestClient,
+    mercadopago_ligado: None,
+    mercadopago_falsa: MercadoPagoFalsa,
+) -> None:
+    """A janela CURTA ("ultima hora") e aceita e relatada no resumo."""
+    _base(client)
+
+    resposta = client.post("/api/mercadopago/sync", json={"workspaceId": "wMP", "hours": 1})
+
+    assert resposta.status_code == 200, resposta.text
+    assert resposta.json()["hours"] == 1
+    assert resposta.json()["days"] == 0
+
+
+def test_sync_janela_em_horas_tem_prioridade_sobre_dias(
+    client: TestClient,
+    mercadopago_ligado: None,
+    mercadopago_falsa: MercadoPagoFalsa,
+) -> None:
+    """`hours` vence `days` — e o que garante "ultima hora" mesmo se os dois vierem."""
+    _base(client)
+
+    resposta = client.post(
+        "/api/mercadopago/sync", json={"workspaceId": "wMP", "hours": 2, "days": 365}
+    )
+
+    assert resposta.status_code == 200, resposta.text
+    assert resposta.json()["hours"] == 2
+    assert resposta.json()["days"] == 0
+
+
 def test_pagamentos_paginam_por_offset(monkeypatch: pytest.MonkeyPatch) -> None:
     """O Mercado Pago usa `offset`/`limit` (nao o cursor da Pluggy) e exige datas ISO."""
     cliente = MercadoPagoClient("https://api.mercadopago.com", access_token="t")

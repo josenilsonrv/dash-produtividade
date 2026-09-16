@@ -15,6 +15,7 @@ import { PreviaDoLote } from './PreviaDoLote.tsx';
 import {
   ajudaDoBotaoDaImportacao,
   avisoDeVolume,
+  mostrarEditorDeColunas,
   rotuloDoBotaoDaImportacao,
 } from '../../lib/importWindow.ts';
 import {
@@ -638,19 +639,17 @@ export const ImportFileModal: React.FC<ImportFileModalProps> = ({ isOpen, onClos
    * agrupado (`AUTOMATIC_GROUPED`). Oferecer o editor ali seria ruído — melhor dizer por que não
    * há o que escolher.
    */
-  const temColunasUteis = Boolean(
-    analisePdf &&
-      (analisePdf.lines.length > 0 ||
-        (analisePdf.columns.some((coluna) => coluna.tipo === 'date') &&
-          analisePdf.columns.some((coluna) => coluna.tipo === 'money'))),
-  );
   /**
-   * Estrutura de colunas desta janela (§UX): só existe no PDF de EXTRATO com colunas úteis (o
-   * destino cartão é a fatura, que tem fluxo próprio). É ela que transforma o botão em "Aplicar".
+   * O editor de colunas aparece nesta janela? A REGRA mora em `importWindow.mostrarEditorDeColunas`
+   * (pura e testada): deliberadamente NÃO exige que a análise tenha achado colunas de data/valor —
+   * esconder o editor já causou a queixa de que "a seleção das colunas não está aparecendo".
    */
-  const temEstrutura = Boolean(
-    format === 'PDF' && destino === 'account' && analisePdf && modeloEstrutura && temColunasUteis,
-  );
+  const temEstrutura = mostrarEditorDeColunas({
+    formato: format,
+    destino,
+    temAnalise: Boolean(analisePdf),
+    temModelo: Boolean(modeloEstrutura),
+  });
   /** O extrato foi lido pela data agrupada? (§recall de outros bancos) */
   const lidoPorDataAgrupada = modoExtracao === 'AUTOMATIC_GROUPED';
   /**
@@ -845,6 +844,16 @@ export const ImportFileModal: React.FC<ImportFileModalProps> = ({ isOpen, onClos
                       vira movimentação (é assim que saldo e ID da operação deixam de ser lidos como
                       lançamento). Ajuste abaixo e clique em Aplicar para reler o arquivo.
                     </p>
+                    {/* Aviso (não substitui o editor): quando a leitura veio da data agrupada, a
+                        análise pode nao ter colunas de data/valor — mas quem decide o que serve e
+                        o usuario, entao o editor continua disponivel. */}
+                    {lidoPorDataAgrupada && (
+                      <p className="text-xs text-gray-400 dark:text-gray-500">
+                        Este extrato vem sendo lido pela data e pelo valor de cada linha (a data
+                        divide a linha com o saldo do dia). As colunas abaixo são o que a análise
+                        enxergou — dá para ajustar mesmo assim.
+                      </p>
+                    )}
                     <EstruturadorExtrato
                       analise={analisePdf}
                       modelo={modeloEstrutura}
@@ -858,17 +867,6 @@ export const ImportFileModal: React.FC<ImportFileModalProps> = ({ isOpen, onClos
                       onChangeNomeModelo={setNomeModelo}
                     />
                   </div>
-                )}
-
-                {/* Sem colunas úteis NÃO há o que escolher nem ignorar — e o usuário precisa saber
-                    POR QUÊ, em vez de achar que a opção sumiu (extrato do Inter: data agrupada na
-                    linha do saldo do dia, sem coluna de saldo/ID por movimentação). */}
-                {format === 'PDF' && destino === 'account' && analisePdf && !temColunasUteis && (
-                  <p className="text-xs text-gray-400 dark:text-gray-500">
-                    {lidoPorDataAgrupada
-                      ? 'Este extrato é lido pela data e pelo valor de cada linha (a data vem junto com o saldo do dia): não há colunas a escolher ou ignorar — as informações da movimentação são essenciais.'
-                      : 'Este arquivo não tem colunas de data e valor para escolher — a leitura é feita linha a linha, sem nada a ignorar.'}
-                  </p>
                 )}
 
                 {/* §28: baixa confiança do extrator sugere configurar a estrutura, sem obrigar. */}

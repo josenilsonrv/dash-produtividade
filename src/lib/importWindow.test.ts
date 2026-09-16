@@ -3,8 +3,77 @@ import {
   ORCAMENTO_DE_INGESTAO,
   ajudaDoBotaoDaImportacao,
   avisoDeVolume,
+  mostrarEditorDeColunas,
   rotuloDoBotaoDaImportacao,
 } from './importWindow.ts';
+
+/**
+ * O editor de colunas não pode sumir por conta própria: já houve a queixa de "a seleção das
+ * colunas não está aparecendo" porque a regra exigia colunas de data/valor na análise.
+ */
+describe('mostrarEditorDeColunas', () => {
+  it('aparece no PDF de extrato com análise e modelo', () => {
+    expect(
+      mostrarEditorDeColunas({
+        formato: 'PDF',
+        destino: 'account',
+        temAnalise: true,
+        temModelo: true,
+      }),
+    ).toBe(true);
+  });
+
+  it('NÃO depende de a análise ter colunas de data/valor (o usuário decide)', () => {
+    // O mesmo caso com uma análise "pobre" (só colunas de texto, sem data nem valor) continua
+    // mostrando o editor: a informação de que a análise não ajudou vem em aviso, não escondendo.
+    expect(
+      mostrarEditorDeColunas({
+        formato: 'PDF',
+        destino: 'account',
+        temAnalise: true,
+        temModelo: true,
+      }),
+    ).toBe(true);
+  });
+
+  it('fica de fora na fatura (destino cartão) e nos outros formatos', () => {
+    expect(
+      mostrarEditorDeColunas({
+        formato: 'PDF',
+        destino: 'card',
+        temAnalise: true,
+        temModelo: true,
+      }),
+    ).toBe(false);
+    expect(
+      mostrarEditorDeColunas({
+        formato: 'OFX',
+        destino: 'account',
+        temAnalise: true,
+        temModelo: true,
+      }),
+    ).toBe(false);
+  });
+
+  it('sem análise ou sem modelo não há editor', () => {
+    expect(
+      mostrarEditorDeColunas({
+        formato: 'PDF',
+        destino: 'account',
+        temAnalise: true,
+        temModelo: false,
+      }),
+    ).toBe(false);
+    expect(
+      mostrarEditorDeColunas({
+        formato: 'PDF',
+        destino: 'account',
+        temAnalise: false,
+        temModelo: true,
+      }),
+    ).toBe(false);
+  });
+});
 
 /**
  * Volume: a gravação do lote cresce com `linhas × histórico` (medido). O aviso existe para o

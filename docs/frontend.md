@@ -643,13 +643,15 @@ arquivo com as colunas escolhidas) e vira **Importar N transações** depois de 
 em `src/lib/importWindow.ts`. Trocar qualquer papel volta o botão para "Aplicar": importar com uma
 estrutura que não foi lida gravaria com a leitura anterior.
 
-**Quando o editor de colunas não aparece é de propósito:** ele exige uma coluna de **data** e uma de
-**valor** na análise (`temColunasUteis`). Extratos lidos por **data agrupada** (Banco Inter: a data
-divide a linha com o saldo do dia) não têm colunas a escolher nem nada a ignorar; em vez de mostrar um
-editor inútil, a janela diz: *"Este extrato é lido pela data e pelo valor de cada linha (a data vem
-junto com o saldo do dia): não há colunas a escolher ou ignorar — as informações da movimentação são
-essenciais."* Nesse caso o botão principal vai direto para **Importar N transações** (não há o que
-aplicar).
+**Quando o editor de colunas aparece** (`mostrarEditorDeColunas`, `src/lib/importWindow.ts`): em PDF
+de **EXTRATO** com análise + modelo. A regra **não** exige que a análise tenha achado colunas de
+data/valor — quem decide o que serve é o usuário. Houve uma versão que exigia (`temColunasUteis`) e o
+efeito foi a queixa *"a prévia de seleção das colunas não está aparecendo"* em extratos lidos por
+outro caminho (data agrupada, como o do Banco Inter): o editor sumia sem explicação. Hoje ele
+**sempre** aparece nesse caso, com um aviso quando a leitura veio da data agrupada.
+
+Na **fatura** (destino cartão) o editor fica de fora de propósito: ela tem fluxo próprio, sem análise
+de estrutura (ver `docs/prompt-extrator-fatura-cartao.md`).
 
 **Estimativa de duplicadas com histórico grande:** a prévia estima as duplicadas **no navegador**
 (quem decide é o servidor) e isso rodava a cada render. Duas correções:

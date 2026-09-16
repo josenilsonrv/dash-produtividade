@@ -60,6 +60,31 @@ export function avisoDeVolume(linhas: number, historico: number): string | null 
 }
 
 /**
+ * O editor de colunas ("Colunas do documento") aparece nesta janela?
+ *
+ * Regra DELIBERADAMENTE simples: PDF de EXTRATO com análise + modelo. **Não** exigimos que a
+ * análise tenha achado colunas de data/valor: quem decide o que serve é o usuário, e esconder o
+ * editor quando a leitura veio por outro caminho (data agrupada, por exemplo) já causou a queixa
+ * de "a seleção das colunas não está aparecendo". Se a análise não ajudar, o editor aparece com um
+ * aviso — sumir sem explicação é pior.
+ *
+ * O destino CARTÃO fica de fora: a fatura tem fluxo próprio (sem análise de estrutura).
+ */
+export function mostrarEditorDeColunas(opcoes: {
+  formato: string;
+  destino: string;
+  temAnalise: boolean;
+  temModelo: boolean;
+}): boolean {
+  return (
+    opcoes.formato === 'PDF' &&
+    opcoes.destino === 'account' &&
+    opcoes.temAnalise &&
+    opcoes.temModelo
+  );
+}
+
+/**
  * Texto de apoio do botão: diz o próximo passo em vez de deixar o usuário adivinhar por que o
  * botão está desabilitado.
  */

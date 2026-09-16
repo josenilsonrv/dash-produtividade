@@ -358,6 +358,70 @@ _DATA_EXTENSO = re.compile(
 )
 
 
+# Data que ABRE a linha: `19 de Junho de 2026 Saldo do dia: R$ 0,00` (extrato do Banco Inter, que
+# poe a data e o saldo do dia na MESMA linha). Sem ancorar no fim, ao contrario de `_DATA_*`.
+_DATA_FULL_INICIO = re.compile(r"^\s*(\d{1,2})[/\-.]([0-9]{1,2})(?:[/\-.]([0-9]{2,4}))?\b")
+_DATA_EXTENSO_INICIO = re.compile(
+    r"^\s*(\d{1,2})\s+de\s+([^\W\d_]+)(?:\s+de\s+(\d{4}))?\b", re.IGNORECASE
+)
+
+
+def e_data_no_inicio(valor: str, ano_padrao: int | None = None) -> str | None:
+    """Data que ABRE a linha -> `YYYY-MM-DD`; `None` quando a linha nao COMECA com data.
+
+    `e_data` exige que o elemento INTEIRO seja a data (o que evita confundir periodo/geracao com
+    movimentacao). O extrato do Banco Inter divide a linha do dia com o saldo: sem esta variante o
+    dia nunca abre e TODAS as movimentacoes ficam sem data.
+    """
+    texto = str(valor or "").strip()
+    if not texto:
+        return None
+    achado = _DATA_EXTENSO_INICIO.match(texto)
+    if achado:
+        mes = _MESES.get(_normalizar(achado.group(2)))
+        if mes:
+            ano = int(achado.group(3)) if achado.group(3) else (ano_padrao or date.today().year)
+            return f"{ano:04d}-{mes:02d}-{int(achado.group(1)):02d}"
+        return None
+    achado = _DATA_FULL_INICIO.match(texto)
+    if achado:
+        return _data_iso(
+            achado.group(1), achado.group(2), achado.group(3), ano_padrao or date.today().year
+        )
+    return None
+
+
+# Data em QUALQUER posicao da linha. A primeira linha de dia do Inter traz a legenda ANTES da
+# data (`Valor  Saldo por transacao19 de Junho de 2026 Saldo do dia: ...`).
+_DATA_FULL_BUSCA = re.compile(r"(\d{1,2})[/\-.]([0-9]{1,2})(?:[/\-.]([0-9]{2,4}))?\b")
+_DATA_EXTENSO_BUSCA = re.compile(
+    r"(\d{1,2})\s+de\s+([^\W\d_]+)(?:\s+de\s+(\d{4}))?\b", re.IGNORECASE
+)
+
+
+def e_data_na_linha(valor: str, ano_padrao: int | None = None) -> str | None:
+    """PRIMEIRA data em qualquer posicao da linha -> `YYYY-MM-DD`; `None` se nao houver.
+
+    Usado so em linhas de dia/legenda (nunca em linha de movimentacao): a legenda do Inter vem
+    grudada na data da primeira linha do dia, entao a data nao esta no INICIO.
+    """
+    texto = str(valor or "").strip()
+    if not texto:
+        return None
+    achado = _DATA_EXTENSO_BUSCA.search(texto)
+    if achado:
+        mes = _MESES.get(_normalizar(achado.group(2)))
+        if mes:
+            ano = int(achado.group(3)) if achado.group(3) else (ano_padrao or date.today().year)
+            return f"{ano:04d}-{mes:02d}-{int(achado.group(1)):02d}"
+    achado = _DATA_FULL_BUSCA.search(texto)
+    if achado:
+        return _data_iso(
+            achado.group(1), achado.group(2), achado.group(3), ano_padrao or date.today().year
+        )
+    return None
+
+
 def e_data(valor: str, ano_padrao: int | None = None) -> str | None:
     """Texto de UMA celula/linha -> `YYYY-MM-DD` quando for data; `None` quando nao for.
 

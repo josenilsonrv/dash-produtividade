@@ -26,6 +26,8 @@ from .pdf import (
     NAO_E_LANCAMENTO,
     centavos_para_reais,
     e_data,
+    e_data_na_linha,
+    e_data_no_inicio,
     normalizar_texto,
     para_centavos,
 )
@@ -70,6 +72,10 @@ ROTULOS_VALOR = (
 # COLUNA que diz se a movimentacao e entrada ou saida.
 ROTULOS_DEBITO = ("debito", "saida")
 ROTULOS_CREDITO = ("credito", "entrada")
+# Rotulos que uma LEGENDA de tabela PRECISA ter (data/descricao/valor). Bloco de RESUMO de saldo
+# no topo ("Saldo total | Saldo disponivel: | Saldo bloqueado:", do Banco Inter) tem varias celulas
+# que o vocabulario conhece e passava por legenda — ancorando colunas FANTASMA no lugar da tabela.
+ROTULOS_DE_LEGENDA = ROTULOS_DATA + ROTULOS_DESCRICAO + ROTULOS_VALOR
 ROTULOS_SALDO = ("saldo", "balance", "disponivel")
 ROTULOS_RESUMO = (
     "total",
@@ -574,6 +580,9 @@ def _e_legenda_parcial(linha: list[dict[str, Any]]) -> bool:
         return False
     if not all(_parece_rotulo(texto) for texto in textos if texto):
         return False
+    # Precisa apontar data/descricao/valor: um bloco de resumo de saldo tambem e feito de rotulos.
+    if not any(_rotulado(texto, ROTULOS_DE_LEGENDA) for texto in textos if texto):
+        return False
     conhecidos = sum(
         1
         for texto in textos
@@ -631,6 +640,9 @@ def _indice_do_cabecalho(
             continue
         tipos = {tipo_do_texto(celula["text"]) for celula in linha}
         if "date" in tipos or "money" in tipos:
+            continue
+        # Resumo de saldo tambem e uma linha de rotulos: nao pode virar legenda (idem acima).
+        if not any(_rotulado(celula["text"], ROTULOS_DE_LEGENDA) for celula in linha):
             continue
         pontos = sum(
             1
@@ -1339,6 +1351,10 @@ def _e_legenda(celulas_linha: list[dict[str, Any]]) -> bool:
     textos = [celula["text"].strip() for celula in celulas_linha if celula["text"].strip()]
     if len(textos) < 2:
         return False
+    # Bloco so de SALDO/RESUMO/DOCUMENTO NAO e legenda de tabela (ver ROTULOS_DE_LEGENDA): sem
+    # isto, o resumo de saldos do topo virava a "legenda" e as colunas nasciam erradas.
+    if not any(_rotulado(texto, ROTULOS_DE_LEGENDA) for texto in textos):
+        return False
     return all(
         _rotulado(
             texto,
@@ -1721,6 +1737,77 @@ def _extrair_por_linhas(
     )
 
 
+def _extrair_por_dia_agrupado(
+    texto: str, ano_padrao: int | None
+) -> tuple[list[dict[str, Any]], int, dict[str, Any]]:
+    """Data AGRUPADA com a data dividindo a linha com o saldo do dia (§recall de outros bancos).
+
+    Layout do Banco Inter: `19 de Junho de 2026 Saldo do dia: R$ 0,00` abre o dia e as linhas
+    seguintes trazem `descricao ... valor` (o valor no FIM). A leitura por TABELA nao da conta: a
+    "legenda" (`Valor`, `Saldo por transacao`) fica na MESMA linha da primeira data e as colunas
+    projetadas nao separam descricao de valor — o resultado era ZERO movimentacao.
+
+    Rede de seguranca CONSERVADORA (so roda quando a extracao estruturada nao produz nada): exige
+    data ja vista, valor no FIM da linha e nenhuma cara de saldo/resumo.
+    """
+    linhas = _vagas(texto.splitlines())
+    lancamentos: list[dict[str, Any]] = []
+    ignoradas = 0
+    ignorados: list[dict[str, str]] = []
+    selecionado: dict[str, Any] | None = None
+    data_corrente = ""
+    for linha in linhas:
+        if not linha:
+            continue
+        # 1) Linha de DIA: abre o dia e NAO e movimentacao. A primeira do extrato traz a LEGENDA
+        #    antes da data (`Valor  Saldo por transacao19 de Junho de 2026 Saldo do dia: ...`),
+        #    entao a data nao esta no inicio — e sem abrir o dia as movimentacoes ficam sem data.
+        data = e_data_no_inicio(linha, ano_padrao)
+        if data is None and _rotulado(linha, ROTULOS_SALDO):
+            data = e_data_na_linha(linha, ano_padrao)
+        if data:
+            data_corrente = data
+            continue
+        achados = list(_VALOR_NO_TEXTO.finditer(linha))
+        if not achados:
+            continue
+        ultimo = achados[-1]
+        centavos = para_centavos(ultimo.group(0))
+        if not centavos:
+            continue
+        descricao = linha[: ultimo.start()].strip(" -\t")
+        if not _texto_util(descricao):
+            continue
+        # 2) Saldo/resumo NAO e movimentacao. A checagem usa o ROTULO DE SALDO (palavra longa) e o
+        #    resumo ANCORADO no inicio da descricao: a busca por `id`/`doc` de ROTULOS_DOCUMENTO
+        #    casaria "recebIDo" (substring!) e ENGOLIA as entradas do extrato.
+        if _rotulado(descricao, ROTULOS_SALDO) or _e_resumo(descricao):
+            continue
+        if not data_corrente:
+            ignoradas += 1
+            ignorados.append({"raw": linha, "reason": "WITHOUT_DATE"})
+            continue
+        item = _item(data_corrente, descricao, centavos)
+        lancamentos.append(item)
+        selecionado = selecionado or {
+            "date": item["date"],
+            "description": item["description"],
+            "amount": ultimo.group(0),
+        }
+    return (
+        lancamentos,
+        ignoradas,
+        _diagnostico(
+            "AUTOMATIC_GROUPED",
+            ORG_GROUPED_DATE,
+            selecionado,
+            ignorados,
+            {"lines": len(linhas), "grouped": True},
+            ignoradas,
+        ),
+    )
+
+
 def parse_extrato_automatico(
     texto: str,
     texto_layout: str | None = None,
@@ -1740,16 +1827,30 @@ def parse_extrato_automatico(
     analise = analise or analisar(texto, texto_layout, ano_padrao, posicionado, reguas)
     sugestao = analise.get("suggestedConfig")
     if not sugestao:
-        return None
+        return _resultado_por_dia_agrupado(texto, ano_padrao, analise)
     try:
         lancamentos, ignoradas, diagnostico = parse_com_configuracao(
             texto, sugestao, ano_padrao, texto_layout, analise, posicionado, reguas
         )
     except ConfiguracaoInvalida:
-        return None
+        return _resultado_por_dia_agrupado(texto, ano_padrao, analise)
+    if not lancamentos:
+        return _resultado_por_dia_agrupado(texto, ano_padrao, analise)
+    diagnostico["extractionMode"] = "AUTOMATIC"
+    return lancamentos, ignoradas, diagnostico, analise
+
+
+def _resultado_por_dia_agrupado(
+    texto: str, ano_padrao: int | None, analise: dict[str, Any]
+) -> tuple[list[dict[str, Any]], int, dict[str, Any], dict[str, Any]] | None:
+    """Rede de seguranca para a data agrupada (ver `_extrair_por_dia_agrupado`).
+
+    So entra quando a extracao estruturada nao produziu NADA — nenhum PDF que hoje funciona fica
+    pior, e um layout que hoje devolvia zero movimentacao passa a ser lido.
+    """
+    lancamentos, ignoradas, diagnostico = _extrair_por_dia_agrupado(texto, ano_padrao)
     if not lancamentos:
         return None
-    diagnostico["extractionMode"] = "AUTOMATIC"
     return lancamentos, ignoradas, diagnostico, analise
 
 

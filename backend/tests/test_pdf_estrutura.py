@@ -925,6 +925,61 @@ def test_legenda_com_coluna_desconhecida_ancora_no_topo() -> None:
     assert diagnostico["motivos"].get("REPEATED_HEADER", 0) == 1
 
 
+def test_data_agrupada_na_linha_do_saldo_e_lida_inteira() -> None:
+    """OUTROS BANCOS (Banco Inter): a data divide a linha com o saldo do dia.
+
+    O texto vem em BLOCOS — a descricao numa coluna e o valor em outra —, e a leitura por TABELA
+    nao separa as duas: antes disso este extrato devolvia ZERO movimentacao. Aqui a data abre o dia
+    e as linhas seguintes sao `descricao ... valor` (o valor no FIM).
+    """
+    texto = "\n".join(
+        [
+            "Saldo total",
+            "R$ 0,00",
+            "Saldo disponível:",
+            "R$ 0,00",
+            "Valor Saldo por transação19 de Junho de 2026 Saldo do dia: R$ 0,00",
+            'Pix enviado: "Cp :18236120-Josenilson Ribeiro Vasconcelos" -R$ 10,80',
+            'Pix recebido: "Cp :44705774-JOSENILSON RIBEIRO VASCONCELOS" R$ 10,80',
+            "20 de Junho de 2026 Saldo do dia: -R$ 0,00",
+            'Pix enviado: "Cp :18236120-Josenilson Ribeiro Vasconcelos" -R$ 55,10',
+            'Pix recebido: "Cp :24313102-JOSENILSON RIBEIRO VASCONCELOS" R$ 49,30',
+            "SAC: 0800 940 9999 (opção 09) Ouvidoria: 0800 940 7772",
+        ]
+    )
+    posicionado = estrutura.agrupar_fragmentos(
+        [
+            {"page": 0, "x": 44.0, "y": 700.0, "size": 10.0, "text": "Valor Saldo por transação19 de Junho de 2026 Saldo do dia: R$ 0,00"},
+            {"page": 0, "x": 44.0, "y": 686.0, "size": 10.0, "text": 'Pix enviado: "Cp :18236120-Josenilson Ribeiro Vasconcelos"'},
+            {"page": 0, "x": 421.0, "y": 686.0, "size": 10.0, "text": "-R$ 10,80"},
+            {"page": 0, "x": 44.0, "y": 672.0, "size": 10.0, "text": 'Pix recebido: "Cp :44705774-JOSENILSON RIBEIRO VASCONCELOS"'},
+            {"page": 0, "x": 423.5, "y": 672.0, "size": 10.0, "text": "R$ 10,80"},
+            {"page": 0, "x": 41.0, "y": 658.0, "size": 10.0, "text": "20 de Junho de 2026 Saldo do dia: -R$ 0,00"},
+            {"page": 0, "x": 44.0, "y": 644.0, "size": 10.0, "text": 'Pix enviado: "Cp :18236120-Josenilson Ribeiro Vasconcelos"'},
+            {"page": 0, "x": 421.0, "y": 644.0, "size": 10.0, "text": "-R$ 55,10"},
+            {"page": 0, "x": 44.0, "y": 630.0, "size": 10.0, "text": 'Pix recebido: "Cp :24313102-JOSENILSON RIBEIRO VASCONCELOS"'},
+            {"page": 0, "x": 423.5, "y": 630.0, "size": 10.0, "text": "R$ 49,30"},
+        ]
+    )
+    analise = estrutura.analisar(texto, texto, 2026, posicionado)
+
+    automatico = estrutura.parse_extrato_automatico(texto, texto, 2026, analise, posicionado)
+
+    assert automatico is not None
+    lancamentos, _, diagnostico, _ = automatico
+    assert [item["date"] for item in lancamentos] == [
+        "2026-06-19",
+        "2026-06-19",
+        "2026-06-20",
+        "2026-06-20",
+    ]
+    assert [item["amount"] for item in lancamentos] == [10.8, 10.8, 55.1, 49.3]
+    assert [item["type"] for item in lancamentos] == ["expense", "income", "expense", "income"]
+    # As ENTRADAS nao podem ser engolidas: o rotulo `id` casa "recebIDo" (busca por substring).
+    assert sum(1 for item in lancamentos if item["type"] == "income") == 2
+    assert diagnostico["extractionMode"] == "AUTOMATIC_GROUPED"
+
+
 def test_valor_deslocado_para_a_esquerda_nao_e_perdido() -> None:
     """RECALL (extrato real): um valor longo comeca um pouco a ESQUERDA da banda da coluna.
 

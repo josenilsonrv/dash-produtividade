@@ -20,8 +20,9 @@ const FORMATS: { title: string; desc: string; icon: IconName; color: string; kin
   { title: 'OFX', desc: 'Extrato bancário padrão', icon: 'landmark', color: '#3b82f6', kind: 'file' },
   { title: 'CSV', desc: 'Arquivo texto separado por vírgulas', icon: 'file', color: '#22c55e', kind: 'file' },
   { title: 'Excel', desc: 'Planilhas .xlsx', icon: 'spreadsheet', color: '#3b82f6', kind: 'file' },
-  { title: 'PDF', desc: 'Extrato em PDF com texto selecionável', icon: 'fileCheck', color: '#ef4444', kind: 'pdf' },
-  { title: 'Fatura do cartão', desc: 'PDF da fatura (compras do cartão)', icon: 'creditCard', color: '#8b5cf6', kind: 'fatura' },
+  { title: 'PDF Extrato', desc: 'Extrato em PDF com texto selecionável', icon: 'fileCheck', color: '#ef4444', kind: 'pdf' },
+  // Mesmo ícone do "PDF Extrato" (a fatura também é um PDF): só o destino inicial muda (§3.3).
+  { title: 'PDF Fatura do Cartão', desc: 'PDF da fatura (compras do cartão)', icon: 'fileCheck', color: '#8b5cf6', kind: 'fatura' },
   { title: 'Open Finance', desc: 'Conectar via APIs autorizadas', icon: 'plug', color: '#0ea5e9', kind: 'openfinance' },
 ];
 
@@ -99,7 +100,7 @@ export const ImportPage: React.FC = () => {
     else if (kind === 'mercadopago') setMpOpen(true);
     // PDF entra no mesmo fluxo de arquivo (a leitura acontece no servidor).
     else if (kind === 'pdf') setFileConfig({ format: 'PDF', destinoPadrao: 'account' });
-    // "Fatura do cartão": o MESMO PDF, mas já aberto no destino Cartão (§3.3).
+    // "PDF Fatura do Cartão": o MESMO PDF, mas já aberto no destino Cartão (§3.3).
     else if (kind === 'fatura') setFileConfig({ format: 'PDF', destinoPadrao: 'card' });
     else setFileConfig({ format: title as ImportFormat, destinoPadrao: 'account' });
   };

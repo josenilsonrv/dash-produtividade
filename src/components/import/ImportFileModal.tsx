@@ -26,7 +26,7 @@ export interface ImportFileModalProps {
   onClose: () => void;
   format: ImportFormat;
   /**
-   * Já abre no destino certo: o card "Fatura do cartão" abre em `card` (§3.3). Padrão: conta.
+   * Já abre no destino certo: o card "PDF Fatura do Cartão" abre em `card` (§3.3). Padrão: conta.
    */
   destinoPadrao?: DestinoDoLote;
 }

@@ -248,6 +248,10 @@ movimentações parecerem grudadas. Guardado por `EstruturadorExtrato.test.tsx` 
   comeria o vão real entre colunas e voltaria a juntar células. Subestimar, no pior caso, cria uma
   coluna a mais — e o agrupamento de inícios vizinhos resolve.
 - **OCR continua fora de escopo**: PDF de imagem responde 422 com a explicação de sempre.
+- **A fatura do cartão ainda NÃO usa este leitor**: ela segue no parser de linhas próprio
+  (`parse_linhas_fatura`), com o vocabulário e as parcelas dela. O caminho para trazer a geometria para
+  a fatura — com paridade testada, vocabulário por modo e parcelas como pós-processamento — está
+  descrito em **`docs/prompt-extrator-fatura-cartao.md`**.
 - **Modelos são locais ao navegador** (D9): não acompanham o usuário entre dispositivos.
 - **O caminho automático só decide quando tem evidência**; caso contrário devolve
   `AUTOMATIC_LEGACY` + `confidence: low` e a tela oferece configurar — preferimos isso a adivinhar.

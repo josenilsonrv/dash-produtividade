@@ -203,6 +203,8 @@ movimentações parecerem grudadas. Guardado por `EstruturadorExtrato.test.tsx` 
 | `src/lib/pdfEstrutura.test.ts` | rótulos, montagem do modelo, contrato, formato enviado, compatibilidade (§19), estrutura do lote (§D10) |
 | `src/services/pdfExtractModels.test.ts` | salvar/listar/remover, atualização sem duplicar, reconhecimento por assinatura, uso por lote |
 | `src/services/importPdf.test.ts` | `/analisar`, `config` enviado só quando existe, modo fatura intacto |
+| `src/lib/importMessages.test.ts` | a mensagem do SERVIDOR prevalece no erro de importação e o status HTTP aparece no detalhe |
+| `src/components/import/PreviaDoLote.test.tsx` | prévia com mais de 50 linhas → **todas** renderizadas; as três contagens separadas; o detalhamento do que ficou de fora |
 
 ---
 
@@ -222,6 +224,11 @@ movimentações parecerem grudadas. Guardado por `EstruturadorExtrato.test.tsx` 
 | 10 | Contrato final `{date, description, amount}` | `_item()` e o molde continuam produzindo exatamente isso |
 | **11** | **IMPORTAR TODAS as movimentações do arquivo** | A extração lê **tudo o que está abaixo da legenda** (não exige a grade: página com estrutura deslocada não perde lançamento), com data herdada, data por extenso (com ou sem ano), valor com espaço não separável/negativo entre parênteses, várias colunas de valor, coluna de valor de reserva, **último recurso em qualquer coluna de dinheiro**, descrição de continuação e **descrição vazia não descarta** o lançamento. As linhas de **legenda repetida** e de **resumo/rodapé** são descartadas pelo vocabulário (§25) — sem poluir a descrição vizinha. Guardado por `test_todas_as_movimentacoes_do_arquivo_sao_importadas` (8 movimentações com cabeçalho repetido, rodapé no meio e valores atípicos) |
 | **12** | O botão do configurador **salva** a estrutura | Rótulo **Salvar** (antes "Aplicar e pré-visualizar"); a pendência do contrato explica que o botão fica indisponível, e **o erro da extração aparece no próprio configurador** — antes uma configuração que não casava com o PDF falhava em silêncio |
+| **13** | **Débito e crédito em colunas separadas** | `debito`, `credito`, `entrada`, `saida` e `lancamento` entraram em `ROTULOS_VALOR`; os TOTAIS são checados **antes** dos rótulos genéricos de valor (`Total de saídas` continua resumo). As DUAS colunas ficam como `TRANSACTION_AMOUNT` (nenhuma é rebaixada a `BALANCE`) e o **sinal pode vir da coluna** (`_sinal_do_valor`): um débito sem `-` no texto continua `expense`. Guardado por `test_debito_e_credito_em_colunas_separadas_sao_lidos` |
+| **14** | **Duas movimentações na MESMA linha visual** | `_dividir_linha_dobrada` agrupa por BANDA: quando cada banda tem exatamente duas células, a k-ésima ocorrência de cada banda forma a k-ésima linha lógica (o layout "duas por linha" intercala as células em x). Sem a evidência, a linha entra no diagnóstico como `ROW_NOT_SPLIT` — **nada é descartado em silêncio**. Guardado por `test_duas_movimentacoes_na_mesma_linha_visual_viram_duas` |
+| **15** | **Contagem honesta do que ficou de fora** | `_diagnostico` separa **`foraDaTabela`** (rodapé/resumo/legenda repetida — ruído do documento) de **`naoReconhecidas`** (sem data/valor — exige ação) e devolve `motivos` agregados; `ignored` continua sendo a SOMA. O detalhamento deixou de ser truncado em 20 (`LIMITE_IGNORADOS = 200`). Guardado por `test_rodape_e_resumo_contam_separado_do_que_nao_foi_reconhecido` |
+| **16** | **A prévia é conferível** | A tabela renderiza **todas** as linhas lidas (antes cortava em 50) e as três origens aparecem separadas: movimentações lidas, fora da tabela e não reconhecidas. "Ver o que ficou de fora" mostra cada linha descartada com o motivo traduzido (`PreviaDoLote`). Guardado por `PreviaDoLote.test.tsx` |
+| **17** | **O erro real da importação aparece** | O toast de `importTransactions` passou a mostrar a **mensagem do servidor** (`mensagemDaFalhaDeImportacao`, com o status no `console.error`), em vez do texto genérico "Não foi possível importar o lote". Guardado por `importMessages.test.ts` |
 
 
 ---
@@ -243,6 +250,20 @@ movimentações parecerem grudadas. Guardado por `EstruturadorExtrato.test.tsx` 
   `AUTOMATIC_LEGACY` + `confidence: low` e a tela oferece configurar — preferimos isso a adivinhar.
 - **A quebra de página** é reconstruída pelas linhas marcadas como `IGNORAR` (cabeçalho repetido);
   sem configuração, linhas de cabeçalho no meio da descrição podem entrar no texto extraído.
+- **A divisão da linha dobrada exige evidência geométrica**: cada banda precisa ter exatamente
+  duas células. Layouts em que as duas movimentações compartilham bandas de forma irregular entram
+  como `ROW_NOT_SPLIT` no diagnóstico (visível em "Ver o que ficou de fora") em vez de serem
+  divididos por chute.
+- **A contagem separada depende do caminho estruturado.** No modo FATURA e no parser conservador
+  (`AUTOMATIC_LEGACY`) o servidor não separa os motivos: `foraDaTabela` fica 0 e `naoReconhecidas`
+  recebe o total, para a soma continuar fechando com `ignored`. A tela mostra as duas contagens
+  como uma só nesse caso.
+- **Validação com o arquivo real pendente**: o defeito de recall ("não estão aparecendo todas as
+  transações") foi corrigido por leitura de código e por fixtures sintéticas (débito/crédito e
+  linha dobrada). A conferência `movimentações do PDF × extraídas × fora da tabela × não
+  reconhecidas` no PDF do usuário (~272 movimentações, segundo a tela) **ainda não foi feita** e
+  depende do arquivo: sem ele não há como confirmar a distribuição real em
+  `diagnostics.ignoredCandidates`.
 
 ---
 

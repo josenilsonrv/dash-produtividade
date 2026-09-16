@@ -160,6 +160,8 @@ Onde cada coisa é persistida hoje — é aqui que se vê o que ainda **não** p
 | `src/services/importPdf.ts` | Leitura de extrato em **PDF**: `analisarPdf` traz a ESTRUTURA (colunas/elementos + papel sugerido) e `previewPdf` traz os lançamentos já interpretados pelo servidor — automático ou orientado pelo `config` (o modelo do usuário) | `/api` (`imports/pdf`, `imports/pdf/analisar`) |
 | `src/services/pdfExtractModels.ts` | **Modelos de extração salvos** (§18/§19) no `localStorage`: salvar/remover/reconhecer pela assinatura do documento e lembrar qual modelo cada lote usou (para o detalhe exibir a mesma estrutura) | `localStorage` (`src/services/storage.ts`) |
 | `src/lib/pdfEstrutura.ts` | **Regra pura** do modelo de extração: papéis (DATA/DESCRIÇÃO/VALOR/IGNORAR), validação do contrato, formato enviado ao servidor, compatibilidade de modelo salvo e a estrutura de visualização do lote | `src/lib/pdfEstrutura.ts` |
+| `src/lib/importMessages.ts` | **Mensagem real da falha de importação**: a do servidor prevalece sobre o texto genérico, e o `console.error` leva o status HTTP. Pura, para ser testada sem DOM | — |
+| `src/components/import/PreviaDoLote.tsx` | **Prévia conferível** (§T2/§T5): três contagens separadas (lidas, fora da tabela, não reconhecidas), TODAS as linhas renderizadas e o detalhamento de cada linha descartada com o motivo traduzido | — |
 | `src/services/statements.ts` | **Fatura de cartão**: `payStatement()` chama `POST /statements/pay` — o ÚNICO caminho de pagamento (§D3). O cliente não reimplementa (marcar `status`/criar pagamento via coleção dava 409/404 e o pagamento não persistia) | `/api` (`statements/pay`) |
 
 Cada dado tem **uma única fonte de verdade**: o servidor. O `localStorage` é apenas
@@ -613,6 +615,23 @@ sem isso o botão responde honestamente que o provedor não está habilitado.
 quem barra é o backend — que em produção **recusa subir** com `AUTH_ENABLED=false`. Por isso o
 smoke roda com `--mode smoke` lendo `.env.smoke` (valores vazios): ele não pode depender do
 `.env` de quem roda.
+
+### Recall do PDF Extrato, prévia e erro de importação
+
+Três defeitos reportados em uso (`IMPORTAÇÕES › PDF EXTRATO`) e o que mudou:
+
+| Sintoma | Causa | Correção |
+|---|---|---|
+| "Não estão aparecendo todas as transações" | Com **débito e crédito em colunas separadas**, a 2ª coluna de dinheiro caía em `UNKNOWN`, era rebaixada a `BALANCE` e o fallback ignorava saldo — as linhas de entrada sumiam | `debito`/`credito`/`entrada`/`saida` entraram nos rótulos de VALOR (totais checados antes) e o **sinal pode vir da coluna** (`_sinal_do_valor`). `test_debito_e_credito_em_colunas_separadas_sao_lidos` |
+| idem, em página com **duas movimentações por linha** | `mapear_linha` guardava só a **primeira** célula de cada coluna: a 2ª movimentação desaparecia **sem contar** em `ignoradas` | `_dividir_linha_dobrada` divide por BANDA (cada banda com exatamente duas células); sem evidência, vira `ROW_NOT_SPLIT` no diagnóstico. `test_duas_movimentacoes_na_mesma_linha_visual_viram_duas` |
+| Números da prévia sem correspondência ("141 fora", "131 transações") | O aviso somava dois significados diferentes e a tabela cortava em 50 linhas | Contagens separadas (`foraDaTabela` × `naoReconhecidas` × `motivos`), TODAS as linhas na tabela e "Ver o que ficou de fora" (`PreviaDoLote`) |
+| "Não foi possível importar o lote. Nada foi gravado." sem motivo | O toast era um texto fixo; a mensagem do servidor ficava só no console | `importMessages.ts`: a mensagem do servidor prevalece e o status sai no `console.error` |
+
+**Pendente de confirmação com o arquivo real:** a conferência
+`movimentações do PDF × extraídas × fora da tabela × não reconhecidas` e o **status/body** do
+`POST /api/imports` que falhava. Sem o PDF e sem a resposta da rede não há como afirmar qual era a
+causa da falha do lote (as candidatas são 422 de destino, 403, 500 ou o **tempo esgotado de 60 s**
+de `src/services/api.ts` com lote grande).
 
 ## Testes
 

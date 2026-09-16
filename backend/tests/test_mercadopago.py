@@ -330,11 +330,25 @@ def test_formato_data_exige_iso_completo() -> None:
     )
 
 
-def test_formato_data_preserva_o_instante_ja_completo() -> None:
-    """"Ultima hora" precisa do instante exato: um ISO completo passa como esta."""
-    iso = "2026-09-16T14:30:00-03:00"
-    assert mercadopago_service.formato_data(iso) == iso
-    assert mercadopago_service.formato_data(iso, fim_do_dia=True) == iso
+def test_formato_data_normaliza_o_instante_para_milissegundos() -> None:
+    """"Ultima hora" precisa do instante exato — e com 3 casas, que e o que a API aceita.
+
+    `isoformat()` do Python gera MICROssegundos; sem cortar, o Mercado Pago responde
+    "Params Error: Invalid date parameter".
+    """
+    assert (
+        mercadopago_service.formato_data("2026-09-16T14:30:00.123456-03:00")
+        == "2026-09-16T14:30:00.123-03:00"
+    )
+    assert (
+        mercadopago_service.formato_data("2026-09-16T14:30:00-03:00")
+        == "2026-09-16T14:30:00.000-03:00"
+    )
+    # Com hora, `fim_do_dia` nao se aplica — senao "ultima hora" viraria o dia inteiro.
+    assert (
+        mercadopago_service.formato_data("2026-09-16T14:30:00.123456-03:00", fim_do_dia=True)
+        == "2026-09-16T14:30:00.123-03:00"
+    )
 
 
 def test_list_payments_manda_o_instante_quando_a_janela_tem_hora(
@@ -352,10 +366,13 @@ def test_list_payments_manda_o_instante_quando_a_janela_tem_hora(
 
     monkeypatch.setattr(cliente, "_pedir", falso_pedir)
 
-    cliente.list_payments("123", "2026-09-16T13:30:00-03:00", "2026-09-16T14:30:00-03:00")
+    cliente.list_payments(
+        "123", "2026-09-16T13:30:00.987654-03:00", "2026-09-16T14:30:00.987654-03:00"
+    )
 
-    assert capturado["begin_date"] == "2026-09-16T13:30:00-03:00"
-    assert capturado["end_date"] == "2026-09-16T14:30:00-03:00"
+    # Microssegundos viram milissegundos: e o formato que a API aceita.
+    assert capturado["begin_date"] == "2026-09-16T13:30:00.987-03:00"
+    assert capturado["end_date"] == "2026-09-16T14:30:00.987-03:00"
 
 
 def test_sync_aceita_janela_em_horas(

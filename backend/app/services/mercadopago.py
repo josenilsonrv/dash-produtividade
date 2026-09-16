@@ -263,17 +263,37 @@ def formato_data(valor: str, fim_do_dia: bool = False) -> str:
     """Data ISO do Mercado Pago para os filtros de busca de pagamentos.
 
     A API recusa `2026-08-15` ("Invalid date parameter"): o formato aceito e ISO completo com
-    milissegundos e fuso, ex.: `2026-08-15T00:00:00.000-03:00`. O site e o Brasil (MLB), dai o
-    offset fixo `-03:00`.
+    **milissegundos** e fuso, ex.: `2026-08-15T00:00:00.000-03:00`. O site e o Brasil (MLB), dai
+    o offset fixo `-03:00`.
 
-    Um valor que **ja vem completo** (com hora) e devolvido como esta — e o que permite a janela
-    de "ultima hora": o inicio do dia seria grosseiro demais para conferir um Pix recem-caido.
+    Aceita tambem um valor JA com hora — e o que permite a janela de "ultima hora" (o inicio do
+    dia seria grosseiro demais para conferir um Pix recem-caido). Nesse caso o instante e
+    **normalizado**: `isoformat()` do Python gera MICROssegundos, e a API recusa com
+    "Params Error: Invalid date parameter".
     """
     texto = (valor or "").strip()
-    if len(texto) > 10:
+    if not texto:
         return texto
+    if len(texto) > 10:
+        return _instante_com_milissegundos(texto)
     hora = "23:59:59.999" if fim_do_dia else "00:00:00.000"
     return f"{texto}T{hora}-03:00"
+
+
+def _instante_com_milissegundos(texto: str) -> str:
+    """Normaliza um ISO para `YYYY-MM-DDTHH:MM:SS.mmm±HH:MM` — o formato que a API aceita.
+
+    Corta os microssegundos para 3 casas e devolve o fuso com dois-pontos. Fuso ausente cai no
+    `-03:00` (o site e o Brasil/MLB). Texto imprevisivel passa como veio: o erro do Mercado Pago
+    sera mais claro do que um formato inventado aqui.
+    """
+    try:
+        instante = datetime.fromisoformat(texto)
+    except ValueError:
+        return texto
+    fuso = instante.strftime("%z")
+    fuso = f"{fuso[:3]}:{fuso[3:]}" if len(fuso) == 5 else "-03:00"
+    return f"{instante:%Y-%m-%dT%H:%M:%S}.{instante.microsecond // 1000:03d}{fuso}"
 
 
 def mercadopago_client() -> MercadoPagoClient:

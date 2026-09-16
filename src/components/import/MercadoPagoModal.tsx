@@ -142,7 +142,7 @@ export const MercadoPagoModal: React.FC<MercadoPagoModalProps> = ({ isOpen, onCl
             o saldo da carteira. Lançamentos fora do período não são buscados.
           </p>
           <Button onClick={() => { void sincronizar(); }} disabled={ocupado || !workspaceId}>
-            <Icon name="refresh" size={16} />
+            <Icon name="refresh" size={16} className={ocupado ? 'animate-spin' : ''} />
             {ocupado ? 'Sincronizando…' : 'Sincronizar agora'}
           </Button>
         </div>

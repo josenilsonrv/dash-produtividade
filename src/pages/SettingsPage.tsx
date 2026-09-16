@@ -5,6 +5,7 @@ import { Card } from '../components/ui/Card.tsx';
 import { Button } from '../components/ui/Button.tsx';
 import { ConfirmDialog } from '../components/ui/ConfirmDialog.tsx';
 import { Field, Input } from '../components/ui/Field.tsx';
+import { ItemActionsMenu } from '../components/ui/ItemActionsMenu.tsx';
 import { Modal } from '../components/ui/Modal.tsx';
 import { Avatar } from '../components/ui/Avatar.tsx';
 import { CategoryFormModal } from '../components/forms/CategoryFormModal.tsx';
@@ -38,10 +39,15 @@ export const SettingsPage: React.FC = () => {
   const [reprocessOpen, setReprocessOpen] = useState(false);
   const [reprocessPreview, setReprocessPreview] = useState<ReprocessarResult | null>(null);
   const [reprocessing, setReprocessing] = useState(false);
+  // Restaurar padrões: gira a seta (ícone `refresh`) e trava o botão enquanto a ação roda.
+  const [restaurando, setRestaurando] = useState(false);
+  // Prévia do reprocessamento: o mesmo feedback no botão que abre o diálogo.
+  const [carregandoPrevia, setCarregandoPrevia] = useState(false);
   const importInputRef = useRef<HTMLInputElement>(null);
 
   /** Calcula a prévia no servidor (savepoint: nada é gravado) e abre o diálogo. */
   const abrirReprocessamento = async (): Promise<void> => {
+    setCarregandoPrevia(true);
     try {
       const previa = await reprocessarLancamentos({ preview: true });
       setReprocessPreview(previa);
@@ -49,6 +55,8 @@ export const SettingsPage: React.FC = () => {
     } catch (error) {
       console.error('[FinControl] falha ao pré-visualizar o reprocessamento:', error);
       pushToast('Não foi possível calcular a prévia. Nada foi alterado.', 'error');
+    } finally {
+      setCarregandoPrevia(false);
     }
   };
 
@@ -93,6 +101,7 @@ export const SettingsPage: React.FC = () => {
    * nome/id, entao nao duplica nem desfaz o que a pessoa personalizou.
    */
   const restaurarPadroesDoSistema = async (): Promise<void> => {
+    setRestaurando(true);
     try {
       const criados = await restaurarPadroes();
       avisarMudancaLocal(['categories', 'workspaces', 'accounts', 'goals', 'institutions']);
@@ -115,6 +124,8 @@ export const SettingsPage: React.FC = () => {
     } catch (erro) {
       console.error('[FinControl] falha ao restaurar os padrões do sistema:', erro);
       pushToast('Não foi possível restaurar os padrões do sistema.', 'error');
+    } finally {
+      setRestaurando(false);
     }
   };
 
@@ -329,8 +340,9 @@ export const SettingsPage: React.FC = () => {
               categorizou à mão.
             </p>
             <div className="flex justify-end">
-              <Button size="sm" variant="secondary" onClick={() => { void abrirReprocessamento(); }}>
-                <Icon name="refresh" size={14} /> Reprocessar lançamentos
+              <Button size="sm" variant="secondary" disabled={carregandoPrevia} onClick={() => { void abrirReprocessamento(); }}>
+                <Icon name="refresh" size={14} className={carregandoPrevia ? 'animate-spin' : ''} />
+                {carregandoPrevia ? 'Calculando…' : 'Reprocessar lançamentos'}
               </Button>
             </div>
           </div>
@@ -423,8 +435,14 @@ export const SettingsPage: React.FC = () => {
         <div className="flex items-center justify-between mb-4">
           <h3 className="text-lg font-semibold text-gray-900 dark:text-white">Categorias</h3>
           <div className="flex items-center gap-2">
-            <Button size="sm" variant="secondary" onClick={() => { void restaurarPadroesDoSistema(); }}>
-              <Icon name="refresh" size={14} /> Restaurar padrões
+            <Button
+              size="sm"
+              variant="secondary"
+              disabled={restaurando}
+              onClick={() => { void restaurarPadroesDoSistema(); }}
+            >
+              <Icon name="refresh" size={14} className={restaurando ? 'animate-spin' : ''} />
+              {restaurando ? 'Restaurando…' : 'Restaurar padrões'}
             </Button>
             <Button size="sm" onClick={() => { setEditingCat(null); setCatModal(true); }}>
               <Icon name="add" size={14} /> Nova Categoria
@@ -450,14 +468,11 @@ export const SettingsPage: React.FC = () => {
                   <p className="text-xs text-gray-500">{cat.type === 'expense' ? 'Despesa' : cat.type === 'income' ? 'Receita' : 'Ambos'}</p>
                 </div>
               </div>
-              <div className="flex items-center gap-1 flex-shrink-0">
-                <button onClick={() => { setEditingCat(cat); setCatModal(true); }} title="Editar" aria-label="Editar" className="p-1.5 hover:bg-indigo-50 dark:hover:bg-indigo-900/20 rounded-lg text-gray-400 hover:text-indigo-600 transition-colors">
-                  <Icon name="edit" size={16} />
-                </button>
-                <button onClick={() => setCatToDelete(cat)} title="Excluir" aria-label="Excluir" className="p-1.5 hover:bg-red-50 dark:hover:bg-red-900/20 rounded-lg text-gray-400 hover:text-red-600 transition-colors">
-                  <Icon name="trash" size={16} />
-                </button>
-              </div>
+              <ItemActionsMenu
+                onEdit={() => { setEditingCat(cat); setCatModal(true); }}
+                onDelete={() => setCatToDelete(cat)}
+                itemLabel="categoria"
+              />
             </div>
           ))}
         </div>

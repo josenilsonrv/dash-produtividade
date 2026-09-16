@@ -10,6 +10,7 @@ import {
   Sun, Moon, SlidersHorizontal, BadgeCheck, CircleAlert, LayoutDashboard,
   Pencil, Eye, Filter, ChartPie, Plug, ShieldAlert, CircleDollarSign,
   ChevronLeft, ChevronRight, ChevronDown, ChevronUp, PanelLeftClose, PanelLeftOpen,
+  EllipsisVertical,
   Bus, Fuel, Bike, CarTaxiFront, CircleParking, Truck, Plane, Hotel, BedDouble, Ticket,
   Coffee, Pizza, Sandwich, Salad, Cake, IceCream, Popcorn, Beer, Wine, Martini,
   UtensilsCrossed, ShoppingBasket, ShoppingCart, Store, QrCode, Gift, PartyPopper,
@@ -31,7 +32,7 @@ export type IconName =
   | 'wallet' | 'laptop' | 'trendingUp' | 'trendingDown' | 'shoppingBag' | 'receipt'
   | 'folder' | 'piggyBank' | 'banknote' | 'chartColumn' | 'chartLine' | 'landmark'
   | 'creditCard' | 'target' | 'bell' | 'settings' | 'users' | 'user' | 'download'
-  | 'upload' | 'link' | 'unlink' | 'refresh' | 'search' | 'menu' | 'close' | 'add'
+  | 'upload' | 'link' | 'unlink' | 'refresh' | 'search' | 'menu' | 'more' | 'close' | 'add'
   | 'switch' | 'list' | 'file' | 'spreadsheet' | 'fileType' | 'bot' | 'alert'
   | 'info' | 'mail' | 'phone' | 'shield' | 'shieldCheck' | 'key' | 'monitor'
   | 'trash' | 'arrowRight' | 'loader' | 'sparkles' | 'building' | 'globe' | 'lock'
@@ -92,6 +93,7 @@ export const iconRegistry: Record<IconName, ComponentType<IconProps>> = {
   refresh: RefreshCw,
   search: Search,
   menu: Menu,
+  more: EllipsisVertical,
   close: X,
   add: Plus,
   switch: ArrowLeftRight,

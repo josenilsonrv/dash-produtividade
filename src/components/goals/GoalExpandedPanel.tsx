@@ -4,10 +4,12 @@ import { useApp } from '../../context/AppContext.tsx';
 import { Card } from '../ui/Card.tsx';
 import { Button } from '../ui/Button.tsx';
 import { EmptyState } from '../ui/EmptyState.tsx';
+import { MoneyInput } from '../ui/Field.tsx';
 import { SegmentedControl } from '../ui/SegmentedControl.tsx';
 import { MiniStat } from '../ui/MiniStat.tsx';
 import { Icon } from '../../lib/icons.tsx';
 import { formatCurrency, formatDate } from '../../lib/format.ts';
+import { valorDaMoeda } from '../../lib/money.ts';
 import type { Goal, GoalMovementType } from '../../types/index.ts';
 
 type GoalTab = 'summary' | 'movements' | 'evolution';
@@ -25,7 +27,7 @@ export const GoalExpandedPanel: React.FC<GoalExpandedPanelProps> = ({ goal, onCo
   const { accounts, goalMovements, addGoalMovement, deleteGoalMovement } = useApp();
   const [tab, setTab] = useState<GoalTab>('summary');
   const [type, setType] = useState<GoalMovementType>('deposit');
-  const [amount, setAmount] = useState('');
+  const [amount, setAmount] = useState('0,00');
   const [accountId, setAccountId] = useState(goal.accountId ?? accounts[0]?.id ?? '');
 
   const movements = useMemo(
@@ -50,13 +52,13 @@ export const GoalExpandedPanel: React.FC<GoalExpandedPanelProps> = ({ goal, onCo
   const monthsLeft = Math.max(Math.ceil(daysLeft / 30), 1);
   const monthlyNeeded = remaining > 0 ? remaining / monthsLeft : 0;
 
-  const moveAmount = Number(amount.replace(',', '.'));
+  const moveAmount = valorDaMoeda(amount);
   const canMove = moveAmount > 0 && (type === 'deposit' || moveAmount <= goal.currentAmount);
 
   const handleMove = () => {
     if (!canMove) return;
     addGoalMovement({ goalId: goal.id, type, amount: moveAmount, accountId: accountId || undefined });
-    setAmount('');
+    setAmount('0,00');
   };
 
   const tabs = [
@@ -121,15 +123,12 @@ export const GoalExpandedPanel: React.FC<GoalExpandedPanelProps> = ({ goal, onCo
           />
 
           <div className="mt-3 flex flex-col sm:flex-row sm:items-center gap-2">
-            <input
-              type="number"
-              step="0.01"
-              min="0"
+            <MoneyInput
               value={amount}
-              onChange={(e) => setAmount(e.target.value)}
+              onChange={setAmount}
               placeholder="Valor (R$)"
               aria-label="Valor da movimentação"
-              className={`${inputClass} sm:w-40`}
+              className="sm:w-40"
             />
             <select
               value={accountId}

@@ -2,7 +2,8 @@ import { useState } from 'react';
 import { useApp } from '../context/AppContext.tsx';
 import { ConfirmDialog } from '../components/ui/ConfirmDialog.tsx';
 import { EmptyState } from '../components/ui/EmptyState.tsx';
-import { Field, Input, Select } from '../components/ui/Field.tsx';
+import { Field, Input, MoneyInput, Select } from '../components/ui/Field.tsx';
+import { ItemActionsMenu } from '../components/ui/ItemActionsMenu.tsx';
 import { OperationalPageLayout } from '../components/layout/OperationalPageLayout.tsx';
 import { QuickEntryPanel } from '../components/layout/QuickEntryPanel.tsx';
 import { DataListPanel } from '../components/layout/DataListPanel.tsx';
@@ -26,7 +27,7 @@ interface ProLaboreForm {
 
 const emptyForm = (accountId = ''): ProLaboreForm => ({
   partner: '',
-  amount: '',
+  amount: '0,00',
   frequency: 'monthly',
   dueDay: '',
   accountId,
@@ -152,7 +153,7 @@ export const ProLaborePage: React.FC = () => {
             <Input value={form.partner} onChange={(e) => setForm((p) => ({ ...p, partner: e.target.value }))} placeholder="Ex: Ana Lima" invalid={!!errors.partner} />
           </Field>
           <Field label="Valor (R$)" error={errors.amount}>
-            <Input type="number" step="0.01" min="0" value={form.amount} onChange={(e) => setForm((p) => ({ ...p, amount: e.target.value }))} placeholder="0,00" invalid={!!errors.amount} />
+            <MoneyInput value={form.amount} onChange={(valor) => setForm((p) => ({ ...p, amount: valor }))} invalid={!!errors.amount} />
           </Field>
           <Field label="Recorrência">
             <Select value={form.frequency} onChange={(e) => setForm((p) => ({ ...p, frequency: e.target.value as RecurrenceFrequency }))}>
@@ -250,22 +251,11 @@ export const ProLaborePage: React.FC = () => {
                   >
                     <Icon name={item.active ? 'circleAlert' : 'check'} size={16} />
                   </button>
-                  <button
-                    onClick={() => startEdit(item)}
-                    title="Editar"
-                    aria-label="Editar pró-labore"
-                    className="p-1.5 rounded-lg text-gray-400 hover:text-indigo-600 hover:bg-indigo-50 dark:hover:bg-indigo-900/20 transition-colors"
-                  >
-                    <Icon name="edit" size={16} />
-                  </button>
-                  <button
-                    onClick={() => setToDelete(item)}
-                    title="Excluir"
-                    aria-label="Excluir pró-labore"
-                    className="p-1.5 rounded-lg text-gray-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-900/20 transition-colors"
-                  >
-                    <Icon name="trash" size={16} />
-                  </button>
+                  <ItemActionsMenu
+                    onEdit={() => startEdit(item)}
+                    onDelete={() => setToDelete(item)}
+                    itemLabel="pró-labore"
+                  />
                 </div>
               </div>
             ))}

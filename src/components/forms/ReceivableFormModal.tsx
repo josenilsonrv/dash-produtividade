@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { FormModal } from '../ui/FormModal.tsx';
-import { Field, Input, Select } from '../ui/Field.tsx';
+import { Field, Input, MoneyInput, Select } from '../ui/Field.tsx';
 import { useApp } from '../../context/AppContext.tsx';
 import { todayISO } from '../../lib/format.ts';
 import type { Receivable } from '../../types/index.ts';
@@ -22,7 +22,7 @@ interface FormState {
 const emptyForm = (): FormState => ({
   clientId: '',
   description: '',
-  amount: '',
+  amount: '0,00',
   dueDate: todayISO(),
   status: 'open',
 });
@@ -94,7 +94,7 @@ export const ReceivableFormModal: React.FC<ReceivableFormModalProps> = ({ isOpen
       </Field>
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
         <Field label="Valor (R$)" error={errors.amount}>
-          <Input type="number" step="0.01" value={form.amount} onChange={(e) => set('amount', e.target.value)} invalid={!!errors.amount} />
+          <MoneyInput value={form.amount} onChange={(valor) => set('amount', valor)} invalid={!!errors.amount} />
         </Field>
         <Field label="Vencimento" error={errors.dueDate}>
           <Input type="date" value={form.dueDate} onChange={(e) => set('dueDate', e.target.value)} invalid={!!errors.dueDate} />

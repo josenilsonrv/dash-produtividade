@@ -4,6 +4,7 @@ import { Button } from '../ui/Button.tsx';
 import { Field, Input, Select } from '../ui/Field.tsx';
 import { Icon } from '../../lib/icons.tsx';
 import { ConfirmDialog } from '../ui/ConfirmDialog.tsx';
+import { ItemActionsMenu } from '../ui/ItemActionsMenu.tsx';
 import { useApp } from '../../context/AppContext.tsx';
 import type { Workspace } from '../../types/index.ts';
 
@@ -87,12 +88,11 @@ export const WorkspaceManagerModal: React.FC<WorkspaceManagerModalProps> = ({ is
                     {ws.id !== currentWorkspace.id && (
                       <Button size="sm" variant="ghost" onClick={() => setCurrentWorkspace(ws)}>Acessar</Button>
                     )}
-                    <button onClick={() => setEditing(ws)} title="Renomear" aria-label="Renomear" className="p-1.5 hover:bg-indigo-50 dark:hover:bg-indigo-900/20 rounded-lg text-gray-400 hover:text-indigo-600 transition-colors">
-                      <Icon name="edit" size={16} />
-                    </button>
-                    <button onClick={() => setToDelete(ws)} title="Excluir" aria-label="Excluir" className="p-1.5 hover:bg-red-50 dark:hover:bg-red-900/20 rounded-lg text-gray-400 hover:text-red-600 transition-colors">
-                      <Icon name="trash" size={16} />
-                    </button>
+                    <ItemActionsMenu
+                      onEdit={() => setEditing(ws)}
+                      onDelete={() => setToDelete(ws)}
+                      itemLabel="espaço"
+                    />
                   </div>
                 </>
               )}

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { FormModal } from '../ui/FormModal.tsx';
-import { Field, Input, Select } from '../ui/Field.tsx';
+import { Field, Input, MoneyInput, Select } from '../ui/Field.tsx';
 import { useApp } from '../../context/AppContext.tsx';
 import type { CreditCard } from '../../types/index.ts';
 
@@ -28,7 +28,7 @@ const emptyForm = (): FormState => ({
   name: '',
   bank: '',
   brand: 'Mastercard',
-  limit: '',
+  limit: '0,00',
   closingDay: '1',
   dueDay: '10',
   last4: '',
@@ -121,7 +121,7 @@ export const CardFormModal: React.FC<CardFormModalProps> = ({ isOpen, onClose, e
           </Select>
         </Field>
         <Field label="Limite (R$)" error={errors.limit}>
-          <Input type="number" step="0.01" value={form.limit} onChange={(e) => set('limit', e.target.value)} invalid={!!errors.limit} />
+          <MoneyInput value={form.limit} onChange={(valor) => set('limit', valor)} invalid={!!errors.limit} />
         </Field>
         <Field label="Dia de fechamento" error={errors.closingDay}>
           <Input type="number" min="1" max="31" value={form.closingDay} onChange={(e) => set('closingDay', e.target.value)} invalid={!!errors.closingDay} />

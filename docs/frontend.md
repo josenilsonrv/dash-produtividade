@@ -343,6 +343,20 @@ espelhando os testes de paridade do backend com **os mesmos vetores**:
 | `src/lib/creditCardStatements.test.ts` | ciclo da fatura, rótulo do mês, compras e valor em aberto |
 | `src/lib/importBatch.test.ts` | **consulta do lote** (Histórico de Importações): ordem por `transactionIds`, transação do lote fora da lista (defensivo), veredito `renomeada` e resumo (total/renomeados) |
 | `src/lib/faturaPeriodo.test.ts` | **ano de referência da fatura**: `YYYY-MM` válido vira o ano do ciclo; vazio/inválido cai no ano de hoje (`hoje` injetável) |
+| `src/lib/money.test.ts` | **máscara de dinheiro** (`10,00`): centavos digitados, vazio → `0,00`, negativo, normalização do valor de um lançamento existente e leitura de volta |
+
+**Valores em dinheiro (`MoneyInput` + `src/lib/money.ts`).** Todo campo de **R$** mostra sempre a
+máscara `10,00` (vírgula, duas casas) e **abre em `0,00`**. A regra é pura (`src/lib/money.ts`) e o
+componente vive em `src/components/ui/Field.tsx`, ao lado do `Input`:
+
+- `mascararCentavos` — o que se digita empurra o valor para a direita (`1` → `0,01`, `1000` → `10,00`);
+- `formatarMoeda` — normaliza para a máscara qualquer valor vindo de fora (número, `"10"`, `"50.5"`),
+  para a **edição** abrir já formatada;
+- `valorDaMoeda` — lê de volta em reais (tolerante a `1.234,56`).
+
+O valor trafega como **string já mascarada**, então as conversões dos formulários
+(`Number(valor.replace(',', '.'))`) seguem funcionando. Negativo é permitido só onde faz sentido
+(`permitirNegativo`, nos saldos). **Percentuais e quantidades inteiras continuam `type="number"`.**
 
 **Importação por arquivo (`ImportFileModal`).** Dois ajustes que fecham a conferência da prévia:
 
@@ -623,6 +637,24 @@ E uma guarda de **presença** (falha se o texto **não** existir):
 | Tipo de domínio | `src/types/index.ts` |
 | Asset servido como está | `public/` |
 | Script de build/assets | `scripts/` |
+
+### Padrões de tela
+
+- **Páginas operacionais** usam `OperationalPageLayout`: coluna `FAZER` (30%, cadastro rápido) |
+  coluna `ACOMPANHAR` (70%, indicadores + registros). O `aside` é **opcional** — sem ele a página
+  usa a largura inteira.
+- **Cards que abrem painel INLINE** (conceito dos Relatórios): o card é um `<button>` com
+  `aria-expanded`/`aria-controls` e chevron; ao clicar, o painel abre **logo abaixo da linha**
+  (`AnimatePresence` + `motion.div`, respeitando `prefers-reduced-motion`), empurrando o conteúdo —
+  um painel por vez. O **Orçamento** usa esse padrão para o cadastro (`Novo Orçamento`), sem painel
+  lateral; a edição continua no `BudgetFormModal`.
+- **Ações do card** (`ItemActionsMenu`, `src/components/ui/ItemActionsMenu.tsx`): **editar/excluir
+  não ficam mais sempre visíveis**. O card mostra só a âncora **⋮**; ao clicar, as ações entram com
+  transição suave **da direita para a esquerda** (mesmo respeito a reduced motion) e o menu
+  **fecha ao clicar fora, no `Esc` ou depois de executar a ação**. Vale para cartões, metas, contas,
+  lançamentos, colaboradores, categorias, produtos, investimentos, recebíveis, pró-labore e espaços.
+  Onde existe **uma única** ação (ex.: só excluir, em Patrimônio/Recorrência/Distribuição de lucros),
+  o botão continua direto — esconder um único item atrás de um menu pioraria o uso.
 
 ### Ajustes da revisão de organização
 

@@ -5,7 +5,7 @@ import { Button } from '../components/ui/Button.tsx';
 import { Card } from '../components/ui/Card.tsx';
 import { EmptyState } from '../components/ui/EmptyState.tsx';
 import { ConfirmDialog } from '../components/ui/ConfirmDialog.tsx';
-import { Field, Input, Select } from '../components/ui/Field.tsx';
+import { Field, Input, MoneyInput, Select } from '../components/ui/Field.tsx';
 import { SegmentedControl } from '../components/ui/SegmentedControl.tsx';
 import { OperationalPageLayout } from '../components/layout/OperationalPageLayout.tsx';
 import { QuickEntryPanel } from '../components/layout/QuickEntryPanel.tsx';
@@ -44,10 +44,12 @@ export const RecurringPage: React.FC = () => {
 
   const [toDelete, setToDelete] = useState<RecurrenceRule | null>(null);
   const [errors, setErrors] = useState<Record<string, string>>({});
+  // Geração de ocorrências: gira a seta (ícone `refresh`) e trava o botão enquanto o servidor responde.
+  const [gerando, setGerando] = useState(false);
   const [form, setForm] = useState<RuleForm>(() => ({
     type: 'expense',
     description: '',
-    amount: '',
+    amount: '0,00',
     categoryId: '',
     accountId: contaPadrao(accounts),
     frequency: 'monthly',
@@ -59,6 +61,15 @@ export const RecurringPage: React.FC = () => {
   function setField<K extends keyof RuleForm>(key: K, value: RuleForm[K]) {
     setForm((prev) => ({ ...prev, [key]: value }));
   }
+
+  const gerarOcorrencias = async (): Promise<void> => {
+    setGerando(true);
+    try {
+      await runRecurrences();
+    } finally {
+      setGerando(false);
+    }
+  };
 
   const availableCategories = useMemo(
     () => categories.filter((c) => c.type === form.type || c.type === 'both'),
@@ -103,7 +114,7 @@ export const RecurringPage: React.FC = () => {
       active: true,
     });
 
-    setForm((prev) => ({ ...prev, description: '', amount: '', dueDay: '' }));
+    setForm((prev) => ({ ...prev, description: '', amount: '0,00', dueDay: '' }));
     setErrors({});
     // Gera imediatamente as ocorrências já vencidas desta regra.
     runRecurrences();
@@ -139,12 +150,9 @@ export const RecurringPage: React.FC = () => {
           </Field>
 
           <Field label="Valor (R$)" error={errors.amount}>
-            <Input
-              type="number"
-              step="0.01"
-              min="0"
+            <MoneyInput
               value={form.amount}
-              onChange={(e) => setField('amount', e.target.value)}
+              onChange={(valor) => setField('amount', valor)}
               invalid={!!errors.amount}
             />
           </Field>
@@ -231,8 +239,9 @@ export const RecurringPage: React.FC = () => {
             <p className="text-sm text-gray-500 dark:text-gray-400">
               As ocorrências entram como <strong>pendentes</strong> até você confirmar o pagamento.
             </p>
-            <Button variant="secondary" size="sm" onClick={() => runRecurrences()}>
-              <Icon name="refresh" size={14} /> Gerar ocorrências
+            <Button variant="secondary" size="sm" disabled={gerando} onClick={() => { void gerarOcorrencias(); }}>
+              <Icon name="refresh" size={14} className={gerando ? 'animate-spin' : ''} />
+              {gerando ? 'Gerando…' : 'Gerar ocorrências'}
             </Button>
           </div>
         }

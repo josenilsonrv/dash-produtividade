@@ -5,6 +5,7 @@ import { Card } from '../components/ui/Card.tsx';
 import { ConfirmDialog } from '../components/ui/ConfirmDialog.tsx';
 import { EmptyState } from '../components/ui/EmptyState.tsx';
 import { Field, Input, Select } from '../components/ui/Field.tsx';
+import { ItemActionsMenu } from '../components/ui/ItemActionsMenu.tsx';
 import { PageMetrics } from '../components/layout/PageMetrics.tsx';
 import { OperationalPageLayout } from '../components/layout/OperationalPageLayout.tsx';
 import { QuickEntryPanel } from '../components/layout/QuickEntryPanel.tsx';
@@ -129,14 +130,11 @@ export const ClientsPage: React.FC = () => {
                     <p className="text-xs text-gray-500">{client.type === 'pj' ? 'Pessoa Jurídica' : 'Pessoa Física'}</p>
                   </div>
                 </div>
-                <div className="flex items-center gap-1">
-                  <button onClick={() => { setEditingClient(client); setClientModal(true); }} title="Editar" aria-label="Editar" className="p-1.5 hover:bg-indigo-50 dark:hover:bg-indigo-900/20 rounded-lg text-gray-400 hover:text-indigo-600 transition-colors">
-                    <Icon name="edit" size={16} />
-                  </button>
-                  <button onClick={() => setClientToDelete(client)} title="Excluir" aria-label="Excluir" className="p-1.5 hover:bg-red-50 dark:hover:bg-red-900/20 rounded-lg text-gray-400 hover:text-red-600 transition-colors">
-                    <Icon name="trash" size={16} />
-                  </button>
-                </div>
+                <ItemActionsMenu
+                  onEdit={() => { setEditingClient(client); setClientModal(true); }}
+                  onDelete={() => setClientToDelete(client)}
+                  itemLabel="cliente"
+                />
               </div>
               <div className="space-y-1 text-sm">
                 <p className="text-gray-600 dark:text-gray-300"><Icon name="mail" size={14} className="inline -mt-0.5" /> {client.email}</p>
@@ -191,12 +189,11 @@ export const ClientsPage: React.FC = () => {
                           <Icon name="check" size={16} />
                         </button>
                       )}
-                      <button onClick={() => { setEditingRec(r); setRecModal(true); }} title="Editar" aria-label="Editar" className="p-1.5 hover:bg-indigo-50 dark:hover:bg-indigo-900/20 rounded-lg text-gray-400 hover:text-indigo-600 transition-colors">
-                        <Icon name="edit" size={16} />
-                      </button>
-                      <button onClick={() => setRecToDelete(r)} title="Excluir" aria-label="Excluir" className="p-1.5 hover:bg-red-50 dark:hover:bg-red-900/20 rounded-lg text-gray-400 hover:text-red-600 transition-colors">
-                        <Icon name="trash" size={16} />
-                      </button>
+                      <ItemActionsMenu
+                        onEdit={() => { setEditingRec(r); setRecModal(true); }}
+                        onDelete={() => setRecToDelete(r)}
+                        itemLabel="recebível"
+                      />
                     </div>
                   </div>
                 </div>

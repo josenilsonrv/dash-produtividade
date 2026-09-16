@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { useApp } from '../context/AppContext.tsx';
 import { EmptyState } from '../components/ui/EmptyState.tsx';
 import { ConfirmDialog } from '../components/ui/ConfirmDialog.tsx';
-import { Field, Input, Select } from '../components/ui/Field.tsx';
+import { Field, Input, MoneyInput, Select } from '../components/ui/Field.tsx';
 import { SegmentedControl } from '../components/ui/SegmentedControl.tsx';
 import { OperationalPageLayout } from '../components/layout/OperationalPageLayout.tsx';
 import { QuickEntryPanel } from '../components/layout/QuickEntryPanel.tsx';
@@ -29,7 +29,7 @@ export const PatrimonyPage: React.FC = () => {
   const [kind, setKind] = useState<'asset' | 'liability'>('asset');
   const [name, setName] = useState('');
   const [category, setCategory] = useState<PatrimonyCategory>('property');
-  const [amount, setAmount] = useState('');
+  const [amount, setAmount] = useState('0,00');
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [toDelete, setToDelete] = useState<PatrimonyItem | null>(null);
 
@@ -105,12 +105,9 @@ export const PatrimonyPage: React.FC = () => {
           </Field>
 
           <Field label="Valor (R$)" error={errors.amount}>
-            <Input
-              type="number"
-              step="0.01"
-              min="0"
+            <MoneyInput
               value={amount}
-              onChange={(e) => setAmount(e.target.value)}
+              onChange={setAmount}
               invalid={!!errors.amount}
             />
           </Field>

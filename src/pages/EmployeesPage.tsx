@@ -3,7 +3,8 @@ import { useApp } from '../context/AppContext.tsx';
 import { Button } from '../components/ui/Button.tsx';
 import { ConfirmDialog } from '../components/ui/ConfirmDialog.tsx';
 import { EmptyState } from '../components/ui/EmptyState.tsx';
-import { Field, Input, Select } from '../components/ui/Field.tsx';
+import { Field, Input, MoneyInput, Select } from '../components/ui/Field.tsx';
+import { ItemActionsMenu } from '../components/ui/ItemActionsMenu.tsx';
 import { Modal } from '../components/ui/Modal.tsx';
 import { OperationalPageLayout } from '../components/layout/OperationalPageLayout.tsx';
 import { QuickEntryPanel } from '../components/layout/QuickEntryPanel.tsx';
@@ -36,7 +37,7 @@ interface EmployeeForm {
 const emptyForm = (): EmployeeForm => ({
   name: '',
   role: '',
-  salary: '',
+  salary: '0,00',
   type: 'clt',
   costCenterId: '',
   startDate: todayISO(),
@@ -184,7 +185,7 @@ export const EmployeesPage: React.FC = () => {
             <Input value={form.role} onChange={(e) => setForm((p) => ({ ...p, role: e.target.value }))} placeholder="Ex: Analista financeiro" invalid={!!errors.role} />
           </Field>
           <Field label="Remuneração (R$)" error={errors.salary}>
-            <Input type="number" step="0.01" min="0" value={form.salary} onChange={(e) => setForm((p) => ({ ...p, salary: e.target.value }))} placeholder="0,00" invalid={!!errors.salary} />
+            <MoneyInput value={form.salary} onChange={(valor) => setForm((p) => ({ ...p, salary: valor }))} invalid={!!errors.salary} />
           </Field>
           <Field label="Tipo">
             <Select value={form.type} onChange={(e) => setForm((p) => ({ ...p, type: e.target.value as EmployeeType }))}>
@@ -259,22 +260,11 @@ export const EmployeesPage: React.FC = () => {
                   >
                     <Icon name={employee.active ? 'circleAlert' : 'check'} size={16} />
                   </button>
-                  <button
-                    onClick={() => startEdit(employee)}
-                    title="Editar"
-                    aria-label="Editar colaborador"
-                    className="p-1.5 rounded-lg text-gray-400 hover:text-indigo-600 hover:bg-indigo-50 dark:hover:bg-indigo-900/20 transition-colors"
-                  >
-                    <Icon name="edit" size={16} />
-                  </button>
-                  <button
-                    onClick={() => setToDelete(employee)}
-                    title="Excluir"
-                    aria-label="Excluir colaborador"
-                    className="p-1.5 rounded-lg text-gray-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-900/20 transition-colors"
-                  >
-                    <Icon name="trash" size={16} />
-                  </button>
+                  <ItemActionsMenu
+                    onEdit={() => startEdit(employee)}
+                    onDelete={() => setToDelete(employee)}
+                    itemLabel="colaborador"
+                  />
                 </div>
               </div>
             ))}

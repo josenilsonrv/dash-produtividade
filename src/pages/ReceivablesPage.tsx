@@ -2,7 +2,8 @@ import { useMemo, useState } from 'react';
 import { useApp } from '../context/AppContext.tsx';
 import { EmptyState } from '../components/ui/EmptyState.tsx';
 import { ConfirmDialog } from '../components/ui/ConfirmDialog.tsx';
-import { Field, Input, Select } from '../components/ui/Field.tsx';
+import { Field, Input, MoneyInput, Select } from '../components/ui/Field.tsx';
+import { ItemActionsMenu } from '../components/ui/ItemActionsMenu.tsx';
 import { ReceivableFormModal } from '../components/forms/ReceivableFormModal.tsx';
 import { OperationalPageLayout } from '../components/layout/OperationalPageLayout.tsx';
 import { QuickEntryPanel } from '../components/layout/QuickEntryPanel.tsx';
@@ -43,7 +44,7 @@ export const ReceivablesPage: React.FC = () => {
   const [editing, setEditing] = useState<Receivable | null>(null);
   const [toDelete, setToDelete] = useState<Receivable | null>(null);
 
-  const [form, setForm] = useState({ clientId: '', description: '', amount: '', dueDate: todayISO() });
+  const [form, setForm] = useState({ clientId: '', description: '', amount: '0,00', dueDate: todayISO() });
   const [errors, setErrors] = useState<Record<string, string>>({});
 
   const today = todayISO();
@@ -132,7 +133,7 @@ export const ReceivablesPage: React.FC = () => {
       dueDate: form.dueDate,
       status: 'open',
     });
-    setForm((prev) => ({ ...prev, description: '', amount: '' }));
+    setForm((prev) => ({ ...prev, description: '', amount: '0,00' }));
     setErrors({});
   };
 
@@ -168,12 +169,9 @@ export const ReceivablesPage: React.FC = () => {
           </Field>
 
           <Field label="Valor (R$)" error={errors.amount}>
-            <Input
-              type="number"
-              step="0.01"
-              min="0"
+            <MoneyInput
               value={form.amount}
-              onChange={(e) => setForm((prev) => ({ ...prev, amount: e.target.value }))}
+              onChange={(valor) => setForm((prev) => ({ ...prev, amount: valor }))}
               invalid={!!errors.amount}
             />
           </Field>
@@ -269,22 +267,11 @@ export const ReceivablesPage: React.FC = () => {
                             <Icon name="check" size={16} />
                           </button>
                         )}
-                        <button
-                          onClick={() => { setEditing(r); setModalOpen(true); }}
-                          title="Editar"
-                          aria-label="Editar recebível"
-                          className="p-1.5 hover:bg-indigo-50 dark:hover:bg-indigo-900/20 rounded-lg text-gray-400 hover:text-indigo-600 transition-colors"
-                        >
-                          <Icon name="edit" size={16} />
-                        </button>
-                        <button
-                          onClick={() => setToDelete(r)}
-                          title="Excluir"
-                          aria-label="Excluir recebível"
-                          className="p-1.5 hover:bg-red-50 dark:hover:bg-red-900/20 rounded-lg text-gray-400 hover:text-red-600 transition-colors"
-                        >
-                          <Icon name="trash" size={16} />
-                        </button>
+                        <ItemActionsMenu
+                          onEdit={() => { setEditing(r); setModalOpen(true); }}
+                          onDelete={() => setToDelete(r)}
+                          itemLabel="recebível"
+                        />
                       </div>
                     </td>
                   </tr>

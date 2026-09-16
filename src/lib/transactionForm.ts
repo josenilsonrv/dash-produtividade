@@ -30,7 +30,8 @@ export const emptyTransactionForm = (
 ): TransactionFormState => ({
   type: 'expense',
   description: '',
-  amount: '',
+  // Máscara de dinheiro: o campo já abre em `0,00` (padrão do app).
+  amount: '0,00',
   date: todayISO(),
   categoryId: '',
   subcategoryId: '',

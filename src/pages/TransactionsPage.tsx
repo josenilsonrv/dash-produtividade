@@ -4,6 +4,7 @@ import { Button } from '../components/ui/Button.tsx';
 import { Card } from '../components/ui/Card.tsx';
 import { EmptyState } from '../components/ui/EmptyState.tsx';
 import { ConfirmDialog } from '../components/ui/ConfirmDialog.tsx';
+import { ItemActionsMenu } from '../components/ui/ItemActionsMenu.tsx';
 import { TransactionFormModal } from '../components/forms/TransactionFormModal.tsx';
 import { Icon, resolveIcon } from '../lib/icons.tsx';
 import { fatorPreferencial, ROTULO_DO_FATOR } from '../lib/categorizer.ts';
@@ -266,14 +267,11 @@ export const TransactionsPage: React.FC = () => {
                       {t.type === 'income' ? '+' : t.type === 'transfer' ? <Icon name="switch" size={14} className="inline -mt-0.5" /> : '-'} {formatCurrency(t.amount)}
                     </td>
                     <td className="px-4 py-3 text-right">
-                      <div className="flex items-center justify-end gap-1">
-                        <button onClick={() => openEdit(t)} title="Editar" aria-label="Editar" className="p-1.5 hover:bg-indigo-50 dark:hover:bg-indigo-900/20 rounded-lg text-gray-400 hover:text-indigo-600 transition-colors">
-                          <Icon name="edit" size={16} />
-                        </button>
-                        <button onClick={() => setToDelete(t)} title="Excluir" aria-label="Excluir" className="p-1.5 hover:bg-red-50 dark:hover:bg-red-900/20 rounded-lg text-gray-400 hover:text-red-600 transition-colors">
-                          <Icon name="trash" size={16} />
-                        </button>
-                      </div>
+                      <ItemActionsMenu
+                        onEdit={() => openEdit(t)}
+                        onDelete={() => setToDelete(t)}
+                        itemLabel="lançamento"
+                      />
                     </td>
                   </tr>
                 );

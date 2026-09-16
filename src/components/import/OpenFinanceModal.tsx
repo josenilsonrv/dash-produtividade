@@ -290,7 +290,8 @@ export const OpenFinanceModal: React.FC<OpenFinanceModalProps> = ({ isOpen, onCl
                         onClick={() => { void sincronizar(conexao.id); }}
                         disabled={ocupado !== null}
                       >
-                        <Icon name="refresh" size={14} /> Sincronizar
+                        <Icon name="refresh" size={14} className={ocupado === conexao.id ? 'animate-spin' : ''} />
+                        {ocupado === conexao.id ? 'Sincronizando…' : 'Sincronizar'}
                       </Button>
                       <Button
                         size="sm"

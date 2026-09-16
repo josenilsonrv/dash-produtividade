@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { Field, Input, Select, Textarea } from '../ui/Field.tsx';
+import { Field, Input, MoneyInput, Select, Textarea } from '../ui/Field.tsx';
 import { Icon } from '../../lib/icons.tsx';
 import type { IconName } from '../../lib/icons.tsx';
 import { useApp } from '../../context/AppContext.tsx';
@@ -112,14 +112,10 @@ export const TransactionFields: React.FC<TransactionFieldsProps> = ({
           />
         </Field>
         <Field label="Valor (R$)" error={errors.amount}>
-          <Input
-            type="number"
-            step="0.01"
-            min="0"
+          <MoneyInput
             disabled={lockFacts}
             value={form.amount}
-            onChange={(e) => onChange('amount', e.target.value)}
-            placeholder="0,00"
+            onChange={(valor) => onChange('amount', valor)}
             invalid={!!errors.amount}
           />
         </Field>

@@ -1,4 +1,5 @@
 import { Card } from '../ui/Card.tsx';
+import { ItemActionsMenu } from '../ui/ItemActionsMenu.tsx';
 import { Icon } from '../../lib/icons.tsx';
 import { formatCurrency } from '../../lib/format.ts';
 import type { CreditCard } from '../../types/index.ts';
@@ -61,23 +62,8 @@ export const CreditCardSummary: React.FC<CreditCardSummaryProps> = ({
 
       {/* Resumo + ações */}
       <div className="p-5 flex-1 flex flex-col">
-        <div className="flex items-center justify-end gap-1 mb-2">
-          <button
-            onClick={onEdit}
-            title="Editar"
-            aria-label="Editar cartão"
-            className="p-1.5 hover:bg-indigo-50 dark:hover:bg-indigo-900/20 rounded-lg text-gray-400 hover:text-indigo-600 transition-colors"
-          >
-            <Icon name="edit" size={16} />
-          </button>
-          <button
-            onClick={onDelete}
-            title="Excluir"
-            aria-label="Excluir cartão"
-            className="p-1.5 hover:bg-red-50 dark:hover:bg-red-900/20 rounded-lg text-gray-400 hover:text-red-600 transition-colors"
-          >
-            <Icon name="trash" size={16} />
-          </button>
+        <div className="mb-2">
+          <ItemActionsMenu onEdit={onEdit} onDelete={onDelete} itemLabel="cartão" />
         </div>
 
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-center">

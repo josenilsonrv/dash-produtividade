@@ -1,4 +1,5 @@
 import { Card } from '../ui/Card.tsx';
+import { ItemActionsMenu } from '../ui/ItemActionsMenu.tsx';
 import { Icon, resolveIcon } from '../../lib/icons.tsx';
 import { formatCurrency, formatDate } from '../../lib/format.ts';
 import type { Goal } from '../../types/index.ts';
@@ -45,23 +46,8 @@ export const GoalSummary: React.FC<GoalSummaryProps> = ({
           </div>
         </div>
 
-        <div className="flex items-center gap-1 flex-shrink-0">
-          <button
-            onClick={onEdit}
-            title="Editar"
-            aria-label="Editar meta"
-            className="p-1.5 rounded-lg text-gray-400 hover:text-indigo-600 hover:bg-indigo-50 dark:hover:bg-indigo-900/20 transition-colors"
-          >
-            <Icon name="edit" size={15} />
-          </button>
-          <button
-            onClick={onDelete}
-            title="Excluir"
-            aria-label="Excluir meta"
-            className="p-1.5 rounded-lg text-gray-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-900/20 transition-colors"
-          >
-            <Icon name="trash" size={15} />
-          </button>
+        <div className="flex-shrink-0">
+          <ItemActionsMenu onEdit={onEdit} onDelete={onDelete} itemLabel="meta" size={15} />
         </div>
       </div>
 

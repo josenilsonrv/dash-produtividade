@@ -3,7 +3,7 @@ import { AnimatePresence } from 'framer-motion';
 import { useApp } from '../context/AppContext.tsx';
 import { ConfirmDialog } from '../components/ui/ConfirmDialog.tsx';
 import { EmptyState } from '../components/ui/EmptyState.tsx';
-import { Field, Input, Select } from '../components/ui/Field.tsx';
+import { Field, Input, MoneyInput, Select } from '../components/ui/Field.tsx';
 import { OperationalPageLayout } from '../components/layout/OperationalPageLayout.tsx';
 import { QuickEntryPanel } from '../components/layout/QuickEntryPanel.tsx';
 import { DataListPanel } from '../components/layout/DataListPanel.tsx';
@@ -29,7 +29,7 @@ export const GoalsPage: React.FC = () => {
   const [toDelete, setToDelete] = useState<Goal | null>(null);
   const [form, setForm] = useState({
     name: '',
-    targetAmount: '',
+    targetAmount: '0,00',
     deadline: '',
     priority: 'medium' as Goal['priority'],
   });
@@ -66,7 +66,7 @@ export const GoalsPage: React.FC = () => {
       icon: 'target',
       color: '#6366f1',
     });
-    setForm((prev) => ({ ...prev, name: '', targetAmount: '', deadline: '' }));
+    setForm((prev) => ({ ...prev, name: '', targetAmount: '0,00', deadline: '' }));
     setErrors({});
   };
 
@@ -94,13 +94,9 @@ export const GoalsPage: React.FC = () => {
             />
           </Field>
           <Field label="Valor alvo (R$)" error={errors.targetAmount}>
-            <Input
-              type="number"
-              step="0.01"
-              min="0"
+            <MoneyInput
               value={form.targetAmount}
-              onChange={(e) => setForm((prev) => ({ ...prev, targetAmount: e.target.value }))}
-              placeholder="0,00"
+              onChange={(valor) => setForm((prev) => ({ ...prev, targetAmount: valor }))}
               invalid={!!errors.targetAmount}
             />
           </Field>

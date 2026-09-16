@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useApp } from '../context/AppContext.tsx';
 import { Button } from '../components/ui/Button.tsx';
 import { Card, MetricCard } from '../components/ui/Card.tsx';
+import { ItemActionsMenu } from '../components/ui/ItemActionsMenu.tsx';
 import { ConfirmDialog } from '../components/ui/ConfirmDialog.tsx';
 import { FinancialDonutChart } from '../components/charts/FinancialDonutChart.tsx';
 import { InvestmentFormModal } from '../components/forms/InvestmentFormModal.tsx';
@@ -66,14 +67,12 @@ export const InvestmentsPage: React.FC = () => {
                       {returnPercent >= 0 ? '+' : ''}{returnPercent.toFixed(2)}%
                     </p>
                   </div>
-                  <div className="flex items-center gap-1 ml-2">
-                    <button onClick={() => { setEditing(inv); setModalOpen(true); }} title="Editar" aria-label="Editar" className="p-1.5 hover:bg-indigo-50 dark:hover:bg-indigo-900/20 rounded-lg text-gray-400 hover:text-indigo-600 transition-colors">
-                      <Icon name="edit" size={16} />
-                    </button>
-                    <button onClick={() => setToDelete(inv)} title="Excluir" aria-label="Excluir" className="p-1.5 hover:bg-red-50 dark:hover:bg-red-900/20 rounded-lg text-gray-400 hover:text-red-600 transition-colors">
-                      <Icon name="trash" size={16} />
-                    </button>
-                  </div>
+                  <ItemActionsMenu
+                    onEdit={() => { setEditing(inv); setModalOpen(true); }}
+                    onDelete={() => setToDelete(inv)}
+                    itemLabel="investimento"
+                    className="ml-2"
+                  />
                 </div>
               );
             })}

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { FormModal } from '../ui/FormModal.tsx';
-import { Field, Input, Select } from '../ui/Field.tsx';
+import { Field, MoneyInput, Select } from '../ui/Field.tsx';
 import { useApp } from '../../context/AppContext.tsx';
 import type { Budget } from '../../types/index.ts';
 
@@ -17,14 +17,14 @@ interface FormState {
 
 export const BudgetFormModal: React.FC<BudgetFormModalProps> = ({ isOpen, onClose, editing }) => {
   const { categories, addBudget, updateBudget } = useApp();
-  const [form, setForm] = useState<FormState>({ categoryId: '', amount: '' });
+  const [form, setForm] = useState<FormState>({ categoryId: '', amount: '0,00' });
   const [errors, setErrors] = useState<Record<string, string>>({});
 
   useEffect(() => {
     if (!isOpen) return;
     setErrors({});
     if (editing) setForm({ categoryId: editing.categoryId, amount: String(editing.amount) });
-    else setForm({ categoryId: '', amount: '' });
+    else setForm({ categoryId: '', amount: '0,00' });
   }, [isOpen, editing]);
 
   const handleSubmit = () => {
@@ -60,7 +60,7 @@ export const BudgetFormModal: React.FC<BudgetFormModalProps> = ({ isOpen, onClos
       </Field>
 
       <Field label="Limite mensal (R$)" error={errors.amount}>
-        <Input type="number" step="0.01" value={form.amount} onChange={(e) => setForm({ ...form, amount: e.target.value })} placeholder="0,00" invalid={!!errors.amount} />
+        <MoneyInput value={form.amount} onChange={(valor) => setForm({ ...form, amount: valor })} invalid={!!errors.amount} />
       </Field>
     </FormModal>
   );

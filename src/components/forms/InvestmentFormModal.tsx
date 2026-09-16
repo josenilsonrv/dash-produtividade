@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { FormModal } from '../ui/FormModal.tsx';
-import { Field, Input, Select } from '../ui/Field.tsx';
+import { Field, Input, MoneyInput, Select } from '../ui/Field.tsx';
 import { useApp } from '../../context/AppContext.tsx';
 import { todayISO } from '../../lib/format.ts';
 import type { Investment } from '../../types/index.ts';
@@ -26,8 +26,8 @@ const emptyForm = (): FormState => ({
   name: '',
   type: 'CDB',
   institution: '',
-  amount: '',
-  currentValue: '',
+  amount: '0,00',
+  currentValue: '0,00',
   date: todayISO(),
 });
 
@@ -101,10 +101,10 @@ export const InvestmentFormModal: React.FC<InvestmentFormModalProps> = ({ isOpen
           <Input value={form.institution} onChange={(e) => set('institution', e.target.value)} placeholder="Ex: XP" />
         </Field>
         <Field label="Valor aplicado (R$)" error={errors.amount}>
-          <Input type="number" step="0.01" value={form.amount} onChange={(e) => set('amount', e.target.value)} invalid={!!errors.amount} />
+          <MoneyInput value={form.amount} onChange={(valor) => set('amount', valor)} invalid={!!errors.amount} />
         </Field>
         <Field label="Valor atual (R$)" error={errors.currentValue}>
-          <Input type="number" step="0.01" value={form.currentValue} onChange={(e) => set('currentValue', e.target.value)} invalid={!!errors.currentValue} />
+          <MoneyInput value={form.currentValue} onChange={(valor) => set('currentValue', valor)} invalid={!!errors.currentValue} />
         </Field>
         <Field label="Data da aplicação">
           <Input type="date" value={form.date} onChange={(e) => set('date', e.target.value)} />

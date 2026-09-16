@@ -5,7 +5,7 @@ import { Card, MetricCard } from '../components/ui/Card.tsx';
 import { EmptyState } from '../components/ui/EmptyState.tsx';
 import { ConfirmDialog } from '../components/ui/ConfirmDialog.tsx';
 import { FormModal } from '../components/ui/FormModal.tsx';
-import { Field, Input } from '../components/ui/Field.tsx';
+import { Field, Input, MoneyInput } from '../components/ui/Field.tsx';
 import { Icon } from '../lib/icons.tsx';
 import { downloadText, toCsv } from '../lib/download.ts';
 import { formatMonthLabel, getCurrentMonth, monthsFromDates } from '../lib/format.ts';
@@ -17,7 +17,7 @@ export const InstallmentsPage: React.FC = () => {
   const { transactions, categories, cards, cardStatementPayments, anteciparParcelas, cancelarParcelas, editarParcelas, formatCurrency, formatDate } = useApp();
   const [expanded, setExpanded] = useState<string | null>(null);
   const [editGroup, setEditGroup] = useState<InstallmentGroup | null>(null);
-  const [editForm, setEditForm] = useState({ description: '', amount: '' });
+  const [editForm, setEditForm] = useState({ description: '', amount: '0,00' });
   const [confirm, setConfirm] = useState<{ kind: 'advance' | 'cancel'; group: InstallmentGroup } | null>(null);
 
   // Agrupamento na FONTE ÚNICA (`src/lib/installments.ts`): o mesmo cálculo alimenta os
@@ -260,12 +260,9 @@ export const InstallmentsPage: React.FC = () => {
           />
         </Field>
         <Field label="Valor de cada parcela (R$)">
-          <Input
-            type="number"
-            step="0.01"
-            min="0"
+          <MoneyInput
             value={editForm.amount}
-            onChange={(e) => setEditForm((prev) => ({ ...prev, amount: e.target.value }))}
+            onChange={(valor) => setEditForm((prev) => ({ ...prev, amount: valor }))}
           />
         </Field>
       </FormModal>

@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useApp } from '../context/AppContext.tsx';
 import { ConfirmDialog } from '../components/ui/ConfirmDialog.tsx';
 import { EmptyState } from '../components/ui/EmptyState.tsx';
-import { Field, Input, Select } from '../components/ui/Field.tsx';
+import { Field, Input, MoneyInput, Select } from '../components/ui/Field.tsx';
 import { OperationalPageLayout } from '../components/layout/OperationalPageLayout.tsx';
 import { QuickEntryPanel } from '../components/layout/QuickEntryPanel.tsx';
 import { DataListPanel } from '../components/layout/DataListPanel.tsx';
@@ -28,7 +28,7 @@ interface DistributionForm {
 
 const emptyForm = (accounts: { id: string }[]): DistributionForm => ({
   partner: '',
-  amount: '',
+  amount: '0,00',
   date: todayISO(),
   competence: getCurrentMonth(),
   accountId: contaPadrao(accounts),
@@ -121,7 +121,7 @@ export const ProfitDistributionPage: React.FC = () => {
       addTransaction(lancamento);
     }
 
-    setForm((prev) => ({ ...prev, partner: '', amount: '' }));
+    setForm((prev) => ({ ...prev, partner: '', amount: '0,00' }));
     setErrors({});
   };
 
@@ -135,7 +135,7 @@ export const ProfitDistributionPage: React.FC = () => {
             <Input value={form.partner} onChange={(e) => setForm((p) => ({ ...p, partner: e.target.value }))} placeholder="Ex: Ana Lima" invalid={!!errors.partner} />
           </Field>
           <Field label="Valor (R$)" error={errors.amount}>
-            <Input type="number" step="0.01" min="0" value={form.amount} onChange={(e) => setForm((p) => ({ ...p, amount: e.target.value }))} placeholder="0,00" invalid={!!errors.amount} />
+            <MoneyInput value={form.amount} onChange={(valor) => setForm((p) => ({ ...p, amount: valor }))} invalid={!!errors.amount} />
           </Field>
           <Field label="Data" error={errors.date}>
             <Input type="date" value={form.date} onChange={(e) => setForm((p) => ({ ...p, date: e.target.value }))} invalid={!!errors.date} />

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { FormModal } from '../ui/FormModal.tsx';
-import { Field, Input, Select } from '../ui/Field.tsx';
+import { Field, Input, MoneyInput, Select } from '../ui/Field.tsx';
 import { IconPicker } from '../ui/IconPicker.tsx';
 import type { IconName } from '../../lib/icons.tsx';
 import { useApp } from '../../context/AppContext.tsx';
@@ -27,8 +27,8 @@ const COLORS = ['#22c55e', '#3b82f6', '#0ea5e9', '#f59e0b', '#ef4444', '#06b6d4'
 
 const emptyForm = (): FormState => ({
   name: '',
-  targetAmount: '',
-  currentAmount: '0',
+  targetAmount: '0,00',
+  currentAmount: '0,00',
   deadline: '',
   accountId: '',
   priority: 'medium',
@@ -101,10 +101,10 @@ export const GoalFormModal: React.FC<GoalFormModalProps> = ({ isOpen, onClose, e
           <Input value={form.name} onChange={(e) => set('name', e.target.value)} placeholder="Ex: Reserva de emergência" invalid={!!errors.name} />
         </Field>
         <Field label="Valor-alvo (R$)" error={errors.targetAmount}>
-          <Input type="number" step="0.01" value={form.targetAmount} onChange={(e) => set('targetAmount', e.target.value)} invalid={!!errors.targetAmount} />
+          <MoneyInput value={form.targetAmount} onChange={(valor) => set('targetAmount', valor)} invalid={!!errors.targetAmount} />
         </Field>
         <Field label="Valor já guardado (R$)">
-          <Input type="number" step="0.01" value={form.currentAmount} onChange={(e) => set('currentAmount', e.target.value)} />
+          <MoneyInput value={form.currentAmount} onChange={(valor) => set('currentAmount', valor)} />
         </Field>
         <Field label="Prazo" error={errors.deadline}>
           <Input type="date" value={form.deadline} onChange={(e) => set('deadline', e.target.value)} invalid={!!errors.deadline} />

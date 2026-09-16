@@ -5,6 +5,7 @@ import { Modal } from '../ui/Modal.tsx';
 import { Button } from '../ui/Button.tsx';
 import { EmptyState } from '../ui/EmptyState.tsx';
 import { ConfirmDialog } from '../ui/ConfirmDialog.tsx';
+import { ItemActionsMenu } from '../ui/ItemActionsMenu.tsx';
 import { Icon, resolveIcon } from '../../lib/icons.tsx';
 import { ROTULO_DO_FATOR } from '../../lib/categorizer.ts';
 import { CategoryFormModal } from './CategoryFormModal.tsx';
@@ -76,24 +77,12 @@ export const CategoryManagerModal: React.FC<CategoryManagerModalProps> = ({ isOp
                   )}
                 </span>
 
-                <span className="flex items-center gap-1 flex-shrink-0">
-                  <button
-                    onClick={() => setEditing(category)}
-                    title="Editar"
-                    aria-label="Editar categoria"
-                    className="p-1.5 rounded-lg text-gray-400 hover:text-indigo-600 hover:bg-indigo-50 dark:hover:bg-indigo-900/20 transition-colors"
-                  >
-                    <Icon name="edit" size={15} />
-                  </button>
-                  <button
-                    onClick={() => setToDelete(category)}
-                    title="Excluir"
-                    aria-label="Excluir categoria"
-                    className="p-1.5 rounded-lg text-gray-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-900/20 transition-colors"
-                  >
-                    <Icon name="trash" size={15} />
-                  </button>
-                </span>
+                <ItemActionsMenu
+                  onEdit={() => setEditing(category)}
+                  onDelete={() => setToDelete(category)}
+                  itemLabel="categoria"
+                  size={15}
+                />
               </div>
             ))
           )}

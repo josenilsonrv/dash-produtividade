@@ -3,7 +3,7 @@ import { useApp } from '../context/AppContext.tsx';
 import { Button } from '../components/ui/Button.tsx';
 import { Card } from '../components/ui/Card.tsx';
 import { EmptyState } from '../components/ui/EmptyState.tsx';
-import { Field, Input, Select, Textarea } from '../components/ui/Field.tsx';
+import { Field, Input, MoneyInput, Select, Textarea } from '../components/ui/Field.tsx';
 import { OperationalPageLayout } from '../components/layout/OperationalPageLayout.tsx';
 import { QuickEntryPanel } from '../components/layout/QuickEntryPanel.tsx';
 import { DataListPanel } from '../components/layout/DataListPanel.tsx';
@@ -47,7 +47,10 @@ const toForm = (profile: TaxProfile | null): ProfileForm => ({
   csllRate: asText(profile?.csllRate),
   revenueTaxRate: asText(profile?.revenueTaxRate),
   payrollBurden: asText(profile?.payrollBurden),
-  meiMonthlyAmount: asText(profile?.meiMonthlyAmount),
+  // Dinheiro tem máscara: abre em `0,00` quando não há valor salvo.
+  meiMonthlyAmount: profile?.meiMonthlyAmount && profile.meiMonthlyAmount > 0
+    ? String(profile.meiMonthlyAmount)
+    : '0,00',
   notes: profile?.notes ?? '',
 });
 
@@ -197,13 +200,9 @@ export const TaxPlanningPage: React.FC = () => {
 
           {form.regime === 'mei' && (
             <Field label="DAS-MEI mensal (R$)" error={errors.meiMonthlyAmount}>
-              <Input
-                type="number"
-                step="0.01"
-                min="0"
+              <MoneyInput
                 value={form.meiMonthlyAmount}
-                onChange={(e) => set('meiMonthlyAmount')(e.target.value)}
-                placeholder="0,00"
+                onChange={set('meiMonthlyAmount')}
                 invalid={!!errors.meiMonthlyAmount}
               />
             </Field>

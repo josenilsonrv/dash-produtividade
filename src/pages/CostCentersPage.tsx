@@ -5,6 +5,7 @@ import { Card } from '../components/ui/Card.tsx';
 import { EmptyState } from '../components/ui/EmptyState.tsx';
 import { ConfirmDialog } from '../components/ui/ConfirmDialog.tsx';
 import { Field, Input } from '../components/ui/Field.tsx';
+import { ItemActionsMenu } from '../components/ui/ItemActionsMenu.tsx';
 import { OperationalPageLayout } from '../components/layout/OperationalPageLayout.tsx';
 import { QuickEntryPanel } from '../components/layout/QuickEntryPanel.tsx';
 import { DataListPanel } from '../components/layout/DataListPanel.tsx';
@@ -220,22 +221,12 @@ export const CostCentersPage: React.FC = () => {
                     </p>
                     {g.center && editingId !== g.id && (
                       <>
-                        <button
-                          onClick={() => { setEditingId(g.id); setEditingName(g.name); }}
-                          title="Renomear"
-                          aria-label="Renomear centro de custo"
-                          className="p-1.5 rounded-lg text-gray-400 hover:text-indigo-600 hover:bg-indigo-50 dark:hover:bg-indigo-900/20 transition-colors"
-                        >
-                          <Icon name="edit" size={15} />
-                        </button>
-                        <button
-                          onClick={() => setToDelete(g.center as CostCenter)}
-                          title="Excluir"
-                          aria-label="Excluir centro de custo"
-                          className="p-1.5 rounded-lg text-gray-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-900/20 transition-colors"
-                        >
-                          <Icon name="trash" size={15} />
-                        </button>
+                        <ItemActionsMenu
+                          onEdit={() => { setEditingId(g.id); setEditingName(g.name); }}
+                          onDelete={() => setToDelete(g.center as CostCenter)}
+                          itemLabel="centro de custo"
+                          size={15}
+                        />
                       </>
                     )}
                   </div>

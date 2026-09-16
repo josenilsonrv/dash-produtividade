@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { useApp } from '../context/AppContext.tsx';
-import { Field, Input, Select } from '../components/ui/Field.tsx';
+import { Field, Input, MoneyInput, Select } from '../components/ui/Field.tsx';
+import { ItemActionsMenu } from '../components/ui/ItemActionsMenu.tsx';
 import { EmptyState } from '../components/ui/EmptyState.tsx';
 import { ConfirmDialog } from '../components/ui/ConfirmDialog.tsx';
 import { PageMetrics } from '../components/layout/PageMetrics.tsx';
@@ -30,7 +31,7 @@ export const AccountsPage: React.FC = () => {
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<Account | null>(null);
   const [toDelete, setToDelete] = useState<Account | null>(null);
-  const [form, setForm] = useState({ name: '', institution: '', type: 'checking' as Account['type'], balance: '' });
+  const [form, setForm] = useState({ name: '', institution: '', type: 'checking' as Account['type'], balance: '0,00' });
   const [errors, setErrors] = useState<Record<string, string>>({});
 
   const accountStats = useMemo(() => {
@@ -73,7 +74,7 @@ export const AccountsPage: React.FC = () => {
       icon: 'wallet',
       currency: 'BRL',
     });
-    setForm((prev) => ({ ...prev, name: '', institution: '', balance: '' }));
+    setForm((prev) => ({ ...prev, name: '', institution: '', balance: '0,00' }));
     setErrors({});
   };
 
@@ -121,13 +122,11 @@ export const AccountsPage: React.FC = () => {
             </Select>
           </Field>
           <Field label="Saldo inicial (R$)" error={errors.balance}>
-            <Input
-              type="number"
-              step="0.01"
+            <MoneyInput
               value={form.balance}
-              onChange={(e) => setForm((prev) => ({ ...prev, balance: e.target.value }))}
-              placeholder="0,00"
+              onChange={(valor) => setForm((prev) => ({ ...prev, balance: valor }))}
               invalid={!!errors.balance}
+              permitirNegativo
             />
           </Field>
         </QuickEntryPanel>
@@ -215,22 +214,11 @@ export const AccountsPage: React.FC = () => {
                   >
                     <Icon name={contaPadrao === account.id ? 'badgeCheck' : 'check'} size={16} />
                   </button>
-                  <button
-                    onClick={() => { setEditing(account); setModalOpen(true); }}
-                    title="Editar"
-                    aria-label="Editar conta"
-                    className="p-1.5 hover:bg-indigo-50 dark:hover:bg-indigo-900/20 rounded-lg text-gray-400 hover:text-indigo-600 transition-colors"
-                  >
-                    <Icon name="edit" size={16} />
-                  </button>
-                  <button
-                    onClick={() => setToDelete(account)}
-                    title="Excluir"
-                    aria-label="Excluir conta"
-                    className="p-1.5 hover:bg-red-50 dark:hover:bg-red-900/20 rounded-lg text-gray-400 hover:text-red-600 transition-colors"
-                  >
-                    <Icon name="trash" size={16} />
-                  </button>
+                  <ItemActionsMenu
+                    onEdit={() => { setEditing(account); setModalOpen(true); }}
+                    onDelete={() => setToDelete(account)}
+                    itemLabel="conta"
+                  />
                 </div>
               </div>
             ))}

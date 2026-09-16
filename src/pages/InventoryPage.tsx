@@ -3,7 +3,8 @@ import { useApp } from '../context/AppContext.tsx';
 import { Button } from '../components/ui/Button.tsx';
 import { ConfirmDialog } from '../components/ui/ConfirmDialog.tsx';
 import { EmptyState } from '../components/ui/EmptyState.tsx';
-import { Field, Input, Select } from '../components/ui/Field.tsx';
+import { Field, Input, MoneyInput, Select } from '../components/ui/Field.tsx';
+import { ItemActionsMenu } from '../components/ui/ItemActionsMenu.tsx';
 import { SegmentedControl } from '../components/ui/SegmentedControl.tsx';
 import { Modal } from '../components/ui/Modal.tsx';
 import { OperationalPageLayout } from '../components/layout/OperationalPageLayout.tsx';
@@ -33,7 +34,7 @@ interface ProductForm {
   minStock: string;
 }
 
-const emptyForm = (): ProductForm => ({ name: '', sku: '', category: '', cost: '', price: '', quantity: '', minStock: '' });
+const emptyForm = (): ProductForm => ({ name: '', sku: '', category: '', cost: '0,00', price: '0,00', quantity: '', minStock: '' });
 
 const MOVEMENT_LABEL: Record<InventoryMovementType, string> = { in: 'Entrada', out: 'Saída', adjust: 'Ajuste' };
 
@@ -251,10 +252,10 @@ export const InventoryPage: React.FC = () => {
           </Field>
           <div className="grid grid-cols-2 gap-3">
             <Field label="Custo (R$)" error={errors.cost}>
-              <Input type="number" step="0.01" min="0" value={form.cost} onChange={(e) => setForm((p) => ({ ...p, cost: e.target.value }))} invalid={!!errors.cost} />
+              <MoneyInput value={form.cost} onChange={(valor) => setForm((p) => ({ ...p, cost: valor }))} invalid={!!errors.cost} />
             </Field>
             <Field label="Preço (R$)" error={errors.price}>
-              <Input type="number" step="0.01" min="0" value={form.price} onChange={(e) => setForm((p) => ({ ...p, price: e.target.value }))} invalid={!!errors.price} />
+              <MoneyInput value={form.price} onChange={(valor) => setForm((p) => ({ ...p, price: valor }))} invalid={!!errors.price} />
             </Field>
           </div>
           <div className="grid grid-cols-2 gap-3">
@@ -323,22 +324,11 @@ export const InventoryPage: React.FC = () => {
                       >
                         <Icon name={isMoving ? 'chevronUp' : 'switch'} size={16} />
                       </button>
-                      <button
-                        onClick={() => startEdit(product)}
-                        title="Editar"
-                        aria-label="Editar produto"
-                        className="p-1.5 rounded-lg text-gray-400 hover:text-indigo-600 hover:bg-indigo-50 dark:hover:bg-indigo-900/20 transition-colors"
-                      >
-                        <Icon name="edit" size={16} />
-                      </button>
-                      <button
-                        onClick={() => setToDelete(product)}
-                        title="Excluir"
-                        aria-label="Excluir produto"
-                        className="p-1.5 rounded-lg text-gray-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-900/20 transition-colors"
-                      >
-                        <Icon name="trash" size={16} />
-                      </button>
+                      <ItemActionsMenu
+                        onEdit={() => startEdit(product)}
+                        onDelete={() => setToDelete(product)}
+                        itemLabel="produto"
+                      />
                     </div>
                   </div>
 

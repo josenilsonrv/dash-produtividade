@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { FormModal } from '../ui/FormModal.tsx';
-import { Field, Input, Select } from '../ui/Field.tsx';
+import { Field, Input, MoneyInput, Select } from '../ui/Field.tsx';
 import { IconPicker } from '../ui/IconPicker.tsx';
 import type { IconName } from '../../lib/icons.tsx';
 import { useApp } from '../../context/AppContext.tsx';
@@ -28,7 +28,7 @@ const emptyForm = (): FormState => ({
   name: '',
   institution: '',
   type: 'checking',
-  balance: '0',
+  balance: '0,00',
   color: '#3b82f6',
   icon: 'wallet',
   currency: 'BRL',
@@ -110,7 +110,7 @@ export const AccountFormModal: React.FC<AccountFormModalProps> = ({ isOpen, onCl
           </Select>
         </Field>
         <Field label="Saldo (R$)" error={errors.balance}>
-          <Input type="number" step="0.01" value={form.balance} onChange={(e) => set('balance', e.target.value)} invalid={!!errors.balance} />
+          <MoneyInput value={form.balance} onChange={(valor) => set('balance', valor)} invalid={!!errors.balance} permitirNegativo />
         </Field>
         <Field label="Moeda">
           <Select value={form.currency} onChange={(e) => set('currency', e.target.value)}>

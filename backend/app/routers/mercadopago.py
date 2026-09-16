@@ -58,7 +58,12 @@ from ..domain.dates import today_iso
 from ..domain.ingest import ingerir_candidatos, montar_import_job
 from ..domain.naming import palavras_chave
 from ..models import Account, Category, Transaction, Workspace
-from ..security import CurrentUser, get_current_user, owned_workspace_ids
+from ..security import (
+    CurrentUser,
+    get_current_user,
+    owned_workspace_ids,
+    require_operator_key,
+)
 from ..services.mercadopago import (
     MercadoPagoClient,
     MercadoPagoError,
@@ -145,6 +150,10 @@ def _janela_de_dias(valor: Any) -> int:
 
 # Teto da janela em HORAS: cobre o mesmo alcance, para as buscas CURTAS ("ultima hora").
 LIMITE_DE_HORAS = LIMITE_DE_DIAS * 24
+
+# Janela padrao do PULL do cron: a ultima hora. O cron roda de tempos em tempos (o mesmo que
+# mantem o Render acordado), entao 1h cobre com folga o intervalo entre execucoes.
+PULL_HORAS = 1
 
 
 def _janela_de_horas(valor: Any) -> int | None:
@@ -399,6 +408,79 @@ def sync(
     db: Session = Depends(get_db),
     user: CurrentUser | None = Depends(require_mercadopago_owner),
 ) -> dict[str, Any]:
+    """Acao "Importar do Mercado Pago" (o dono pede).
+
+    Resolve o workspace e delega para `importar_do_provedor` — o MESMO nucleo que o PULL do
+    cron usa, para os dois caminhos nunca divergirem.
+    """
+    user_id = user.id if user else None
+    workspace_id = str(payload.get("workspaceId") or "").strip()
+    if not workspace_id and user_id:
+        workspace_id = (owned_workspace_ids(db, user_id) or [""])[0]
+    if not workspace_id:
+        raise HTTPException(422, "Informe o workspace que recebera os dados.")
+    if user_id is not None and workspace_id not in owned_workspace_ids(db, user_id):
+        raise HTTPException(403, "Workspace nao pertence ao usuario.")
+
+    horas = _janela_de_horas(payload.get("hours"))
+    return importar_do_provedor(
+        db,
+        workspace_id=workspace_id,
+        dono_id=user_id,
+        horas=horas,
+        dias=None if horas is not None else _janela_de_dias(payload.get("days")),
+    )
+
+
+@router.post("/pull")
+def pull(
+    payload: dict[str, Any] = Body(default={}),
+    _: None = Depends(require_operator_key),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """PULL periodico para o CRON — exige `X-Admin-Key` (nao ha usuario logado).
+
+    Por que existe: o webhook do Mercado Pago cobre eventos DA APLICACAO (Checkout Pro,
+    Transparente, Bricks, Assinaturas, Point, Wallet Connect). Um PIX recebido direto na
+    CARTEIRA nao e evento da aplicacao e, por isso, NAO gera notificacao. Sem este pull, esses
+    movimentos so apareceriam quando o usuario clicasse em "Importar".
+
+    `hours` (padrao `PULL_HORAS` = 1) e a janela para tras. O alvo e o workspace do dono
+    configurado (`MERCADOPAGO_OWNER_USER_IDS`) — o MESMO que o webhook usaria. Sem dono
+    resolvivel nao faz nada (nao adivinha destino).
+    """
+    horas = _janela_de_horas(payload.get("hours")) or PULL_HORAS
+    workspace_id = _workspace_do_dono(db)
+    if not workspace_id:
+        return {"ok": False, "motivo": "dono nao resolvivel", "hours": horas, "transactionsCreated": 0}
+
+    workspace = db.get(Workspace, workspace_id)
+    dono_id = workspace.userId if workspace else None
+    resumo = importar_do_provedor(
+        db, workspace_id=workspace_id, dono_id=dono_id, horas=horas, dias=None
+    )
+    # Sem usuario logado, o middleware publicaria no canal ANONIMO. Avisamos por conta propria
+    # para o dono (o caminho esta em `CAMINHOS_QUE_PUBLICAM_SOZINHOS`, `services/realtime`).
+    gerenciador.publicar(
+        dono_id,
+        ["accounts", "cards", "transactions", "importJobs"],
+        source="mercadopago pull",
+    )
+    return {"ok": True, "workspaceId": workspace_id, **resumo}
+
+
+def importar_do_provedor(
+    db: Session,
+    *,
+    workspace_id: str,
+    dono_id: str | None,
+    horas: int | None,
+    dias: int | None,
+) -> dict[str, Any]:
+    """Nucleo da importacao: busca no provedor, cria/atualiza a conta, ingere e resume.
+
+    `horas` tem PRIORIDADE sobre `dias` (a janela curta usa o instante exato).
+    """
     """Traz as movimentacoes da conta do Mercado Pago para o workspace.
 
     A fonte e `/v1/payments/search`. Idempotente: a conta e casada por `externalId`
@@ -413,15 +495,8 @@ def sync(
     `hours` (opcional) tem **prioridade** e usa o instante exato: e a busca CURTA ("ultima hora"
     / "ultimo dia"), para conferir algo que acabou de cair sem varrer 90 dias.
     """
-    user_id = user.id if user else None
-    workspace_id = str(payload.get("workspaceId") or "").strip()
-    if not workspace_id and user_id:
-        workspace_id = (owned_workspace_ids(db, user_id) or [""])[0]
-    if not workspace_id:
-        raise HTTPException(422, "Informe o workspace que recebera os dados.")
-    if user_id is not None and workspace_id not in owned_workspace_ids(db, user_id):
-        raise HTTPException(403, "Workspace nao pertence ao usuario.")
-
+    # `dono_id` e o usuario do app (dono): decide categorias, regras e a posse da conta.
+    user_id = dono_id
     cliente = _cliente()
     perfil = _mp(cliente.get_user)
     provedor_user_id = str(perfil.get("id") or "").strip()
@@ -429,16 +504,14 @@ def sync(
         raise HTTPException(502, "O Mercado Pago nao devolveu o id do usuario.")
 
     hoje = date.today()
-    # Janela CURTA (com hora exata) tem prioridade: e o que permite buscar so a ULTIMA HORA. O
-    # fuso e fixo em UTC-3 (o site e o Brasil/MLB), o mesmo que `formato_data` usa no cliente.
-    horas = _janela_de_horas(payload.get("hours"))
     if horas is not None:
+        # Fuso fixo em UTC-3 (o site e o Brasil/MLB), o mesmo que `formato_data` usa no cliente.
         agora = datetime.now(timezone(timedelta(hours=-3)))
         janela = 0
         inicio = (agora - timedelta(hours=horas)).isoformat()
         fim = agora.isoformat()
     else:
-        janela = _janela_de_dias(payload.get("days"))
+        janela = _janela_de_dias(dias)
         inicio = (hoje - timedelta(days=janela)).isoformat()
         fim = hoje.isoformat()
     pagamentos = _mp(cliente.list_payments, provedor_user_id, inicio, fim)

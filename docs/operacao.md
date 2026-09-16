@@ -356,6 +356,24 @@ primeira transação; sem isso, ela nasce no **Importar do Mercado Pago**.
 > primeira também cria a conta do Mercado Pago, se `MERCADOPAGO_OWNER_USER_IDS` estiver definido.
 > Falha de rede/5xx continua **502**, para o Mercado Pago tentar de novo.
 
+### Pull periódico pelo cron (o caso do Pix na carteira)
+
+O tópico **`payment`** cobre **eventos da aplicação** (Checkout Pro/Transparente, Bricks,
+Assinaturas, Point, Wallet Connect). Um **Pix recebido direto na carteira não é evento da
+aplicação** — logo, **não gera notificação**. Sem nada mais, ele só apareceria quando você
+clicasse em *Importar*.
+
+Para o sistema se atualizar sozinho, o **cron job** (o mesmo que mantém o Render acordado) chama:
+
+```
+POST https://<sua-api>/api/mercadopago/pull      header: X-Admin-Key: <ADMIN_API_KEY>
+corpo opcional: {"hours": 1}                      (padrão: 1 hora)
+```
+
+A cada **5–15 minutos** é suficiente. Ele importa a janela para o workspace do dono
+(`MERCADOPAGO_OWNER_USER_IDS`) e **avisa as telas abertas** — o app recarrega sem F5. Sem dono
+resolvivel responde `{"ok": false, "motivo": "dono nao resolvivel"}` e **não cria nada**.
+
 > No plano gratuito o Render hiberna e a primeira notificação pode falhar (o Mercado Pago
 > reenvia por um tempo). Um *cron job* acordando o serviço a cada 15 minutos resolve.
 

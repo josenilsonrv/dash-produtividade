@@ -407,6 +407,78 @@ def test_sync_janela_em_horas_tem_prioridade_sobre_dias(
     assert resposta.json()["days"] == 0
 
 
+def test_pull_exige_a_chave_de_operador(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+    mercadopago_ligado: None,
+) -> None:
+    """O pull e para o CRON: com a chave configurada, sem `X-Admin-Key` nao entra."""
+    monkeypatch.setattr(settings, "admin_api_key", "chave-123")
+
+    assert client.post("/api/mercadopago/pull", json={}).status_code == 401
+
+    com_chave = client.post(
+        "/api/mercadopago/pull", json={}, headers={"X-Admin-Key": "chave-123"}
+    )
+    assert com_chave.status_code == 200, com_chave.text
+    # Sem dono resolvivel (owner vazio neste cenario) ele NAO adivinha destino.
+    assert com_chave.json()["ok"] is False
+
+
+def test_pull_importa_a_ultima_hora_para_o_dono(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+    mercadopago_falsa: MercadoPagoFalsa,
+) -> None:
+    """O cron importa SEM usuario logado, no workspace do dono configurado.
+
+    E o caminho que substitui o webhook para o PIX recebido na carteira (que nao gera
+    notificacao, porque nao e um evento da aplicacao).
+    """
+    _ligar(monkeypatch)
+    monkeypatch.setattr(settings, "mercadopago_owner_user_ids", "dono-1")
+    monkeypatch.setattr(settings, "mercadopago_owner_emails", "")
+    monkeypatch.setattr(settings, "admin_api_key", "")
+    client.post(
+        "/api/workspaces",
+        json={"id": "wDono", "name": "Dono", "type": "personal"},
+        headers={"X-User-Id": "dono-1"},
+    )
+
+    resposta = client.post("/api/mercadopago/pull", json={"hours": 1})
+
+    assert resposta.status_code == 200, resposta.text
+    corpo = resposta.json()
+    assert corpo["ok"] is True
+    assert corpo["hours"] == 1
+    assert corpo["days"] == 0
+    # Pix recebido + as duas despesas aprovadas (a recusada nao entra).
+    assert corpo["transactionsCreated"] == 3
+
+    external_ids = {t["externalId"] for t in client.get("/api/transactions").json()}
+    assert {"mp-1", "mp-2", "mp-4"} <= external_ids
+
+
+def test_pull_sem_dono_resolvivel_nao_cria_nada(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+    mercadopago_falsa: MercadoPagoFalsa,
+) -> None:
+    """Sem `OWNER_USER_IDS` (ou com mais de um workspace) o pull nao adivinha destino."""
+    _ligar(monkeypatch)
+    monkeypatch.setattr(settings, "mercadopago_owner_user_ids", "")
+    monkeypatch.setattr(settings, "mercadopago_owner_emails", "")
+    monkeypatch.setattr(settings, "admin_api_key", "")
+    _base(client)
+
+    resposta = client.post("/api/mercadopago/pull", json={})
+
+    assert resposta.status_code == 200
+    assert resposta.json()["ok"] is False
+    assert client.get("/api/accounts").json() == []
+    assert client.get("/api/transactions").json() == []
+
+
 def test_pagamentos_paginam_por_offset(monkeypatch: pytest.MonkeyPatch) -> None:
     """O Mercado Pago usa `offset`/`limit` (nao o cursor da Pluggy) e exige datas ISO."""
     cliente = MercadoPagoClient("https://api.mercadopago.com", access_token="t")

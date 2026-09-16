@@ -12,7 +12,11 @@ import { contaPadrao } from '../../services/settings.ts';
 import { analisarPdf, previewPdf } from '../../services/importPdf.ts';
 import type { CandidatoIgnorado, PdfAnalise, PdfConfig } from '../../services/importPdf.ts';
 import { PreviaDoLote } from './PreviaDoLote.tsx';
-import { ajudaDoBotaoDaImportacao, rotuloDoBotaoDaImportacao } from '../../lib/importWindow.ts';
+import {
+  ajudaDoBotaoDaImportacao,
+  avisoDeVolume,
+  rotuloDoBotaoDaImportacao,
+} from '../../lib/importWindow.ts';
 import {
   configDoModelo,
   modeloCompativel,
@@ -649,6 +653,11 @@ export const ImportFileModal: React.FC<ImportFileModalProps> = ({ isOpen, onClos
   );
   /** O extrato foi lido pela data agrupada? (§recall de outros bancos) */
   const lidoPorDataAgrupada = modoExtracao === 'AUTOMATIC_GROUPED';
+  /**
+   * Aviso de VOLUME: a gravação do lote cresce com `linhas × histórico` (medido). Avisar antes é
+   * melhor do que o usuário esperar o tempo máximo e receber "tempo esgotado" sem explicação.
+   */
+  const avisoVolume = avisoDeVolume(parsedRows.length, transactions.length);
   const pendenciaDaEstrutura =
     temEstrutura && modeloEstrutura ? pendenciasDoModelo(modeloEstrutura) : null;
   /** Enquanto a estrutura escolhida não foi lida, o botão principal é "Aplicar". */
@@ -795,6 +804,13 @@ export const ImportFileModal: React.FC<ImportFileModalProps> = ({ isOpen, onClos
                   ignorados={candidatosIgnorados}
                   formatCurrency={formatCurrency}
                 />
+
+                {avisoVolume && (
+                  <div className="flex items-start gap-2 p-3 rounded-xl bg-amber-50 dark:bg-amber-900/20 text-amber-700 dark:text-amber-300 text-sm">
+                    <Icon name="alert" size={16} className="mt-0.5 shrink-0" />
+                    <span>{avisoVolume}</span>
+                  </div>
+                )}
 
                 {/* A ESCOLHA DAS COLUNAS fica ABAIXO da lista (§UX): o usuário confere as
                     movimentações lidas e, logo depois, diz quais colunas entram. Sem a janela

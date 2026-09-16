@@ -29,6 +29,34 @@ export function rotuloDoBotaoDaImportacao(estado: EstadoDoBotaoDaImportacao): st
 }
 
 /**
+ * Orçamento de trabalho da gravação do lote: `linhas × lançamentos do histórico`.
+ *
+ * A ingestão compara cada linha do arquivo com o histórico do workspace (deduplicação + pareamento),
+ * então o tempo cresce com esse PRODUTO. Medido em SQLite local, com um extrato de 166 linhas:
+ * base 5.000 → 27 s; 10.000 → 69 s; 20.000 → 150 s → ~3,3e-5 s por linha·lançamento. O teto de
+ * 300 s de `api.postLote` fica perto de **9 milhões** desse produto (num Postgres remoto, menos).
+ */
+export const ORCAMENTO_DE_INGESTAO = 9_000_000;
+
+/**
+ * Aviso de volume: quando o lote é grande demais para o histórico, avisar ANTES de tentar.
+ *
+ * Melhor do que deixar o usuário esperar os 300 s e receber um "tempo esgotado" no fim: o aviso
+ * explica o motivo e o que fazer (importar em partes). Não bloqueia — é um aviso, porque a conta
+ * é uma ESTIMATIVA a partir de medição local.
+ */
+export function avisoDeVolume(linhas: number, historico: number): string | null {
+  if (linhas <= 0 || historico <= 0) return null;
+  if (linhas * historico <= ORCAMENTO_DE_INGESTAO) return null;
+  const quantos = (valor: number): string => valor.toLocaleString('pt-BR');
+  return (
+    `Este lote tem ${quantos(linhas)} linha(s) e o histórico tem ${quantos(historico)} ` +
+    'lançamento(s): a importação pode passar do tempo máximo e não concluir. Se acontecer, ' +
+    'importe em partes (por período).'
+  );
+}
+
+/**
  * Texto de apoio do botão: diz o próximo passo em vez de deixar o usuário adivinhar por que o
  * botão está desabilitado.
  */

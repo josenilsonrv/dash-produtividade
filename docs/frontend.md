@@ -663,6 +663,26 @@ aplicar).
    (`sameWorkspace`): a estimativa era **sempre 0** — a tela dizia que nada era duplicata e o botão
    anunciava todas as linhas. Agora usa o workspace atual.
 
+### Envelope de escala (medido)
+
+| Etapa | Custo | Medição |
+|---|---|---|
+| Leitura do extrato (servidor) | **linear** nas linhas | 5.000 → 0,6 s · 50.000 → 5,3 s · 200.000 → 22 s |
+| Lista da prévia | limite de *renderização* | 200 por vez + "Mostrar mais" (total sempre visível) |
+| Estimativa de duplicadas (navegador) | **linear** (índice) | 100k×100k → 0,4 s + 0,6 s · 1M×1M → 3,7 s + 5,9 s (**~570 MB**) |
+| Gravação do lote (servidor) | **produto** linhas × histórico | extrato de 166 linhas: base 5.000 → 27 s · 10.000 → 69 s · 20.000 → 150 s |
+| Pareamento (`parear_workspace`) | **1 consulta por lançamento do workspace**, a cada importação | — |
+
+Daí o **aviso de volume** na prévia (`avisoDeVolume`, `src/lib/importWindow.ts`): quando
+`linhas × histórico` passa de **9 milhões**, a janela avisa que a importação pode não concluir e
+sugere importar em partes — melhor do que esperar os 300 s e receber "tempo esgotado".
+
+**1 milhão de linhas está FORA do envelope atual** (e não é ajuste de tuning). Os bloqueios:
+o payload único com o arquivo inteiro, a dedup e o pareamento em Python varrendo o histórico, e a
+hidratação de todas as coleções no cliente. Suportar esse volume exigiria: ingestão em lotes/streaming
+com progresso, dedup e pareamento **no banco** (índice único + UPSERT, candidatos por faixa de
+data/valor) e paginação do histórico no cliente.
+
 **Listas longas (milhares de linhas):** `PreviaDoLote` desenha no máximo **200** linhas por vez
 (`LIMITE_VISIVEL`) e oferece "Mostrar mais", com a contagem "Mostrando 200 de N linhas lidas" sempre
 à vista. É limite de *renderização*, não de dado: nenhuma linha é escondida sem aviso — o problema

@@ -94,6 +94,8 @@ export function lancamentoDoMovimento(
     amount: valor,
     date: movimentacao.date ?? '',
     categoryId: contexto.categoryId,
+    // §M9/D1: a categoria do Estoque é decisão de SISTEMA — nunca reclassificada.
+    categorySource: 'system',
     subcategoryId: contexto.subcategoryId ?? undefined,
     costCenterId: contexto.costCenterId ?? undefined,
     accountId: contexto.accountId,

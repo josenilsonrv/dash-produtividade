@@ -11,6 +11,7 @@ import { AccountFormModal } from '../components/forms/AccountFormModal.tsx';
 import { divergenceInfo } from '../lib/divergence.ts';
 import { loadProfile, saveProfile } from '../services/settings.ts';
 import { getCurrentMonth } from '../lib/format.ts';
+import { totalByType } from '../lib/totals.ts';
 import { Icon, resolveIcon } from '../lib/icons.tsx';
 import type { Account } from '../types/index.ts';
 
@@ -35,8 +36,8 @@ export const AccountsPage: React.FC = () => {
   const accountStats = useMemo(() => {
     return accounts.map(account => {
       const monthTx = transactions.filter(t => t.accountId === account.id && t.date.startsWith(getCurrentMonth()));
-      const income = monthTx.filter(t => t.type === 'income' && t.status === 'paid').reduce((s, t) => s + t.amount, 0);
-      const expenses = monthTx.filter(t => t.type === 'expense' && t.status === 'paid').reduce((s, t) => s + t.amount, 0);
+      const income = totalByType(monthTx, 'income');
+      const expenses = totalByType(monthTx, 'expense');
       return { ...account, income, expenses };
     });
   }, [accounts, transactions]);

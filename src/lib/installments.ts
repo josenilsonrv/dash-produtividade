@@ -1,4 +1,6 @@
-import type { Transaction } from '../types/index.ts';
+import type { CardStatementPayment, CreditCard, Transaction } from '../types/index.ts';
+import { parcelaQuitada } from './financeRules.ts';
+import { referenceMonthForDate } from './creditCardStatements.ts';
 
 /**
  * FONTE ÚNICA dos parcelamentos.
@@ -26,10 +28,41 @@ export interface InstallmentGroup {
   openItems: Transaction[];
 }
 
-const isOpen = (t: Transaction): boolean => t.status !== 'paid' && t.status !== 'cancelled';
+/** Contexto de CARTÃO: sem os cartões/pagamentos não há como saber se o ciclo foi quitado. */
+export interface InstallmentContext {
+  cards?: CreditCard[];
+  payments?: CardStatementPayment[];
+}
+
+/**
+ * A parcela está QUITADA? (contrato §3 + §D1=A)
+ *
+ * - Cartão: pelo CICLO da parcela — quitada quando existe `CardStatementPayment` do ciclo
+ *   (`referenceMonthForDate` + `closingDay` do cartão). O `status` do provedor NÃO define isso.
+ * - Sem cartão: pelo `status` (`parcelaQuitada`).
+ *
+ * Sem o cartão no contexto a parcela fica ABERTA (não há ciclo a consultar) — por isso as telas
+ * passam `cards` + `payments`.
+ *
+ * Antecipação (Modelo 1): a parcela antecipada passa a estar no ciclo da quitação, então é este
+ * mesmo cálculo que a considera quitada NAQUELE ciclo.
+ */
+export function parcelaQuitadaNoCiclo(t: Transaction, context: InstallmentContext): boolean {
+  if (!t.cardId) return parcelaQuitada(t, false);
+  const card = context.cards?.find((c) => c.id === t.cardId);
+  if (!card) return parcelaQuitada(t, false);
+  const ref = referenceMonthForDate(t.date, card.closingDay);
+  const cicloPago = (context.payments ?? []).some(
+    (p) => p.cardId === t.cardId && p.referenceMonth === ref,
+  );
+  return parcelaQuitada(t, cicloPago);
+}
 
 /** Agrupa por `installmentGroup`, do maior saldo devedor para o menor. */
-export function buildInstallmentGroups(transactions: Transaction[]): InstallmentGroup[] {
+export function buildInstallmentGroups(
+  transactions: Transaction[],
+  context: InstallmentContext = {},
+): InstallmentGroup[] {
   const map = new Map<string, Transaction[]>();
 
   transactions
@@ -44,9 +77,9 @@ export function buildInstallmentGroups(transactions: Transaction[]): Installment
       const sorted = [...items].sort((a, b) => (a.installmentNumber ?? 0) - (b.installmentNumber ?? 0));
       const first = sorted[0];
       const total = first?.installmentTotal ?? sorted.length;
-      const paidItems = sorted.filter((i) => i.status === 'paid');
+      const paidItems = sorted.filter((i) => parcelaQuitadaNoCiclo(i, context));
       const cancelledItems = sorted.filter((i) => i.status === 'cancelled');
-      const openItems = sorted.filter(isOpen);
+      const openItems = sorted.filter((i) => i.status !== 'cancelled' && !parcelaQuitadaNoCiclo(i, context));
       const monthly = first?.amount ?? 0;
       return {
         id,
@@ -70,16 +103,22 @@ export function buildInstallmentGroups(transactions: Transaction[]): Installment
  * É a soma das parcelas EM ABERTO (nenhum valor fixo, nenhuma média): com tudo quitado ou
  * sem nenhum parcelamento o resultado é `0`.
  */
-export function installmentsRemaining(transactions: Transaction[]): number {
-  return buildInstallmentGroups(transactions).reduce((soma, grupo) => soma + grupo.remaining, 0);
+export function installmentsRemaining(
+  transactions: Transaction[],
+  context: InstallmentContext = {},
+): number {
+  return buildInstallmentGroups(transactions, context).reduce((soma, grupo) => soma + grupo.remaining, 0);
 }
 
 /**
  * Comprometimento mensal dos parcelamentos ainda ativos (soma do valor da parcela de cada
  * grupo com parcela em aberto).
  */
-export function installmentsMonthlyCommitted(transactions: Transaction[]): number {
-  return buildInstallmentGroups(transactions)
+export function installmentsMonthlyCommitted(
+  transactions: Transaction[],
+  context: InstallmentContext = {},
+): number {
+  return buildInstallmentGroups(transactions, context)
     .filter((grupo) => grupo.remaining > 0)
     .reduce((soma, grupo) => soma + grupo.monthly, 0);
 }

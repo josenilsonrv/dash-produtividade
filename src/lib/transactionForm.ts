@@ -100,6 +100,9 @@ export function formToTransaction(
     amount,
     date: form.date,
     categoryId: form.type === 'transfer' ? form.categoryId || 'cat10' : form.categoryId,
+    // §M9/D1: a categoria do formulário é ESCOLHA DO USUÁRIO — nasce marcada como `manual` para
+    // nenhuma regra/palavra-chave reclassificar. Na edição, preserva a origem da decisão existente.
+    categorySource: existing ? existing.categorySource : 'manual',
     subcategoryId: form.subcategoryId || undefined,
     costCenterId: form.costCenterId || undefined,
     accountId: form.accountId,

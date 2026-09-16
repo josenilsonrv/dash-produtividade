@@ -118,6 +118,8 @@ export function lancamentoDaFolha(
     amount: total,
     date: contexto.vencimento,
     categoryId: contexto.categoryId,
+    // §M9/D1: a categoria da Folha é decisão de SISTEMA — nunca reclassificada.
+    categorySource: 'system',
     subcategoryId: contexto.subcategoryId ?? undefined,
     // O colaborador já sabe onde o custo dele é rateado; só troca se o chamador pedir.
     costCenterId: contexto.costCenterId ?? colaborador.costCenterId ?? undefined,

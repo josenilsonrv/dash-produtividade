@@ -7,16 +7,20 @@ import type { Collection, Identifiable } from '../services/collection.ts';
 import { generateId } from '../lib/id.ts';
 import { escolherWorkspace } from '../lib/workspace.ts';
 import { formatCurrency, formatDate, todayISO } from '../lib/format.ts';
-import { referenceMonthForDate } from '../lib/creditCardStatements.ts';
-import { classifyCandidatesCruzado, summarizeLevels } from '../lib/importDedup.ts';
-import type { DedupCandidate } from '../lib/importDedup.ts';
+import { payStatement } from '../services/statements.ts';
+import {
+  anteciparParcelas as anteciparParcelasApi,
+  cancelarParcelas as cancelarParcelasApi,
+  editarParcelas as editarParcelasApi,
+} from '../services/installments.ts';
 import {
   confirmPossibleItemRequest,
   dismissPossibleItemRequest,
+  importTransactionsRequest,
   undoImportJob,
 } from '../services/imports.ts';
+import type { ImportBatchItem } from '../types/index.ts';
 import { createCategoryRule, removeCategoryRule, updateCategoryRule } from '../services/categoryRules.ts';
-import { sourceFromFormat } from '../lib/transactionSource.ts';
 import {
   PRECISA_CATEGORIA,
   PRECISA_CONTA,
@@ -37,7 +41,7 @@ import { assinarMudanca, conectarTempoReal } from '../services/realtime.ts';
 import { Toast } from '../components/ui/Toast.tsx';
 import { Spinner } from '../components/ui/Spinner.tsx';
 import type {
-  Account, AppContextType, Budget, CardStatementPayment, Category, Client, CostCenter, CreditCard, Employee, Goal, GoalMovement, GoalMovementInput, ImportJob,
+  Account, AppContextType, Budget, Category, Client, CostCenter, CreditCard, Employee, Goal, GoalMovement, GoalMovementInput, ImportJob,
   InventoryMovement, InventoryProduct, Investment, LancamentoDeEstoqueResult, GerarFolhaInput, GerarFolhaResult, ReprocessarInput, ReprocessarResult,
   Notification, PatrimonyItem, ProLabore, ProfitDistribution, Receivable, RecurrenceRule, TaxProfile, ThemeMode, ToastType, Transaction, Workspace,
 } from '../types/index.ts';
@@ -168,6 +172,7 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
   const profitDistributions = useCollection(db.profitDistributions);
   const taxProfiles = useCollection(db.taxProfiles);
   const categories = useCollection(db.categories);
+  const categoryKeywords = useCollection(db.categoryKeywords);
   const categoryRules = useCollection(db.categoryRules);
   const costCenters = useCollection(db.costCenters);
   const transactions = useCollection(db.transactions);
@@ -247,9 +252,15 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
     db.accounts.update(accountId, { balance: account.balance + delta });
   }, []);
 
-  /** Aplica (1) ou reverte (-1) o efeito de uma transação paga nos saldos. */
+  /**
+   * Aplica (1) ou reverte (-1) o efeito de uma transação paga nos saldos.
+   *
+   * Compra de CARTAO (`cardId`) fica de fora (§D2): ela nao movimenta a conta — o dinheiro sai
+   * UMA vez, no pagamento da fatura. Espelho de `domain/balances.py::apply_effect`.
+   */
   const applyEffect = useCallback((t: Transaction, sign: 1 | -1) => {
     if (t.status !== 'paid') return;
+    if (t.cardId) return;
     if (t.type === 'income') adjustAccount(t.accountId, sign * t.amount);
     else if (t.type === 'expense') adjustAccount(t.accountId, -sign * t.amount);
     else if (t.type === 'transfer') {
@@ -267,6 +278,9 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
     const comNomeOriginal: Transaction = {
       ...t,
       originalDescription: t.originalDescription ?? t.description ?? '',
+      // §M9/D3: categoria presente é DECISÃO. `manual`/`system` vêm declarados pelo produtor; sem
+      // rótulo, o fallback é `manual` — espelho da trava do backend (`lancamentos.criar`).
+      categorySource: t.categoryId && !t.categorySource ? 'manual' : t.categorySource,
     };
     transactions.create({ ...comNomeOriginal, workspaceId: currentWorkspace.id });
     applyEffect(comNomeOriginal, 1);
@@ -309,49 +323,137 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
   }, [transactions, applyEffect, accounts, pushToast]);
 
   /**
-   * Quita a fatura de um ciclo. As compras do ciclo passam para `paid` (liberando o
-   * limite) e a conta escolhida é debitada — sem criar uma despesa nova, para não
-   * contabilizar duas vezes a mesma compra.
+   * Quita a fatura de um ciclo pelo SERVIDOR (§D3).
+   *
+   * `POST /api/statements/pay` é o ÚNICO caminho: debita a conta uma vez pelo valor em aberto,
+   * grava o `CardStatementPayment` do ciclo e não mexe no `status` das compras (que é a situação
+   * da compra no provedor, §D1). Antes o cliente reimplementava o pagamento via coleções e ele
+   * NUNCA persistia: marcar `status='paid'` numa compra importada dá 409 e criar o pagamento via
+   * coleção dá 404 (recurso DOMAIN_MANAGED). Depois do servidor, recarregamos as três coleções.
    */
-  const payCardStatement = useCallback((input: {
+  const payCardStatement = useCallback(async (input: {
     cardId: string;
     referenceMonth: string;
     amount: number;
     accountId?: string;
   }) => {
-    const card = db.cards.find(input.cardId);
-    if (!card) return;
+    try {
+      await payStatement({
+        cardId: input.cardId,
+        referenceMonth: input.referenceMonth,
+        amount: input.amount,
+        accountId: input.accountId,
+        workspaceId: currentWorkspace.id,
+      });
+    } catch (erro) {
+      /*
+       * §D4 / §10: o 409 ("A fatura deste ciclo ja foi paga.") NÃO pode ser engolido — nenhum
+       * valor foi debitado de novo e o usuário precisa ver a mensagem do servidor.
+       */
+      pushToast(erro instanceof Error ? erro.message : 'Não foi possível pagar a fatura.', 'error');
+      return;
+    }
 
-    const purchases = db.transactions.all().filter((t) =>
-      t.cardId === input.cardId &&
-      t.type === 'expense' &&
-      t.status !== 'paid' &&
-      t.status !== 'cancelled' &&
-      referenceMonthForDate(t.date, card.closingDay) === input.referenceMonth,
-    );
-
-    purchases.forEach((t) => {
-      db.transactions.update(t.id, { status: 'paid' });
-      if (input.accountId) adjustAccount(input.accountId, -t.amount);
-    });
-
-    transactions.refresh();
-    accounts.refresh();
-
-    const payment: CardStatementPayment = {
-      id: generateId(),
-      workspaceId: currentWorkspace.id,
-      cardId: input.cardId,
-      referenceMonth: input.referenceMonth,
-      paidAt: todayISO(),
-      amount: input.amount,
-      accountId: input.accountId,
-    };
-    cardStatementPayments.create(payment);
-    cardStatementPayments.refresh();
-
+    await Promise.all([
+      transactions.refresh(),
+      accounts.refresh(),
+      cardStatementPayments.refresh(),
+    ]);
     pushToast('Fatura paga!', 'success');
-  }, [transactions, accounts, cardStatementPayments, adjustAccount, currentWorkspace, pushToast]);
+  }, [transactions, accounts, cardStatementPayments, currentWorkspace, pushToast]);
+
+  /**
+   * ANTECIPA parcelas (§9/A + Modelo 1): ação de DOMÍNIO no servidor. Traz as parcelas para o
+   * ciclo da quitação e quita (cartão) / realiza (sem cartão).
+   *
+   * O cliente NÃO pode fazer isso com `updateTransaction`: `date`/`status` de lançamento importado
+   * são FATOS (§50) e o `PUT /api/transactions` responderia 409 — marcando nada como pago.
+   */
+  const anteciparParcelas = useCallback(async (input: {
+    transactionIds: string[];
+    targetMonth?: string;
+    accountId?: string;
+  }) => {
+    try {
+      const resultado = await anteciparParcelasApi({ ...input, workspaceId: currentWorkspace.id });
+      await Promise.all([
+        transactions.refresh(),
+        accounts.refresh(),
+        cardStatementPayments.refresh(),
+      ]);
+      pushToast(
+        resultado.payments.length > 0
+          ? `Parcelas antecipadas e fatura quitada (${resultado.moved} parcela(s)).`
+          : `Parcelas antecipadas (${resultado.moved} parcela(s)).`,
+        'success',
+      );
+      return resultado;
+    } catch (erro) {
+      pushToast(
+        erro instanceof Error ? erro.message : 'Não foi possível antecipar as parcelas.',
+        'error',
+      );
+      throw erro;
+    }
+  }, [transactions, accounts, cardStatementPayments, currentWorkspace, pushToast]);
+
+  /**
+   * CANCELA parcelas em aberto (§50): ação de DOMÍNIO.
+   *
+   * `updateTransaction` NÃO serve aqui: `status` de lançamento importado é FATO, o servidor
+   * responde 409 e a tela mostraria "sucesso" até a próxima sincronização. No cartão a parcela sai
+   * do ciclo (fatura/limite/passivo recalculam) e a conta não muda.
+   */
+  const cancelarParcelas = useCallback(async (input: { transactionIds: string[] }) => {
+    try {
+      const resultado = await cancelarParcelasApi({ ...input, workspaceId: currentWorkspace.id });
+      await Promise.all([
+        transactions.refresh(),
+        accounts.refresh(),
+        cardStatementPayments.refresh(),
+      ]);
+      pushToast(
+        resultado.ignored.length > 0
+          ? `${resultado.cancelled} parcela(s) cancelada(s); ${resultado.ignored.length} já quitada(s) ou cancelada(s) ficaram como estavam.`
+          : `${resultado.cancelled} parcela(s) cancelada(s).`,
+        'success',
+      );
+      return resultado;
+    } catch (erro) {
+      pushToast(
+        erro instanceof Error ? erro.message : 'Não foi possível cancelar as parcelas.',
+        'error',
+      );
+      throw erro;
+    }
+  }, [transactions, accounts, cardStatementPayments, currentWorkspace, pushToast]);
+
+  /**
+   * EDITA parcelas em aberto (descrição e/ou valor) por ação de DOMÍNIO: `amount` também é FATO
+   * para lançamento importado (§50), então o `PUT` genérico recusaria.
+   */
+  const editarParcelas = useCallback(async (input: {
+    transactionIds: string[];
+    descriptionBase?: string;
+    amount?: number;
+  }) => {
+    try {
+      const resultado = await editarParcelasApi({ ...input, workspaceId: currentWorkspace.id });
+      await Promise.all([
+        transactions.refresh(),
+        accounts.refresh(),
+        cardStatementPayments.refresh(),
+      ]);
+      pushToast(`${resultado.edited} parcela(s) atualizada(s).`, 'success');
+      return resultado;
+    } catch (erro) {
+      pushToast(
+        erro instanceof Error ? erro.message : 'Não foi possível editar as parcelas.',
+        'error',
+      );
+      throw erro;
+    }
+  }, [transactions, accounts, cardStatementPayments, currentWorkspace, pushToast]);
 
   /**
    * Movimentação de meta/cofrinho (§18): NÃO cria receita nem despesa.
@@ -623,82 +725,38 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
   }, [currentWorkspace.id, runRecurrences]);
 
   /**
-   * Importa transações em lote aplicando a PRIORIDADE de deduplicação (§43):
-   * External ID → FITID → Hash → Similaridade. Possíveis correspondências NÃO entram
-   * sozinhas na base — ficam separadas no job para decisão na Conciliação (§44).
+   * Importa transações em lote NO SERVIDOR, pelo mesmo FLUXO de MP/Open Finance (§1).
+   *
+   * O cliente só faz a COLETA (parse + mapeamento + override de categoria na prévia). A
+   * deduplicação, a categoria final, o saldo, o `ImportJob` e o pareamento são decididos em
+   * `POST /api/imports` (`ingerir_lote`) — antes isso era replicado aqui e podia divergir.
    */
-  const importTransactions = useCallback((
-    list: (Omit<Transaction, 'id'> & DedupCandidate)[],
+  const importTransactions = useCallback(async (
+    list: ImportBatchItem[],
     meta: { file: string; format: ImportJob['format'] },
-  ): ImportJob => {
-    const jobId = generateId();
-    const candidates = list.map((item) => ({ ...item, workspaceId: currentWorkspace.id }));
-    const { unique, duplicates: matched } = classifyCandidatesCruzado(candidates, db.transactions.all());
+    cardId?: string,
+  ): Promise<ImportJob> => {
+    try {
+      const job = await importTransactionsRequest({
+        workspaceId: currentWorkspace.id,
+        cardId,
+        meta,
+        items: list,
+      });
+      await Promise.all([transactions.refresh(), accounts.refresh(), importJobs.refresh()]);
 
-    const ids: string[] = [];
-    let errors = 0;
-
-    unique.forEach((data) => {
-      try {
-        const item: Transaction = {
-          ...data,
-          id: generateId(),
-          workspaceId: currentWorkspace.id,
-          importJobId: jobId,
-          reconciled: false,
-          source: sourceFromFormat(meta.format),
-          // Mesmo contrato do Mercado Pago / Open Finance (§45): quando o provedor não tem
-          // campo estruturado, o fator é `unknown` com a descrição. Aqui o arquivo também
-          // não tem — então o lançamento sai com a MESMA forma, e a regra persistida casa
-          // pelo mesmo caminho.
-          counterparties: [
-            {
-              kind: 'unknown',
-              name: String(data.description ?? ''),
-              source: sourceFromFormat(meta.format),
-              confidence: 'low',
-            },
-          ],
-        };
-        db.transactions.create(item);
-        applyEffect(item, 1);
-        ids.push(item.id);
-      } catch {
-        errors += 1;
-      }
-    });
-
-    const exact = matched.filter(({ match }) => match.level !== 'similar');
-    const possible = matched.filter(({ match }) => match.level === 'similar');
-
-    transactions.refresh();
-    accounts.refresh();
-
-    const job: ImportJob = {
-      id: jobId,
-      workspaceId: currentWorkspace.id,
-      file: meta.file,
-      format: meta.format,
-      date: todayISO(),
-      found: list.length,
-      imported: unique.length,
-      duplicates: exact.length,
-      possible: possible.length,
-      errors,
-      levels: summarizeLevels(matched),
-      transactionIds: ids,
-      possibleItems: possible.map(({ item }) => item),
-    };
-    db.importJobs.create(job);
-    importJobs.refresh();
-
-    pushToast(
-      `Importação: ${unique.length} nova(s), ${exact.length} duplicada(s)` +
-        (possible.length > 0 ? ` e ${possible.length} para conciliar.` : '.'),
-      unique.length > 0 ? 'success' : 'info',
-    );
-    return job;
-  }, [applyEffect, transactions, accounts, importJobs, pushToast, currentWorkspace]);
+      pushToast(
+        `Importação: ${job.imported} nova(s), ${job.duplicates} duplicada(s)` +
+          ((job.possible ?? 0) > 0 ? ` e ${job.possible} para conciliar.` : '.'),
+        job.imported > 0 ? 'success' : 'info',
+      );
+      return job;
+    } catch (error) {
+      console.error('[FinControl] falha ao importar o lote:', error);
+      pushToast('Não foi possível importar o lote. Nada foi gravado.', 'error');
+      throw error;
+    }
+  }, [transactions, accounts, importJobs, pushToast, currentWorkspace]);
 
   /**
    * "NÃO é duplicata" (§R4): importa a linha separada e REGISTRA a decisão no servidor.
@@ -740,18 +798,6 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
     db.transactions.update(id, { reconciled });
     transactions.refresh();
   }, [transactions]);
-
-  const addImportJob = useCallback((input: Omit<ImportJob, 'id'>): ImportJob => {
-    const job: ImportJob = { ...input, id: generateId(), workspaceId: currentWorkspace.id };
-    db.importJobs.create(job);
-    importJobs.refresh();
-    return job;
-  }, [importJobs]);
-
-  const deleteImportJob = useCallback((id: string) => {
-    importJobs.remove(id);
-    pushToast('Registro de importação removido.', 'info');
-  }, [importJobs, pushToast]);
 
   const addWorkspace = useCallback((input: Omit<Workspace, 'id'>): Workspace => {
     const created = workspaces.create({ ...input, id: generateId() });
@@ -849,6 +895,7 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
     accounts: accounts.items.filter((a) => a.workspaceId === currentWorkspace.id),
     cards: cards.items.filter((c) => c.workspaceId === currentWorkspace.id),
     categories: categories.items,
+    categoryKeywords: categoryKeywords.items,
     costCenters: costCenters.items.filter((c) => c.workspaceId === currentWorkspace.id),
     budgets: budgets.items.filter((b) => b.workspaceId === currentWorkspace.id),
     goals: goals.items.filter((g) => g.workspaceId === currentWorkspace.id),
@@ -978,6 +1025,9 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
     deleteReceivable: (id: string) => { receivables.remove(id); pushToast('Recebível excluído.', 'info'); },
 
     payCardStatement,
+    anteciparParcelas,
+    cancelarParcelas,
+    editarParcelas,
 
     markNotificationRead: (id: string) => notifications.update(id, { read: true } as Partial<Notification>),
     markAllNotificationsRead: () => {
@@ -986,8 +1036,6 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
     },
 
     importJobs: importJobs.items.filter((job) => job.workspaceId === currentWorkspace.id),
-    addImportJob,
-    deleteImportJob,
     undoImport,
     importTransactions,
     confirmPossibleItem,
@@ -1007,7 +1055,7 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
     employees.items, proLaboreList.items, inventoryProducts.items, inventoryMovements.items, profitDistributions.items, taxProfiles.items,
     notifications.items, clients.items, receivables.items,
     addTransaction, updateTransaction, deleteTransaction, pushToast,
-    importJobs, addImportJob, deleteImportJob, undoImport, importTransactions,
+    importJobs, undoImport, importTransactions,
     confirmPossibleItem, dismissPossibleItem, setTransactionReconciliation, refreshAfterSync,
     adjustAccount, accounts, cards, cardStatementPayments, payCardStatement, categories, costCenters, budgets, goals, investments, clients, receivables, notifications,
     recurrenceRules, runRecurrences, patrimonyItems, goalMovements, addGoalMovement, deleteGoalMovement,

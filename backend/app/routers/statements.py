@@ -24,9 +24,12 @@ def pay_statement(
     db: Session = Depends(get_db),
     user_id: str | None = Depends(get_current_user_id),
 ) -> dict[str, Any]:
-    """Quita a fatura do ciclo: compras viram `paid` e a conta escolhida e debitada.
+    """Paga a fatura de um ciclo.
 
-    Nao cria despesa nova — as compras ja eram as despesas (evita contabilizar 2x).
+    Debita a conta UMA vez pelo valor em aberto e grava o `CardStatementPayment` do ciclo.
+    NAO altera o `status` das compras (a situacao da compra e do provedor, §D1=A) e NAO cria
+    despesa nova — as compras ja eram as despesas (evita contabilizar 2x). Pagar o mesmo ciclo
+    de novo -> 409 (idempotencia por codigo, §D4), com a conta intacta.
     """
     card_id = payload.get("cardId")
     reference_month = payload.get("referenceMonth")
@@ -42,10 +45,22 @@ def pay_statement(
     if user_id is not None and card.workspaceId not in owned_workspace_ids(db, user_id):
         raise HTTPException(403, "Acesso negado.")
 
+    # §D4: idempotencia por CODIGO (sem indice unico novo). Se o ciclo ja tem pagamento, nao
+    # debitamos de novo — o valor em aberto ja e zero.
+    ja_pago = db.execute(
+        select(CardStatementPayment).where(
+            CardStatementPayment.cardId == card_id,
+            CardStatementPayment.referenceMonth == reference_month,
+        )
+    ).scalars().first()
+    if ja_pago is not None:
+        raise HTTPException(409, "A fatura deste ciclo ja foi paga.")
+
+    # Compras do ciclo: TODAS as nao canceladas. O `status` da compra NAO define quitacao (§D1=A).
     statement = select(Transaction).where(
         Transaction.cardId == card_id,
         Transaction.type == "expense",
-        Transaction.status.notin_(["paid", "cancelled"]),
+        Transaction.status != "cancelled",
     )
     if card.workspaceId:
         statement = statement.where(Transaction.workspaceId == card.workspaceId)
@@ -56,10 +71,10 @@ def pay_statement(
         if reference_month_for_date(row.date, card.closingDay or 1) == reference_month
     ]
 
-    for purchase in purchases:
-        purchase.status = "paid"
-        if account_id:
-            adjust_account(db, account_id, -float(purchase.amount or 0))
+    # Valor em aberto do ciclo = total das compras (o ciclo ainda nao tem pagamento).
+    open_amount = sum(float(p.amount or 0) for p in purchases)
+    if account_id:
+        adjust_account(db, account_id, -open_amount)
 
     payment = CardStatementPayment(
         id=str(uuid.uuid4()),
@@ -67,7 +82,7 @@ def pay_statement(
         cardId=card_id,
         referenceMonth=reference_month,
         paidAt=today_iso(),
-        amount=float(payload.get("amount") or sum(float(p.amount or 0) for p in purchases)),
+        amount=open_amount,
         accountId=account_id,
     )
     db.add(payment)
@@ -87,6 +102,9 @@ def statements_for_card(
 
     Sem `referenceMonth`, devolve o ciclo ATUAL; com o parametro, devolve o ciclo
     informado (`YYYY-MM`) — usado para consultar faturas passadas.
+
+    §D1=A: a quitacao vem do `CardStatementPayment` do ciclo (quando existe), nao do `status`
+    das compras.
     """
     card = db.get(CreditCard, card_id)
     if card is None:
@@ -102,4 +120,18 @@ def statements_for_card(
     card_dict = card.to_dict()
     reference = referenceMonth or reference_month_for_date(today_iso(), card.closingDay or 1)
     purchases = purchases_for_ciclo(card_dict, transactions, reference)
-    return build_statement(card_dict, reference, purchases)
+
+    payment_query = select(CardStatementPayment).where(
+        CardStatementPayment.cardId == card_id,
+        CardStatementPayment.referenceMonth == reference,
+    )
+    if card.workspaceId:
+        payment_query = payment_query.where(CardStatementPayment.workspaceId == card.workspaceId)
+    payment_row = db.execute(payment_query).scalars().first()
+
+    return build_statement(
+        card_dict,
+        reference,
+        purchases,
+        payment_row.to_dict() if payment_row is not None else None,
+    )

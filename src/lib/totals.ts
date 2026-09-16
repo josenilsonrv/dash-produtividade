@@ -1,0 +1,70 @@
+/**
+ * Totais de receitas/despesas — CONSUMIDOR da classificação única (`financeRules`, §3).
+ *
+ * A regra NÃO mora mais aqui: `contaComoReceita`/`contaComoDespesa` vêm de `src/lib/financeRules.ts`
+ * e são apenas reexportadas para as telas. Assim não existe uma segunda definição de "o que conta
+ * como despesa" para divergir da primeira.
+ */
+import type { Transaction } from '../types/index.ts';
+import { contaComoDespesa, contaComoReceita, estaNaFatura } from './financeRules.ts';
+
+// Reexportados para as telas que já consumiam daqui (não quebra os importadores).
+export { contaComoDespesa, isPaid } from './financeRules.ts';
+
+export interface Totals {
+  receitas: number;
+  despesas: number;
+  /** `receitas - despesas`. */
+  saldo: number;
+}
+
+/**
+ * Soma receitas/despesas. Receita só PAGA; despesa por competência (`contaComoDespesa`, §D7);
+ * `transfer` não entra em nenhum dos dois (neutra).
+ */
+export function monthTotals(transactions: Transaction[]): Totals {
+  let receitas = 0;
+  let despesas = 0;
+  for (const t of transactions) {
+    if (contaComoReceita(t)) receitas += t.amount;
+    else if (contaComoDespesa(t)) despesas += t.amount;
+  }
+  return { receitas, despesas, saldo: receitas - despesas };
+}
+
+/** Total de UM tipo (receita/despesa) — para telas que separam por tipo. */
+export function totalByType(transactions: Transaction[], type: 'income' | 'expense'): number {
+  if (type === 'expense') {
+    return transactions.filter(contaComoDespesa).reduce((sum, t) => sum + t.amount, 0);
+  }
+  return transactions.filter(contaComoReceita).reduce((sum, t) => sum + t.amount, 0);
+}
+
+/** Total de despesas FIXAS pelo CONTRATO (§3) — base do "Fixas × Variáveis". */
+export function fixedExpensesTotal(transactions: Transaction[]): number {
+  return transactions
+    .filter((t) => contaComoDespesa(t) && t.isFixed)
+    .reduce((sum, t) => sum + t.amount, 0);
+}
+
+/** Maior despesa do conjunto (contrato §3); `0` quando não há despesa. */
+export function largestExpense(transactions: Transaction[]): number {
+  return transactions.reduce((max, t) => (contaComoDespesa(t) ? Math.max(max, t.amount) : max), 0);
+}
+
+/** Total de compras no CARTÃO não canceladas — "gastos no cartão" (§3). */
+export function cardPurchasesTotal(transactions: Transaction[]): number {
+  return transactions.filter(estaNaFatura).reduce((sum, t) => sum + t.amount, 0);
+}
+
+/** Total de UMA categoria pelo CONTRATO (§3) — base do Orçamento (competência da categoria). */
+export function totalByCategory(
+  transactions: Transaction[],
+  categoryId: string,
+  type: 'income' | 'expense' = 'expense',
+): number {
+  return transactions
+    .filter((t) => t.categoryId === categoryId)
+    .filter((t) => (type === 'income' ? contaComoReceita(t) : contaComoDespesa(t)))
+    .reduce((sum, t) => sum + t.amount, 0);
+}

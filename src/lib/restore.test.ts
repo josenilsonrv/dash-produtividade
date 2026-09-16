@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { restoredTransaction } from './restore.ts';
-import type { Category, Transaction } from '../types/index.ts';
+import type { Category, CategoryKeyword, Transaction } from '../types/index.ts';
 
 const CATEGORIAS: Category[] = [
   { id: 'cat2', name: 'Alimentação', icon: 'utensils', color: '#000', type: 'expense', subcategories: [] },
@@ -70,5 +70,52 @@ describe('Restaurar (§53)', () => {
   it('transferência não tem o que restaurar', () => {
     expect(restoredTransaction('categories', entrar({ type: 'transfer' }))).toBeNull();
     expect(restoredTransaction('data', entrar({ type: 'transfer' }))).toBeNull();
+  });
+
+  it('usa o dicionário do SERVIDOR (categoryKey), não termos embutidos', () => {
+    const categorias = [
+      { id: 'cat2', name: 'Alimentação', categoryKey: 'alimentacao', type: 'expense' },
+      { id: 'cat3', name: 'Compras', categoryKey: 'compras', type: 'expense' },
+    ] as unknown as Category[];
+    const palavras: CategoryKeyword[] = [
+      { id: 'kw2', term: 'mercado livre', categoryKey: 'compras', priority: 1, type: 'expense', active: true },
+      { id: 'kw1', term: 'mercado', categoryKey: 'alimentacao', priority: 2, type: 'expense', active: true },
+    ];
+
+    const resultado = restoredTransaction('categories', {
+      transaction: tx({
+        description: 'Compra Mercado Livre',
+        originalDescription: '',
+        categoryId: 'cat2',
+        categorySource: 'manual',
+      }),
+      categories: categorias,
+      transactions: [],
+      rules: [],
+      keywords: palavras,
+    });
+
+    // Prioridade: "mercado livre" vence "mercado" — e a resolução é pela CHAVE estável.
+    expect(resultado?.categoryId).toBe('cat3');
+    expect(resultado?.categorySource).toBe('keyword');
+  });
+
+  it('decisão de SISTEMA não é restaurada (§M9/D4)', () => {
+    // Categorias: o "Restaurar" não desfaz decisão estrutural (folha/estoque/lucros/recebíveis).
+    expect(restoredTransaction('categories', entrar({ categorySource: 'system' }))).toBeNull();
+
+    // Dados: devolve o TÍTULO original, mas NÃO reclassifica o que é de sistema.
+    const soTitulo = restoredTransaction('data', entrar({ categorySource: 'system' }));
+    expect(soTitulo?.description).toBe('COMPRA CARTAO XYZ 123');
+    expect(soTitulo?.categoryId).toBeUndefined();
+  });
+
+  it('escolha MANUAL continua restaurável — é o desfazer explícito do usuário', () => {
+    const resultado = restoredTransaction(
+      'categories',
+      entrar({ categorySource: 'manual', categoryId: 'cat9' }),
+    );
+    expect(resultado?.categoryId).toBe('cat2');
+    expect(resultado?.categorySource).not.toBe('manual');
   });
 });

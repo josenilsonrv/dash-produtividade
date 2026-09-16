@@ -1,4 +1,5 @@
 import type { Category, CostCenter, Transaction, Workspace } from '../types/index.ts';
+import { contaComoDespesa, contaComoReceita } from './financeRules.ts';
 
 /**
  * Configuração e agregações da seção de Relatórios.
@@ -48,7 +49,12 @@ export function reportSection(context: Workspace['type'], kind: ReportKind): Rep
   return reportSections(context).find((section) => section.kind === kind) ?? reportSections(context)[0];
 }
 
-/** Quebra por situação de um tipo de lançamento (sem contar cancelados no total). */
+/**
+ * Quebra por situação de um tipo de lançamento (sem contar cancelados no total).
+ *
+ * É a visão de SITUAÇÃO/PREVISTO do painel ("Recebido / A receber / Atrasado") — não o total do
+ * tipo no resultado. O total do tipo pelo CONTRATO (§3) é `contaComoReceita`/`contaComoDespesa`.
+ */
 export interface StatusBreakdown {
   paid: number;
   pending: number;
@@ -71,6 +77,16 @@ export function statusBreakdown(
   acc.expected = acc.paid + acc.pending + acc.overdue;
   return acc;
 }
+
+/**
+ * O lançamento entra no TIPO informado, pelo CONTRATO (§3) — e nunca é cancelado.
+ *
+ * Substitui o `t.status !== 'cancelled'` que cada agregação repetia: para despesa a compra de
+ * cartão entra por competência (mesmo `pending`), e despesa pendente SEM cartão fica fora (é
+ * previsto, não realizado); cancelado fica fora.
+ */
+const contaNoTipo = (t: Transaction, type: Transaction['type']): boolean =>
+  type === 'income' ? contaComoReceita(t) : contaComoDespesa(t);
 
 /** Um item de composição (categoria ou centro de custo) com valor, contagem e participação. */
 export interface BreakdownItem {
@@ -98,7 +114,7 @@ function toBreakdown(
     .sort((a, b) => b.value - a.value);
 }
 
-/** Composição por categoria, do maior para o menor. Cancelados ficam de fora. */
+/** Composição por categoria, do maior para o menor, pelo CONTRATO (§3). */
 export function categoryBreakdown(
   transactions: Transaction[],
   type: Transaction['type'],
@@ -106,7 +122,7 @@ export function categoryBreakdown(
 ): BreakdownItem[] {
   const totals = new Map<string, { value: number; count: number }>();
   transactions
-    .filter((t) => t.type === type && t.status !== 'cancelled')
+    .filter((t) => contaNoTipo(t, type))
     .forEach((t) => {
       const current = totals.get(t.categoryId) ?? { value: 0, count: 0 };
       totals.set(t.categoryId, { value: current.value + t.amount, count: current.count + 1 });
@@ -122,7 +138,7 @@ export function costCenterBreakdown(
 ): BreakdownItem[] {
   const totals = new Map<string, { value: number; count: number }>();
   transactions
-    .filter((t) => t.type === type && t.status !== 'cancelled')
+    .filter((t) => contaNoTipo(t, type))
     .forEach((t) => {
       const key = t.costCenterId ?? '__sem__';
       const current = totals.get(key) ?? { value: 0, count: 0 };
@@ -133,9 +149,9 @@ export function costCenterBreakdown(
   );
 }
 
-/** Ticket médio dos lançamentos do tipo informado (cancelados fora). */
+/** Ticket médio dos lançamentos do tipo informado, pelo CONTRATO (§3). */
 export function averageTicket(transactions: Transaction[], type: Transaction['type']): number {
-  const scope = transactions.filter((t) => t.type === type && t.status !== 'cancelled');
+  const scope = transactions.filter((t) => contaNoTipo(t, type));
   if (scope.length === 0) return 0;
   return scope.reduce((sum, t) => sum + t.amount, 0) / scope.length;
 }
@@ -156,7 +172,7 @@ export function monthOverMonthVariation(
   const previous = monthKey(new Date(reference.getFullYear(), reference.getMonth() - 1, 1));
   const sumOf = (key: string): number =>
     transactions
-      .filter((t) => t.type === type && t.status !== 'cancelled' && t.date.startsWith(key))
+      .filter((t) => contaNoTipo(t, type) && t.date.startsWith(key))
       .reduce((sum, t) => sum + t.amount, 0);
   const before = sumOf(previous);
   if (before === 0) return 0;

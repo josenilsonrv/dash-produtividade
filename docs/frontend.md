@@ -52,7 +52,7 @@ São **31 telas distintas** (32 casos no roteador, sendo `costs` um alias de `Ex
 | `goals` | Metas / cofrinhos | `src/pages/GoalsPage.tsx` |
 | `investments` | Investimentos | `src/pages/InvestmentsPage.tsx` |
 | `patrimony` | Patrimônio | `src/pages/PatrimonyPage.tsx` |
-| `import` | Importação (OFX/CSV/Excel/Open Finance/PDF) | `src/pages/ImportPage.tsx` |
+| `import` | Importação (OFX/CSV/Excel/PDF/**Fatura do cartão**/Open Finance) — **Histórico expansível**: cada lote abre e mostra *Nome de origem × Nome atual*, categoria (origem) e possíveis correspondências, para **todas** as origens | `src/pages/ImportPage.tsx` |
 | `reports` | Relatórios | `src/pages/ReportsPage.tsx` |
 | `notifications` | Notificações | `src/pages/NotificationsPage.tsx` |
 | `settings` | Configurações (perfil, backup, reset) | `src/pages/SettingsPage.tsx` |
@@ -152,12 +152,13 @@ Onde cada coisa é persistida hoje — é aqui que se vê o que ainda **não** p
 | `src/services/storage.ts` | Acesso ao localStorage (prefixo `fincontrol:`) — usado como espelho do cache | localStorage |
 | `src/services/supabase.ts` | Cliente do Supabase — **só para autenticação** (login/sessão/logout). Os dados continuam passando pelo backend | Supabase Auth |
 | `src/services/settings.ts` | Perfil do usuário (registro único de id `profile`) | `/api` (`userProfile`) |
-| `src/services/importTemplates.ts` | Modelos de mapeamento de planilha | `/api` (`importTemplates`) |
 | `src/services/openFinance.ts` | Open Finance (Pluggy): token do widget, registro/sincronização/revogação da conexão | `/api` (`openfinance/*`) |
 | `src/services/mercadoPago.ts` | **Mercado Pago** (integração pessoal do dono): estado e sincronização da conta | `/api` (`mercadopago/*`) |
 | `src/services/categoryRules.ts` | **Categorização persistente** (§45): criar regra por estabelecimento/pessoa (pode reclassificar o histórico), pausar e excluir | `/api` (`categoryRules`) |
+| `src/lib/categorizer.ts` | **Palavras-chave** (§P12): casa a descrição pelo dicionário `categoryKeywords` — DADO semeado no servidor, lido no boot (prioridade + `categoryKey` + tipo). O antigo `RULES` embutido **não existe mais** | `/api` (`categoryKeywords`) |
 | `src/services/realtime.ts` | Canal de **tempo real** (WebSocket): recebe quais recursos mudaram; cada coleção se inscreve pelo próprio nome e recarrega pela API | `/api/ws` |
 | `src/services/importPdf.ts` | Leitura de extrato em **PDF**: manda o arquivo e recebe os lançamentos já interpretados pelo servidor | `/api` (`imports/pdf`) |
+| `src/services/statements.ts` | **Fatura de cartão**: `payStatement()` chama `POST /statements/pay` — o ÚNICO caminho de pagamento (§D3). O cliente não reimplementa (marcar `status`/criar pagamento via coleção dava 409/404 e o pagamento não persistia) | `/api` (`statements/pay`) |
 
 Cada dado tem **uma única fonte de verdade**: o servidor. O `localStorage` é apenas
 espelho do cache (fallback offline) — nenhum serviço mantém cópia paralela.
@@ -201,9 +202,9 @@ produto, e reativar não exige nenhuma outra alteração.
 |---|---|---|
 | **Open Finance** | **Implementado de verdade** (Pluggy): o widget oficial cuida de escolher a instituição, validar credenciais e pedir MFA; o app só registra o `itemId` e pede a sincronização ao backend. Nada de dado fictício — `mockAccount`/`mockTransactions`/`delay` foram removidos. Cada sincronização entra no **Histórico de importações** (formato `Open Finance`): dá para ver o que veio, o que já existia e desfazer o lote — sem mexer no saldo, que é da instituição | Configurar `PLUGGY_CLIENT_ID`/`SECRET` no `backend/.env` (ver `docs/operacao.md`) |
 | **Mercado Pago** | **Implementado, mas restrito ao dono** (recurso pessoal): card próprio em Importações que **só aparece** quando o backend confirma (`/api/mercadopago/status`) que o usuário é o dono. Sem OAuth nem widget — o backend usa a API do Mercado Pago e o navegador só pede a sincronização. Cada sync entra no **Histórico de importações** (formato `Mercado Pago`) e pode ser desfeito; o saldo da conta é calculado a partir das movimentações importadas. Traz os **pagamentos** em que você é pagador (despesas) **ou recebedor** (receitas, como Pix recebido); o saldo da carteira e transferências internas não são expostos pela API | Configurar `MERCADOPAGO_ENABLED`/credenciais e `MERCADOPAGO_OWNER_*` no `backend/.env` (ver `docs/operacao.md` §8). Desligado, o card não existe para ninguém |
-| **Import de PDF** | **Implementado**: o PDF é lido no **servidor** (`pypdf` + `backend/app/domain/pdf.py`) e volta como lançamentos prontos, que seguem o mesmo preview/confirmação/deduplicação do OFX. PDF digitalizado (imagem) não tem texto — a API responde 422 explicando que aquele caso exigiria OCR | `src/components/import/ImportFileModal.tsx` + `backend/app/routers/imports.py` |
+| **Import de PDF** | **Implementado**: o PDF é lido no **servidor** (`pypdf` + `backend/app/domain/pdf.py`) e volta como lançamentos prontos, que seguem o mesmo preview/confirmação/deduplicação do OFX. O `ImportFileModal` tem um seletor de **Destino — Conta ou Cartão**: no destino **Cartão** (card "Fatura do cartão") a leitura vai no `modo=fatura` (resumo e PAGAMENTO ignorados, ano do ciclo) e cada compra entra com `cardId` e **sem** conta; um cartão sincronizado (Open Finance) mostra aviso de possível duplicidade. PDF digitalizado (imagem) não tem texto — a API responde 422 explicando que aquele caso exigiria OCR | `src/components/import/ImportFileModal.tsx` + `backend/app/routers/imports.py` |
 | **Parsing de extrato** | OFX/CSV/Excel rodam no **navegador** (`read-excel-file`, `src/lib/csv.ts`, `src/lib/ofx.ts`); o **PDF** roda no servidor. O backend tem o pipeline equivalente em `POST /api/imports` | `src/components/import/ImportFileModal.tsx` |
-| **Dedup de importação** | Roda no cliente (`src/lib/importDedup.ts`) porque os modais usam o retorno **síncrono** de `importTransactions()`. O backend repete a mesma lógica, testada | `src/context/AppContext.tsx` |
+| **Dedup de importação** | Roda no **servidor** (`backend/app/domain/ingest.py` chama `dedup.py`): o cliente só faz a prévia. O portador é a **conta OU o cartão** (`accountId \|\| cardId`) — dois cartões diferentes com a mesma compra **não** são duplicata. `src/lib/importDedup.ts` espelha a regra (paridade testada) e faz só a **estimativa** de duplicadas na tela | `POST /api/imports` |
 | **Login** | Não existe. `setAuthToken()` está pronto em `api.ts`, mas ninguém o chama | — |
 
 ## App instalável (PWA)
@@ -335,9 +336,23 @@ espelhando os testes de paridade do backend com **os mesmos vetores**:
 
 | Arquivo | Cobre |
 |---|---|
-| `src/lib/importDedup.test.ts` | hash djb2 (os 4 vetores do Python), normalização, similaridade Jaccard, prioridade externalId→FITID→hash→similaridade e classificação do lote |
+| `src/lib/importDedup.test.ts` | hash djb2 (os vetores do Python), normalização, similaridade Jaccard, prioridade externalId→FITID→hash→similaridade, classificação do lote e o **portador conta-ou-cartão** (§P2) |
+| `src/lib/importDestination.test.ts` | destino do lote (§I1): cartão envia `cardId` e **não** `accountId` (e vice-versa), parcelas e override de categoria |
+| `src/services/importPdf.test.ts` | leitura do PDF no servidor: multipart, modo fatura (`modo`/`anoPadrao`/`cardId`) e erro de OCR |
 | `src/lib/recurrence.test.ts` | aritmética de datas, próxima ocorrência por frequência, `nextDueDate` e equivalente mensal |
 | `src/lib/creditCardStatements.test.ts` | ciclo da fatura, rótulo do mês, compras e valor em aberto |
+| `src/lib/importBatch.test.ts` | **consulta do lote** (Histórico de Importações): ordem por `transactionIds`, transação do lote fora da lista (defensivo), veredito `renomeada` e resumo (total/renomeados) |
+| `src/lib/faturaPeriodo.test.ts` | **ano de referência da fatura**: `YYYY-MM` válido vira o ano do ciclo; vazio/inválido cai no ano de hoje (`hoje` injetável) |
+
+**Importação por arquivo (`ImportFileModal`).** Dois ajustes que fecham a conferência da prévia:
+
+- **Mês/ano de referência da fatura** (`Input type="month"`), visível só no destino **Cartão** com
+  **PDF**: vira o `anoPadrao` enviado ao servidor (`src/lib/faturaPeriodo.ts`), para as datas
+  `dd/mm` sem ano caírem no ciclo certo. Trocar o valor **re-lê** o PDF já escolhido (guardado em
+  memória) — sem laço, o guarda compara com o último mês lido. **Limitação:** um único ano não
+  resolve a virada de ano (compras de dezembro num ciclo que fecha em janeiro).
+- **Linhas ignoradas**: a prévia do PDF mostra quantas linhas não eram lançamento (cabeçalho,
+  resumo ou pagamento), quando houver — vale para extrato e fatura.
 
 **Divergência encontrada pelos testes:** `cardPurchases` (TS) incluía compras **canceladas**,
 enquanto `card_purchases` (Python) as exclui — uma compra cancelada inflava o total da fatura
@@ -378,7 +393,9 @@ própria). As agregações puras ficam em `src/lib/reportSections.ts`, com teste
 - `storage.ts` deixou de dizer "quando o backend existir" — descreve o papel real (espelho do
   cache e flags locais, como o tema).
 - `collection.ts` não descreve mais `createCollection` como fallback (a função foi removida).
-- `importTemplates.ts` e `openFinance.ts` descrevem o que de fato fazem.
+- `importTemplates.ts` foi **removido** (§13): o mapeamento de colunas vive na própria modal de
+  importação. O card "Modelos" e o `ImportTemplateModal` não existem mais.
+- `openFinance.ts` descreve o que de fato faz.
 - Em `recurrence.ts`, o bloco removido virou um comentário explicando **por que** a regra não
   mora mais no cliente.
 
@@ -542,11 +559,11 @@ smoke roda com `--mode smoke` lendo `.env.smoke` (valores vazios): ele não pode
 
 | Verificação | Comando | Cobre |
 |---|---|---|
-| Unitários | `npm run test:frontend` | **54 testes** (9 arquivos): `src/lib/` (dedup, recorrência, faturas e mensagens de login) com os mesmos vetores do Python, além do serviço de leitura de PDF |
+| Unitários | `npm run test:frontend` | **157 testes** (25 arquivos): `src/lib/` (dedup, totais, recorrência, faturas, categorização e mensagens de login) com os mesmos vetores do Python, além do serviço de leitura de PDF |
 | Tipos | `npx tsc --noEmit` | Todo o `src/`, incluindo os arquivos de teste |
 | Render (SSR) | `npm run smoke` | **33 telas** + **6 guardas**, rodando em modo `smoke` determinístico (não depende do `.env` de quem roda) |
 | Build | `npm run build` | `tsc` + bundle de produção |
-| Backend | `npm run test:backend` | 169 testes: paridade com `src/lib/`, regressões da auditoria, travas de segurança (`test_security.py`), normalização de URL e variáveis vazias (`test_config.py`), bootstrap com categorias padrão (`test_bootstrap.py`), Open Finance com histórico de importação (`test_openfinance.py`, com a Pluggy simulada) e leitura de PDF (`test_pdf.py`). Com `RUN_DB_TESTS=1`, soma 5 de integração (RLS no Postgres real) — 174 no total |
+| Backend | `npm run test:backend` | 387 testes (+5 de integração pulados sem `RUN_DB_TESTS=1`): paridade com `src/lib/`, regressões da auditoria, travas de segurança (`test_security.py`), normalização de URL e variáveis vazias (`test_config.py`), bootstrap com categorias padrão (`test_bootstrap.py`), o dicionário como dado (`test_category_keywords.py`, `test_naming_parity.py`), Open Finance com histórico de importação (`test_openfinance.py`, com a Pluggy simulada), leitura de PDF (`test_pdf.py`) e o fluxo único de importação (`test_ingest.py`, `test_fluxo_provedor.py`, `test_remocao_agnostica.py`). Com `RUN_DB_TESTS=1` os 5 de integração (RLS no Postgres real) rodam também — **392 no total** |
 
 ### Guardas de decisão de produto (no smoke)
 
@@ -641,4 +658,35 @@ _Números de linha referem-se ao código no momento da revisão; ao corrigir um 
 atualize a seção correspondente._
 
 
+
+
+---
+
+## Cálculos de fonte única (inventário)
+
+| Módulo | Dono de |
+|---|---|
+| `src/lib/financeRules.ts` | classificação do lançamento (receita/despesa/caixa/previsto/fatura/parcela) |
+| `src/lib/totals.ts` | totais de receita/despesa, fixas, maior despesa, compras no cartão, total por categoria |
+| `src/lib/financialSeries.ts` | séries do gráfico (competência × caixa) e `expectedTotals` |
+| `src/lib/installments.ts` | parcelamentos (quitação pelo ciclo da fatura) |
+| `src/lib/dre.ts` | DRE (consome o contrato) |
+| `src/lib/reportSections.ts` | agregações dos Relatórios (status/categoria/centro/ticket/variação) |
+| `src/lib/creditCardStatements.ts` | faturas por ciclo (total/aberto/status) |
+
+As telas **não** calculam: consomem estes módulos. Exceção documentada: `StatementPage` (extrato)
+mostra TODAS as transações da conta — inclusive pendentes — porque reproduz o extrato bancário,
+não apura resultado. A trava `src/lib/travaCalculos.test.ts` garante isso.
+
+Antecipação de parcelas: `InstallmentsPage` chama `anteciparParcelas` (AppContext →
+`POST /api/transactions/anticipate`) — ação de domínio, porque `date`/`status` de lançamento
+importado são fatos (§50). Pelo mesmo motivo, **cancelar** e **editar** parcelas chamam
+`cancelarParcelas`/`editarParcelas` (`POST /api/transactions/installments/cancel` e `/edit`) em vez
+de `updateTransaction`: `status` e `amount` de importado são FATOS e o `PUT` genérico daria 409.
+
+Categorização: a decisão nasce na origem — `formToTransaction` marca `manual` (escolha do usuário) e
+os fluxos de sistema (`inventoryFlow`, `payrollFlow`, `ProfitDistributionPage`, `ReceivablesPage`)
+marcam `system`; `AppContext.addTransaction` aplica o fallback `manual` quando a categoria vem sem
+rótulo (espelho da trava do backend). O modal de lançamento oferece "Categorização permanente" na
+**criação e na edição**. Ver `docs/plano-correcao-categorizacao.md`.
 

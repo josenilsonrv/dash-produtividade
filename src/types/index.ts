@@ -1,5 +1,5 @@
 import type { IconName } from '../lib/icons.tsx';
-import type { DedupCandidate, DuplicateLevel } from '../lib/importDedup.ts';
+import type { DuplicateLevel } from '../lib/importDedup.ts';
 // ============ DOMAIN TYPES ============
 
 export interface Subcategory {
@@ -58,8 +58,11 @@ export interface Transaction {
    * categorização persistente funciona, sem depender da legenda.
    */
   counterparties?: Counterparty[];
-  /** De onde veio a categoria: `manual` é escolha do usuário e nunca é sobrescrita. */
-  categorySource?: 'provider' | 'keyword' | 'rule' | 'learned' | 'fallback' | 'manual' | '';
+  /**
+   * De onde veio a categoria: `manual` é escolha do usuário, `system` é decisão de uma ação de
+   * sistema (folha/estoque/lucros/recebíveis) — nenhuma das duas é sobrescrita.
+   */
+  categorySource?: 'provider' | 'keyword' | 'rule' | 'learned' | 'fallback' | 'manual' | 'system' | '';
   /**
    * ORIGEM do lançamento (§46) — a base da rastreabilidade de ponta a ponta:
    * digitado à mão, importado de arquivo ou sincronizado de um provedor.
@@ -172,6 +175,11 @@ export interface CreditCard {
   last4: string;
   color: string;
   accountId: string;
+  /**
+   * Id na instituição de origem (Open Finance). Presente = cartão SINCRONIZADO: importar o PDF
+   * da fatura pode duplicar compras já baixadas — a tela avisa (§P4).
+   */
+  externalId?: string;
 }
 
 export interface Category {
@@ -186,6 +194,25 @@ export interface Category {
    */
   categoryKey?: string;
   subcategories: Subcategory[];
+}
+
+/**
+ * DICIONÁRIO de palavras-chave (§P12): o de/para palavra -> categoria como **dado**, semeado no
+ * servidor e lido pelos DOIS lados (cache hidratado no boot, como `categories`).
+ *
+ * - `term` já vem normalizado (minúsculo, sem acento, sem pontuação);
+ * - `categoryKey` é a chave ESTÁVEL da categoria (nunca o nome);
+ * - `priority` é a ordem (menor primeiro: "mercado livre" antes de "mercado");
+ * - `type` limita a palavra a receita/despesa (`both` vale para os dois);
+ * - `active=false` desliga a palavra sem apagá-la.
+ */
+export interface CategoryKeyword {
+  id: string;
+  term: string;
+  categoryKey: string;
+  priority: number;
+  type: 'income' | 'expense' | 'both';
+  active: boolean;
 }
 
 /** Centro de custo (Empresa): agrupador gerencial independente da categoria (§29). */
@@ -573,19 +600,6 @@ export interface OpenFinanceConnection {
 // ============ CONFIGURAÇÕES DO USUÁRIO ============
 
 /**
- * Modelo de mapeamento de colunas para importação de CSV/Excel.
- * Persistido no recurso `importTemplates` da API.
- */
-export interface ImportTemplate {
-  id: string;
-  name: string;
-  format: 'CSV' | 'Excel';
-  dateColumn: string;
-  amountColumn: string;
-  descriptionColumn: string;
-}
-
-/**
  * Perfil do usuário. Persistido no recurso `userProfile` da API como um registro único
  * de id fixo (`profile`) — por isso a interface inclui `id`.
  *
@@ -613,6 +627,8 @@ export interface ImportJob {
   found: number;
   imported: number;
   duplicates: number;
+  /** Movimentos que o usuário DESFEZ e a sincronização pulou — não são duplicatas (§2.4). */
+  ignored: number;
   errors: number;
   transactionIds?: string[];
   /** Possíveis correspondências (similaridade) — aguardam decisão na conciliação. */
@@ -621,6 +637,35 @@ export interface ImportJob {
   levels?: Record<DuplicateLevel, number>;
   /** Linhas separadas para conciliação (§44): não entram sozinhas na base. */
   possibleItems?: Omit<Transaction, 'id'>[];
+}
+
+/**
+ * Item de um lote de importação por ARQUIVO, já lido/mapeado pelo modal (COLETA).
+ *
+ * O servidor recebe os campos JÁ identificados e roda o TRATAMENTO inteiro (dedup, categoria
+ * final, saldo, `ImportJob`, pareamento). O cliente NÃO decide duplicidade nem categoria final —
+ * só pode enviar um override (`categorySource: 'manual'`).
+ */
+export interface ImportBatchItem {
+  type: 'income' | 'expense';
+  description: string;
+  amount: number;
+  date: string;
+  /** Conta de destino. Ausente quando o lote vai para um CARTAO (§I1). */
+  accountId?: string;
+  /** Cartao de destino (fatura). Ausente quando o lote vai para uma conta (§I1). */
+  cardId?: string;
+  status?: 'paid' | 'pending';
+  tags?: string[];
+  /** Identidade do OFX — entra na deduplicação do servidor. */
+  fitid?: string;
+  /** Parcelas (§1.3): preenchidas no modo fatura a partir de `PARCELA n/m`. */
+  installmentGroup?: string;
+  installmentNumber?: number;
+  installmentTotal?: number;
+  /** Categoria escolhida à mão na prévia (nunca sobrescrita pelo servidor). */
+  categoryId?: string;
+  categorySource?: 'manual';
 }
 
 // ============ CONTEXT ============
@@ -647,6 +692,8 @@ export interface AppContextType {
   accounts: Account[];
   cards: CreditCard[];
   categories: Category[];
+  /** Dicionário de palavras-chave (§P12) — DADO, hidratado do servidor no boot. */
+  categoryKeywords: CategoryKeyword[];
   costCenters: CostCenter[];
   budgets: Budget[];
   goals: Goal[];
@@ -711,13 +758,38 @@ export interface AppContextType {
   deleteReceivable: (id: string) => void;
 
   cardStatementPayments: CardStatementPayment[];
-  /** Quita a fatura do ciclo: marca as compras como pagas e debita a conta escolhida. */
+  /** Quita a fatura do ciclo no servidor (§D3): debita a conta uma vez pelo valor em aberto. */
   payCardStatement: (input: {
     cardId: string;
     referenceMonth: string;
     amount: number;
     accountId?: string;
-  }) => void;
+  }) => Promise<void>;
+  /**
+   * ANTECIPA parcelas (§9/A + Modelo 1): ação de domínio no servidor. Traz as parcelas para o
+   * ciclo da quitação e quita (cartão) / realiza (sem cartão).
+   */
+  anteciparParcelas: (input: {
+    transactionIds: string[];
+    targetMonth?: string;
+    accountId?: string;
+  }) => Promise<{ moved: number; payments: { referenceMonth: string; amount: number }[] }>;
+  /**
+   * CANCELA parcelas em aberto por ação de domínio (§50): `status` de lançamento importado é FATO
+   * e o `PUT` genérico daria 409. No cartão a parcela sai do ciclo; a conta não muda.
+   */
+  cancelarParcelas: (input: {
+    transactionIds: string[];
+  }) => Promise<{ cancelled: number; ignored: string[] }>;
+  /**
+   * EDITA parcelas em aberto (descrição e/ou valor) por ação de domínio (§50). A composição
+   * `"<base> - Parcela N/M"` fica no servidor.
+   */
+  editarParcelas: (input: {
+    transactionIds: string[];
+    descriptionBase?: string;
+    amount?: number;
+  }) => Promise<{ edited: number; ignored: string[] }>;
 
   recurrenceRules: RecurrenceRule[];
   addRecurrenceRule: (input: Omit<RecurrenceRule, 'id'>) => RecurrenceRule;
@@ -785,18 +857,18 @@ export interface AppContextType {
   markAllNotificationsRead: () => void;
 
   importJobs: ImportJob[];
-  addImportJob: (input: Omit<ImportJob, 'id'>) => ImportJob;
-  deleteImportJob: (id: string) => void;
   /**
    * Desfaz o lote de importação NO SERVIDOR (atômico: remove os lançamentos e reverte os
    * saldos) e recarrega as coleções. Numa falha, nada é removido da tela.
    */
   undoImport: (jobId: string) => Promise<void>;
-  /** Importa transações em lote, aplicando a prioridade de deduplicação. Retorna o job criado. */
+  /** Importa transações em lote NO SERVIDOR (tratamento único para toda origem). */
   importTransactions: (
-    list: (Omit<Transaction, 'id'> & DedupCandidate)[],
+    items: ImportBatchItem[],
     meta: { file: string; format: ImportJob['format'] },
-  ) => ImportJob;
+    /** Cartão de destino (§I1): quando informado, o lote vai para a fatura, não para a conta. */
+    cardId?: string,
+  ) => Promise<ImportJob>;
   /**
    * "NÃO é duplicata" (§R4): importa a linha separada e registra a decisão no SERVIDOR, para a
    * detecção não voltar a perguntar a mesma coisa.

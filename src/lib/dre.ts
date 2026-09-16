@@ -1,4 +1,5 @@
 import type { Category, CostCenter, Transaction } from '../types/index.ts';
+import { contaComoDespesa, contaComoReceita } from './financeRules.ts';
 
 /**
  * DRE derivada dos lançamentos (§37) — nenhum valor fixo.
@@ -82,9 +83,14 @@ const isTax = (categories: Category[], t: Transaction): boolean =>
 const isFinancialIncome = (categories: Category[], t: Transaction): boolean =>
   FINANCIAL_PATTERN.test(categoryHint(categories, t.categoryId));
 
-/** Soma as despesas do mês conforme o predicado. */
+/**
+ * Soma as despesas do mês conforme o predicado.
+ *
+ * O filtro de STATUS não mora aqui: `contaComoDespesa` (contrato §3) decide o que é despesa —
+ * paga ou compra de cartão (competência), nunca cancelada.
+ */
 const sumExpenses = (monthTx: Transaction[], predicate: (t: Transaction) => boolean): number =>
-  monthTx.filter((t) => t.type === 'expense' && predicate(t)).reduce((s, t) => s + t.amount, 0);
+  monthTx.filter((t) => contaComoDespesa(t) && predicate(t)).reduce((s, t) => s + t.amount, 0);
 
 /** Monta a DRE de um mês (`YYYY-MM`). */
 export function buildDre(
@@ -96,11 +102,11 @@ export function buildDre(
   const monthTx = transactions.filter((t) => t.date.startsWith(month));
 
   const financialIncome = monthTx
-    .filter((t) => t.type === 'income' && isFinancialIncome(categories, t))
+    .filter((t) => contaComoReceita(t) && isFinancialIncome(categories, t))
     .reduce((s, t) => s + t.amount, 0);
 
   const grossRevenue = monthTx
-    .filter((t) => t.type === 'income' && !isFinancialIncome(categories, t))
+    .filter((t) => contaComoReceita(t) && !isFinancialIncome(categories, t))
     .reduce((s, t) => s + t.amount, 0);
 
   const deductions = sumExpenses(monthTx, (t) => isTax(categories, t));
@@ -142,7 +148,7 @@ export function buildDre(
   // para responder "onde o custo foi consumido". Lançamento SEM centro de custo fica fora.
   const porCentro = new Map<string, number>();
   for (const item of monthTx) {
-    if (item.type !== 'expense' || !item.costCenterId) continue;
+    if (!contaComoDespesa(item) || !item.costCenterId) continue;
     porCentro.set(item.costCenterId, (porCentro.get(item.costCenterId) ?? 0) + item.amount);
   }
   const costCenterLines: DreCostCenterLine[] = [...porCentro.entries()]

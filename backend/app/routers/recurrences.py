@@ -9,9 +9,9 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..db import get_db
-from ..domain.balances import apply_effect
 from ..domain.dates import today_iso
 from ..domain.ignored import ORIGEM_RECORRENCIA
+from ..domain.lancamentos import criar as criar_lancamento
 from ..domain.recurrence import occurrence_to_transaction, pending_occurrences
 from ..models import RecurrenceRule, Transaction
 from ..security import get_current_user_id, owned_workspace_ids
@@ -62,17 +62,18 @@ def run_recurrences(
     last_by_rule: dict[str, str] = {}
     for rule, date in pending:
         rule_data = rule if isinstance(rule, dict) else rule.to_dict()
-        data_row = occurrence_to_transaction(rule_data, date)
-        row = Transaction(
-            id=str(uuid.uuid4()),
-            workspaceId=rule_data.get("workspaceId"),
-            # Origem (§46): a ocorrencia foi GERADA pela regra de recorrencia.
+        data_row = dict(occurrence_to_transaction(rule_data, date))
+        # A categoria da ocorrência vem da REGRA: é decisão, não pode ser reclassificada.
+        if data_row.get("categoryId"):
+            data_row.setdefault("categorySource", "rule")
+        # FLUXO ÚNICO (§M3). As ocorrências nascem PENDENTES, então o efeito no saldo é zero.
+        row = criar_lancamento(
+            db,
+            data_row,
             source=ORIGEM_RECORRENCIA,
-            **data_row,
+            workspace_id=rule_data.get("workspaceId"),
+            user_id=user_id,
         )
-        db.add(row)
-        db.flush()
-        apply_effect(db, row.to_dict(), 1)  # ocorrencias nascem PENDENTES, sem efeito
         generated.append(row.id)
 
         rule_id = str(rule_data.get("id"))

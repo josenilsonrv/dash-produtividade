@@ -47,6 +47,7 @@ from sqlalchemy.pool import StaticPool  # noqa: E402
 
 from backend.app import models  # noqa: E402,F401  (registra as tabelas na metadata)
 from backend.app.db import Base, get_db  # noqa: E402
+from backend.app.domain.seed import SEED_CATEGORY_KEYWORDS  # noqa: E402
 from backend.app.main import app as fastapi_app  # noqa: E402
 
 engine = create_engine(
@@ -63,6 +64,10 @@ def db_session() -> Iterator[Session]:
     Base.metadata.drop_all(bind=engine)
     Base.metadata.create_all(bind=engine)
     session = TestingSession()
+    # Dicionario de palavras-chave (§P12): dado GLOBAL de referencia, como no banco real, que a
+    # migracao semeia no backfill. Sem ele a categorizacao automatica nao teria palavra nenhuma.
+    session.add_all(models.CategoryKeyword(**linha) for linha in SEED_CATEGORY_KEYWORDS)
+    session.commit()
     try:
         yield session
     finally:

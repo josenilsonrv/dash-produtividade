@@ -38,6 +38,21 @@ NAO_E_LANCAMENTO = re.compile(
     re.IGNORECASE,
 )
 
+# Resumo de FATURA do cartao (modo fatura). Vocabulario proprio — nao basta o do extrato: uma
+# fatura traz Vencimento, Fechamento, Limite, Pagamento minimo, Encargos, Total da fatura, etc.
+# A ancora `^` mantem a regra conservadora: a palavra so indica resumo quando ABRE a descricao.
+# `pagamento` cobre "PAGAMENTO", "pagamento minimo" e "pagamento efetuado": a linha de pagamento
+# da fatura e IGNORADA (§I3) — o pagamento de verdade e a acao `POST /api/statements/pay`.
+NAO_E_LANCAMENTO_FATURA = re.compile(
+    r"^(vencimento|fechamento|pagamento|encargos|juros|iof|anuidade|total|saldo|"
+    r"compras no brasil|compras no exterior|limite|disponivel|proxima fatura|"
+    r"resumo|valor minimo|debitos|creditos)\b",
+    re.IGNORECASE,
+)
+
+# `PARCELA 03/10` (ou `03/10` apos "PARCELA") — opcional, so no modo fatura (§1.3).
+PARCELA = re.compile(r"\bparcela\s*(\d{1,2})\s*/\s*(\d{1,2})\b", re.IGNORECASE)
+
 DATA_NO_INICIO = re.compile(r"^\s*(\d{1,2})[/\-.](\d{1,2})(?:[/\-.](\d{2,4}))?\s*")
 
 _MONTANTE = r"(?:\d{1,3}(?:\.\d{3})*,\d{2}|\d+,\d{2}|\d+\.\d{2})"
@@ -105,10 +120,15 @@ def _e_entrada(descricao: str, marcador: str | None, negativo: bool) -> bool:
     return any(palavra in texto for palavra in PALAVRAS_DE_ENTRADA)
 
 
-def parse_linhas(
-    texto: str, ano_padrao: int | None = None
+def _parse_linhas(
+    texto: str,
+    *,
+    ano_padrao: int | None,
+    proibidas: re.Pattern[str],
+    parcelas: bool = False,
+    card_id: str | None = None,
 ) -> tuple[list[dict[str, Any]], int]:
-    """Linhas do extrato -> `(lancamentos, ignoradas)`.
+    """Regras conservadoras COMPARTILHADAS pelo extrato e pela fatura (§I5).
 
     Cada lancamento sai no formato que a tela de importacao ja usa:
     `{date, description, amount, type}` (mesmo caminho do OFX/CSV).
@@ -129,7 +149,7 @@ def parse_linhas(
             continue
 
         descricao = bruta[data.end() : valor.start()].strip(" -.\t")
-        if not descricao or NAO_E_LANCAMENTO.search(descricao):
+        if not descricao or proibidas.search(descricao):
             ignoradas += 1
             continue
 
@@ -143,13 +163,62 @@ def parse_linhas(
             continue
 
         entrada = _e_entrada(descricao, valor.group(3), bool(valor.group(1)))
-        lancamentos.append(
-            {
-                "date": _data_iso(data.group(1), data.group(2), data.group(3), ano),
-                "description": descricao,
-                "amount": abs(montante),
-                "type": "income" if entrada else "expense",
-            }
-        )
+        item: dict[str, Any] = {
+            "date": _data_iso(data.group(1), data.group(2), data.group(3), ano),
+            "description": descricao,
+            "amount": abs(montante),
+            "type": "income" if entrada else "expense",
+        }
+        if parcelas:
+            _marcar_parcela(item, descricao, card_id)
+        lancamentos.append(item)
 
     return lancamentos, ignoradas
+
+
+def _marcar_parcela(item: dict[str, Any], descricao: str, card_id: str | None) -> None:
+    """Reconhece `PARCELA n/m` e marca o parcelamento no item (opcional, §1.3).
+
+    O `installmentGroup` e deterministico (mesmo cartao + mesma descricao sem o marcador + mesmo
+    total), para que as parcelas vistas em faturas diferentes caiam no MESMO grupo. Uma fatura so
+    traz UMA parcela, entao nao ha como saber aqui a "primeira data" — por isso o grupo nao a usa.
+    """
+    encontrada = PARCELA.search(descricao)
+    if not encontrada:
+        return
+    numero = int(encontrada.group(1))
+    total = int(encontrada.group(2))
+    if numero < 1 or total < 1 or numero > total:
+        return
+    sem_marcador = " ".join(PARCELA.sub(" ", descricao).split()).strip(" -.\t")
+    item["description"] = sem_marcador or descricao
+    item["installmentNumber"] = numero
+    item["installmentTotal"] = total
+    item["installmentGroup"] = f"{(card_id or '').strip()}|{_normalizar(item['description'])}|{total}"
+
+
+def parse_linhas(
+    texto: str, ano_padrao: int | None = None
+) -> tuple[list[dict[str, Any]], int]:
+    """Linhas do EXTRATO bancario -> `(lancamentos, ignoradas)`."""
+    return _parse_linhas(texto, ano_padrao=ano_padrao, proibidas=NAO_E_LANCAMENTO)
+
+
+def parse_linhas_fatura(
+    texto: str, ano_padrao: int | None = None, card_id: str | None = None
+) -> tuple[list[dict[str, Any]], int]:
+    """Linhas da FATURA do cartao -> `(compras, ignoradas)` (§P3).
+
+    Reusa as regras conservadoras do extrato (data no inicio + valor no fim) e troca o vocabulario
+    de resumo pelo da fatura (§I5): Vencimento/Fechamento/Limite/Pagamento/Encargos/Total viram
+    `ignoradas` — nao despesa. A linha de PAGAMENTO e ignorada (§I3) e, quando a data vem sem ano
+    (`dd/mm`), usa o `ano_padrao` — o ano do CICLO —, para uma compra de janeiro nao cair no ciclo
+    errado. Parcelas `PARCELA n/m` viram `installmentNumber/Total` + grupo deterministico (§1.3).
+    """
+    return _parse_linhas(
+        texto,
+        ano_padrao=ano_padrao,
+        proibidas=NAO_E_LANCAMENTO_FATURA,
+        parcelas=True,
+        card_id=card_id,
+    )

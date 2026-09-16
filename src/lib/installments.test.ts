@@ -4,7 +4,7 @@ import {
   installmentsMonthlyCommitted,
   installmentsRemaining,
 } from './installments.ts';
-import type { Transaction } from '../types/index.ts';
+import type { CardStatementPayment, CreditCard, Transaction } from '../types/index.ts';
 
 /**
  * Guardas dos indicadores de parcelamento.
@@ -12,6 +12,9 @@ import type { Transaction } from '../types/index.ts';
  * O "Parcelamentos Futuros" do Dashboard tem de sair da MESMA conta da tela de Parcelamentos
  * — antes ele era um número fixo no código (`formatCurrency(1300)`), que aparecia mesmo com o
  * sistema todo zerado.
+ *
+ * §9/A: a parcela de CARTÃO é quitada pelo CICLO (fatura paga), não pelo `status` do provedor.
+ * Por isso o contexto de cartão (`cards`/`payments`) entra nos testes.
  */
 const parcela = (overrides: Partial<Transaction> = {}): Transaction => ({
   id: 't1',
@@ -21,7 +24,6 @@ const parcela = (overrides: Partial<Transaction> = {}): Transaction => ({
   date: '2025-01-10',
   categoryId: 'cat11',
   accountId: 'acc1',
-  cardId: 'card1',
   status: 'paid',
   tags: [],
   isFixed: false,
@@ -31,8 +33,36 @@ const parcela = (overrides: Partial<Transaction> = {}): Transaction => ({
   ...overrides,
 });
 
+const cartao = (overrides: Partial<CreditCard> = {}): CreditCard =>
+  ({
+    id: 'card1',
+    workspaceId: 'w1',
+    name: 'Cartão',
+    bank: '',
+    brand: '',
+    limit: 5000,
+    closingDay: 22,
+    dueDay: 1,
+    last4: '',
+    color: '#000000',
+    accountId: 'acc1',
+    ...overrides,
+  }) as CreditCard;
+
+const pagamento = (referenceMonth: string, cardId = 'card1'): CardStatementPayment =>
+  ({
+    id: `p-${referenceMonth}`,
+    workspaceId: 'w1',
+    cardId,
+    referenceMonth,
+    paidAt: '2025-01-25',
+    amount: 300,
+    accountId: 'acc1',
+  }) as CardStatementPayment;
+
 describe('installments — agrupamento (fonte única)', () => {
   it('agrupa por `installmentGroup` e calcula o progresso', () => {
+    // Parcelas SEM cartão: a quitação é pelo status (realização real).
     const grupos = buildInstallmentGroups([
       parcela({ id: 'a', installmentNumber: 1, status: 'paid' }),
       parcela({ id: 'b', installmentNumber: 2, status: 'paid' }),
@@ -104,5 +134,51 @@ describe('installments — indicadores do Dashboard', () => {
 
     expect(installmentsRemaining(lancamentos)).toBe(600);
     expect(installmentsMonthlyCommitted(lancamentos)).toBe(450);
+  });
+});
+
+describe('installments — quitação pelo CICLO da fatura (§9/A)', () => {
+  it('a parcela do cartão só é quitada quando o CICLO dela foi pago', () => {
+    const grupos = buildInstallmentGroups(
+      [
+        parcela({ id: 'a', installmentNumber: 1, date: '2025-01-10', cardId: 'card1' }),
+        parcela({ id: 'b', installmentNumber: 2, date: '2025-02-10', cardId: 'card1' }),
+      ],
+      // Só o ciclo de janeiro (ref 2025-01) foi pago.
+      { cards: [cartao()], payments: [pagamento('2025-01')] },
+    );
+
+    expect(grupos[0].paid).toBe(1);
+    expect(grupos[0].remaining).toBe(300);
+    expect(grupos[0].openItems.map((i) => i.id)).toEqual(['b']);
+  });
+
+  it('status `paid` do provedor NÃO quita a parcela (quem manda é o ciclo)', () => {
+    const grupos = buildInstallmentGroups(
+      [parcela({ id: 'a', date: '2025-03-10', cardId: 'card1', status: 'paid' })],
+      { cards: [cartao()], payments: [] },
+    );
+
+    expect(grupos[0].paid).toBe(0);
+    expect(grupos[0].remaining).toBe(300);
+  });
+
+  it('o dia de fechamento decide o ciclo da parcela', () => {
+    // Fechamento dia 22: a compra de 25/01 cai no ciclo 2025-02 (não em 2025-01).
+    const grupos = buildInstallmentGroups(
+      [parcela({ id: 'a', date: '2025-01-25', cardId: 'card1' })],
+      { cards: [cartao()], payments: [pagamento('2025-01')] },
+    );
+
+    expect(grupos[0].paid).toBe(0);
+  });
+
+  it('sem o cartão no contexto a parcela fica ABERTA (não há ciclo a consultar)', () => {
+    const grupos = buildInstallmentGroups([parcela({ id: 'a', cardId: 'card1' })], {
+      payments: [pagamento('2025-01')],
+    });
+
+    expect(grupos[0].paid).toBe(0);
+    expect(grupos[0].remaining).toBe(300);
   });
 });

@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { isImported, sourceFromFormat, sourceLabel, categorySourceLabel } from './transactionSource.ts';
+import {
+  categoriaDeSistema,
+  categoriaNaoSobrescrivivel,
+  isImported,
+  sourceFromFormat,
+  sourceLabel,
+  categorySourceLabel,
+} from './transactionSource.ts';
 
 describe('origem do lançamento (§46)', () => {
   it('traduz o formato do lote para a origem', () => {
@@ -41,7 +48,19 @@ describe('origem do lançamento (§46)', () => {
     expect(categorySourceLabel('rule')).toBe('Regra permanente');
     expect(categorySourceLabel('provider')).toBe('Categoria do banco');
     expect(categorySourceLabel('manual')).toBe('Definida por você');
+    expect(categorySourceLabel('system')).toBe('Decisão do sistema');
     expect(categorySourceLabel('')).toBe('Automática');
     expect(categorySourceLabel(undefined)).toBe('Automática');
+  });
+
+  it('reconhece a decisão NÃO sobrescrevível (manual e sistema) — §M9/D4', () => {
+    expect(categoriaNaoSobrescrivivel('manual')).toBe(true);
+    expect(categoriaNaoSobrescrivivel('system')).toBe(true);
+    expect(categoriaNaoSobrescrivivel('rule')).toBe(false);
+    expect(categoriaNaoSobrescrivivel('')).toBe(false);
+    expect(categoriaNaoSobrescrivivel(undefined)).toBe(false);
+    // Só o sistema é estrutural (não se restaura); manual é restaurável por definição.
+    expect(categoriaDeSistema('system')).toBe(true);
+    expect(categoriaDeSistema('manual')).toBe(false);
   });
 });

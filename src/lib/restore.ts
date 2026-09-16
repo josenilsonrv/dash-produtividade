@@ -1,5 +1,6 @@
-import type { Category, CategoryRule, Transaction } from '../types/index.ts';
+import type { Category, CategoryKeyword, CategoryRule, Transaction } from '../types/index.ts';
 import { resolveCategory } from './categorizer.ts';
+import { categoriaDeSistema } from './transactionSource.ts';
 
 /**
  * RESTAURAR (§53) — as duas opções que a janela de edição oferece.
@@ -24,6 +25,8 @@ export interface RestoreInput {
   categories: Category[];
   transactions: Transaction[];
   rules?: CategoryRule[];
+  /** Dicionário de palavras-chave (§P12) — o de/para vem do DADO, não do código. */
+  keywords?: CategoryKeyword[];
 }
 
 /** O nome pelo qual as regras são casadas: o original quando existe, senão o título atual. */
@@ -36,7 +39,7 @@ const nomeDeOrigem = (t: Transaction): string =>
  */
 export function restoredTransaction(
   scope: RestoreScope,
-  { transaction, categories, transactions, rules = [] }: RestoreInput,
+  { transaction, categories, transactions, rules = [], keywords = [] }: RestoreInput,
 ): Partial<Transaction> | null {
   // Transferência não tem categoria (o par é identificado pelo grupo, §52).
   if (transaction.type === 'transfer') return null;
@@ -48,6 +51,7 @@ export function restoredTransaction(
     transactions,
     rules,
     transaction.source,
+    keywords,
   );
   const categoriaAutomatica =
     decisao.categoryId && decisao.categoryId !== transaction.categoryId
@@ -55,18 +59,23 @@ export function restoredTransaction(
       : {};
 
   if (scope === 'categories') {
+    // §M9/D4: decisão de SISTEMA é estrutural (folha/estoque/lucros/recebíveis) — o "Restaurar"
+    // NÃO a desfaz. `manual` continua restaurável: restaurar é o desfazer explícito do usuário.
+    if (categoriaDeSistema(transaction.categorySource)) return null;
     // Só faz sentido quando houve escolha manual (ou quando a categoria automática mudou).
     if (!decisao.categoryId) return null;
     if (transaction.categorySource !== 'manual' && !categoriaAutomatica.categoryId) return null;
     return { categoryId: decisao.categoryId, categorySource: decisao.source };
   }
 
+  // Devolver o título original NÃO pode reclassificar uma decisão de sistema (§M9/D4).
+  const podeReclassificar = !categoriaDeSistema(transaction.categorySource);
   const original = transaction.originalDescription?.trim();
   const devolveNome = Boolean(original) && original !== transaction.description;
-  if (!devolveNome && !categoriaAutomatica.categoryId) return null;
+  if (!devolveNome && !(podeReclassificar && categoriaAutomatica.categoryId)) return null;
 
   return {
     ...(devolveNome ? { description: original } : {}),
-    ...categoriaAutomatica,
+    ...(podeReclassificar ? categoriaAutomatica : {}),
   };
 }

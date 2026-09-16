@@ -14,13 +14,21 @@ nunca para o nome da categoria.
 """
 from __future__ import annotations
 
+from dataclasses import dataclass, field
 from typing import Any
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from ..models import CategoryRule
-from .naming import normalizar, similaridade, texto_limpo
+from ..models import Category, CategoryRule, Transaction
+from .naming import (
+    categoria_por_palavra_chave,
+    normalizar,
+    palavras_chave,
+    primeira_do_tipo,
+    similaridade,
+    texto_limpo,
+)
 
 FONTE_MERCADOPAGO = "mercadopago"
 FONTE_OPENFINANCE = "openfinance"
@@ -188,3 +196,151 @@ def regras_do_usuario(db: Session, user_id: str | None) -> list[dict[str, Any]]:
     if user_id is not None:
         consulta = consulta.where(CategoryRule.userId == user_id)
     return [linha.to_dict() for linha in db.execute(consulta).scalars().all()]
+
+
+# ============ CADEIA ÚNICA DE CATEGORIZAÇÃO (§M9) ============
+#
+# A MESMA função para TODA origem: o importado (provedor/arquivo) e o DIGITADO (manual,
+# recorrência, folha, estoque, recebíveis, lucros). O que muda é o INPUT (contrapartes do
+# provedor × descrição do lançamento); a função não.
+
+SIMBOLO_SISTEMA = "system"
+
+
+def decisao_nao_sobrescrivivel(category_source: Any) -> bool:
+    """A categoria foi decidida pelo USUARIO (`manual`) ou por uma ACAO DE SISTEMA (`system`)?
+
+    Nenhuma das duas pode ser sobrescrita por regra/reprocessamento/restauracao (§M9/D4). Fora
+    daqui, quem decide de novo sao `rule`/`provider`/`learned`/`keyword`/`fallback`.
+    """
+    return str(category_source or "") in ("manual", SIMBOLO_SISTEMA)
+
+
+def categorias_do_usuario(db: Session, user_id: str | None) -> list[dict[str, Any]]:
+    """Categorias do usuário (base de `learned`/`keyword`/`fallback`)."""
+    consulta = select(Category)
+    if user_id is not None:
+        consulta = consulta.where(Category.userId == user_id)
+    return [linha.to_dict() for linha in db.execute(consulta).scalars().all()]
+
+
+def chave_de_aprendizado(descricao: Any, tipo: Any) -> tuple[str, str] | None:
+    """Chave do APRENDIZADO: descrição normalizada + tipo (descrição igual e mesmo tipo)."""
+    texto = normalizar(descricao)
+    if not texto:
+        return None
+    return (texto, str(tipo or ""))
+
+
+def historico_de_categorias(
+    db: Session, workspace_id: str | None
+) -> dict[tuple[str, str], str]:
+    """Descrição+tipo -> categoria já usada no workspace (base do passo `learned`).
+
+    Uma leitura POR LOTE. Quando a mesma descrição aparece mais de uma vez, vence a mais
+    RECENTE — é a decisão mais atual do usuário sobre aquele nome.
+    """
+    if not workspace_id:
+        return {}
+    consulta = select(Transaction).where(Transaction.workspaceId == workspace_id)
+    recentes: dict[tuple[str, str], tuple[str, str]] = {}
+    for row in db.execute(consulta).scalars().all():
+        dados = row.to_dict()
+        chave_do_aprendizado = chave_de_aprendizado(dados.get("description"), dados.get("type"))
+        categoria = str(dados.get("categoryId") or "")
+        if chave_do_aprendizado is None or not categoria:
+            continue
+        data = str(dados.get("date") or "")
+        anterior = recentes.get(chave_do_aprendizado)
+        if anterior is None or data >= anterior[0]:
+            recentes[chave_do_aprendizado] = (data, categoria)
+    return {chave_do_aprendizado: categoria for chave_do_aprendizado, (_, categoria) in recentes.items()}
+
+
+def _lembrar(historico: dict[tuple[str, str], str], candidate: dict[str, Any]) -> None:
+    """Guarda a decisão para os PRÓXIMOS do mesmo lote (aprendizado imediato)."""
+    chave_do_aprendizado = chave_de_aprendizado(candidate.get("description"), candidate.get("type"))
+    categoria = str(candidate.get("categoryId") or "")
+    if chave_do_aprendizado is not None and categoria:
+        historico[chave_do_aprendizado] = categoria
+
+
+@dataclass
+class CategoriaContexto:
+    """O que a cadeia precisa — lido UMA vez por lote (ou uma vez por lançamento)."""
+
+    regras: list[dict[str, Any]] = field(default_factory=list)
+    categorias: list[dict[str, Any]] = field(default_factory=list)
+    palavras: list[dict[str, Any]] = field(default_factory=list)
+    historico: dict[tuple[str, str], str] = field(default_factory=dict)
+
+
+def carregar_contexto(
+    db: Session, *, user_id: str | None, workspace_id: str | None
+) -> CategoriaContexto:
+    """Lê regras/categorias/dicionário/histórico do usuário e do workspace."""
+    return CategoriaContexto(
+        regras=regras_do_usuario(db, user_id),
+        categorias=categorias_do_usuario(db, user_id),
+        palavras=palavras_chave(db),
+        historico=historico_de_categorias(db, workspace_id),
+    )
+
+
+def categorizar(db: Session, candidate: dict[str, Any], *, contexto: CategoriaContexto) -> None:
+    """Ordem ÚNICA de categorização (§M9):
+
+    `manual` > **sistema** > `rule` > `provider` > `learned` > `keyword` > `fallback`.
+
+    Muta o `candidate` no lugar. Quem já tem decisão — `manual` (usuário) ou `system` (ação de
+    sistema: Folha/Estoque/Lucros/Recebíveis) — NÃO é reclassificado por regra/palavra-chave.
+    """
+    # 0) Decisão já tomada: preserva `manual`/`system` e aprende com ela para o restante do lote.
+    if str(candidate.get("categoryId") or "") and str(candidate.get("categorySource") or ""):
+        _lembrar(contexto.historico, candidate)
+        return
+
+    contrapartes = candidate.get("counterparties") or []
+    tipo = str(candidate.get("type") or "")
+    source = str(candidate.get("source") or "")
+
+    # 1) Regra persistida por contraparte (vale para toda origem).
+    regra_id, regra = categoria_por_regra(contexto.regras, contrapartes, tipo, source)
+    if regra_id:
+        candidate["categoryId"] = regra_id
+        candidate["categorySource"] = "rule"
+        if regra is not None:
+            registrar_aliases(db, regra, contrapartes)
+        _lembrar(contexto.historico, candidate)
+        return
+
+    # 2) Categoria que o PROVEDOR mandou (o adaptador já resolveu o nome para id).
+    hint = str(candidate.get("categoryHint") or "")
+    if hint:
+        candidate["categoryId"] = hint
+        candidate["categorySource"] = "provider"
+        _lembrar(contexto.historico, candidate)
+        return
+
+    # 3) APRENDIDO: reaproveita a categoria de um lançamento igual do workspace.
+    chave_do_aprendizado = chave_de_aprendizado(candidate.get("description"), tipo)
+    aprendida = (
+        contexto.historico.get(chave_do_aprendizado) if chave_do_aprendizado is not None else None
+    )
+    if aprendida and any(str(item.get("id")) == aprendida for item in contexto.categorias):
+        candidate["categoryId"] = aprendida
+        candidate["categorySource"] = "learned"
+        _lembrar(contexto.historico, candidate)
+        return
+
+    # 4) Palavra-chave do dicionário semeado; 5) sem casar, a primeira categoria do tipo.
+    palavra = categoria_por_palavra_chave(
+        contexto.palavras, candidate.get("description"), tipo, contexto.categorias
+    )
+    if palavra:
+        candidate["categoryId"] = palavra
+        candidate["categorySource"] = "keyword"
+    else:
+        candidate["categoryId"] = primeira_do_tipo(tipo, contexto.categorias)
+        candidate["categorySource"] = "fallback"
+    _lembrar(contexto.historico, candidate)

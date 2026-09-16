@@ -4,6 +4,7 @@ import {
 } from './chartConfig.ts';
 import type { ChartContext, ChartView } from './chartConfig.ts';
 import { formatMonthLabel, getCurrentMonth, todayISO } from './format.ts';
+import { contaComoDespesa, contaComoReceita, efeitoNoCaixa, ePrevisto } from './financeRules.ts';
 
 /**
  * FONTE ÚNICA das séries temporais financeiras (§54).
@@ -72,12 +73,14 @@ const labelOfDay = (iso: string): string => `${iso.slice(8, 10)}/${iso.slice(5, 
 
 // ============ CLASSIFICAÇÃO FINANCEIRA ============
 
-/** Efeito de uma transação PAGA no caixa (transferência não altera o total). */
-const paidNet = (t: Transaction): number =>
-  t.status !== 'paid' ? 0 : t.type === 'income' ? t.amount : t.type === 'expense' ? -t.amount : 0;
-
-const isPaid = (t: Transaction): boolean => t.status === 'paid';
-const isExpected = (t: Transaction): boolean => t.status === 'pending' || t.status === 'overdue';
+/**
+ * Efeito de uma transação no caixa — DELEGADO à classificação única (`financeRules.efeitoNoCaixa`).
+ *
+ * Compra de CARTÃO devolve `0` (§D2/§11.2): ela não é caixa — a conta só é debitada no pagamento
+ * da fatura. Sem isso, o gráfico de Fluxo de Projeção tratava a compra como saída e reconstruía um
+ * saldo inicial que não batia com `sum(accounts.balance)`.
+ */
+const paidNet = (t: Transaction): number => efeitoNoCaixa(t);
 
 /**
  * Totais PREVISTOS de um mês: receita que ainda não entrou e despesa que ainda não saiu
@@ -86,11 +89,21 @@ const isExpected = (t: Transaction): boolean => t.status === 'pending' || t.stat
  * É o "previsto" do resumo do Dashboard — derivado dos lançamentos, nunca um valor fixo.
  * Sem nada pendente no mês, devolve zeros (é o certo: não há o que prever).
  */
+/**
+ * Totais PREVISTOS de um mês: receita que ainda não entrou e despesa que ainda não saiu
+ * (status `pending`/`overdue`), separados por tipo.
+ *
+ * É o "previsto" do resumo do Dashboard — derivado dos lançamentos, nunca um valor fixo.
+ * Sem nada pendente no mês, devolve zeros (é o certo: não há o que prever).
+ *
+ * Compra de CARTÃO fica FORA (§11.2): o previsto é de CAIXA e a compra no cartão não movimenta a
+ * conta — a saída projetada é a fatura, não a compra.
+ */
 export function expectedTotals(
   transactions: Transaction[],
   month: string,
 ): { income: number; expense: number; net: number } {
-  const expected = transactions.filter((t) => t.date.startsWith(month) && isExpected(t));
+  const expected = transactions.filter((t) => t.date.startsWith(month) && ePrevisto(t));
   const income = expected.filter((t) => t.type === 'income').reduce((s, t) => s + t.amount, 0);
   const expense = expected.filter((t) => t.type === 'expense').reduce((s, t) => s + t.amount, 0);
   return { income, expense, net: income - expense };
@@ -99,39 +112,56 @@ export function expectedTotals(
 interface MonthBucket {
   key: string;
   label: string;
+  /** RECEITA do mês por competência (`contaComoReceita`). */
   income: number;
+  /** DESPESA do mês por competência (`contaComoDespesa` — inclui a compra de cartão). */
   expense: number;
   fixed: number;
   variable: number;
+  /** Entradas de CAIXA do mês (`efeitoNoCaixa` > 0) — base do gráfico de saldo. */
+  cashIn: number;
+  /** Saídas de CAIXA do mês (`efeitoNoCaixa` < 0) — cartão NÃO entra (sai na fatura). */
+  cashOut: number;
 }
 
 /**
- * Mês mais recente com movimentação.
+ * Mês mais recente com movimentação REALIZADA (`M5`: pago OU compra de cartão).
  *
  * A janela do gráfico acompanha os DADOS (e não o relógio): assim os lançamentos
  * aparecem mesmo quando são de um período anterior — mesmo critério já usado pelos
  * cards do Dashboard (`latestMonth`). Sem dados, cai no mês atual.
  */
 function anchorMonth(transactions: Transaction[]): string {
-  const paid = transactions.filter((t) => isPaid(t)).map((t) => t.date.slice(0, 7)).sort();
-  if (paid.length > 0) return paid[paid.length - 1];
+  const realizado = transactions
+    .filter((t) => contaComoReceita(t) || contaComoDespesa(t))
+    .map((t) => t.date.slice(0, 7))
+    .sort();
+  if (realizado.length > 0) return realizado[realizado.length - 1];
   const any = transactions.map((t) => t.date.slice(0, 7)).sort();
   return any[any.length - 1] ?? getCurrentMonth();
 }
 
-/** Últimos `count` meses (ancorados no mês com dados), somente valores realizados. */
+/**
+ * Últimos `count` meses (ancorados no mês com dados).
+ *
+ * `income`/`expense` são de COMPETÊNCIA (a barra mostra a compra de cartão, com o mesmo critério
+ * dos cards de Despesas); `cashIn`/`cashOut` são de CAIXA (o cartão só aparece no mês da fatura).
+ * Essa separação é o que faz o gráfico de Saldo fechar com `sum(accounts.balance)`.
+ */
 function monthBuckets(transactions: Transaction[], count: number): MonthBucket[] {
   const current = anchorMonth(transactions);
   const keys: string[] = [];
   for (let i = count - 1; i >= 0; i -= 1) keys.push(shiftMonthKey(current, -i));
 
   return keys.map((key) => {
-    const paid = transactions.filter((t) => t.date.startsWith(key) && isPaid(t));
-    const income = paid.filter((t) => t.type === 'income').reduce((s, t) => s + t.amount, 0);
-    const expenses = paid.filter((t) => t.type === 'expense');
+    const monthTx = transactions.filter((t) => t.date.startsWith(key));
+    const income = monthTx.filter(contaComoReceita).reduce((s, t) => s + t.amount, 0);
+    const expenses = monthTx.filter(contaComoDespesa);
     const expense = expenses.reduce((s, t) => s + t.amount, 0);
     const fixed = expenses.filter((t) => t.isFixed).reduce((s, t) => s + t.amount, 0);
-    return { key, label: labelOfMonth(key), income, expense, fixed, variable: expense - fixed };
+    const cashIn = monthTx.reduce((s, t) => s + Math.max(efeitoNoCaixa(t), 0), 0);
+    const cashOut = monthTx.reduce((s, t) => s - Math.min(efeitoNoCaixa(t), 0), 0);
+    return { key, label: labelOfMonth(key), income, expense, fixed, variable: expense - fixed, cashIn, cashOut };
   });
 }
 
@@ -229,15 +259,16 @@ function monthlyBalanceModel(
 
   const points = buckets.map((b) => {
     const opening = running;
-    running += b.income - b.expense;
+    // O saldo anda pelo CAIXA (o cartão não move a conta: ele sai no pagamento da fatura).
+    running += b.cashIn - b.cashOut;
     return {
       label: b.label,
       fullLabel: formatMonthLabel(b.key),
       opening,
-      inflow: b.income,
-      outflow: b.expense,
+      inflow: b.cashIn,
+      outflow: b.cashOut,
       closing: running,
-      net: b.income - b.expense,
+      net: b.cashIn - b.cashOut,
     };
   });
 
@@ -287,9 +318,11 @@ function walkCashSeries(transactions: Transaction[], accounts: Account[], days: 
   };
 
   transactions.forEach((t) => {
-    if (t.type === 'transfer') return;
-    if (isPaid(t)) bump(paidByDay, t.date, t.type, t.amount);
-    else if (isExpected(t)) bump(expectedByDay, t.date > today ? t.date : addDaysISO(today, 1), t.type, t.amount);
+    // REALIZADO = `efeitoNoCaixa`: a compra de cartão devolve 0 (não é caixa — a conta é debitada
+    // no pagamento da fatura) e a transferência também não altera o total.
+    if (efeitoNoCaixa(t) !== 0) bump(paidByDay, t.date, t.type, t.amount);
+    // PREVISTO = `ePrevisto` (pendente/atrasado SEM cartão); vencidos caem no próximo dia.
+    else if (ePrevisto(t)) bump(expectedByDay, t.date > today ? t.date : addDaysISO(today, 1), t.type, t.amount);
   });
 
   const netInside = transactions.reduce(

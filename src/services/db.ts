@@ -3,7 +3,7 @@ import { descartarEscritasPendentes, enviarEscritasPendentes } from './collectio
 import { api } from './api.ts';
 import { load, remove, save } from './storage.ts';
 import type {
-  Account, Budget, CardStatementPayment, Category, CategoryRule, Client, CostCenter, CreditCard, Employee, Goal, GoalMovement, ImportJob, ImportTemplate, Institution,
+  Account, Budget, CardStatementPayment, Category, CategoryKeyword, CategoryRule, Client, CostCenter, CreditCard, Employee, Goal, GoalMovement, ImportJob, Institution,
   InventoryMovement, InventoryProduct, Investment, Notification, OpenFinanceConnection, PatrimonyItem, ProLabore, ProfitDistribution, Receivable, RecurrenceRule, TaxProfile, Transaction, UserProfile, Workspace,
 } from '../types/index.ts';
 
@@ -24,6 +24,7 @@ const collections = {
   cards: createCollection<CreditCard>('cards'),
   cardStatementPayments: createCollection<CardStatementPayment>('cardStatementPayments'),
   categories: createCollection<Category>('categories'),
+  categoryKeywords: createCollection<CategoryKeyword>('categoryKeywords'),
   categoryRules: createCollection<CategoryRule>('categoryRules'),
   costCenters: createCollection<CostCenter>('costCenters'),
   recurrenceRules: createCollection<RecurrenceRule>('recurrenceRules'),
@@ -45,7 +46,6 @@ const collections = {
   institutions: createCollection<Institution>('institutions'),
   importJobs: createCollection<ImportJob>('importJobs'),
   openFinanceConnections: createCollection<OpenFinanceConnection>('openFinanceConnections'),
-  importTemplates: createCollection<ImportTemplate>('importTemplates'),
   userProfile: createCollection<UserProfile>('userProfile'),
 };
 
@@ -155,6 +155,7 @@ export async function restaurarPadroes(): Promise<Record<string, number>> {
   const criados = await api.post<Record<string, number>>('/bootstrap/defaults');
   await Promise.all([
     collections.categories.sync(),
+    collections.categoryKeywords.sync(),
     collections.workspaces.sync(),
     collections.accounts.sync(),
     collections.goals.sync(),

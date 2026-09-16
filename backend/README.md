@@ -73,12 +73,12 @@ usado pelo `Collection.replace()` do frontend). Para os recursos com regra de ne
 | PUT · DELETE | `/api/transactions/{id}` | Edita/exclui revertendo o efeito no saldo |
 | PATCH | `/api/transactions/{id}/reconciliation` | Marca/desmarca conciliação (§44) |
 | POST | `/api/transactions/reconcile/pending` | Concilia todos os lançamentos pendentes |
-| POST | `/api/statements/pay` | Quita a fatura: compras → `paid` e debita a conta |
-| GET | `/api/statements/{cardId}?referenceMonth=YYYY-MM` | Fatura derivada do ciclo |
+| POST | `/api/statements/pay` | Paga a fatura do ciclo: debita a conta **uma vez pelo valor em aberto** e grava o `CardStatementPayment` (**não** altera o `status` das compras; **409** se o ciclo já foi pago) |
+| GET | `/api/statements/{cardId}?referenceMonth=YYYY-MM` | Fatura derivada do ciclo; a quitação vem do `CardStatementPayment` do ciclo, não do `status` das compras |
 | POST | `/api/recurrences/run` | Gera ocorrências vencidas (**idempotente**) |
 | GET | `/api/recurrences/pending` | Pré-visualiza as ocorrências pendentes |
-| POST | `/api/imports` | Importa lote com **deduplicação** externalId→FITID→hash→similaridade |
-| POST | `/api/imports/pdf` | Le um extrato em **PDF de texto** (`pypdf`) e devolve os lancamentos para a tela confirmar (nao grava) |
+| POST | `/api/imports` | Importa lote com **deduplicação** externalId→FITID→hash→similaridade, por **conta OU cartão** (`cardId` no corpo; sem conta nem cartão → **422**). Com `cardId` o lote vira **compras do cartão** e **não** mexe no saldo da conta |
+| POST | `/api/imports/pdf` | Le um **PDF de texto** (`pypdf`) — extrato ou **fatura de cartão** — e devolve os lancamentos para a tela confirmar (nao grava). `modo=extrato\|fatura`; no modo fatura ignora o resumo (Vencimento/Fechamento/Limite/Total/Encargos) e a linha de PAGAMENTO, usa o ano do ciclo (`anoPadrao`) e marca `PARCELA n/m` |
 | POST | `/api/imports/{id}/confirm/{i}` · `/dismiss/{i}` · `/undo` | Conciliação e desfazer. O `undo` é **atômico** (remove o lote e reverte os saldos) e registra os `externalId` do lote em `ignoredMovements` — é o que impede a sincronização do provedor de recriar o extrato que o usuário desfez |
 | POST | `/api/inventory/movements` | Movimento com recálculo do saldo do produto |
 | POST | `/api/goals/movements` | Depósito/retirada sem gerar receita ou despesa |
@@ -132,10 +132,16 @@ Por padrão os testes usam **SQLite em memória** (as colunas JSON viram `JSON` 
 - **Normalização da URL do banco** (`test_config.py`): driver psycopg3 e remoção do
   `?pgbouncer=true` que o painel do Supabase entrega. Cobre também **variável vazia**
   (`PLUGGY_INCLUDE_SANDBOX=`): cai no default em vez de derrubar o boot.
-- **Leitura de extrato em PDF** (`test_pdf.py`): o parser dos extratos brasileiros (data no
-  início, valor no fim, `1.234,56`, marcador `D`/`C`, saldo/cabeçalho ignorados) e o endpoint
+- **Leitura de PDF** (`test_pdf.py`): o parser dos extratos brasileiros (data no início, valor no
+  fim, `1.234,56`, marcador `D`/`C`, saldo/cabeçalho ignorados), o **modo fatura** (resumo e linha
+  de PAGAMENTO ignorados, `dd/mm` com o ano do ciclo, `PARCELA n/m`) e o endpoint
   `POST /api/imports/pdf` — lançamentos na resposta, 422 explicando o PDF sem texto e escopo
   de posse do workspace.
+- **Contrato por origem** (`test_origem_contrato.py`): trava o rastro que o Histórico de
+  Importações usa para consultar um lote — toda origem (arquivo via `POST /api/imports`, Open
+  Finance e Mercado Pago) precisa nascer com `ImportJob.transactionIds` preenchido, `importJobId`
+  nos lançamentos, `originalDescription` (= título no nascimento, §53) e `categorySource`
+  preenchido (§45). Se uma origem nova nascer sem isso, o teste quebra antes do usuário.
 - **RLS de verdade** (`test_rls_integration.py`, gated por `RUN_DB_TESTS=1`): falha se uma
   tabela nova nascer sem RLS ou sem policy, e prova que `authenticated`/`anon` sem JWT
   não enxergam linha nenhuma enquanto o backend enxerga.
@@ -373,7 +379,7 @@ Cada recurso se enquadra em um dos três casos (implementado em `routers/generic
 |---|---|---|
 | Dono direto (`userId`) | `workspaces`, `categories`, `notifications`, `importTemplates`, `userProfile`, `openFinanceConnections` | Filtrado por `userId`; o dono é gravado no `POST` |
 | Herda o dono do workspace | contas, transações, cartões, metas, orçamentos, investimentos, clientes, etc. | Filtrado pelos workspaces do usuário |
-| Dado de referência compartilhado | `institutions` | Visível para todos (não tem dono) |
+| Dado de referência compartilhado | `institutions`, `categoryKeywords` | Visível para todos (não tem dono) |
 
 Com `AUTH_ENABLED=false` (modo atual) não há filtro e a visão é global. A posse é
 verificada também em leitura/edição/exclusão de um registro específico (`owns_row`), então
@@ -405,6 +411,7 @@ O schema é versionado por **Alembic** e as migrações são a fonte da verdade.
 | `25ca75bea7cd` | **RLS por dono**: liga RLS nas 28 tabelas e cria as 27 policies |
 | `8b170702408b` | **Ids externos**: `externalId` em contas/cartões e `itemId`/`provider` no Open Finance |
 | `b7f4c1d92e08` | **Movimentos desfeitos**: cria `ignoredMovements` (com RLS por workspace) — a memória do que o usuário desfez, para a sincronização do provedor não recriar |
+| `a2c4e6b8d0f1` | **Dicionário como dado**: cria `categoryKeywords` (RLS de leitura para `authenticated` + backfill da semente) — o de/para palavra → categoria sai do código (§P12) |
 
 ```powershell
 # aplicar as migrações (usa SUPABASE_MIGRATION_DB_URL, conexão direta 5432)
@@ -431,7 +438,7 @@ Alembic. As migrações rodam na **conexão direta (5432)**, porque DDL no trans
 |---|---|---|
 | Dono direto | `workspaces`, `categories`, `notifications`, `importTemplates`, `userProfile`, `openFinanceConnections` | `"userId" = (SELECT auth.uid())::text` |
 | Herda do workspace | as outras 20 (contas, transações, cartões, metas…) | `EXISTS (SELECT 1 FROM workspaces w WHERE w.id = "workspaceId" AND w."userId" = (SELECT auth.uid())::text)` |
-| Referência compartilhada | `institutions` | somente `SELECT` para `authenticated` |
+| Referência compartilhada | `institutions`, `categoryKeywords` | somente `SELECT` para `authenticated` |
 | Auxiliar | `alembic_version` | RLS ligado e **nenhuma** policy |
 
 O papel `anon` (chave pública do projeto) não recebe policy nenhuma — então a chave
@@ -445,23 +452,24 @@ Verificação funcional (comprovada no banco real): com uma linha existente, o d
 
 ## Pendências conhecidas
 
-- **RLS e migrações ✅ resolvidos**: o banco real está com as 27 tabelas + `alembic_version`,
-  RLS ligado em 28/28 e 27 policies (ver a seção *Migrações de schema*). O que falta é
+- **RLS e migrações ✅ resolvidos**: o banco real está com as 28 tabelas + `alembic_version`,
+  RLS ligado em 29/29 e 28 policies (ver a seção *Migrações de schema*). O que falta é
   **ligar o frontend no Auth** (Fase F) para as policies passarem a ser exercitadas de ponta a ponta.
 - **Autenticação**: o login está integrado (frontend + backend) e o `POST /api/bootstrap`
   resolve o "app vazio" no primeiro acesso. Para ativar de verdade falta **configurar os
   provedores no painel** e ligar `AUTH_ENABLED=true` — passo a passo em
   [`docs/operacao.md`](../docs/operacao.md).
-- **Import de extratos**: o dedup roda no cliente porque os modais dependem do retorno
-  síncrono de `importTransactions()`. O pipeline do servidor (`POST /api/imports`) está
-  implementado e testado, aguardando o `await` na UI.
+- **Import de extratos**: a coleta (parse + mapeamento + override de categoria) roda no
+  navegador; a **gravação** vai para `POST /api/imports`, onde o fluxo único (`domain/ingest.py`)
+  faz deduplicação, categorização final, saldo, `ImportJob` e pareamento — o mesmo caminho do
+  Mercado Pago e do Open Finance.
 - **Open Finance** segue em modo sandbox (Pluggy real é o próximo passo).
 - **Sem paginação**: as listagens devolvem o conjunto inteiro.
 - **Produção**: CORS restrito a localhost, sem rate limiting nem limite de tamanho de payload.
 - **PDF com OCR não está implementado**: `POST /api/imports/pdf` lê PDF **com camada de
-  texto** (o caso dos extratos baixados no app do banco). PDF digitalizado (imagem) responde
-  422 explicando isso. Os demais formatos (OFX/CSV/Excel) já rodam no servidor via
-  `POST /api/imports`; falta a UI deixar de parsear no navegador. Relatórios/DRE server-side
-  também pendentes (Fase 5).
+  texto** (o caso dos extratos/faturas baixados no app do banco). PDF digitalizado (imagem)
+  responde 422 explicando isso. Todos os formatos (OFX/CSV/Excel/PDF) já passam pelo servidor no
+  tratamento; a leitura do arquivo continua no navegador para OFX/CSV/Excel. Relatórios/DRE
+  server-side também pendentes (Fase 5).
 
 

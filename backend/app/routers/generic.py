@@ -27,8 +27,8 @@ from ..schemas import SCHEMAS_BY_TABLE
 from ..security import get_current_user_id, owned_workspace_ids
 
 # Recursos cujas escritas sao tratadas por routers de dominio.
-# Os demais usam o CRUD generico — inclusive `recurrenceRules`, `inventoryProducts` e
-# `importJobs`, que o frontend cria/edita diretamente.
+# Os demais usam o CRUD generico — inclusive `recurrenceRules` e `inventoryProducts`, que o
+# frontend cria/edita diretamente.
 DOMAIN_MANAGED = {
     "transactions",  # efeito no saldo das contas
     "cardStatementPayments",  # pagamento da fatura
@@ -37,6 +37,11 @@ DOMAIN_MANAGED = {
     "workspaces",  # dono + remocao em cascata
     "categories",  # rename + cascata na exclusao (§45)
     "categoryRules",  # reclassificacao retroativa ao criar (§45)
+    # O `ImportJob` e o RECIBO de um lote: so o fluxo de importacao (server-side) pode criar e
+    # so o `undo` pode remover. Escrever por aqui permitiria forjar um lote apontando para
+    # lancamentos arbitrarios e "desfaze-los" (apagando sem reverter saldo). A LEITURA (GET)
+    # continua no CRUD generico.
+    "importJobs",
 }
 
 # Recursos cujas LEITURAS de lista sao definidas por um router de dominio.

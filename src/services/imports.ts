@@ -1,4 +1,5 @@
 import { api } from './api.ts';
+import type { ImportBatchItem, ImportJob } from '../types/index.ts';
 
 /**
  * Importações no SERVIDOR.
@@ -15,6 +16,20 @@ import { api } from './api.ts';
 export interface UndoImportResult {
   /** Quantos lançamentos foram removidos junto com o lote. */
   removed: number;
+}
+
+/**
+ * Importa o lote pelo SERVIDOR (`POST /api/imports`): o tratamento é único para toda origem
+ * (§1). Devolve o `ImportJob` criado.
+ */
+export function importTransactionsRequest(payload: {
+  workspaceId?: string;
+  /** Cartão de destino (§I1): presente quando o lote é uma fatura de cartão. */
+  cardId?: string;
+  meta: { file: string; format: ImportJob['format'] };
+  items: ImportBatchItem[];
+}): Promise<ImportJob> {
+  return api.post<ImportJob>('/imports', payload);
 }
 
 /** Desfaz um lote de importação no servidor (idempotente e atômico). */

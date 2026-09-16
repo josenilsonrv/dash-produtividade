@@ -1,31 +1,53 @@
-import type { Category, CategoryRule, Counterparty, Transaction } from '../types/index.ts';
+import type { Category, CategoryKeyword, CategoryRule, Counterparty, Transaction } from '../types/index.ts';
+import { normalizeText } from './importDedup.ts';
 
-interface Rule {
-  categoryName: string;
-  terms: string[];
-}
-
+/** Forma usada pelo casamento de REGRA (§45): minúsculas, sem acento. Mantida como era. */
 const normalize = (value: string): string =>
   value.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
 
 /**
- * Regras de categorização automática por palavras-chave na descrição.
- * A ordem importa: a primeira regra que casar vence.
+ * Chave estável -> nome canônico (mesma tabela inversa de `naming.CHAVE_POR_NOME` no backend).
+ *
+ * Serve para categorias ANTERIORES à coluna `categoryKey`: o dicionário aponta para a CHAVE e a
+ * resolução ainda encontra a categoria pelo nome canônico.
  */
-const RULES: Rule[] = [
-  { categoryName: 'Salário', terms: ['salario', 'folha de pagamento', 'pagamento salario', 'provento', '13o', 'decimo terceiro'] },
-  { categoryName: 'Freelance', terms: ['freelance', 'consultoria', 'honorario', 'projeto', 'prestacao de servico'] },
-  { categoryName: 'Investimentos', terms: ['dividendo', 'rendimento', 'aplicacao', 'cdb', 'tesouro', 'fii', 'juros', 'resgate'] },
-  { categoryName: 'Assinaturas', terms: ['netflix', 'spotify', 'amazon prime', 'disney', 'hbo', 'globoplay', 'youtube', 'icloud', 'deezer', 'crunchyroll', 'assinatura', 'google one'] },
-  { categoryName: 'Alimentação', terms: ['supermercado', 'mercado', 'carrefour', 'extra', 'pao de acucar', 'assai', 'atacadao', 'ifood', 'restaurante', 'lanchonete', 'padaria', 'burger', 'pizza', 'delivery', 'mcdonald', 'outback'] },
-  { categoryName: 'Transporte', terms: ['uber', '99 ', 'cabify', 'posto', 'combustivel', 'gasolina', 'etanol', 'estacionamento', 'pedagio', 'metro', 'bilhete unico', 'sem parar'] },
-  { categoryName: 'Saúde', terms: ['farmacia', 'drogasil', 'drogaria', 'plano de saude', 'unimed', 'consulta', 'clinica', 'laboratorio', 'dentista', 'hospital'] },
-  { categoryName: 'Moradia', terms: ['aluguel', 'condominio', 'energia', 'enel', 'cemig', 'equatorial', 'internet', 'vivo', 'claro', 'agua', 'sabesp', 'gas ', 'iptu', 'manutencao', 'faxina'] },
-  { categoryName: 'Educação', terms: ['curso', 'udemy', 'alura', 'faculdade', 'mensalidade escolar', 'livraria', 'treinamento', 'escola'] },
-  { categoryName: 'Lazer', terms: ['cinema', 'academia', 'ingresso', 'show', 'steam', 'playstation', 'viagem', 'hotel', 'parque', 'smart fit'] },
-  { categoryName: 'Compras', terms: ['amazon', 'mercado livre', 'shopee', 'aliexpress', 'zara', 'renner', 'riachuelo', 'centauro', 'roupa', 'eletronic', 'magazine', 'casas bahia'] },
-  { categoryName: 'Impostos', terms: ['imposto', 'irrf', 'receita federal', 'das ', 'simples nacional', 'tributo', 'taxa '] },
-];
+const NOME_POR_CHAVE: Record<string, string> = {
+  moradia: 'Moradia',
+  alimentacao: 'Alimentação',
+  transporte: 'Transporte',
+  saude: 'Saúde',
+  educacao: 'Educação',
+  lazer: 'Lazer',
+  assinaturas: 'Assinaturas',
+  salario: 'Salário',
+  freelance: 'Freelance',
+  investimentos: 'Investimentos',
+  compras: 'Compras',
+  impostos: 'Impostos',
+  transferencias: 'Transferências',
+};
+
+/** Tipo da palavra/categoria vale para o lançamento? (`both` vale para os dois.) */
+const tipoCompativel = (valor: string | undefined, type: Transaction['type']): boolean => {
+  const tipo = valor ?? 'both';
+  return tipo === type || tipo === 'both';
+};
+
+/** O termo aparece no texto como PALAVRA (fronteira), não no meio de outra palavra. */
+const termoCasa = (termo: string, texto: string): boolean => {
+  if (!termo || !texto) return false;
+  const escapado = termo.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return new RegExp(`(?<![a-z0-9])${escapado}(?![a-z0-9])`).test(texto);
+};
+
+/** Chave estável -> id da categoria do usuário (prefere `categoryKey`; cai no nome canônico). */
+const idPorChave = (chave: string, categories: Category[]): string | undefined => {
+  if (!chave) return undefined;
+  const porChave = categories.find((c) => (c.categoryKey ?? '') === chave);
+  if (porChave) return porChave.id;
+  const nome = NOME_POR_CHAVE[chave];
+  return nome ? categories.find((c) => c.name === nome)?.id : undefined;
+};
 
 /** Aprendizado: reaproveita a categoria de uma transação anterior com a mesma descrição. */
 export function learnCategoryId(
@@ -33,28 +55,40 @@ export function learnCategoryId(
   type: Transaction['type'],
   transactions: Transaction[],
 ): string | undefined {
-  const key = normalize(description.trim());
+  const key = normalizeText(description);
   if (!key) return undefined;
-  const match = transactions.find((t) => normalize(t.description.trim()) === key && t.type === type);
+  const match = transactions.find(
+    (t) => normalizeText(t.description) === key && t.type === type,
+  );
   return match?.categoryId;
 }
 
-/** Sugere uma categoria por palavras-chave, respeitando o tipo (receita/despesa). */
+/**
+ * Sugere uma categoria pelo DICIONÁRIO semeado no servidor (`keywords`), respeitando o tipo.
+ *
+ * A ordem é a `priority` (menor primeiro): "mercado livre" decide antes de "mercado". A palavra
+ * e a categoria precisam ser compatíveis com o tipo. Sem `keywords` (ainda não hidratado), não
+ * sugere nada — o chamador cai no fallback.
+ */
 export function suggestCategoryId(
   description: string,
   type: Transaction['type'],
   categories: Category[],
+  keywords: CategoryKeyword[] = [],
 ): string | undefined {
-  const text = normalize(description);
+  const text = normalizeText(description);
   if (!text) return undefined;
 
-  for (const rule of RULES) {
-    const hit = rule.terms.some((term) => text.includes(normalize(term)));
-    if (!hit) continue;
-    const category = categories.find(
-      (c) => c.name === rule.categoryName && (c.type === type || c.type === 'both'),
-    );
-    if (category) return category.id;
+  const ordenadas = [...keywords].sort((a, b) => (a.priority ?? 0) - (b.priority ?? 0));
+  for (const palavra of ordenadas) {
+    if (palavra.active === false) continue;
+    if (!tipoCompativel(palavra.type, type)) continue;
+    if (!termoCasa(palavra.term, text)) continue;
+    const alvo = idPorChave(palavra.categoryKey, categories);
+    if (!alvo) continue;
+    const categoria = categories.find((c) => c.id === alvo);
+    if (categoria && !tipoCompativel(categoria.type, type)) continue;
+    return alvo;
   }
   return undefined;
 }
@@ -74,8 +108,9 @@ export function bestCategoryId(
   transactions: Transaction[],
   rules: CategoryRule[] = [],
   source?: string,
+  keywords: CategoryKeyword[] = [],
 ): string {
-  return resolveCategory(description, type, categories, transactions, rules, source).categoryId;
+  return resolveCategory(description, type, categories, transactions, rules, source, keywords).categoryId;
 }
 
 /**
@@ -105,14 +140,18 @@ export function resolveCategory(
   transactions: Transaction[],
   rules: CategoryRule[] = [],
   source?: string,
+  keywords: CategoryKeyword[] = [],
 ): CategoryDecision {
   const byRule = ruleCategoryId(description, type, rules, source);
   if (byRule) return { categoryId: byRule, source: 'rule' };
 
   const learned = learnCategoryId(description, type, transactions);
-  if (learned) return { categoryId: learned, source: 'learned' };
+  // Só aprende com uma categoria que ainda existe (a mesma trava do servidor).
+  if (learned && categories.some((c) => c.id === learned)) {
+    return { categoryId: learned, source: 'learned' };
+  }
 
-  const suggested = suggestCategoryId(description, type, categories);
+  const suggested = suggestCategoryId(description, type, categories, keywords);
   if (suggested) return { categoryId: suggested, source: 'keyword' };
 
   const fallback = categories.find((c) => (type === 'income' ? c.type === 'income' : c.type === 'expense'));

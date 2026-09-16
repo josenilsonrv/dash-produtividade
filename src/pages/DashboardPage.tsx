@@ -10,6 +10,7 @@ import { installmentsRemaining } from '../lib/installments.ts';
 import { currentStatementForCard, openCardAmount } from '../lib/creditCardStatements.ts';
 import { buildPatrimony } from '../lib/patrimony.ts';
 import { formatDateShort, formatMonthLabel, getCurrentMonth, lastMonths, todayISO } from '../lib/format.ts';
+import { contaComoDespesa, fixedExpensesTotal, monthTotals, totalByType } from '../lib/totals.ts';
 import { Icon, resolveIcon } from '../lib/icons.tsx';
 
 /**
@@ -21,7 +22,7 @@ import { Icon, resolveIcon } from '../lib/icons.tsx';
  */
 
 export const Dashboard: React.FC = () => {
-  const { transactions, accounts, cards, categories, goals, investments, receivables, patrimonyItems, currentWorkspace, formatCurrency } = useApp();
+  const { transactions, accounts, cards, categories, goals, investments, receivables, patrimonyItems, cardStatementPayments, currentWorkspace, formatCurrency } = useApp();
   const latestMonth = useMemo(() => {
     const months = transactions.map((t) => t.date.slice(0, 7)).sort();
     return months[months.length - 1] ?? getCurrentMonth();
@@ -34,18 +35,13 @@ export const Dashboard: React.FC = () => {
     [transactions, currentMonth]
   );
 
-  const totalIncome = useMemo(() =>
-    monthTransactions.filter(t => t.type === 'income' && t.status === 'paid').reduce((sum, t) => sum + t.amount, 0),
-    [monthTransactions]
-  );
+  // Totais do mês pela FONTE ÚNICA (§3.1): só o pago; `transfer` é neutra.
+  const totals = useMemo(() => monthTotals(monthTransactions), [monthTransactions]);
+  const totalIncome = totals.receitas;
+  const totalExpenses = totals.despesas;
 
-  const totalExpenses = useMemo(() =>
-    monthTransactions.filter(t => t.type === 'expense' && t.status === 'paid').reduce((sum, t) => sum + t.amount, 0),
-    [monthTransactions]
-  );
-
-  const totalBalance = useMemo(() =>
-    accounts.reduce((sum, a) => sum + a.balance, 0),
+  const totalBalance = useMemo(
+    () => accounts.reduce((sum, a) => sum + a.balance, 0),
     [accounts]
   );
 
@@ -56,8 +52,8 @@ export const Dashboard: React.FC = () => {
 
   // Fatura aberta dos cartões entra como PASSIVO (mesma fonte do módulo de cartões).
   const cardDebtTotal = useMemo(
-    () => cards.reduce((sum, card) => sum + openCardAmount(card.id, transactions), 0),
-    [cards, transactions],
+    () => cards.reduce((sum, card) => sum + openCardAmount(card, transactions, cardStatementPayments), 0),
+    [cards, transactions, cardStatementPayments],
   );
 
   // Patrimônio líquido calculado na fonte única (§22 / §54).
@@ -72,7 +68,7 @@ export const Dashboard: React.FC = () => {
   // Category breakdown for expenses
   const expenseByCategory = useMemo(() => {
     const map: Record<string, number> = {};
-    monthTransactions.filter(t => t.type === 'expense' && t.status === 'paid').forEach(t => {
+    monthTransactions.filter(contaComoDespesa).forEach(t => {
       const cat = categories.find(c => c.id === t.categoryId);
       if (cat) {
         map[cat.name] = (map[cat.name] || 0) + t.amount;
@@ -91,16 +87,15 @@ export const Dashboard: React.FC = () => {
       const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
       const label = d.toLocaleDateString('pt-BR', { month: 'short' });
       const monthTx = transactions.filter(t => t.date.startsWith(key));
-      const inc = monthTx.filter(t => t.type === 'income' && t.status === 'paid').reduce((s, t) => s + t.amount, 0);
-      const exp = monthTx.filter(t => t.type === 'expense' && t.status === 'paid').reduce((s, t) => s + t.amount, 0);
+      const { receitas: inc, despesas: exp } = monthTotals(monthTx);
       months.push({ month: label, receitas: inc, despesas: exp, saldo: inc - exp });
     }
     return months;
   }, [transactions]);
 
-  // Fixed vs Variable
-  const fixedExpenses = useMemo(() =>
-    monthTransactions.filter(t => t.type === 'expense' && t.isFixed && t.status === 'paid').reduce((s, t) => s + t.amount, 0),
+  // Fixed vs Variable — pelo CONTRATO (§3), na fonte única.
+  const fixedExpenses = useMemo(
+    () => fixedExpensesTotal(monthTransactions),
     [monthTransactions]
   );
   const variableExpenses = totalExpenses - fixedExpenses;
@@ -110,9 +105,9 @@ export const Dashboard: React.FC = () => {
   const cardSpending = useMemo(() => {
     return cards.map(card => ({
       ...card,
-      spent: currentStatementForCard(card, transactions).total,
+      spent: currentStatementForCard(card, transactions, cardStatementPayments).total,
     }));
-  }, [cards, transactions]);
+  }, [cards, transactions, cardStatementPayments]);
 
   // Recent transactions
   const recentTransactions = useMemo(() =>
@@ -127,17 +122,17 @@ export const Dashboard: React.FC = () => {
    * Previstos e parcelamentos do resumo — DERIVADOS dos lançamentos, sem nenhum valor fixo.
    *
    * "Receitas Previstas"/"Saldo Projetado" usam o que ainda está pendente no mês escolhido
-   * (a mesma regra de `isExpected` que alimenta o gráfico de fluxo de caixa). "Parcelamentos
+   * (a mesma regra de `ePrevisto` que alimenta o gráfico de fluxo de caixa). "Parcelamentos
    * Futuros" é o saldo devedor das parcelas em aberto (`src/lib/installments.ts`, a mesma
-   * fonte da tela de Parcelamentos). Com tudo zerado, os três mostram R$ 0,00.
+   * fonte da tela de Parcelamentos; parcela de cartão é quitada pelo CICLO da fatura).
    */
   const planned = useMemo(
     () => expectedTotals(transactions, currentMonth),
     [transactions, currentMonth],
   );
   const futureInstallments = useMemo(
-    () => installmentsRemaining(transactions),
-    [transactions],
+    () => installmentsRemaining(transactions, { cards, payments: cardStatementPayments }),
+    [transactions, cards, cardStatementPayments],
   );
 
   // ===== Comparativos reais (sem números fixos) =====
@@ -160,12 +155,8 @@ export const Dashboard: React.FC = () => {
     return { value: Math.round(Math.abs(delta)), positive: goodWhenUp ? delta > 0 : delta < 0 };
   };
 
-  const previousIncome = previousMonthTx
-    .filter((t) => t.type === 'income' && t.status === 'paid')
-    .reduce((s, t) => s + t.amount, 0);
-  const previousExpenses = previousMonthTx
-    .filter((t) => t.type === 'expense' && t.status === 'paid')
-    .reduce((s, t) => s + t.amount, 0);
+  const previousIncome = totalByType(previousMonthTx, 'income');
+  const previousExpenses = totalByType(previousMonthTx, 'expense');
 
   const incomeTrend = trendOf(totalIncome, previousIncome);
   const expenseTrend = trendOf(totalExpenses, previousExpenses, false);
@@ -284,7 +275,7 @@ export const Dashboard: React.FC = () => {
             </div>
             <div className="p-3 sm:p-4 rounded-inner bg-red-50 dark:bg-red-900/20 min-w-0">
               <p className="text-xs sm:text-sm text-red-600 dark:text-red-400 font-medium">Contas a Pagar</p>
-              <p className="text-base sm:text-2xl font-bold tabular-nums break-words text-red-700 dark:text-red-300">{formatCurrency(monthTransactions.filter(t => t.type === 'expense' && t.status === 'pending').reduce((s, t) => s + t.amount, 0))}</p>
+              <p className="text-base sm:text-2xl font-bold tabular-nums break-words text-red-700 dark:text-red-300">{formatCurrency(planned.expense)}</p>
             </div>
             <div className="p-3 sm:p-4 rounded-inner bg-indigo-50 dark:bg-indigo-900/20 min-w-0">
               <p className="text-xs sm:text-sm text-indigo-600 dark:text-indigo-400 font-medium">Faturas Abertas</p>

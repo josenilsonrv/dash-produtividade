@@ -23,11 +23,12 @@ from typing import Any
 from uuid import uuid4
 
 from fastapi import APIRouter, Body, Depends, HTTPException
-from sqlalchemy import or_, select
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..config import settings
 from ..db import get_db
+from ..domain.balances import saldo_das_movimentacoes
 from ..domain.categorization import (
     FONTE_MERCADOPAGO,
     categoria_por_regra,
@@ -48,10 +49,11 @@ from ..domain.mercadopago import (
     transacoes_do_pagamento,
     valor_do_pagamento,
 )
-from ..domain.ignored import chaves_nao_duplicata, external_ids_ignorados
+from ..domain.ignored import external_ids_ignorados
 from ..domain.dates import today_iso
-from ..domain.dedup import item_de_conciliacao, possiveis_entre_contas
-from ..models import Account, Category, ImportJob, Transaction, Workspace
+from ..domain.ingest import ingerir_candidatos
+from ..domain.naming import palavras_chave
+from ..models import Account, Category, Transaction, Workspace
 from ..security import CurrentUser, get_current_user, owned_workspace_ids
 from ..services.mercadopago import MercadoPagoClient, MercadoPagoError, mercadopago_client
 from ..services.realtime import gerenciador
@@ -188,7 +190,7 @@ def _categoria_de_transferencia(
     return str(registro["id"])
 
 
-def _importar_pagamentos(
+def _preparar_pagamentos(
     db: Session,
     pagamentos: list[dict[str, Any]],
     *,
@@ -197,25 +199,22 @@ def _importar_pagamentos(
     user_id: str,
     categorias: list[dict[str, Any]],
     regras: list[dict[str, Any]],
+    palavras: list[dict[str, Any]],
     dono_id: str | None,
     hoje: str,
-    job_id: str,
-) -> tuple[list[str], int, int]:
-    """Insere so o que ainda nao existe (casando por `externalId`).
+) -> tuple[list[dict[str, Any]], int, int, list[str]]:
+    """COLETA do Mercado Pago: devolve os CANDIDATOS e o que ja existia (nao grava nada).
 
-    Devolve `(ids_criados, pulados, ignorados)`. Pagamento recusado/cancelado/estornado fica
-    de fora — nao aconteceu (ou foi desfeito) e sujaria o extrato. **Nao** chama
-    `apply_effect`: o saldo da conta e recalculado pela propria sincronizacao (ver
-    `_saldo_das_movimentacoes`).
+    Devolve `(candidatos, pulados, ignorados, remover)`. Pagamento recusado/cancelado/estornado
+    fica de fora — nao aconteceu e sujaria o extrato. Quem GRAVA e o tratamento comum
+    (`ingerir_candidatos`), o mesmo do arquivo e do Open Finance.
 
-    O que o usuario DESFEZ (`ignoredMovements`) fica de fora e e contado a parte
-    (`ignorados`): e o que impede o extrato apagado de "voltar sozinho" na sincronizacao
-    seguinte — e o resumo precisa dizer isso, em vez de chamar de "duplicado".
+    O que o usuario DESFEZ (`ignoredMovements`) fica de fora e e contado a parte (`ignorados`):
+    e o que impede o extrato apagado de "voltar sozinho" — e nao e duplicata, e escolha dele.
 
-    Compra parcelada entra como um lancamento POR PARCELA (ver `transacoes_do_pagamento`).
-    Quem ja tinha importado o formato antigo (a compra inteira num lancamento so) tem esse
-    lancamento SUBSTITUIDO pelo conjunto de parcelas: sem isso, o extrato ficaria duplicado
-    depois da mudanca.
+    Compra parcelada entra como um lancamento POR PARCELA (ver `transacoes_do_pagamento`); quem
+    ja tinha o formato ANTIGO (a compra inteira num lancamento so) tem esse lancamento
+    SUBSTITUIDO pelas parcelas — o id antigo vai em `remover`.
     """
     existentes: dict[str, str] = {
         str(externo): str(identificador)
@@ -228,7 +227,8 @@ def _importar_pagamentos(
     }
     desfeitos = external_ids_ignorados(db, workspace_id)
 
-    criados: list[str] = []
+    candidatos: list[dict[str, Any]] = []
+    remover: list[str] = []
     pulados = 0
     ignorados = 0
     for pagamento in pagamentos:
@@ -262,6 +262,7 @@ def _importar_pagamentos(
                 category_id = _categoria_de_transferencia(db, categorias, dono_id)
             else:
                 category_id = categoria_por_nome(
+                    palavras,
                     # O nome do estabelecimento (quando existe) categoriza melhor que a descricao.
                     nome_do_item(pagamento) or pagamento.get("description"),
                     tipo,
@@ -294,53 +295,16 @@ def _importar_pagamentos(
         # Formato ANTIGO: a compra parcelada entrou inteira num lancamento unico. Substitui
         # pelo conjunto de parcelas (a soma continua igual, muda so a distribuicao no tempo).
         if len(transacoes) > 1 and base_external_id in existentes:
-            antigo = db.get(Transaction, existentes.pop(base_external_id))
-            if antigo is not None:
-                db.delete(antigo)
+            remover.append(existentes.pop(base_external_id))
 
         for item in transacoes:
             chave = str(item["externalId"])
             if chave in existentes or chave in desfeitos:
                 continue
-            identificador = _novo_id("t")
-            db.add(Transaction(id=identificador, importJobId=job_id, **item))
-            existentes[chave] = identificador
-            criados.append(identificador)
+            candidatos.append(item)
+            existentes[chave] = ""  # ja "reservado" neste lote
 
-    return criados, pulados, ignorados
-
-
-def _saldo_das_movimentacoes(db: Session, account_id: str) -> float:
-    """Saldo da conta somando as movimentacoes JA REALIZADAS (receitas menos despesas).
-
-    O Mercado Pago nao expoe o saldo da carteira por API publica (o endpoint de conta e
-    recusado), entao o saldo mostrado e o resultado das movimentacoes que estao no app.
-    Recalcular do zero mantem o valor estavel mesmo rodando a sincronizacao de novo.
-
-    Entram apenas as PAGAS: pendente/atrasado ainda nao saiu da carteira — e, com o
-    parcelamento, isso e o que separa "parcela que ja venceu" de "parcela futura".
-
-    Transferencia entre contas do proprio usuario (§47) conta pelos DOIS lados: se a conta
-    e a ORIGEM, o valor sai; se e o DESTINO, entra. Sem isso, uma carga de carteira ficaria
-    negativa no extrato (o dinheiro entrou e o saldo cairia).
-    """
-    linhas = db.execute(
-        select(Transaction).where(
-            or_(Transaction.accountId == account_id, Transaction.toAccountId == account_id)
-        )
-    ).scalars().all()
-    total = 0.0
-    for linha in linhas:
-        if linha.status != "paid":
-            continue
-        valor = float(linha.amount or 0)
-        if linha.type == "income":
-            total += valor
-        elif linha.type == "expense":
-            total -= valor
-        elif linha.type == "transfer":
-            total += valor if linha.toAccountId == account_id else -valor
-    return round(total, 2)
+    return candidatos, pulados, ignorados, remover
 
 
 @router.post("/sync")
@@ -398,10 +362,11 @@ def sync(
         conta_criada = False
     db.flush()  # garante os defaults da coluna antes de referenciar o id
 
-    # O lote e criado ANTES da importacao para que cada lancamento ja saia com o
-    # `importJobId` (§46) — e a Conciliação passa a enxergar o que veio do Mercado Pago.
-    job_id = _novo_id("job")
-    criados, pulados, ignorados = _importar_pagamentos(
+    # §1: o TRATAMENTO unico cria os lancamentos, pareia as duas pontas (§52) e deixa as duvidas
+    # para a Conciliacao — o MESMO caminho do arquivo e do Open Finance. O saldo NAO e ajustado
+    # lancamento a lancamento: ele e recalculado logo abaixo (a API nao expoe o saldo da carteira).
+    data_hoje = hoje.isoformat()
+    candidatos, pulados, ignorados, remover = _preparar_pagamentos(
         db,
         pagamentos,
         workspace_id=workspace_id,
@@ -409,57 +374,31 @@ def sync(
         user_id=provedor_user_id,
         categorias=_categorias(db, user_id),
         regras=regras_do_usuario(db, user_id),
+        palavras=palavras_chave(db),
         dono_id=user_id,
-        hoje=hoje.isoformat(),
-        job_id=job_id,
+        hoje=data_hoje,
     )
+    resultado = ingerir_candidatos(
+        db,
+        candidatos,
+        workspace_id=workspace_id,
+        arquivo=f"Mercado Pago — {data_hoje}",
+        formato="Mercado Pago",
+        source="mercadopago",
+        user_id=user_id,
+        job_id=_novo_id("job"),
+        pulados=pulados,
+        ignorados=ignorados,
+        aplicar_saldo=False,
+        conciliacao_cruzada_depois=True,
+        remover=remover,
+    )
+    criados = resultado.criados
 
     # O saldo da conta e a soma das movimentacoes importadas (a API nao devolve o saldo da
     # carteira). Recalcular do zero a cada sync evita acumular diferenca ao repetir.
     db.flush()
-    conta.balance = _saldo_das_movimentacoes(db, conta.id)
-
-    # §R4: o que acabou de entrar e comparado com o que ja existe em OUTRAS contas (MP x banco).
-    # As duvidas vao para o lote e aparecem na Conciliacao; nada e decidido sozinho.
-    possiveis: list[tuple[dict[str, Any], dict[str, str]]] = []
-    if criados:
-        base = [
-            row.to_dict()
-            for row in db.execute(
-                select(Transaction).where(Transaction.workspaceId == workspace_id)
-            ).scalars().all()
-        ]
-        novas = [
-            row.to_dict()
-            for row in (
-                db.get(Transaction, identificador) for identificador in criados
-            )
-            if row is not None
-        ]
-        possiveis = possiveis_entre_contas(
-            novas, base, ignorados=frozenset(chaves_nao_duplicata(db, workspace_id))
-        )
-
-    # Registra a sincronizacao no HISTORICO de importacoes (mesma tela do extrato): assim o
-    # dono ve o que veio e pode desfazer o lote.
-    if criados or pulados or ignorados or possiveis:
-        data_hoje = hoje.isoformat()
-        db.add(
-            ImportJob(
-                id=job_id,
-                workspaceId=workspace_id,
-                file=f"Mercado Pago — {data_hoje}",
-                format="Mercado Pago",
-                date=data_hoje,
-                found=len(criados) + pulados + ignorados,
-                imported=len(criados),
-                duplicates=pulados + ignorados,
-                errors=0,
-                possible=len(possiveis),
-                possibleItems=[item_de_conciliacao(dict(item)) for item, _ in possiveis],
-                transactionIds=criados,
-            )
-        )
+    conta.balance = saldo_das_movimentacoes(db, conta.id)
 
     db.commit()
     return {
@@ -469,8 +408,8 @@ def sync(
         "cardsCreated": 0,
         "cardsUpdated": 0,
         "transactionsCreated": len(criados),
-        "transactionsSkipped": pulados,
-        "transactionsIgnored": ignorados,
+        "transactionsSkipped": resultado.pulados,
+        "transactionsIgnored": resultado.ignorados,
         # Janela usada nesta busca (o usuario ve o que foi pedido ao provedor).
         "days": janela,
     }
@@ -522,8 +461,8 @@ def webhook(
     pagamento = _mp(cliente.get_payment, payment_id)
     # O lote tambem e criado aqui (§46): sem ele o lancamento ficaria com um `importJobId`
     # orfao — e a Conciliação nao teria como rastrear/desfazer o que chegou por webhook.
-    job_id = _novo_id("job")
-    criados, pulados, ignorados = _importar_pagamentos(
+    data_hoje = today_iso()
+    candidatos, pulados, ignorados, remover = _preparar_pagamentos(
         db,
         [pagamento],
         workspace_id=conta.workspaceId or "",
@@ -531,31 +470,32 @@ def webhook(
         user_id=provedor_user_id,
         categorias=_categorias(db, dono_id),
         regras=regras_do_usuario(db, dono_id),
+        palavras=palavras_chave(db),
         dono_id=dono_id,
-        hoje=today_iso(),
-        job_id=job_id,
+        hoje=data_hoje,
     )
-
-    if criados:
-        data_hoje = today_iso()
-        db.add(
-            ImportJob(
-                id=job_id,
-                workspaceId=conta.workspaceId or "",
-                file=f"Mercado Pago (tempo real) — {data_hoje}",
-                format="Mercado Pago",
-                date=data_hoje,
-                found=len(criados),
-                imported=len(criados),
-                duplicates=pulados + ignorados,
-                errors=0,
-                possible=0,
-                transactionIds=criados,
-            )
-        )
+    # §1: mesmo TRATAMENTO (criar + parear + recibo) do arquivo, do Open Finance e do sync.
+    # `exigir_criados`: sem lancamento novo nao ha recibo a mostrar; `conciliacao_cruzada_depois`
+    # fica desligada porque a chegada em tempo real nao abre a Conciliação.
+    resultado = ingerir_candidatos(
+        db,
+        candidatos,
+        workspace_id=conta.workspaceId or "",
+        arquivo=f"Mercado Pago (tempo real) — {data_hoje}",
+        formato="Mercado Pago",
+        source="mercadopago",
+        user_id=dono_id,
+        job_id=_novo_id("job"),
+        pulados=pulados,
+        ignorados=ignorados,
+        aplicar_saldo=False,
+        remover=remover,
+        exigir_criados=True,
+    )
+    criados = resultado.criados
 
     db.flush()
-    conta.balance = _saldo_das_movimentacoes(db, conta.id)
+    conta.balance = saldo_das_movimentacoes(db, conta.id)
     db.commit()
     # O endpoint publico nao tem usuario logado, entao avisa POR CONTA PROPRIA para o dono da
     # conta sincronizada (o middleware pula este caminho: veja CAMINHOS_QUE_PUBLICAM_SOZINHOS).
@@ -564,4 +504,9 @@ def webhook(
         ["accounts", "cards", "transactions", "importJobs"],
         source="mercadopago webhook",
     )
-    return {"ok": True, "imported": len(criados), "skipped": pulados, "ignored": ignorados}
+    return {
+        "ok": True,
+        "imported": len(criados),
+        "skipped": resultado.pulados,
+        "ignored": resultado.ignorados,
+    }

@@ -51,10 +51,26 @@ export const CATEGORY_SOURCE_LABEL: Record<string, string> = {
   keyword: 'Palavras-chave',
   fallback: 'Primeira do tipo',
   manual: 'Definida por você',
+  system: 'Decisão do sistema',
 };
 
 export const categorySourceLabel = (source?: string): string =>
   (source && CATEGORY_SOURCE_LABEL[source]) || 'Automática';
+
+/**
+ * A decisão de categoria é do USUÁRIO (`manual`) ou de uma AÇÃO DE SISTEMA (`system`)?
+ *
+ * Nenhuma das duas é sobrescrita por regra/palavra-chave/reprocessamento (§M9/D4).
+ *
+ * No "Restaurar", porém, elas se comportam diferente: `manual` é restaurável (o Restaurar é o
+ * desfazer EXPLÍCITO da escolha do usuário), enquanto `system` é estrutural (folha/estoque/lucros/
+ * recebíveis) e **não** se restaura.
+ */
+export const categoriaNaoSobrescrivivel = (source?: string): boolean =>
+  source === 'manual' || source === 'system';
+
+/** A decisão é de SISTEMA (não se desfaz nem pelo "Restaurar")? */
+export const categoriaDeSistema = (source?: string): boolean => source === 'system';
 
 /** O lançamento veio de fora (importado/sincronizado), e não digitado ou gerado? */
 export function isImported(transaction: Pick<Transaction, 'source' | 'tags'>): boolean {

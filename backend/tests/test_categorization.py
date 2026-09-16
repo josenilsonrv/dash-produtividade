@@ -7,6 +7,7 @@ uma regra aprendida no Mercado Pago valer no Open Finance.
 from __future__ import annotations
 
 from backend.app.domain import categorization, mercadopago, naming, openfinance
+from backend.app.domain.seed import SEED_CATEGORY_KEYWORDS
 
 CATEGORIAS = [
     {"id": "c1", "name": "Transporte", "type": "expense"},
@@ -137,19 +138,19 @@ def test_de_para_de_banco_por_codigo() -> None:
 
 
 def test_palavras_chave_compartilhadas_valem_para_os_dois() -> None:
-    assert mercadopago.categoria_por_nome("Uber do Brasil", "expense", CATEGORIAS) == "c1"
+    assert mercadopago.categoria_por_nome(SEED_CATEGORY_KEYWORDS, "Uber do Brasil", "expense", CATEGORIAS) == "c1"
     assert openfinance.categoria_por_nome("Food and drink", "expense", CATEGORIAS) == "c2"
-    assert naming.categoria_por_palavra_chave("Salário mensal", "income", CATEGORIAS) == "c3"
+    assert naming.categoria_por_palavra_chave(SEED_CATEGORY_KEYWORDS, "Salário mensal", "income", CATEGORIAS) == "c3"
 
 
 def test_palavra_chave_sobrevive_ao_rename_da_categoria() -> None:
     """§48: a resolucao prefere a CHAVE estavel — renomear nao quebra o heuristico embutido."""
     renomeada = [{"id": "c9", "name": "Comidas", "categoryKey": "alimentacao", "type": "expense"}]
-    assert naming.categoria_por_palavra_chave("Supermercado Extra", "expense", renomeada) == "c9"
+    assert naming.categoria_por_palavra_chave(SEED_CATEGORY_KEYWORDS, "Supermercado Extra", "expense", renomeada) == "c9"
 
     # Categoria anterior a coluna (sem chave) continua resolvendo pelo NOME.
     por_nome = [{"id": "c2", "name": "Alimentação", "type": "expense"}]
-    assert naming.categoria_por_palavra_chave("Supermercado Extra", "expense", por_nome) == "c2"
+    assert naming.categoria_por_palavra_chave(SEED_CATEGORY_KEYWORDS, "Supermercado Extra", "expense", por_nome) == "c2"
 
     # E a categoria do BANCO (Open Finance) segue a mesma regra.
     assert (

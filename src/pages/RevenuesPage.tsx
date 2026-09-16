@@ -14,6 +14,7 @@ import { CategoryFormModal } from '../components/forms/CategoryFormModal.tsx';
 import { Icon } from '../lib/icons.tsx';
 import { downloadText, toCsv } from '../lib/download.ts';
 import { formatMonthLabel, getCurrentMonth, monthsFromDates } from '../lib/format.ts';
+import { statusBreakdown } from '../lib/reportSections.ts';
 import { emptyTransactionForm, formToTransaction, validateTransactionForm } from '../lib/transactionForm.ts';
 import { contaPadrao } from '../services/settings.ts';
 import type { TransactionFormState } from '../lib/transactionForm.ts';
@@ -48,9 +49,11 @@ export const RevenuesPage: React.FC = () => {
   const month = months.includes(selectedMonth) ? selectedMonth : months[0] ?? getCurrentMonth();
   const monthIncome = useMemo(() => income.filter((t) => t.date.startsWith(month)), [income, month]);
 
-  const received = monthIncome.filter((t) => t.status === 'paid').reduce((s, t) => s + t.amount, 0);
-  const open = monthIncome.filter((t) => t.status === 'pending').reduce((s, t) => s + t.amount, 0);
-  const overdue = monthIncome.filter((t) => t.status === 'overdue').reduce((s, t) => s + t.amount, 0);
+  // Situação do mês pela FONTE ÚNICA de Relatórios (§3) — mesma regra do painel de Receitas.
+  const status = useMemo(() => statusBreakdown(monthIncome, 'income'), [monthIncome]);
+  const received = status.paid;
+  const open = status.pending;
+  const overdue = status.overdue;
 
   const byCategory = useMemo(() => {
     const map = new Map<string, number>();

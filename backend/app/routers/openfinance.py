@@ -33,10 +33,9 @@ from ..domain.categorization import (
     regras_do_usuario,
 )
 from ..domain.divergence import conciliar
-from ..domain.ignored import chaves_nao_duplicata, external_ids_ignorados
-from ..domain.dedup import item_de_conciliacao, possiveis_entre_contas
-from ..domain.matching import parear_workspace
-from ..domain.naming import categoria_de_fallback
+from ..domain.ignored import external_ids_ignorados
+from ..domain.ingest import ids_existentes, ingerir_candidatos
+from ..domain.naming import categoria_de_fallback, palavras_chave
 from ..domain.openfinance import (
     categoria_do_banco,
     contrapartes_da_transacao,
@@ -52,9 +51,7 @@ from ..models import (
     Account,
     Category,
     CreditCard,
-    ImportJob,
     OpenFinanceConnection,
-    Transaction,
 )
 from ..security import get_current_user_id, owned_workspace_ids
 from ..services.pluggy import PluggyError, PluggyClient, pluggy_client
@@ -206,7 +203,7 @@ def _categorias(db: Session, user_id: str | None) -> list[dict[str, Any]]:
     return [linha.to_dict() for linha in db.execute(consulta).scalars().all()]
 
 
-def _importar_lancamentos(
+def _preparar_lancamentos(
     db: Session,
     lancamentos: list[dict[str, Any]],
     *,
@@ -215,41 +212,30 @@ def _importar_lancamentos(
     card_id: str | None,
     categorias: list[dict[str, Any]],
     regras: list[dict[str, Any]],
-    resumo: dict[str, int],
-    job_id: str,
+    palavras: list[dict[str, Any]],
     instituicao: str = "",
-) -> list[str]:
-    """Insere so o que ainda nao existe (casando por `externalId`) e devolve os ids criados.
+) -> tuple[list[dict[str, Any]], int]:
+    """COLETA do Open Finance: filtra o que ja existe / foi desfeito e devolve os CANDIDATOS.
 
-    O que o usuario DESFEZ (`ignoredMovements`) e pulado de proposito: desfazer a importacao
-    tem de prevalecer, mesmo com o extrato ainda disponivel no provedor.
+    Casa por `externalId` (inclusive os ABSORVIDOS pelo pareamento) e pula o que o usuario
+    DESFEZ — desfazer prevalece, mesmo com o extrato ainda disponivel no provedor. NAO grava
+    nada: quem grava e o TRATAMENTO comum (`ingerir_candidatos`), o mesmo do arquivo e do
+    Mercado Pago. Devolve `(candidatos, pulados)`.
     """
-    existentes = {
-        externo
-        for externo in db.execute(
-            select(Transaction.externalId).where(Transaction.workspaceId == workspace_id)
-        ).scalars().all()
-        if externo
-    }
-    # §52: as pernas ABSORVIDAS pelo pareamento tambem contam como "ja existentes" — sem isso a
-    # perna fundida voltaria a ser importada a cada sincronizacao (o id segue no provedor).
-    existentes |= {
-        absorvido
-        for ids in db.execute(
-            select(Transaction.absorbedExternalIds).where(Transaction.workspaceId == workspace_id)
-        ).scalars().all()
-        for absorvido in (ids or [])
-        if absorvido
-    }
+    existentes = ids_existentes(db, workspace_id)
     desfeitos = external_ids_ignorados(db, workspace_id)
 
-    criados: list[str] = []
+    candidatos: list[dict[str, Any]] = []
+    pulados = 0
+    vistos: set[str] = set()
     for lancamento in lancamentos:
         external_id = str(lancamento.get("id") or "")
-        if not external_id:
+        if not external_id or external_id in vistos:
             continue
+        vistos.add(external_id)
+        # Ja esta no app OU o usuario desfez: o recibo registra que foi visto, e ele nao volta.
         if external_id in existentes or external_id in desfeitos:
-            resumo["transactionsSkipped"] += 1
+            pulados += 1
             continue
 
         tipo = valor_e_tipo(lancamento.get("amount"))[1]
@@ -271,26 +257,27 @@ def _importar_lancamentos(
                 category_id, category_source = do_banco, "provider"
             else:
                 category_id = categoria_de_fallback(
-                    descricao_da_transacao(lancamento, instituicao), tipo, categorias
+                    palavras,
+                    descricao_da_transacao(lancamento, instituicao),
+                    tipo,
+                    categorias,
                 )
                 category_source = "keyword"
 
-        campos = mapear_transacao(
-            lancamento,
-            workspace_id=workspace_id,
-            account_id=account_id,
-            card_id=card_id,
-            category_id=category_id,
-            instituicao=instituicao,
-            counterparties=contrapartes,
-            category_source=category_source,
+        candidatos.append(
+            mapear_transacao(
+                lancamento,
+                workspace_id=workspace_id,
+                account_id=account_id,
+                card_id=card_id,
+                category_id=category_id,
+                instituicao=instituicao,
+                counterparties=contrapartes,
+                category_source=category_source,
+            )
         )
-        identificador = _novo_id("t")
-        db.add(Transaction(id=identificador, importJobId=job_id, **campos))
-        existentes.add(external_id)
-        criados.append(identificador)
 
-    return criados
+    return candidatos, pulados
 
 
 @router.post("/connections/{connection_id}/sync")
@@ -334,6 +321,7 @@ def sync_connection(
     instituicao = _nome_da_instituicao(item) or conexao.institutionName
     categorias = _categorias(db, user_id)
     regras = regras_do_usuario(db, user_id)
+    palavras = palavras_chave(db)
     # O lote e criado ANTES da importacao para que cada lancamento saia com o `importJobId`
     # (§46) — e a Conciliação passe a enxergar o que veio do Open Finance.
     job_id = _novo_id("job")
@@ -346,8 +334,8 @@ def sync_connection(
         "transactionsSkipped": 0,
     }
     account_ids: list[str] = []
-    transaction_ids: list[str] = []
-
+    candidatos: list[dict[str, Any]] = []
+    pulados_total = 0
     for conta in contas:
         external_id = str(conta.get("id") or "")
         if not external_id:
@@ -370,7 +358,7 @@ def sync_connection(
                     setattr(cartao, chave, valor)
                 resumo["cardsUpdated"] += 1
             db.flush()
-            criados = _importar_lancamentos(
+            unicos, pulados = _preparar_lancamentos(
                 db,
                 lancamentos,
                 workspace_id=workspace_id,
@@ -378,12 +366,11 @@ def sync_connection(
                 card_id=cartao.id,
                 categorias=categorias,
                 regras=regras,
-                resumo=resumo,
-                job_id=job_id,
+                palavras=palavras,
                 instituicao=instituicao,
             )
-            transaction_ids.extend(criados)
-            resumo["transactionsCreated"] += len(criados)
+            candidatos.extend(unicos)
+            pulados_total += pulados
             continue
 
         conta_local = db.execute(
@@ -410,7 +397,7 @@ def sync_connection(
             resumo["accountsUpdated"] += 1
         db.flush()
         account_ids.append(conta_local.id)
-        criados = _importar_lancamentos(
+        unicos, pulados = _preparar_lancamentos(
             db,
             lancamentos,
             workspace_id=workspace_id,
@@ -418,64 +405,34 @@ def sync_connection(
             card_id=None,
             categorias=categorias,
             regras=regras,
-            resumo=resumo,
-            job_id=job_id,
+            palavras=palavras,
             instituicao=instituicao,
         )
-        transaction_ids.extend(criados)
-        resumo["transactionsCreated"] += len(criados)
+        candidatos.extend(unicos)
+        pulados_total += pulados
 
-    # §52: pareia as duas pontas das transferencias entre CONTAS PROPRIAS. Roda depois de
-    # importar — e agora que as duas pernas existem no app. Funde o par em uma transferencia
-    # (os totais param de contar saida e entrada do mesmo dinheiro), sem mexer no saldo e sem
-    # tocar em lancamento que o usuario assumiu (§50).
-    pareadas = parear_workspace(db, workspace_id)
-    if pareadas:
-        resumo["transfersPaired"] = pareadas
-
-    # §R4: o que acabou de entrar e comparado com o que ja existe em OUTRAS contas (banco x MP x
-    # arquivo). As duvidas vao para o lote e aparecem na Conciliacao; nada e decidido sozinho.
-    possiveis: list[tuple[dict[str, Any], dict[str, str]]] = []
-    if transaction_ids:
-        base = [
-            row.to_dict()
-            for row in db.execute(
-                select(Transaction).where(Transaction.workspaceId == workspace_id)
-            ).scalars().all()
-        ]
-        novas = [
-            row.to_dict()
-            for row in (
-                db.get(Transaction, identificador) for identificador in transaction_ids
-            )
-            if row is not None
-        ]
-        possiveis = possiveis_entre_contas(
-            novas, base, ignorados=frozenset(chaves_nao_duplicata(db, workspace_id))
-        )
-        resumo["possible"] = len(possiveis)
-
-    # Registra a sincronizacao no HISTORICO de importacoes (mesma tela do extrato): o usuario
-    # ve o que veio da instituicao e pode desfazer o lote. O `format` e proprio para o
-    # "Desfazer" saber que este lote NAO mexeu no saldo (quem manda no saldo e a instituicao).
-    if resumo["transactionsCreated"] or resumo["transactionsSkipped"] or possiveis:
-        hoje = date.today().isoformat()
-        db.add(
-            ImportJob(
-                id=job_id,
-                workspaceId=workspace_id,
-                file=f"{instituicao or 'Open Finance'} — {hoje}",
-                format="Open Finance",
-                date=hoje,
-                found=resumo["transactionsCreated"] + resumo["transactionsSkipped"],
-                imported=resumo["transactionsCreated"],
-                duplicates=resumo["transactionsSkipped"],
-                errors=0,
-                possible=len(possiveis),
-                possibleItems=[item_de_conciliacao(dict(item)) for item, _ in possiveis],
-                transactionIds=transaction_ids,
-            )
-        )
+    # §1/§52/§R4: o TRATAMENTO unico cria os lancamentos, pareia as duas pontas (§52) e deixa as
+    # duvidas para a Conciliacao — o MESMO caminho do arquivo e do Mercado Pago. O saldo NAO e
+    # ajustado aqui: quem manda no saldo de uma conta sincronizada e a instituicao (`conciliar`).
+    hoje = date.today().isoformat()
+    resultado = ingerir_candidatos(
+        db,
+        candidatos,
+        workspace_id=workspace_id,
+        arquivo=f"{instituicao or 'Open Finance'} — {hoje}",
+        formato="Open Finance",
+        source="openfinance",
+        user_id=user_id,
+        job_id=job_id,
+        pulados=pulados_total,
+        aplicar_saldo=False,
+        conciliacao_cruzada_depois=True,
+    )
+    resumo["transactionsCreated"] = len(resultado.criados)
+    resumo["transactionsSkipped"] = resultado.pulados
+    resumo["possible"] = resultado.possiveis
+    if resultado.pareados:
+        resumo["transfersPaired"] = resultado.pareados
 
     conexao.accountIds = account_ids
     conexao.lastSyncAt = date.today().isoformat()

@@ -29,6 +29,7 @@ import {
   usageShare,
 } from '../../lib/reportSections.ts';
 import type { ReportKind, ReportSection } from '../../lib/reportSections.ts';
+import { fixedExpensesTotal, totalByType } from '../../lib/totals.ts';
 import { Icon, resolveIcon } from '../../lib/icons.tsx';
 
 /**
@@ -166,10 +167,7 @@ const ExpensePanel: React.FC<PanelProps> = ({ section, onCollapse }) => {
     () => (business ? costCenterBreakdown(scoped, 'expense', costCenters) : []),
     [business, scoped, costCenters],
   );
-  const fixed = useMemo(
-    () => scoped.filter((t) => t.type === 'expense' && t.isFixed && t.status !== 'cancelled').reduce((s, t) => s + t.amount, 0),
-    [scoped],
-  );
+  const fixed = useMemo(() => fixedExpensesTotal(scoped), [scoped]);
   const fixedShare = status.expected > 0 ? (fixed / status.expected) * 100 : 0;
   const ticket = useMemo(() => averageTicket(scoped, 'expense'), [scoped]);
   const empty = status.expected === 0 && status.cancelled === 0;
@@ -277,7 +275,7 @@ const CashFlowPanel: React.FC<PanelProps> = ({ section, onCollapse }) => {
 
 /** Cartões: exposição de crédito por cartão (limite, uso, fatura atual). */
 const CardsPanel: React.FC<PanelProps> = ({ section, onCollapse }) => {
-  const { cards, transactions } = useApp();
+  const { cards, transactions, cardStatementPayments } = useApp();
 
   if (cards.length === 0) {
     return (
@@ -289,8 +287,8 @@ const CardsPanel: React.FC<PanelProps> = ({ section, onCollapse }) => {
   }
 
   const details = cards.map((card) => {
-    const used = openCardAmount(card.id, transactions);
-    return { card, used, statement: currentStatementForCard(card, transactions) };
+    const used = openCardAmount(card, transactions, cardStatementPayments);
+    return { card, used, statement: currentStatementForCard(card, transactions, cardStatementPayments) };
   });
   const committed = details.reduce((sum, item) => sum + item.statement.openAmount, 0);
 
@@ -336,10 +334,10 @@ const CardsPanel: React.FC<PanelProps> = ({ section, onCollapse }) => {
 
 /** Patrimônio: riqueza líquida, composição e alavancagem (fonte única `buildPatrimony`). */
 const PatrimonyPanel: React.FC<PanelProps> = ({ section, onCollapse }) => {
-  const { accounts, investments, patrimonyItems, cards, transactions } = useApp();
+  const { accounts, investments, patrimonyItems, cards, transactions, cardStatementPayments } = useApp();
   const cardDebt = useMemo(
-    () => cards.reduce((sum, card) => sum + openCardAmount(card.id, transactions), 0),
-    [cards, transactions],
+    () => cards.reduce((sum, card) => sum + openCardAmount(card, transactions, cardStatementPayments), 0),
+    [cards, transactions, cardStatementPayments],
   );
   const snapshot = useMemo(
     () => buildPatrimony(accounts, investments, patrimonyItems, cardDebt),
@@ -382,10 +380,11 @@ const PatrimonyPanel: React.FC<PanelProps> = ({ section, onCollapse }) => {
 
 /** Parcelamentos: dívida futura — saldo devedor, comprometimento mensal e concentração. */
 const InstallmentsPanel: React.FC<PanelProps> = ({ section, onCollapse }) => {
-  const { transactions } = useApp();
-  const groups = useMemo(() => buildInstallmentGroups(transactions), [transactions]);
-  const remaining = useMemo(() => installmentsRemaining(transactions), [transactions]);
-  const monthly = useMemo(() => installmentsMonthlyCommitted(transactions), [transactions]);
+  const { transactions, cards, cardStatementPayments } = useApp();
+  const context = { cards, payments: cardStatementPayments };
+  const groups = useMemo(() => buildInstallmentGroups(transactions, context), [transactions, cards, cardStatementPayments]);
+  const remaining = useMemo(() => installmentsRemaining(transactions, context), [transactions, cards, cardStatementPayments]);
+  const monthly = useMemo(() => installmentsMonthlyCommitted(transactions, context), [transactions, cards, cardStatementPayments]);
   const active = groups.filter((group) => group.remaining > 0);
   const average = active.length > 0 ? monthly / active.length : 0;
 
@@ -457,8 +456,9 @@ const CustomPanel: React.FC<PanelProps> = ({ section, onCollapse }) => {
     [transactions, start, end, type],
   );
 
-  const income = filtered.filter((t) => t.type === 'income' && t.status !== 'cancelled').reduce((s, t) => s + t.amount, 0);
-  const expense = filtered.filter((t) => t.type === 'expense' && t.status !== 'cancelled').reduce((s, t) => s + t.amount, 0);
+  // Recorte pelo CONTRATO (§3) — a mesma regra dos cards do topo e do Dashboard.
+  const income = totalByType(filtered, 'income');
+  const expense = totalByType(filtered, 'expense');
   const saldo = income - expense;
   const typeLabel = (value: string): string => (value === 'income' ? 'Receita' : value === 'expense' ? 'Despesa' : value);
 

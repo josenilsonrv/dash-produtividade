@@ -66,6 +66,8 @@ Isso aplica, **em ordem**, as revisões abaixo (as já aplicadas são puladas):
 | 8 | `c3d4e5f6a7b8` | `transactions.originalDescription` — nome original (§53) |
 | 9 | `e5f6a7b8c9d0` | `ignoredMovements.kind` — motivo do registro: `undone` × `not_duplicate` (§56) |
 | 10 | `f2b3c4d5e6a7` | alinhamento de tipos/defaults com os modelos: `accounts.balanceAnchor`/`balanceDivergence` (`double precision` → `numeric(14,2)`), `transactions.absorbedExternalIds` (`json` → `jsonb`) e o `server_default` de `ignoredMovements.kind` |
+| 11 | `a1b2c3d4e5f6` | `importJobs.ignored` — movimentos que o usuário desfez passam a ter contagem própria (não somam em `duplicates`) |
+| 12 | `a2c4e6b8d0f1` | tabela `categoryKeywords` (+ RLS de leitura para `authenticated` + **backfill**) — o dicionário de palavras-chave vira DADO (§P12) |
 
 > As revisões 1 e 2 declaram `if_not_exists=True` de propósito: se o `create_all` de um boot
 > antigo já tiver criado a tabela, a revisão **não aborta** — ela segue e aplica o que importa

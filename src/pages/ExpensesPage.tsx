@@ -16,6 +16,7 @@ import { downloadText, toCsv } from '../lib/download.ts';
 import { formatMonthLabel, getCurrentMonth, monthsFromDates } from '../lib/format.ts';
 import { emptyTransactionForm, formToTransaction, validateTransactionForm } from '../lib/transactionForm.ts';
 import { contaPadrao } from '../services/settings.ts';
+import { fixedExpensesTotal, largestExpense, totalByType } from '../lib/totals.ts';
 import { addMonthsISO } from '../lib/recurrence.ts';
 import type { TransactionFormState } from '../lib/transactionForm.ts';
 
@@ -52,11 +53,12 @@ export const ExpensesPage: React.FC<{ initialTab?: ExpenseTab }> = ({ initialTab
   const month = months.includes(selectedMonth) ? selectedMonth : months[0] ?? getCurrentMonth();
   const monthExpenses = useMemo(() => expenses.filter((t) => t.date.startsWith(month)), [expenses, month]);
 
-  const total = monthExpenses.reduce((sum, t) => sum + t.amount, 0);
-  const fixedTotal = monthExpenses.filter((t) => t.isFixed).reduce((sum, t) => sum + t.amount, 0);
+  // Números pelo CONTRATO (§3) — a tela só RENDERIZA; nenhuma soma inline (§M4).
+  const total = totalByType(monthExpenses, 'expense');
+  const fixedTotal = fixedExpensesTotal(monthExpenses);
   const variableTotal = total - fixedTotal;
-  const average = months.length > 0 ? expenses.reduce((sum, t) => sum + t.amount, 0) / months.length : 0;
-  const largest = monthExpenses.reduce((max, t) => Math.max(max, t.amount), 0);
+  const average = months.length > 0 ? totalByType(expenses, 'expense') / months.length : 0;
+  const largest = largestExpense(monthExpenses);
 
   const visible = useMemo(() => {
     const byTab = tab === 'all' ? monthExpenses : monthExpenses.filter((t) => t.isFixed === (tab === 'fixed'));

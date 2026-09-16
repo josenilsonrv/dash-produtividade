@@ -22,7 +22,7 @@ const LIABILITY_CATEGORIES: PatrimonyCategory[] = ['loan', 'financing', 'debt'];
  */
 export const PatrimonyPage: React.FC = () => {
   const {
-    accounts, investments, cards, transactions, patrimonyItems,
+    accounts, investments, cards, transactions, patrimonyItems, cardStatementPayments,
     addPatrimonyItem, deletePatrimonyItem, formatCurrency,
   } = useApp();
 
@@ -35,8 +35,8 @@ export const PatrimonyPage: React.FC = () => {
 
   // Fatura aberta dos cartões entra como PASSIVO (mesma fonte do módulo de cartões).
   const cardDebt = useMemo(
-    () => cards.reduce((sum, card) => sum + openCardAmount(card.id, transactions), 0),
-    [cards, transactions],
+    () => cards.reduce((sum, card) => sum + openCardAmount(card, transactions, cardStatementPayments), 0),
+    [cards, transactions, cardStatementPayments],
   );
 
   const snapshot = useMemo(

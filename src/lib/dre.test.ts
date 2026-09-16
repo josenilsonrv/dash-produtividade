@@ -74,4 +74,27 @@ describe('DRE — classificação da categoria (§48)', () => {
     // Gerencial: o TOTAL de despesas continua o mesmo (300 + 100 + 50).
     expect(dre.totals.costs).toBe(450);
   });
+
+  it('despesa pendente SEM cartão NÃO entra (é previsto, §M5)', () => {
+    const dre = buildDre('2026-07', [lancamento({ status: 'pending' })], [categoria()]);
+    expect(dre.totals.deductions).toBe(0);
+    expect(dre.totals.costs).toBe(0);
+  });
+
+  it('compra no CARTÃO pendente entra por COMPETÊNCIA (§D7)', () => {
+    const dre = buildDre('2026-07', [lancamento({ status: 'pending', cardId: 'card1' })], [categoria()]);
+    expect(dre.totals.deductions).toBe(100);
+  });
+
+  it('receita pendente NÃO entra como Receita Bruta (§M5)', () => {
+    const vendas = categoria({ id: 'cat9', name: 'Vendas' });
+    const entrada = lancamento({ type: 'income', amount: 500, categoryId: 'cat9', status: 'pending' });
+    const dre = buildDre('2026-07', [entrada], [vendas]);
+    expect(dre.totals.grossRevenue).toBe(0);
+  });
+
+  it('lançamento cancelado não entra em nada', () => {
+    const dre = buildDre('2026-07', [lancamento({ status: 'cancelled' })], [categoria()]);
+    expect(dre.totals.deductions).toBe(0);
+  });
 });

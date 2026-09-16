@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 
 from ..registry import RESOURCES
 from .dates import get_current_month
+from .lancamentos import criar as criar_lancamento
 
 SEED_WORKSPACES = [
     {"id": "w1", "name": "Pessoal", "type": "personal"},
@@ -134,6 +135,71 @@ SEED_INSTITUTIONS = [
     {"id": "xp", "name": "XP Investimentos", "logoKey": "chartColumn", "color": "#06b6d4", "provider": "sandbox"},
 ]
 
+# ============ DICIONARIO DE PALAVRAS-CHAVE (§P12) ============
+#
+# Esta e a UNIAO das DUAS listas que existiam no codigo (`domain/naming.py` no servidor e
+# `src/lib/categorizer.ts` no navegador), preservando a ordem original das duas — a ordem E a
+# prioridade. Onde os dois lados divergiam, ficou UMA resposta:
+#   - "mercado livre" -> compras (antes de "mercado" -> alimentacao);
+#   - streaming (netflix, spotify...) -> assinaturas (o navegador dizia assinaturas, o servidor
+#     dizia lazer);
+#   - "academia" -> saude (o navegador dizia lazer).
+#
+# Os termos estao JA NORMALIZADOS (minusculo, sem acento, sem pontuacao), como `naming.normalizar`.
+# Cada grupo e (chave da categoria, tipo, termos); o `type` limita a palavra a receita/despesa.
+SEED_KEYWORD_GROUPS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
+    # Receitas
+    ("salario", "income", ("salario", "proventos", "folha de pagamento", "pagamento salario", "13o", "decimo terceiro")),
+    ("freelance", "income", ("freelance", "consultoria", "honorario", "projeto", "prestacao de servico")),
+    ("investimentos", "both", ("rendimento", "dividendo", "aplicacao", "cdb", "tesouro", "fii", "juros", "resgate")),
+    # Assinaturas (streaming veio do navegador; o servidor dizia Lazer)
+    ("assinaturas", "expense", ("netflix", "spotify", "amazon prime", "prime video", "disney", "hbo", "globoplay", "youtube", "icloud", "deezer", "crunchyroll", "assinatura", "google one", "microsoft", "google", "apple")),
+    # Compras (o mais especifico "mercado livre" e "amazon prime" ja vieram antes)
+    ("compras", "expense", ("mercado livre", "mercadolivre", "shopee", "aliexpress", "shein", "amazon", "magazine", "renner", "zara", "riachuelo", "centauro", "roupa", "eletronic", "casas bahia")),
+    # Alimentacao
+    ("alimentacao", "expense", ("supermercado", "mercado", "carrefour", "extra", "pao de acucar", "assai", "atacadao", "ifood", "restaurante", "lanchonete", "padaria", "rappi", "burger", "pizza", "delivery", "mcdonald", "outback")),
+    # Transporte
+    ("transporte", "expense", ("uber", "99app", "cabify", "posto", "ipiranga", "shell", "combustivel", "gasolina", "etanol", "estacionamento", "pedagio", "passagem", "onibus", "mecanica", "metro", "bilhete unico", "sem parar")),
+    # Saude
+    ("saude", "expense", ("farmacia", "drogasil", "drogaria", "laboratorio", "dentista", "hospital", "academia", "plano de saude", "unimed", "consulta", "clinica")),
+    # Moradia / contas
+    ("moradia", "expense", ("aluguel", "condominio", "energia", "eletrica", "agua", "internet", "enel", "cemig", "equatorial", "vivo", "claro", "gas", "manutencao", "faxina")),
+    # Educacao
+    ("educacao", "expense", ("curso", "escola", "faculdade", "livraria", "udemy", "alura", "mensalidade escolar", "treinamento")),
+    # Lazer
+    ("lazer", "expense", ("cinema", "ingresso", "show", "steam", "playstation", "viagem", "hotel", "parque", "smart fit")),
+    # Impostos / tarifas
+    ("impostos", "expense", ("imposto", "irrf", "receita federal", "das", "simples nacional", "tributo", "taxa", "iptu", "ipva", "tarifa")),
+)
+
+
+def category_keyword_rows() -> list[dict[str, Any]]:
+    """Semente do dicionario: grupos ordenados -> linhas com `priority` (= ordem) e id estavel.
+
+    O `id` e DETERMINISTICO (`kw_<chave>_<termo>`) para a semente ser idempotente: rodar de novo
+    atualiza a mesma linha em vez de duplicar.
+    """
+    rows: list[dict[str, Any]] = []
+    prioridade = 0
+    for chave, tipo, termos in SEED_KEYWORD_GROUPS:
+        for termo in termos:
+            prioridade += 1
+            rows.append(
+                {
+                    "id": f"kw_{chave}_{termo.replace(' ', '_')}"[:64],
+                    "term": termo,
+                    "categoryKey": chave,
+                    "priority": prioridade,
+                    "type": tipo,
+                    "active": True,
+                }
+            )
+    return rows
+
+
+SEED_CATEGORY_KEYWORDS = category_keyword_rows()
+
+
 SEED_IMPORT_JOBS = [
     {"id": "1", "file": "extrato-nubank-jan.ofx", "format": "OFX", "date": "2025-01-20", "found": 45, "imported": 42, "duplicates": 3, "errors": 0},
     {"id": "2", "file": "fatura-inter.csv", "format": "CSV", "date": "2025-01-15", "found": 28, "imported": 25, "duplicates": 2, "errors": 1},
@@ -192,6 +258,7 @@ def demo_seed() -> dict[str, list[dict[str, Any]]]:
         "clients": SEED_CLIENTS,
         "receivables": SEED_RECEIVABLES,
         "costCenters": SEED_COST_CENTERS,
+        "categoryKeywords": SEED_CATEGORY_KEYWORDS,
         "importJobs": SEED_IMPORT_JOBS,
     }
 
@@ -205,6 +272,15 @@ def categorias_padrao(user_id: str) -> list[dict[str, Any]]:
     excluidas, e nao voltam (o bootstrap so as cria no primeiro acesso).
     """
     return [{**categoria, "userId": user_id} for categoria in SEED_CATEGORIES]
+
+
+def palavras_chave_padrao() -> list[dict[str, Any]]:
+    """Dicionario padrao de palavras-chave (global, sem dono).
+
+    Usado pela migracao (backfill) e pelo `/bootstrap/defaults`: sao dados de REFERENCIA, como
+    `institutions` — o "Excluir tudo" nao os toca e eles podem ser corrigidos sem publicar codigo.
+    """
+    return [dict(linha) for linha in SEED_CATEGORY_KEYWORDS]
 
 
 # Conta do seed -> nome. Serve para LIGAR a meta padrao (ex.: Reserva de Emergencia -> `acc2`)
@@ -270,19 +346,75 @@ def metas_padrao(
     return metas
 
 
+def _efeito_no_saldo(row: dict[str, Any]) -> dict[str, float]:
+    """Efeito de um lançamento do seed no saldo das contas (mesma regra do `apply_effect`)."""
+    if row.get("status") != "paid" or row.get("cardId"):
+        return {}
+    amount = float(row.get("amount") or 0)
+    account_id = row.get("accountId")
+    tipo = row.get("type")
+    if tipo == "income":
+        return {account_id: amount} if account_id else {}
+    if tipo == "expense":
+        return {account_id: -amount} if account_id else {}
+    if tipo == "transfer":
+        efeito: dict[str, float] = {}
+        if account_id:
+            efeito[account_id] = -amount
+        if row.get("toAccountId"):
+            efeito[row["toAccountId"]] = amount
+        return efeito
+    return {}
+
+
 def seed_database(db: Session, demo: bool = True) -> dict[str, int]:
-    """Semeia apenas as tabelas VAZIAS (idempotente, nao sobrescreve dados reais)."""
+    """Semeia apenas as tabelas VAZIAS (idempotente, nao sobrescreve dados reais).
+
+    As TRANSAÇÕES passam pelo FLUXO ÚNICO (`lancamentos.criar`): mesma classificação, construtor
+    canônico e efeito no saldo das demais origens. Para o saldo do demo continuar sendo o valor
+    DECLARADO, cada conta começa com o saldo de ABERTURA (`declarado - efeito das transações`) —
+    assim nenhuma transação "infla" a conta, e a compra de cartão segue sem mover o caixa (§D2).
+    """
     if not demo:
         return {}
 
+    dados = demo_seed()
     inserted: dict[str, int] = {}
-    for name, rows in demo_seed().items():
+    for name, rows in dados.items():
+        if name == "transactions":
+            continue  # entram depois, pelo fluxo único (precisam das contas já gravadas)
         model = RESOURCES[name]
         if db.query(model).count() > 0:
             continue
         for row in rows:
             db.add(model(**row))
         inserted[name] = len(rows)
+
+    transacoes = dados.get("transactions") or []
+    if transacoes and db.query(RESOURCES["transactions"]).count() == 0:
+        abertura: dict[str, float] = {}
+        for row in transacoes:
+            for account_id, delta in _efeito_no_saldo(row).items():
+                abertura[account_id] = abertura.get(account_id, 0.0) + delta
+        for account in db.query(RESOURCES["accounts"]).all():
+            account.balance = float(account.balance or 0) - abertura.get(account.id, 0.0)
+        db.flush()
+
+        for row in transacoes:
+            dados_do_lancamento = {
+                chave: valor for chave, valor in row.items() if chave != "workspaceId"
+            }
+            # O demo já DECIDIU a categoria: não deixa a cadeia de categorização reclassificar.
+            if dados_do_lancamento.get("categoryId"):
+                dados_do_lancamento.setdefault("categorySource", "manual")
+            criar_lancamento(
+                db,
+                dados_do_lancamento,
+                source="manual",
+                workspace_id=row.get("workspaceId"),
+                aplicar_saldo=True,
+            )
+        inserted["transactions"] = len(transacoes)
 
     if inserted:
         db.commit()

@@ -19,7 +19,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..db import get_db
-from ..domain.categorization import chave, categoria_por_regra
+from ..domain.categorization import chave, categoria_por_regra, decisao_nao_sobrescrivivel
 from ..models import Category, CategoryRule, Transaction
 from ..security import get_current_user_id, owned_workspace_ids
 
@@ -49,11 +49,17 @@ def _do_usuario(regra: CategoryRule, user_id: str | None) -> None:
         raise HTTPException(403, "Acesso negado.")
 
 
-def _reaplicar(db: Session, regra: CategoryRule, user_id: str | None) -> int:
-    """Reclassifica os lancamentos que casam com a regra (pulando os categorizados a mao).
+def _reaplicar(db: Session, regra: CategoryRule, user_id: str | None) -> tuple[int, int]:
+    """Reclassifica os lancamentos que casam com a regra. Devolve `(reclassificados, ignorados)`.
 
-    E o que faz "categorizar uma vez" valer tambem para o historico. NUNCA sobrescreve
-    `categorySource == "manual"`: a escolha do usuario prevalece.
+    E o que faz "categorizar uma vez" valer tambem para o historico. NUNCA sobrescreve:
+
+    - `manual` (escolha do usuario) e `system` (acao de sistema) — §M9/D4;
+    - `userEdited` (§50): o que o usuario ASSUMIU (titulo/categoria/tags/notas...) vence a regra,
+      igual ao "Reprocessar". `None`/`False` = nunca assumido, continua elegivel.
+
+    `ignorados` conta apenas os que CASARAM com a regra e seriam reclassificados de fato — ruido
+    de linhas sem relacao com a regra nao entra na conta.
     """
     consulta = select(Transaction)
     if user_id is not None:
@@ -63,8 +69,9 @@ def _reaplicar(db: Session, regra: CategoryRule, user_id: str | None) -> int:
 
     regra_dict = regra.to_dict()
     alterados = 0
+    ignorados = 0
     for linha in db.execute(consulta).scalars().all():
-        if linha.categorySource == "manual" or linha.categoryId == regra.categoryId:
+        if decisao_nao_sobrescrivivel(linha.categorySource) or linha.categoryId == regra.categoryId:
             continue
         if str(regra.type or "both") not in (linha.type, "both"):
             continue
@@ -73,12 +80,15 @@ def _reaplicar(db: Session, regra: CategoryRule, user_id: str | None) -> int:
         )
         if not casou:
             continue
+        if linha.userEdited:
+            ignorados += 1
+            continue
         linha.categoryId = regra.categoryId
         linha.categorySource = "rule"
         alterados += 1
         if alterados >= LIMITE_DE_REAPLICACAO:
             break
-    return alterados
+    return alterados, ignorados
 
 
 @router.post("", status_code=201)
@@ -116,7 +126,7 @@ def create_rule(
             existente.updatedAt = _agora()
             db.commit()
             db.refresh(existente)
-        return {"rule": existente.to_dict(), "created": False, "applied": 0}
+        return {"rule": existente.to_dict(), "created": False, "applied": 0, "ignored": 0}
 
     regra = CategoryRule(
         id=str(payload.get("id") or f"rule_{uuid.uuid4().hex[:20]}"),
@@ -135,10 +145,17 @@ def create_rule(
     )
     db.add(regra)
 
-    aplicados = _reaplicar(db, regra, user_id) if payload.get("applyNow") else 0
+    aplicados, ignorados = (
+        _reaplicar(db, regra, user_id) if payload.get("applyNow") else (0, 0)
+    )
     db.commit()
     db.refresh(regra)
-    return {"rule": regra.to_dict(), "created": True, "applied": aplicados}
+    return {
+        "rule": regra.to_dict(),
+        "created": True,
+        "applied": aplicados,
+        "ignored": ignorados,
+    }
 
 
 @router.put("/{rule_id}")

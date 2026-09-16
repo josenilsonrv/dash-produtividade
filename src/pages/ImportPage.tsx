@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { Fragment, useEffect, useMemo, useState } from 'react';
 import { useApp } from '../context/AppContext.tsx';
 import { Card } from '../components/ui/Card.tsx';
 import { EmptyState } from '../components/ui/EmptyState.tsx';
@@ -7,23 +7,29 @@ import { Icon } from '../lib/icons.tsx';
 import type { IconName } from '../lib/icons.tsx';
 import { ImportFileModal } from '../components/import/ImportFileModal.tsx';
 import type { ImportFormat } from '../components/import/ImportFileModal.tsx';
-import { ImportTemplateModal } from '../components/import/ImportTemplateModal.tsx';
+import { ImportBatchDetails } from '../components/import/ImportBatchDetails.tsx';
 import { OpenFinanceModal } from '../components/import/OpenFinanceModal.tsx';
 import { MercadoPagoModal } from '../components/import/MercadoPagoModal.tsx';
 import { status as mercadoPagoStatus } from '../services/mercadoPago.ts';
 import { tentarAteAcordar } from '../services/collection.ts';
 import type { ImportJob } from '../types/index.ts';
 
-type FormatKind = 'file' | 'openfinance' | 'templates' | 'pdf' | 'mercadopago';
+type FormatKind = 'file' | 'openfinance' | 'pdf' | 'fatura' | 'mercadopago';
 
 const FORMATS: { title: string; desc: string; icon: IconName; color: string; kind: FormatKind }[] = [
   { title: 'OFX', desc: 'Extrato bancário padrão', icon: 'landmark', color: '#3b82f6', kind: 'file' },
   { title: 'CSV', desc: 'Arquivo texto separado por vírgulas', icon: 'file', color: '#22c55e', kind: 'file' },
   { title: 'Excel', desc: 'Planilhas .xlsx', icon: 'spreadsheet', color: '#3b82f6', kind: 'file' },
   { title: 'PDF', desc: 'Extrato em PDF com texto selecionável', icon: 'fileCheck', color: '#ef4444', kind: 'pdf' },
+  { title: 'Fatura do cartão', desc: 'PDF da fatura (compras do cartão)', icon: 'creditCard', color: '#8b5cf6', kind: 'fatura' },
   { title: 'Open Finance', desc: 'Conectar via APIs autorizadas', icon: 'plug', color: '#0ea5e9', kind: 'openfinance' },
-  { title: 'Modelos', desc: 'Gerenciar modelos de importação', icon: 'settings', color: '#f59e0b', kind: 'templates' },
 ];
+
+/** Configuração de abertura do modal de arquivo: formato e destino inicial (§I1). */
+interface FileModalConfig {
+  format: ImportFormat;
+  destinoPadrao: 'account' | 'card';
+}
 
 /**
  * Card do Mercado Pago — integração **pessoal** do dono do servidor.
@@ -40,14 +46,31 @@ const FORMATO_MERCADO_PAGO: { title: string; desc: string; icon: IconName; color
   kind: 'mercadopago',
 };
 
+/**
+ * Detalhe por nível de duplicidade (tooltip da coluna "Duplicadas", §4.1).
+ * `externalId`/FITID são identidade do provedor; `hash`/`similar` são heurística.
+ */
+const levelsTitle = (job: ImportJob): string | undefined => {
+  if (!job.levels) return undefined;
+  const { externalId, fitid, hash, similar } = job.levels;
+  return `Por nível — externalId: ${externalId} · FITID: ${fitid} · hash: ${hash} · similar: ${similar}`;
+};
+
+/** Lotes de provedor não "devolvem" saldo ao desfazer: quem manda no valor é a fonte (§4.2). */
+const avisoDoDesfazer = (job: ImportJob): string =>
+  job.format === 'Open Finance' || job.format === 'Mercado Pago'
+    ? ' O saldo desta conta vem da instituição/provedor: na próxima sincronização, o banco continuará considerando estas movimentações.'
+    : '';
+
 export const ImportPage: React.FC = () => {
-  const { importJobs, undoImport, formatDate } = useApp();
-  const [fileFormat, setFileFormat] = useState<ImportFormat | null>(null);
+  const { importJobs, transactions, categories, undoImport, formatDate } = useApp();
+  const [fileConfig, setFileConfig] = useState<FileModalConfig | null>(null);
   const [ofOpen, setOfOpen] = useState(false);
-  const [tplOpen, setTplOpen] = useState(false);
   const [mpOpen, setMpOpen] = useState(false);
   const [mpDisponivel, setMpDisponivel] = useState(false);
   const [toUndo, setToUndo] = useState<ImportJob | null>(null);
+  // Lote aberto no detalhe EXPANSÍVEL (H1): só o lote aberto é calculado/renderizado (§11).
+  const [loteAberto, setLoteAberto] = useState<string | null>(null);
 
   // O card do Mercado Pago só aparece para o dono configurado no backend. A chamada passa
   // pelo mesmo retry das coleções: no plano gratuito o Render hiberna e a primeira requisição
@@ -73,11 +96,12 @@ export const ImportPage: React.FC = () => {
 
   const handleCard = (kind: FormatKind, title: string) => {
     if (kind === 'openfinance') setOfOpen(true);
-    else if (kind === 'templates') setTplOpen(true);
     else if (kind === 'mercadopago') setMpOpen(true);
     // PDF entra no mesmo fluxo de arquivo (a leitura acontece no servidor).
-    else if (kind === 'pdf') setFileFormat('PDF');
-    else setFileFormat(title as ImportFormat);
+    else if (kind === 'pdf') setFileConfig({ format: 'PDF', destinoPadrao: 'account' });
+    // "Fatura do cartão": o MESMO PDF, mas já aberto no destino Cartão (§3.3).
+    else if (kind === 'fatura') setFileConfig({ format: 'PDF', destinoPadrao: 'card' });
+    else setFileConfig({ format: title as ImportFormat, destinoPadrao: 'account' });
   };
 
   return (
@@ -121,48 +145,78 @@ export const ImportPage: React.FC = () => {
                   <th className="text-left px-4 py-3 text-xs font-medium text-gray-500 uppercase">Encontradas</th>
                   <th className="text-left px-4 py-3 text-xs font-medium text-gray-500 uppercase hidden sm:table-cell">Importadas</th>
                   <th className="text-left px-4 py-3 text-xs font-medium text-gray-500 uppercase hidden sm:table-cell">Duplicadas</th>
+                  <th className="text-left px-4 py-3 text-xs font-medium text-gray-500 uppercase hidden sm:table-cell">Para conciliar</th>
+                  <th className="text-left px-4 py-3 text-xs font-medium text-gray-500 uppercase hidden sm:table-cell">Erros</th>
                   <th className="text-right px-4 py-3 text-xs font-medium text-gray-500 uppercase">Ações</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-100 dark:divide-gray-700">
-                {importJobs.map((item) => (
-                  <tr key={item.id} className="hover:bg-gray-50 dark:hover:bg-gray-700/30">
-                    <td className="px-4 py-3 text-sm text-gray-900 dark:text-white font-medium">{item.file}</td>
-                    <td className="px-4 py-3 text-sm text-gray-600 dark:text-gray-300 hidden sm:table-cell">{item.format}</td>
-                    <td className="px-4 py-3 text-sm text-gray-600 dark:text-gray-300 hidden md:table-cell">{formatDate(item.date)}</td>
-                    <td className="px-4 py-3 text-sm text-gray-900 dark:text-white font-medium">{item.found}</td>
-                    <td className="px-4 py-3 text-sm text-green-600 font-medium hidden sm:table-cell">{item.imported}</td>
-                    <td className="px-4 py-3 text-sm text-yellow-600 font-medium hidden sm:table-cell">{item.duplicates}</td>
-                    <td className="px-4 py-3 text-right">
-                      <button
-                        onClick={() => setToUndo(item)}
-                        title="Desfazer"
-                        aria-label="Desfazer"
-                        className="p-1.5 hover:bg-red-50 dark:hover:bg-red-900/20 rounded-lg text-gray-400 hover:text-red-600 transition-colors"
-                      >
-                        <Icon name="unlink" size={16} />
-                      </button>
-                    </td>
-                  </tr>
-                ))}
+                {importJobs.map((item) => {
+                  const aberto = loteAberto === item.id;
+                  return (
+                    <Fragment key={item.id}>
+                      <tr className="hover:bg-gray-50 dark:hover:bg-gray-700/30">
+                        <td className="px-4 py-3 text-sm text-gray-900 dark:text-white font-medium">{item.file}</td>
+                        <td className="px-4 py-3 text-sm text-gray-600 dark:text-gray-300 hidden sm:table-cell">{item.format}</td>
+                        <td className="px-4 py-3 text-sm text-gray-600 dark:text-gray-300 hidden md:table-cell">{formatDate(item.date)}</td>
+                        <td className="px-4 py-3 text-sm text-gray-900 dark:text-white font-medium">{item.found}</td>
+                        <td className="px-4 py-3 text-sm text-green-600 font-medium hidden sm:table-cell">{item.imported}</td>
+                        <td className="px-4 py-3 text-sm text-yellow-600 font-medium hidden sm:table-cell" title={levelsTitle(item)}>{item.duplicates}</td>
+                        <td className="px-4 py-3 text-sm text-indigo-600 font-medium hidden sm:table-cell">{item.possible ?? 0}</td>
+                        <td className="px-4 py-3 text-sm text-red-500 font-medium hidden sm:table-cell" title={item.errors > 0 ? 'Linhas que não puderam ser importadas.' : undefined}>{item.errors}</td>
+                        <td className="px-4 py-3 text-right whitespace-nowrap">
+                          {/* Detalhe do lote (H1): vale para arquivo, Open Finance e Mercado Pago. */}
+                          <button
+                            onClick={() => setLoteAberto(aberto ? null : item.id)}
+                            title={aberto ? 'Ocultar lançamentos do lote' : 'Ver lançamentos do lote'}
+                            aria-label={aberto ? 'Ocultar lançamentos do lote' : 'Ver lançamentos do lote'}
+                            aria-expanded={aberto}
+                            className="p-1.5 hover:bg-gray-100 dark:hover:bg-gray-700 rounded-lg text-gray-400 hover:text-indigo-600 transition-colors"
+                          >
+                            <Icon name={aberto ? 'chevronUp' : 'chevronDown'} size={16} />
+                          </button>
+                          <button
+                            onClick={() => setToUndo(item)}
+                            title="Desfazer"
+                            aria-label="Desfazer"
+                            className="p-1.5 hover:bg-red-50 dark:hover:bg-red-900/20 rounded-lg text-gray-400 hover:text-red-600 transition-colors"
+                          >
+                            <Icon name="unlink" size={16} />
+                          </button>
+                        </td>
+                      </tr>
+                      {aberto && (
+                        <tr>
+                          <td colSpan={9} className="p-0">
+                            <ImportBatchDetails job={item} transactions={transactions} categories={categories} />
+                          </td>
+                        </tr>
+                      )}
+                    </Fragment>
+                  );
+                })}
               </tbody>
             </table>
           </div>
         )}
       </Card>
 
-      {fileFormat && (
-        <ImportFileModal isOpen onClose={() => setFileFormat(null)} format={fileFormat} />
+      {fileConfig && (
+        <ImportFileModal
+          isOpen
+          onClose={() => setFileConfig(null)}
+          format={fileConfig.format}
+          destinoPadrao={fileConfig.destinoPadrao}
+        />
       )}
 
       <OpenFinanceModal isOpen={ofOpen} onClose={() => setOfOpen(false)} />
       <MercadoPagoModal isOpen={mpOpen} onClose={() => setMpOpen(false)} />
-      <ImportTemplateModal isOpen={tplOpen} onClose={() => setTplOpen(false)} />
 
       <ConfirmDialog
         isOpen={!!toUndo}
         title="Desfazer importação"
-        message={toUndo ? `Desfazer "${toUndo.file}"? As ${toUndo.imported} transação(ões) importadas serão removidas.` : ''}
+        message={toUndo ? `Desfazer "${toUndo.file}"? As ${toUndo.imported} transação(ões) importadas serão removidas.${avisoDoDesfazer(toUndo)}` : ''}
         confirmLabel="Desfazer"
         onConfirm={() => { if (toUndo) void undoImport(toUndo.id); }}
         onClose={() => setToUndo(null)}

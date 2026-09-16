@@ -10,7 +10,6 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..db import get_db
-from ..domain.balances import apply_effect
 from ..domain.defaults import conta_padrao
 from ..domain.inventory import (
     chave_do_lancamento,
@@ -18,6 +17,7 @@ from ..domain.inventory import (
     natureza_do_movimento,
     valor_do_movimento,
 )
+from ..domain.lancamentos import criar as criar_lancamento
 from ..domain.system_categories import garantir_categoria_estoque
 from ..models import InventoryMovement, InventoryProduct, Transaction
 from ..schemas import SCHEMAS_BY_TABLE
@@ -180,6 +180,8 @@ def lancar_movimentos_em_lote(
         }
 
     category_id = categoria_informada or str(garantir_categoria_estoque(db, user_id=user_id).id)
+    # Decisão de categoria: `manual` quando o usuário informou; `system` quando veio do Estoque.
+    origem_categoria = "manual" if categoria_informada else "system"
     criados: list[dict[str, Any]] = []
     for produto, movimento in lancaveis:
         proposta = lancamento_do_movimento(
@@ -191,12 +193,17 @@ def lancar_movimentos_em_lote(
         )
         if proposta is None:
             continue
-        row = Transaction(**_validate_transaction(proposta))
-        db.add(row)
-        db.flush()  # aplica os defaults da coluna antes de mexer no saldo
-        aplicar = row.to_dict()
-        apply_effect(db, aplicar, 1)
-        criados.append(aplicar)
+        # FLUXO ÚNICO (§M3): categoria de SISTEMA nunca é reclassificada por regra/palavra-chave.
+        dados = dict(_validate_transaction(proposta))
+        dados["categorySource"] = origem_categoria
+        row = criar_lancamento(
+            db,
+            dados,
+            source="stock",
+            workspace_id=movimento.workspaceId,
+            user_id=user_id,
+        )
+        criados.append(row.to_dict())
 
     db.commit()
     return {

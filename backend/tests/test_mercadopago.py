@@ -14,6 +14,7 @@ from fastapi.testclient import TestClient
 
 from backend.app.config import settings
 from backend.app.domain import mercadopago
+from backend.app.domain.seed import SEED_CATEGORY_KEYWORDS
 from backend.app.routers import mercadopago as mercadopago_router
 from backend.app.services import mercadopago as mercadopago_service
 from backend.app.services.mercadopago import MercadoPagoClient, MercadoPagoError
@@ -184,8 +185,8 @@ def test_categoria_por_palavra_chave() -> None:
         {"id": "c1", "name": "Salário", "type": "income"},
         {"id": "c2", "name": "Alimentação", "type": "expense"},
     ]
-    assert mercadopago.categoria_por_nome("Salário mensal", "income", categorias) == "c1"
-    assert mercadopago.categoria_por_nome("Supermercado Extra", "expense", categorias) == "c2"
+    assert mercadopago.categoria_por_nome(SEED_CATEGORY_KEYWORDS, "Salário mensal", "income", categorias) == "c1"
+    assert mercadopago.categoria_por_nome(SEED_CATEGORY_KEYWORDS, "Supermercado Extra", "expense", categorias) == "c2"
 
 
 def test_categoria_desconhecida_cai_na_primeira_do_tipo() -> None:
@@ -194,8 +195,8 @@ def test_categoria_desconhecida_cai_na_primeira_do_tipo() -> None:
         {"id": "c1", "name": "Salário", "type": "income"},
         {"id": "c2", "name": "Lazer", "type": "expense"},
     ]
-    assert mercadopago.categoria_por_nome("Pagamento recebido", "expense", categorias) == "c2"
-    assert mercadopago.categoria_por_nome("Qualquer", "expense", []) == ""
+    assert mercadopago.categoria_por_nome(SEED_CATEGORY_KEYWORDS, "Pagamento recebido", "expense", categorias) == "c2"
+    assert mercadopago.categoria_por_nome(SEED_CATEGORY_KEYWORDS, "Qualquer", "expense", []) == ""
 
 
 def test_mapear_conta_comeca_sem_saldo() -> None:
@@ -729,9 +730,15 @@ def test_desfazer_importacao_nao_deixa_o_extrato_voltar(
     client.post("/api/mercadopago/sync", json={"workspaceId": "wMP"})
     job = [j for j in client.get("/api/importJobs").json() if j["workspaceId"] == "wMP"][0]
 
+    conta = [a for a in client.get("/api/accounts").json() if a["workspaceId"] == "wMP"][0]
+    assert conta["balance"] == 9179.5  # soma das movimentacoes importadas
+
     desfeito = client.post(f"/api/imports/{job['id']}/undo")
     assert desfeito.status_code == 200, desfeito.text
     assert desfeito.json()["removed"] == 3
+
+    # P1: a conta e `app` (o Mercado Pago nao manda no saldo), entao desfazer REVERTE o efeito.
+    assert client.get(f"/api/accounts/{conta['id']}").json()["balance"] == 0.0
 
     # Sincronizar de novo traz os MESMOS pagamentos do provedor: nenhum pode ser recriado.
     novamente = client.post("/api/mercadopago/sync", json={"workspaceId": "wMP"}).json()

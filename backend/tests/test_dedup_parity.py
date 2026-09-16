@@ -9,6 +9,7 @@ from backend.app.domain.dedup import (
     classify_candidates,
     description_similarity,
     find_duplicate,
+    find_duplicate_entre_contas,
     hash_string,
     normalize_text,
     summarize_levels,
@@ -123,3 +124,77 @@ def test_importar_o_mesmo_arquivo_duas_vezes_marca_tudo_como_duplicado() -> None
     unique_again, duplicates_again = classify_candidates(rows, existing)
     assert unique_again == []
     assert len(duplicates_again) == 2
+
+
+def test_transaction_hash_com_cartao_paridade_com_node() -> None:
+    """Vetores com `cardId` (portador = cartão) gerados no Node — §P2.
+
+    Compra de cartão não tem `accountId`: o hash precisa usar o CARTAO como portador. Sem isto,
+    dois cartões diferentes com a mesma compra colidiriam.
+    """
+    card1 = {
+        "workspaceId": "w1",
+        "accountId": "",
+        "cardId": "card1",
+        "date": "2025-01-05",
+        "amount": 100,
+        "description": "Mercado",
+    }
+    card2 = {**card1, "cardId": "card2"}
+
+    assert transaction_hash(card1) == "7598f4cb"
+    assert transaction_hash(card2) == "89120c0c"
+    # Chave DIFERENTE por cartão: a mesma compra não colide.
+    assert transaction_hash(card1) != transaction_hash(card2)
+
+
+def test_dois_cartoes_mesma_compra_nao_e_duplicata() -> None:
+    """§P2: `accountId=""` nos dois; quem separa é o `cardId`."""
+    existing = [
+        {
+            "id": "t1",
+            "workspaceId": "w1",
+            "accountId": "",
+            "cardId": "card1",
+            "date": "2025-01-05",
+            "amount": 100,
+            "description": "Mercado",
+        }
+    ]
+    outro_cartao = {
+        "workspaceId": "w1",
+        "accountId": "",
+        "cardId": "card2",
+        "date": "2025-01-05",
+        "amount": 100,
+        "description": "Mercado",
+    }
+    mesmo_cartao = {**outro_cartao, "cardId": "card1"}
+
+    assert find_duplicate(outro_cartao, existing) is None
+    assert find_duplicate(mesmo_cartao, existing) == {"level": "hash", "transactionId": "t1"}
+
+
+def test_compra_de_cartao_fica_fora_da_dedup_cruzada() -> None:
+    """§P2: dois CARTOES diferentes com a mesma compra não viram duplicata cruzada."""
+    existing = [
+        {
+            "id": "t1",
+            "workspaceId": "w1",
+            "accountId": "",
+            "cardId": "card1",
+            "date": "2025-01-05",
+            "amount": 100,
+            "description": "Supermercado Extra",
+        }
+    ]
+    candidato = {
+        "workspaceId": "w1",
+        "accountId": "",
+        "cardId": "card2",
+        "date": "2025-01-06",
+        "amount": 100,
+        "description": "Supermercado Extra",
+    }
+
+    assert find_duplicate_entre_contas(candidato, existing) is None

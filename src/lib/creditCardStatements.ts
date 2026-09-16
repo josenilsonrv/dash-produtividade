@@ -1,4 +1,4 @@
-import type { CreditCard, Transaction } from '../types/index.ts';
+import type { CardStatementPayment, CreditCard, Transaction } from '../types/index.ts';
 import { todayISO } from './format.ts';
 
 /**
@@ -116,19 +116,49 @@ export const cardPurchases = (cardId: string, transactions: Transaction[]): Tran
   transactions.filter((t) => t.cardId === cardId && t.type === 'expense' && t.status !== 'cancelled');
 
 /**
- * Limite ocupado: compras ainda NÃO quitadas. Ao pagar a fatura as compras viram
- * `paid` e o limite é liberado — sem criar lançamento novo de despesa.
+ * Limite ocupado: compras dos ciclos SEM pagamento registrado (§D1=A/§11.3).
+ *
+ * Derivado do `CardStatementPayment` do ciclo — NÃO do `status` da compra. Uma compra que veio
+ * `paid` do provedor não quita a fatura; um ciclo pago zera o em aberto e um ciclo sem pagamento
+ * entra pelo total. Assim o cartão do Open Finance mostra limite usado e passivo reais.
  */
-export const openCardAmount = (cardId: string, transactions: Transaction[]): number =>
-  cardPurchases(cardId, transactions)
-    .filter((t) => t.status === 'pending' || t.status === 'overdue')
+export const openCardAmount = (
+  card: CreditCard,
+  transactions: Transaction[],
+  payments: CardStatementPayment[] = [],
+): number => {
+  const pagos = new Set(
+    payments.filter((p) => p.cardId === card.id).map((p) => p.referenceMonth),
+  );
+  return cardPurchases(card.id, transactions)
+    .filter((t) => !pagos.has(referenceMonthForDate(t.date, card.closingDay)))
     .reduce((sum, t) => sum + t.amount, 0);
+};
 
-/** Monta uma fatura a partir do ciclo e das compras que caem nele. */
-function buildStatement(card: CreditCard, referenceMonth: string, purchases: Transaction[]): CardStatement {
+/** Pagamento do ciclo informado (ou `undefined` se o ciclo ainda não foi pago). */
+const paymentFor = (
+  payments: CardStatementPayment[] | undefined,
+  cardId: string,
+  referenceMonth: string,
+): CardStatementPayment | undefined =>
+  payments?.find((p) => p.cardId === cardId && p.referenceMonth === referenceMonth);
+
+/**
+ * Monta uma fatura a partir do ciclo e das compras que caem nele.
+ *
+ * `payment` é o `CardStatementPayment` do ciclo (quando existe). §D1=A: a quitação vem DESSE
+ * registro, nunca do `status` da compra — uma compra `POSTED`/`paid` do provedor não pode fazer
+ * a fatura parecer paga.
+ */
+function buildStatement(
+  card: CreditCard,
+  referenceMonth: string,
+  purchases: Transaction[],
+  payment?: CardStatementPayment,
+): CardStatement {
   const cycle = cycleForMonth(referenceMonth, card.closingDay, card.dueDay);
   const total = purchases.reduce((sum, t) => sum + t.amount, 0);
-  const paidAmount = purchases.filter((t) => t.status === 'paid').reduce((sum, t) => sum + t.amount, 0);
+  const paidAmount = payment ? Math.min(total, payment.amount) : 0;
   const openAmount = total - paidAmount;
   const today = todayISO();
 
@@ -166,7 +196,11 @@ export function shiftMonth(referenceMonth: string, delta: number): string {
  * Faturas do cartão (passadas, atual e próximas), da mais antiga para a mais recente.
  * Meses sem compras aparecem com total zero para dar contexto às "Próximas faturas".
  */
-export function statementsForCard(card: CreditCard, transactions: Transaction[]): CardStatement[] {
+export function statementsForCard(
+  card: CreditCard,
+  transactions: Transaction[],
+  payments: CardStatementPayment[] = [],
+): CardStatement[] {
   const purchases = cardPurchases(card.id, transactions);
   const byMonth = new Map<string, Transaction[]>();
   purchases.forEach((t) => {
@@ -195,21 +229,29 @@ export function statementsForCard(card: CreditCard, transactions: Transaction[])
     }
   }
 
-  return all.map((ref) => buildStatement(card, ref, byMonth.get(ref) ?? []));
+  return all.map((ref) => buildStatement(card, ref, byMonth.get(ref) ?? [], paymentFor(payments, card.id, ref)));
 }
 
 /** Fatura do ciclo atual (a que o usuário precisa acompanhar agora). */
-export function currentStatementForCard(card: CreditCard, transactions: Transaction[]): CardStatement {
+export function currentStatementForCard(
+  card: CreditCard,
+  transactions: Transaction[],
+  payments: CardStatementPayment[] = [],
+): CardStatement {
   const ref = referenceMonthForDate(todayISO(), card.closingDay);
   const purchases = cardPurchases(card.id, transactions).filter(
     (t) => referenceMonthForDate(t.date, card.closingDay) === ref,
   );
-  return buildStatement(card, ref, purchases);
+  return buildStatement(card, ref, purchases, paymentFor(payments, card.id, ref));
 }
 
 /** Faturas futuras (a partir do próximo ciclo). */
-export function futureStatementsForCard(card: CreditCard, transactions: Transaction[]): CardStatement[] {
+export function futureStatementsForCard(
+  card: CreditCard,
+  transactions: Transaction[],
+  payments: CardStatementPayment[] = [],
+): CardStatement[] {
   const currentRef = referenceMonthForDate(todayISO(), card.closingDay);
-  return statementsForCard(card, transactions).filter((s) => s.referenceMonth > currentRef);
+  return statementsForCard(card, transactions, payments).filter((s) => s.referenceMonth > currentRef);
 }
 

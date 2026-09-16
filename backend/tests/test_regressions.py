@@ -105,14 +105,16 @@ def test_pagar_a_mesma_fatura_duas_vezes_nao_deve_debitar_de_novo(client: TestCl
         "/api/statements/pay",
         json={"cardId": "card1", "referenceMonth": "2025-01", "accountId": "acc1", "workspaceId": "w1"},
     )
+    assert primeiro.status_code == 201
     assert primeiro.json()["purchasesPaid"] == 1
     assert client.get("/api/accounts/acc1").json()["balance"] == 900
 
+    # §D4: pagar o mesmo ciclo de novo e 409 (idempotencia), com a conta intacta.
     segundo = client.post(
         "/api/statements/pay",
         json={"cardId": "card1", "referenceMonth": "2025-01", "accountId": "acc1", "workspaceId": "w1"},
     )
-    assert segundo.json()["purchasesPaid"] == 0
+    assert segundo.status_code == 409
     # Nada novo a pagar -> a conta nao pode ser debitada de novo.
     assert client.get("/api/accounts/acc1").json()["balance"] == 900
 

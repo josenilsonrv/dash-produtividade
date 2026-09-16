@@ -163,3 +163,83 @@ def test_endpoint_pdf_ilegivel_responde_422(client: TestClient) -> None:
 
     assert resposta.status_code == 422, resposta.text
     assert "OCR" in resposta.text
+
+
+
+# ============ modo FATURA (§P3) ============
+
+FATURA = """\
+Fatura do cartao Nubank
+Vencimento: 10/10/2026
+Fechamento: 03/10/2026
+
+04/09     MERCADO SAO JOSE           123,45
+05/09     PAGAMENTO EFETUADO       1.000,00
+06/09     PARCELA 03/10 TV SAMSUNG   250,00
+07/08     FARMACIA CENTRAL            45,90
+Limite disponivel                    5.000,00
+Total desta fatura                   2.500,00
+Encargos                                 0,00
+"""
+
+
+def test_parse_linhas_fatura_ignora_o_resumo_e_o_pagamento() -> None:
+    """Só as COMPRAS saem: Vencimento/Fechamento/Limite/Total/Encargos e PAGAMENTO são ignorados."""
+    compras, ignoradas = pdf.parse_linhas_fatura(FATURA, ano_padrao=2026, card_id="card1")
+
+    assert [item["description"] for item in compras] == [
+        "MERCADO SAO JOSE",
+        "TV SAMSUNG",
+        "FARMACIA CENTRAL",
+    ]
+    # Fatura, Vencimento, Fechamento, PAGAMENTO, Limite, Total e Encargos.
+    assert ignoradas >= 5
+
+
+def test_parse_linhas_fatura_usa_o_ano_do_ciclo_em_dd_mm() -> None:
+    compras, _ = pdf.parse_linhas_fatura(FATURA, ano_padrao=2026, card_id="card1")
+
+    assert compras[0]["date"] == "2026-09-04"
+    # 07/08 do ciclo de 2026 — NÃO o ano corrente.
+    assert compras[2]["date"] == "2026-08-07"
+
+
+def test_parse_linhas_fatura_reconhece_parcela() -> None:
+    compras, _ = pdf.parse_linhas_fatura(FATURA, ano_padrao=2026, card_id="card1")
+    parcela = compras[1]
+
+    assert parcela["description"] == "TV SAMSUNG"  # o marcador sai da descrição
+    assert parcela["installmentNumber"] == 3
+    assert parcela["installmentTotal"] == 10
+    # Grupo determinístico: cartão + descrição normalizada + total (mesmo nas faturas seguintes).
+    assert parcela["installmentGroup"] == "card1|tv samsung|10"
+
+
+def test_parse_linhas_fatura_sem_parcela_nao_ganha_campos() -> None:
+    compras, _ = pdf.parse_linhas_fatura(FATURA, ano_padrao=2026, card_id="card1")
+
+    assert "installmentNumber" not in compras[0]
+    assert "installmentGroup" not in compras[0]
+
+
+def test_endpoint_pdf_modo_fatura_devolve_apenas_compras(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client.post("/api/workspaces", json={"id": "wFat", "name": "Fat", "type": "personal"})
+    monkeypatch.setattr(imports, "extrair_texto", lambda _conteudo: FATURA)
+
+    resposta = client.post(
+        "/api/imports/pdf",
+        data={"workspaceId": "wFat", "modo": "fatura", "anoPadrao": "2026", "cardId": "card1"},
+        files={"file": ("fatura.pdf", b"%PDF-1.4 conteudo", "application/pdf")},
+    )
+
+    assert resposta.status_code == 200, resposta.text
+    corpo = resposta.json()
+    assert [row["description"] for row in corpo["rows"]] == [
+        "MERCADO SAO JOSE",
+        "TV SAMSUNG",
+        "FARMACIA CENTRAL",
+    ]
+    assert corpo["rows"][1]["installmentNumber"] == 3
+    assert corpo["ignored"] >= 5

@@ -40,8 +40,18 @@ def _field(source: Mapping[str, Any], key: str) -> Any:
     return source.get(key)
 
 
+def _portador(source: Mapping[str, Any]) -> str:
+    """Chave do PORTADOR do lancamento: a conta quando existe, senao o cartao (§P2).
+
+    Compra de CARTAO nao tem `accountId`. Sem o `cardId` na chave, dois cartoes diferentes com a
+    MESMA data/valor/descricao colidiriam (virariam "duplicata") e a busca por similaridade
+    compararia cartoes entre si. Espelhado em `src/lib/importDedup.ts::portador`.
+    """
+    return str(source.get("accountId") or source.get("cardId") or "")
+
+
 def transaction_hash(source: Mapping[str, Any]) -> str:
-    """Hash do lancamento: workspace + conta + data + valor + descricao normalizada."""
+    """Hash do lancamento: workspace + portador + data + valor + descricao normalizada."""
     workspace = _field(source, "workspaceId") or ""
     amount = float(_field(source, "amount") or 0)
     description = str(_field(source, "description") or "")
@@ -49,7 +59,7 @@ def transaction_hash(source: Mapping[str, Any]) -> str:
         "|".join(
             [
                 str(workspace),
-                str(_field(source, "accountId") or ""),
+                _portador(source),
                 str(_field(source, "date") or ""),
                 f"{amount:.2f}",
                 normalize_text(description),
@@ -100,7 +110,7 @@ def find_duplicate(
     same_account = [
         item
         for item in existing
-        if item.get("accountId") == candidate.get("accountId") and _same_workspace(item, candidate)
+        if _portador(item) == _portador(candidate) and _same_workspace(item, candidate)
     ]
 
     target_hash = transaction_hash(candidate)
@@ -151,6 +161,19 @@ def summarize_levels(duplicates: Sequence[tuple[Mapping[str, Any], dict[str, str
     return summary
 
 
+def resumo_por_nivel(level: str, quantidade: int) -> dict[str, int]:
+    """Resumo zerado com UM nivel preenchido.
+
+    Usado pelas sincronizacoes que deduplicam so por `externalId` (Mercado Pago / Open
+    Finance): o `ImportJob` delas passa a ter `levels` igual ao das demais origens (§2.5),
+    em vez de ficar vazio.
+    """
+    resumo = {nivel: 0 for nivel in DUPLICATE_LEVELS}
+    if quantidade and level in resumo:
+        resumo[level] = quantidade
+    return resumo
+
+
 def add_days(iso: str, days: int) -> str:
     """Soma dias a `YYYY-MM-DD` (import tardio de `domain.dates` para evitar ciclo)."""
     from .dates import add_days_iso
@@ -178,6 +201,9 @@ def find_duplicate_entre_contas(
     Duas coisas NAO entram: a propria conta (isso e o dedup normal) e os `externalId` que o
     usuario ja marcou como "nao e duplicata" (`ignorados`).
     """
+    if candidate.get("cardId"):
+        return None
+
     chave = str(candidate.get("externalId") or "")
     if chave and chave in ignorados:
         return None
@@ -193,8 +219,12 @@ def find_duplicate_entre_contas(
     for item in existing:
         if not _same_workspace(item, candidate):
             continue
-        # Mesma conta: quem cuida e o dedup normal (nao e duplicata CRUZADA).
-        if str(item.get("accountId") or "") == str(candidate.get("accountId") or ""):
+        # Compra de CARTAO fica fora da comparacao CRUZADA (§P2): o portador e o cartao e o dedup
+        # normal ja cuida. Sem isto, dois cartoes diferentes com a mesma compra virariam duplicata.
+        if item.get("cardId"):
+            continue
+        # Mesmo portador (conta ou cartao): quem cuida e o dedup normal (nao e duplicata CRUZADA).
+        if _portador(item) == _portador(candidate):
             continue
         item_date = str(item.get("date") or "")
         if item_date < from_date or item_date > to_date:

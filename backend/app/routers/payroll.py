@@ -24,8 +24,8 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..db import get_db
-from ..domain.balances import apply_effect
 from ..domain.defaults import conta_padrao
+from ..domain.lancamentos import criar as criar_lancamento
 from ..domain.payroll import chave_da_folha, detalhe_do_custo, lancamento_da_folha
 from ..domain.system_categories import garantir_categoria_folha
 from ..models import Employee, TaxProfile, Transaction
@@ -139,6 +139,8 @@ def gerar_folha(
         }
 
     category_id = categoria_informada or str(garantir_categoria_folha(db, user_id=user_id).id)
+    # Decisão de categoria: `manual` quando o usuário informou; `system` quando veio da Folha.
+    origem_categoria = "manual" if categoria_informada else "system"
     criados: list[dict[str, Any]] = []
     for colaborador, perfil in lancaveis:
         proposta = lancamento_da_folha(
@@ -152,12 +154,17 @@ def gerar_folha(
         )
         if proposta is None:
             continue
-        row = Transaction(**_validate_transaction(proposta))
-        db.add(row)
-        db.flush()  # aplica os defaults da coluna antes de mexer no saldo
-        registro = row.to_dict()
-        apply_effect(db, registro, 1)
-        criados.append(registro)
+        # FLUXO ÚNICO (§M3): categoria de SISTEMA nunca é reclassificada por regra/palavra-chave.
+        dados = dict(_validate_transaction(proposta))
+        dados["categorySource"] = origem_categoria
+        row = criar_lancamento(
+            db,
+            dados,
+            source="payroll",
+            workspace_id=colaborador.workspaceId,
+            user_id=user_id,
+        )
+        criados.append(row.to_dict())
 
     db.commit()
     return {

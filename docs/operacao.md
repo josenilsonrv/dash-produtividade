@@ -378,7 +378,7 @@ avisa — uma regra por "Pix" pegaria todos os Pix.
 ### O mesmo tratamento em qualquer origem
 O casamento das regras é o MESMO no Mercado Pago, no Open Finance e no arquivo:
 
-- mesma ordem (regra → categoria do provedor, no OF → palavras-chave → primeira do tipo);
+- mesma ordem (regra → categoria do provedor → **aprendido** → palavras-chave → primeira do tipo);
 - mesma chave normalizada, mesmos aliases e mesma similaridade (≥ 0,6);
 - regra com `source` só vale para aquela origem; sem `source`, vale para todas;
 - o **aprendizado de aliases** roda na sincronização: a variante de legenda que casou fica
@@ -406,12 +406,31 @@ O objetivo é **mitigar** a ambiguidade, não eliminá-la: a API do Mercado Pago
 do banco em todo Pix, e a categoria do banco na Pluggy depende do plano Pro. Nesses casos a
 regra cai para a legenda, e o usuário decide.
 
-Outro ponto (**resolvido na §48**): o de/para embutido de palavras-chave
-(`naming.PALAVRAS_POR_CATEGORIA`) aponta para o **nome** das categorias padrão — e renomear
-uma delas "quebrava" o heurístico embutido. Agora a resolução prefere a **chave estável**
-(`categories.categoryKey`, ex.: `alimentacao`), preenchida no seed e migrada por backfill:
-renomear a categoria **não** afeta mais o heurístico. Categorias criadas pelo usuário ficam com
-a chave vazia e continuam resolvendo pelo nome (quando houver correspondência).
+Outro ponto (**resolvido na §48**): o de/para de palavras-chave apontava para o **nome** das
+categorias padrão — e renomear uma delas "quebrava" o heurístico embutido. Agora a resolução
+prefere a **chave estável** (`categories.categoryKey`, ex.: `alimentacao`), preenchida no seed e
+migrada por backfill: renomear a categoria **não** afeta o heurístico. Categorias criadas pelo
+usuário ficam com a chave vazia e continuam resolvendo pelo nome (quando houver correspondência).
+
+### Dicionário de palavras-chave: agora é DADO (§P12)
+O de/para *palavra → categoria* saiu do código e virou uma tabela do banco, **`categoryKeywords`**,
+semeada pela migração `a2c4e6b8d0f1` (e recriada por **Restaurar padrões** quando estiver vazia).
+É um dado de **referência compartilhado** (sem dono, como `institutions`), servido por
+`GET /api/categoryKeywords` — a MESMA lista que o servidor e o navegador leem.
+
+- **Identidade:** cada linha aponta para a **chave estável** (`categoryKey`, ex.: `compras`),
+  nunca o nome — renomear a categoria continua funcionando;
+- **Ordem = prioridade:** o campo `priority` decide (menor primeiro), então "mercado livre"
+  vence "mercado";
+- **Tipo:** `type` limita a palavra a receita/despesa (`both` vale para os dois);
+- **Desligar sem apagar:** `active=false` tira a palavra do jogo;
+- **Corrigir uma palavra** é editar UMA linha (`PUT /api/categoryKeywords/{id}`), sem publicar
+  código — vale para o servidor e para o navegador no próximo carregamento.
+
+A precedência da categoria é única e vale para **todas** as origens:
+`manual > rule > provider > learned > keyword > fallback`. O `learned` reaproveita a categoria de
+um lançamento com a mesma descrição e tipo (o servidor também grava — não é exclusivo do import
+por arquivo); o `fallback` é a primeira categoria do tipo.
 
 ## 10. Origem e rastreabilidade do lançamento (§46)
 
@@ -426,7 +445,13 @@ Todo lançamento guarda **de onde veio** em `Transaction.source`: `manual`, `ofx
   rastreiam qualquer lançamento, tenha ele vindo de arquivo, de sincronização ou de webhook;
 - todo lançamento importado nasce `reconciled = false`, ou seja, entra na fila de conferência;
 - o mapa formato → origem é **único** (`domain/ignored.ORIGEM_POR_FORMATO`), usado tanto pelo
-  lançamento quanto pelo registro de "desfeitos".
+  lançamento quanto pelo registro de "desfeitos";
+- o **Histórico de Importações** passa a ser a superfície de **consulta em lote** de todas as
+  origens: cada lote abre (expansível) e mostra **Nome de origem × Nome atual** (do
+  `originalDescription`, §53), a **categoria e de onde ela veio** (`categorySource`) e as
+  **possíveis correspondências** (`possibleItems`) que não viraram transação. A consulta é
+  **derivada** do próprio lançamento — `transactions.filter(t => t.importJobId === job.id)` —
+  sem endpoint e sem coluna nova.
 
 ### Migração obrigatória
 O `create_all` do boot **não altera tabela existente** — as colunas novas só existem depois
@@ -452,10 +477,10 @@ O tratamento depende de quantas pontas o app conhece:
 | **Duas** (as duas contas estão no app — pareamento) | `transfer` | **Não** — o dinheiro só mudou de lugar |
 | **Uma só** (o outro banco não está no app) | **receita** (entrou) ou **despesa** (saiu), com a categoria "Transferências" como marca | **Sim** — não há como anular a entrada/saída |
 
-O pareamento das duas pernas (`transferGroupId`) ainda **não** existe, então hoje os
-lançamentos de provedor entram pelo segundo caso: o valor aparece nos totais e fica
-identificável/reclassificável. Quando o pareamento entrar, as duas pontas passam a ser
-`transfer` automaticamente.
+O pareamento das duas pernas (`transferGroupId`, §52) roda no fim de **qualquer** importação —
+arquivo, Mercado Pago e Open Finance. Quando as duas pontas estão no app, elas viram UM
+`transfer` (neutro nos totais) sem mexer no saldo; quando só uma é conhecida, vale o segundo
+caso acima: o valor aparece nos totais e fica identificável/reclassificável.
 
 - o usuário pode **reclassificar** quando quiser (trocar tipo e categoria);
 - o saldo da conta **sempre** reflete o lado conhecido.
@@ -469,8 +494,8 @@ O provedor conhece só **um lado**:
 | **Entrou** na conta (ex.: carga da carteira) | vazio | preenchido |
 
 O `apply_effect` (backend e frontend) ajusta os dois lados, e o saldo da carteira do Mercado
-Pago (`_saldo_das_movimentacoes`) considera origem **e** destino — o que é obrigatório para
-uma transferência ganhar saldo no lado do destino.
+Pago (`saldo_das_movimentacoes`, em `domain/balances.py`) considera origem **e** destino — o que
+é obrigatório para uma transferência ganhar saldo no lado do destino.
 
 
 > Sem a outra conta conectada, a soma **global** parece variar nesse valor (o app ainda não
@@ -659,8 +684,8 @@ reimporta a perna na próxima sincronização — os fatos vêm do banco, que é
 
 Implementação: `backend/app/domain/matching.py` (`candidatos_de_pareamento`, `parear`,
 `parear_workspace`), colunas `transferGroupId`/`absorbedExternalIds` em `transactions` (migração
-`b2c3d4e5f6a7`) e a chamada no fim da sincronização do Open Finance (§`routers/openfinance.py`),
-que também reporta `transfersPaired` no resumo.
+`b2c3d4e5f6a7`) e a chamada no **tratamento único** (`backend/app/domain/ingest.py`), por onde
+passam arquivo, Mercado Pago e Open Finance — o Open Finance reporta `transfersPaired` no resumo.
 
 ### §53 — Nome original e Restaurar
 O que veio de fora é **fato** (§50) e não se reescreve. Duas coisas, porém, são **do usuário** — e
@@ -689,6 +714,13 @@ Implementação: `originalDescription` (+ `userEdited`) em `transactions`, o car
 original no `POST /api/transactions` e nos mapeadores de Mercado Pago e Open Finance, a paridade
 no ponto único de escrita local (`AppContext.addTransaction`/`updateTransaction`) e
 `src/lib/restore.ts` (`restoredTransaction`), aplicado pelo `TransactionFormModal`.
+
+**Mês/ano de referência da fatura.** A prévia da fatura escolhe o **mês/ano do ciclo** (não o ano
+corrente): as datas `dd/mm` sem ano passam a ser resolvidas com o ano certo, então importar a
+fatura de **outro ano** não desloca mais as compras. A re-leitura acontece ao trocar o campo (só no
+destino cartão e só quando o valor muda). **Limitação:** um único ano não resolve a **virada de
+ano** (compras de dezembro num ciclo que fecha em janeiro) — a linha `Período:` do PDF ainda não é
+lida; melhoria futura.
 
 ### §54 — Estoque entra no fluxo (regra de rastreio)
 A natureza de um lançamento não vem da tela de origem: vem de **para onde o dinheiro foi**.
@@ -790,6 +822,58 @@ porque isso exige uma decisão de produto (qual conta, qual categoria). O que ex
 **ação explícita** — "Lançar no financeiro" (Estoque) e "Gerar folha do mês" (Colaboradores) — com
 conta padrão, categoria de sistema e prévia.
 
+---
+
+## 14. Fatura de cartão: situação da compra × quitação da fatura
+
+**Regra de ouro:** *compra no cartão não é saída de dinheiro da conta.* Ela é uma **despesa do
+cartão** e entra na **fatura do ciclo**. O dinheiro sai da conta **uma vez, no pagamento da
+fatura** — nunca na compra.
+
+| Conceito | Como é decidido |
+|---|---|
+| Situação da **compra** (`status`) | Vem do provedor/usuário (`POSTED` → `paid`, `PENDING` → `pending`). **Não** significa "fatura paga". |
+| Quitação da **fatura** | Derivada do registro `CardStatementPayment` do ciclo (mês de referência). |
+| Pagar a fatura | `POST /api/statements/pay` debita a conta pelo **valor em aberto** e grava o pagamento. **Não** altera o `status` das compras e **não** cria despesa nova. |
+| Pagar o mesmo ciclo de novo | **409** ("A fatura deste ciclo ja foi paga.") — idempotente por código, com o saldo intacto. |
+| Despesa nos totais | Por **competência**: a compra conta como despesa pela **data da compra**, `pending` ou `paid` (predicado `contaComoDespesa`). |
+| Caixa (saldo/fluxo/projeção) | Ignora a compra do cartão; muda só no pagamento da fatura. |
+| Limite usado / passivo / "fatura em aberto" | Derivado do **ciclo não pago** (ausência de `CardStatementPayment`), não do `status` da compra. |
+
+**Consequências visíveis:**
+- uma compra importada como `POSTED`/`paid` **não** deixa a fatura "paga" (falta o pagamento);
+- o cartão do **Open Finance** passa a mostrar **limite usado** e **passivo** reais (antes, com
+  todas as compras `paid`, os dois ficavam zerados);
+- nenhum caminho debita a mesma compra duas vezes (uma na compra, outra na fatura): o
+  `apply_effect` (backend) e o `AppContext.applyEffect` (frontend) **ignoram** lançamento com
+  `cardId`.
+
+**Paridade:** a regra existe nos dois lados — `backend/app/domain/statements.py` ⇄
+`src/lib/creditCardStatements.ts` e `backend/app/domain/balances.py` ⇄
+`src/lib/financialSeries.ts`/`AppContext.applyEffect` — coberta por testes.
+
+### Importar a fatura do cartão (PDF)
+
+Além do extrato, a tela de Importações tem o card **"Fatura do cartão"**: ele abre o mesmo modal
+de PDF, já no destino **Cartão**. As compras da fatura entram como **lançamentos no cartão**
+(`cardId`, sem conta) — não como um lançamento de "fatura" — e **não movem o saldo da conta**
+(a conta só é debitada no pagamento, §14).
+
+- **O que vira compra:** apenas as linhas de compra da fatura.
+- **O que é ignorado:** o **resumo** (Vencimento, Fechamento, Limite, Total, Encargos, Juros,
+  Compras no Brasil/Exterior...) e a linha de **PAGAMENTO** — o pagamento é a ação "Pagar
+  fatura" (`POST /api/statements/pay`), nunca a importação.
+- **Ano do ciclo:** quando a data vem sem ano (`dd/mm`), é usado o ano do ciclo (não o ano
+  corrente) — uma compra de janeiro não cai no ciclo errado.
+- **Parcelas:** linhas `PARCELA n/m` viram `installmentNumber`/`installmentTotal` e um grupo
+  determinístico (cartão + descrição + total), para o parcelamento aparecer na tela de Parcelas.
+- **Prévia antes de gravar:** o leitor é conservador — o que não casar vira `ignoradas` e aparece
+  no resumo da prévia.
+- **Cartão sincronizado (Open Finance):** o modal avisa que importar o PDF pode **duplicar**
+  compras já baixadas. A deduplicação usa a **conta OU o cartão** como portador (§56): a mesma
+  compra lida duas vezes no mesmo cartão cai como duplicata, e dois cartões diferentes com a
+  mesma compra **não** se confundem.
+- **Sem migração:** o `cardId` e as parcelas já existem no schema.
 
 
 
@@ -797,4 +881,81 @@ conta padrão, categoria de sistema e prévia.
 
 
 
+
+
+
+
+
+---
+
+## Contrato de classificação de lançamento (§3)
+
+Todo lançamento é classificado por uma **função pura** de `{type, status, cardId}` que vive num
+**único módulo** — `src/lib/financeRules.ts`, espelhado em `backend/app/domain/finance_rules.py`
+(paridade provada em `backend/tests/test_calculos_parity.py`). Nenhuma tela recalcula totais.
+
+| Tipo | Status | Cartão | Resultado | Caixa | Fatura | Parcela |
+|---|---|:--:|:--:|:--:|:--:|:--:|
+| `income` | `paid` | não | Receita | `+valor` | — | — |
+| `income` | `pending`/`overdue` | não | — (só previsto) | — | — | — |
+| `expense` | `paid` | não | Despesa | `−valor` | — | — |
+| `expense` | `pending`/`overdue` | não | — (só previsto) | — | — | — |
+| `expense` | qualquer (≠ cancelada) | sim | Despesa | `0` | ciclo | aberta / quitada pelo ciclo |
+| `transfer` | `paid` | não | neutra | `−origem`/`+destino` | — | — |
+| `transfer` | `pending`/`overdue` | não | neutra | — | — | — |
+| qualquer | `cancelled` | — | — | — | — | — |
+| **Pagamento de fatura** (`CardStatementPayment`) | — | — | **não é despesa** | `−valor` | quita o ciclo | quita as parcelas do ciclo |
+
+Regras de ouro:
+
+- a compra no cartão **nunca** movimenta a conta; o dinheiro sai UMA vez, no pagamento da fatura;
+- o `status` da compra é do provedor e **não** muda no pagamento;
+- despesa de cartão entra no resultado pela **competência** (data da compra), independente do status;
+- despesa/receita pendente **sem** cartão é **previsto** (contas a pagar/receber), nunca realizado;
+- **antecipar** parcela é quitação REAL: a parcela é trazida para o ciclo em que a quitação
+  aconteceu e conta normalmente NAQUELE ciclo (ação de domínio `POST /api/transactions/anticipate`);
+- **cancelar** e **editar** parcela em aberto também são AÇÕES DE DOMÍNIO
+  (`POST /api/transactions/installments/cancel` e `/edit`): `status` e `amount` de lançamento
+  importado são FATOS (§50), então o `PUT` genérico recusaria (409) e a tela mostraria "sucesso" até
+  a sincronização seguinte. Parcela já **quitada** (paga ou de ciclo pago) não é alvo de nenhuma
+  delas; no CARTÃO, cancelar apenas tira a parcela do ciclo (fatura/limite/passivo recalculam) e a
+  conta **não** muda.
+
+### Fluxo único de escrita
+
+Toda origem (manual, arquivo, PDF, Open Finance, Mercado Pago, recorrência, folha, estoque,
+recebíveis, lucros, conciliação, seed) grava por `backend/app/domain/lancamentos.py`
+(`criar`/`atualizar`/`remover`), que decide defaults, construtor canônico, **categorização** e o
+efeito no saldo (`apply_effect`). A categorização persistente é uma só
+(`categorization.categorizar`): `manual` > **sistema** > `rule` > `provider` > `learned` >
+`keyword` > `fallback` — decisão `manual`/`system` nunca é sobrescrita.
+
+A **decisão de categoria nasce na ORIGEM** e é declarada em `categorySource`: `manual` (o usuário
+escolheu no formulário) ou `system` (ação de sistema: folha/estoque/lucros/recebíveis). Categoria
+presente **é decisão**: o fluxo não roda a cadeia para ela — e, sem rótulo, o fluxo marca
+`manual` (trava defensiva nos DOIS caminhos de escrita: backend `lancamentos.criar` e frontend
+`AppContext.addTransaction`). `manual` e `system` são não sobrescrevíveis na regra retroativa
+(`routers/category_rules.py`), no reprocessamento (`routers/maintenance.py`) e no "Restaurar"
+(`src/lib/restore.ts` — aí só `system` é bloqueado: `manual` continua restaurável, porque restaurar
+é o desfazer explícito do usuário).
+
+**Só desta vez × permanente.** Escolher a categoria no formulário grava a decisão **naquele**
+lançamento (`manual`). Marcar "Categorização permanente" cria uma `CategoryRule` (por contraparte,
+com `matchKey`/`aliases`) que vale para todo lançamento futuro **sem** decisão — a opção existe
+**na criação e na edição**, com "aplicar aos anteriores" (teto de 2000 linhas). Tanto a **regra
+retroativa** quanto o "Reprocessar lançamentos" **não** tocam `manual`, `system` nem `userEdited`
+(o que o usuário assumiu, §50) — o critério é o MESMO nos dois caminhos: só o que era **automático**
+é recalculado, e a resposta informa `applied`/`ignored` ("N reclassificado(s) · M ignorado(s) porque
+você já editou").
+
+`userEdited` é `NOT NULL` com `server_default false` na migração, então o **histórico antigo**
+(nunca assumido) **é elegível** — reclassificá-lo depende da ação explícita do usuário: marcar
+"aplicar aos anteriores" ou clicar o Reprocessar (que tem prévia). O formulário exige categoria
+(não há opção "Automática"), então o lançamento digitado não é reclassificado por regras — o
+contrato é `manual > rule`.
+
+Invariantes verificados por teste: `Δsaldo = Σ efeitoNoCaixa + Σ pagamentos`;
+`fatura.total = Σ compras do ciclo` e `aberto = total − pagamento`;
+`limite/passivo = Σ ciclos não pagos`; `Dashboard = Despesas = Orçamento = DRE = Relatórios`.
+A trava `src/lib/travaCalculos.test.ts` falha se voltar soma de valor com `status` literal numa tela.
 

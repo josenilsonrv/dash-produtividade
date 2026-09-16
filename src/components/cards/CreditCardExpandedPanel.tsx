@@ -26,14 +26,26 @@ export interface CreditCardExpandedPanelProps {
  * Todos os valores são derivados das compras reais — nada é fixo (§28).
  */
 export const CreditCardExpandedPanel: React.FC<CreditCardExpandedPanelProps> = ({ card, onCollapse }) => {
-  const { transactions, formatCurrency, formatDate } = useApp();
+  const { transactions, cardStatementPayments, formatCurrency, formatDate } = useApp();
   const [tab, setTab] = useState<CardTab>('current');
 
-  const statement = useMemo(() => currentStatementForCard(card, transactions), [card, transactions]);
-  const future = useMemo(() => futureStatementsForCard(card, transactions), [card, transactions]);
-  const statements = useMemo(() => statementsForCard(card, transactions), [card, transactions]);
+  const statement = useMemo(
+    () => currentStatementForCard(card, transactions, cardStatementPayments),
+    [card, transactions, cardStatementPayments],
+  );
+  const future = useMemo(
+    () => futureStatementsForCard(card, transactions, cardStatementPayments),
+    [card, transactions, cardStatementPayments],
+  );
+  const statements = useMemo(
+    () => statementsForCard(card, transactions, cardStatementPayments),
+    [card, transactions, cardStatementPayments],
+  );
   const purchases = useMemo(() => cardPurchases(card.id, transactions), [card.id, transactions]);
-  const limitUsed = useMemo(() => openCardAmount(card.id, transactions), [card.id, transactions]);
+  const limitUsed = useMemo(
+    () => openCardAmount(card, transactions, cardStatementPayments),
+    [card, transactions, cardStatementPayments],
+  );
   const limitAvailable = Math.max(card.limit - limitUsed, 0);
 
   const tabs = [

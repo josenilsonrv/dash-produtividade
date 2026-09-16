@@ -9,7 +9,7 @@ import {
   statementLabel,
 } from './creditCardStatements.ts';
 import { todayISO } from './format.ts';
-import type { CreditCard, Transaction } from '../types/index.ts';
+import type { CardStatementPayment, CreditCard, Transaction } from '../types/index.ts';
 
 /** Paridade com `backend/app/domain/statements.py`. */
 const card: CreditCard = {
@@ -85,7 +85,7 @@ describe('creditCardStatements — compras e valor em aberto', () => {
     expect(cardPurchases('card1', transactions).map((t) => t.id)).toEqual(['t1', 't2']);
   });
 
-  it('openCardAmount soma apenas o que ainda não foi pago', () => {
+  it('openCardAmount soma os ciclos SEM pagamento registrado (§11.3)', () => {
     const transactions = [
       purchase({ id: 't1', amount: 100, status: 'pending' }),
       purchase({ id: 't2', amount: 50, status: 'paid' }),
@@ -93,7 +93,21 @@ describe('creditCardStatements — compras e valor em aberto', () => {
       purchase({ id: 't4', amount: 70, status: 'cancelled' }),
     ];
 
-    expect(openCardAmount('card1', transactions)).toBe(130);
+    // Sem pagamento, o `status` da compra nao quita a fatura: t1, t2 e t3 entram pelo total.
+    expect(openCardAmount(card, transactions)).toBe(180);
+  });
+
+  it('openCardAmount zera o ciclo pago e mantem o ciclo em aberto', () => {
+    const transactions = [
+      purchase({ id: 't1', amount: 100, date: '2025-01-10' }),
+      purchase({ id: 't2', amount: 40, date: '2025-02-10' }),
+    ];
+    const payments: CardStatementPayment[] = [
+      { id: 'p1', cardId: 'card1', referenceMonth: '2025-01', paidAt: '2025-02-05', amount: 100 },
+    ];
+
+    // 10/01 e 10/02 caem em ciclos diferentes (fechamento dia 22).
+    expect(openCardAmount(card, transactions, payments)).toBe(40);
   });
 
   it('currentStatementForCard usa o ciclo atual e soma só as compras dele', () => {
@@ -108,5 +122,24 @@ describe('creditCardStatements — compras e valor em aberto', () => {
     expect(statement.referenceMonth).toBe(referenceMonthForDate(hoje, card.closingDay));
     expect(statement.purchases.map((t) => t.id)).toEqual(['hoje']);
     expect(statement.total).toBe(42);
+  });
+
+  it('a fatura fica "paga" pelo CardStatementPayment do ciclo, não pelo status da compra', () => {
+    const hoje = todayISO();
+    const compraPaga: Transaction = purchase({ id: 't1', amount: 100, date: hoje, status: 'paid' });
+
+    // §D1=A: compra `paid` do provedor NAO quita a fatura.
+    const aberta = currentStatementForCard(card, [compraPaga]);
+    expect(aberta.status).not.toBe('paid');
+    expect(aberta.openAmount).toBe(100);
+
+    // O pagamento do ciclo é o que quita.
+    const refAtual = referenceMonthForDate(hoje, card.closingDay);
+    const pago = currentStatementForCard(card, [compraPaga], [
+      { id: 'p1', cardId: 'card1', referenceMonth: refAtual, paidAt: hoje, amount: 100 },
+    ]);
+    expect(pago.status).toBe('paid');
+    expect(pago.paidAmount).toBe(100);
+    expect(pago.openAmount).toBe(0);
   });
 });

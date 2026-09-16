@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { expectedTotals } from './financialSeries.ts';
-import type { Transaction } from '../types/index.ts';
+import { buildChartModel, expectedTotals } from './financialSeries.ts';
+import type { Account, Transaction } from '../types/index.ts';
 
 /**
  * O "previsto" do Dashboard (Receitas Previstas / Saldo Projetado).
@@ -48,5 +48,51 @@ describe('financialSeries — expectedTotals', () => {
     const resumo = expectedTotals([lancamento({ status: 'paid' })], '2025-01');
 
     expect(saldoAtual + resumo.net).toBe(1234.56);
+  });
+
+  it('não projeta compra no cartão como saída de caixa (§11.2)', () => {
+    const resumo = expectedTotals(
+      [
+        lancamento({ id: 'a', type: 'expense', amount: 300, status: 'pending', cardId: 'card1' }),
+        lancamento({ id: 'b', type: 'expense', amount: 100, status: 'pending' }),
+      ],
+      '2025-01',
+    );
+
+    // A compra do cartão fica fora do previsto: a saída de caixa é a fatura, não a compra.
+    expect(resumo).toEqual({ income: 0, expense: 100, net: -100 });
+  });
+});
+
+describe('financialSeries — gráfico de barras e saldo (contrato §3)', () => {
+  const semSaldo: Account[] = [];
+
+  it('a compra de CARTÃO pendente entra na DESPESA do mês (competência, §D7)', () => {
+    const model = buildChartModel('incomeExpense', 'personal', {
+      transactions: [lancamento({ type: 'expense', amount: 300, status: 'pending', cardId: 'card1' })],
+      accounts: semSaldo,
+      context: 'personal',
+      months: 6,
+    });
+
+    // O gráfico mostra o MESMO que o card de Despesas (antes a compra `pending` sumia da barra).
+    const ultimo = model.points[model.points.length - 1];
+    expect(Number(ultimo.expense)).toBe(300);
+  });
+
+  it('o CARTÃO não entra no CAIXA do gráfico de saldo (ele sai na fatura)', () => {
+    const model = buildChartModel('balance', 'personal', {
+      transactions: [
+        lancamento({ type: 'expense', amount: 300, status: 'pending', cardId: 'card1' }),
+        lancamento({ id: 'b', type: 'expense', amount: 100, status: 'paid', date: '2025-01-12' }),
+      ],
+      accounts: semSaldo,
+      context: 'personal',
+      months: 6,
+    });
+
+    // Só o lancamento PAGO e SEM cartão move o caixa: 100 (não 400).
+    const ultimo = model.points[model.points.length - 1];
+    expect(Number(ultimo.outflow)).toBe(100);
   });
 });

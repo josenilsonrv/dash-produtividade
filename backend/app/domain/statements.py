@@ -69,12 +69,24 @@ def card_purchases(card_id: str, transactions: list[Mapping[str, Any]]) -> list[
     ]
 
 
-def statement_open_amount(card_id: str, transactions: list[Mapping[str, Any]]) -> float:
-    """Valor em aberto do cartao (compras ainda nao pagas)."""
+def statement_open_amount(
+    card: Mapping[str, Any],
+    transactions: list[Mapping[str, Any]],
+    payments: list[Mapping[str, Any]] | None = None,
+) -> float:
+    """Limite ocupado do cartao: compras dos ciclos SEM pagamento registrado (§11.3).
+
+    Derivado do `CardStatementPayment` do ciclo — NAO do `status` da compra (§D1=A). Uma compra
+    que veio `paid` do provedor nao quita a fatura; um ciclo pago zera o valor em aberto e um
+    ciclo sem pagamento entra pelo total. Assim o cartao do Open Finance mostra limite usado e
+    passivo reais (antes, com tudo `paid`, os dois ficavam zerados).
+    """
+    closing_day = int(card.get("closingDay") or 1)
+    pagos = {str(p.get("referenceMonth") or "") for p in (payments or [])}
     return sum(
         float(t.get("amount") or 0)
-        for t in card_purchases(card_id, transactions)
-        if t.get("status") in ("pending", "overdue")
+        for t in card_purchases(str(card.get("id")), transactions)
+        if reference_month_for_date(str(t.get("date") or ""), closing_day) not in pagos
     )
 
 
@@ -82,11 +94,17 @@ def build_statement(
     card: Mapping[str, Any],
     reference_month: str,
     purchases: list[Mapping[str, Any]],
+    payment: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Monta uma fatura a partir do ciclo e das compras que caem nele."""
+    """Monta uma fatura a partir do ciclo e das compras que caem nele.
+
+    `payment` e o `CardStatementPayment` do ciclo (quando existe). §D1=A: a quitacao da fatura vem
+    DESSE registro, nunca do `status` da compra — uma compra `POSTED`/`paid` do provedor nao pode
+    fazer a fatura parecer paga.
+    """
     cycle = cycle_for_month(reference_month, int(card.get("closingDay") or 1), int(card.get("dueDay") or 1))
     total = sum(float(t.get("amount") or 0) for t in purchases)
-    paid_amount = sum(float(t.get("amount") or 0) for t in purchases if t.get("status") == "paid")
+    paid_amount = min(total, float(payment.get("amount") or 0)) if payment else 0.0
     open_amount = total - paid_amount
     today = today_iso()
 

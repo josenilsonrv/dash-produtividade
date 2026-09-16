@@ -1,0 +1,139 @@
+"""FLUXO ÚNICO de escrita de lançamentos (§M3).
+
+Toda origem — manual (modal/quick add), arquivo (OFX/CSV/Excel), PDF, Open Finance, Mercado Pago,
+recorrência, folha/pró-labore, estoque, contas a receber, distribuição de lucros, conciliação e
+seed — cria/altera/remove por AQUI. Este módulo decide:
+
+- os DEFAULTS e o CONSTRUTOR CANÔNICO (M2b): a forma canônica
+  `{type, description, amount, date, accountId/cardId, counterparties, source}`. Quando a origem
+  não manda fator estruturado, `counterparties` vira `[{kind: "unknown", name: descrição}]` — o
+  MESMO caminho que o provedor usa quando omite o campo;
+- a CATEGORIZAÇÃO persistente para quem chega SEM decisão (`categorization.categorizar`, §M9),
+  preservando `manual` e `system`;
+- o EFEITO no saldo (`apply_effect`) e a PROVENIÊNCIA (`source`, `importJobId`, `reconciled`).
+
+O molde (`ingest.normalizar`) continua sendo SÓ da coleta externa (M2a). As entradas internas não
+passam pelo molde, mas passam por este fluxo.
+"""
+from __future__ import annotations
+
+import uuid
+from typing import Any
+
+from sqlalchemy.orm import Session
+
+from ..models import Transaction
+from ..schemas import SCHEMAS_BY_TABLE
+from .balances import apply_effect
+from .categorization import CategoriaContexto, carregar_contexto, categorizar
+from .provenance import mark_user_edited
+
+SCHEMA_TRANSACTION = SCHEMAS_BY_TABLE[Transaction.__tablename__]
+
+
+def limpar_lancamento(candidate: dict[str, Any]) -> dict[str, Any]:
+    """Valida pelos schemas e devolve só os campos da tabela (mesma regra do CRUD genérico).
+
+    `null` num campo obrigatório é descartado (o default da coluna entra); `id`/`workspaceId`/
+    `source`/`importJobId`/`reconciled` saem porque quem os define é o FLUXO.
+    """
+    data = SCHEMA_TRANSACTION(**candidate).model_dump(exclude_unset=True)
+    for campo in ("id", "workspaceId", "source", "reconciled", "importJobId"):
+        data.pop(campo, None)
+    colunas = {coluna.name: coluna for coluna in Transaction.__table__.columns}
+    return {
+        chave: valor
+        for chave, valor in data.items()
+        if not (valor is None and not colunas[chave].nullable)
+    }
+
+
+def _com_contraparte(dados: dict[str, Any], descricao: str) -> list[dict[str, Any]]:
+    """CONSTRUTOR CANÔNICO (M2b): sem contraparte estruturada, a descrição vira `unknown`."""
+    existentes = dados.get("counterparties")
+    if existentes:
+        return list(existentes)
+    return [
+        {
+            "kind": "unknown",
+            "name": descricao,
+            "source": str(dados.get("source") or ""),
+            "confidence": "low",
+        }
+    ]
+
+
+def criar(
+    db: Session,
+    dados: dict[str, Any],
+    *,
+    source: str,
+    workspace_id: str | None = None,
+    user_id: str | None = None,
+    contexto: CategoriaContexto | None = None,
+    import_job_id: str | None = None,
+    reconciled: bool | None = None,
+    aplicar_saldo: bool = True,
+) -> Transaction:
+    """CRIA um lançamento pelo caminho único (defaults + categorização + saldo + proveniência)."""
+    bruto = dict(dados)
+    bruto["source"] = str(bruto.get("source") or source)
+    if workspace_id is not None:
+        bruto["workspaceId"] = workspace_id
+    descricao = str(bruto.get("description") or "")
+    bruto["counterparties"] = _com_contraparte(bruto, descricao)
+    # §53: o NOME ORIGINAL nasce junto com o lançamento e nunca mais muda.
+    bruto.setdefault("originalDescription", descricao)
+
+    # CATEGORIZAÇÃO (M9/D1-D3): quem JÁ TEM categoria não é reclassificado. Categoria presente é
+    # decisão — `manual`/`system` vieram declarados da origem; sem rótulo, é decisão do usuário
+    # (o formulário sempre exige a escolha), então marca `manual` e não roda a cadeia.
+    category_id = str(bruto.get("categoryId") or "")
+    if not category_id:
+        categorizar(
+            db,
+            bruto,
+            contexto=contexto
+            or carregar_contexto(db, user_id=user_id, workspace_id=workspace_id),
+        )
+    elif not str(bruto.get("categorySource") or ""):
+        bruto["categorySource"] = "manual"
+
+    row = Transaction(
+        id=str(bruto.get("id") or uuid.uuid4()),
+        workspaceId=workspace_id if workspace_id is not None else bruto.get("workspaceId"),
+        source=str(bruto.get("source") or source),
+        importJobId=import_job_id,
+        reconciled=False if reconciled is None else reconciled,
+        **limpar_lancamento(bruto),
+    )
+    db.add(row)
+    db.flush()  # aplica os defaults da coluna antes de mexer no saldo
+    if aplicar_saldo:
+        apply_effect(db, row.to_dict(), 1)
+    return row
+
+
+def atualizar(db: Session, row: Transaction, dados: dict[str, Any]) -> Transaction:
+    """ATUALIZA pelo caminho único: reverte o efeito antigo, aplica o novo e a proveniência.
+
+    Edição manual da categoria marca `categorySource="manual"` (§45): uma regra persistida nunca
+    sobrescreve a escolha do usuário. O título/categoria/anotações marcam `userEdited` (§50).
+    """
+    apply_effect(db, row.to_dict(), -1)
+    categoria_anterior = row.categoryId
+    data = limpar_lancamento(dict(dados))
+    for chave, valor in data.items():
+        setattr(row, chave, valor)
+    if "categoryId" in data and row.categoryId != categoria_anterior and "categorySource" not in data:
+        row.categorySource = "manual"
+    mark_user_edited(row, data)
+    db.flush()
+    apply_effect(db, row.to_dict(), 1)  # aplica o efeito novo
+    return row
+
+
+def remover(db: Session, row: Transaction) -> None:
+    """REMOVE pelo caminho único: reverte o efeito no saldo antes de apagar (uma vez)."""
+    apply_effect(db, row.to_dict(), -1)
+    db.delete(row)

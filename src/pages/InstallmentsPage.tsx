@@ -9,22 +9,23 @@ import { Field, Input } from '../components/ui/Field.tsx';
 import { Icon } from '../lib/icons.tsx';
 import { downloadText, toCsv } from '../lib/download.ts';
 import { formatMonthLabel, getCurrentMonth, monthsFromDates } from '../lib/format.ts';
-import { buildInstallmentGroups } from '../lib/installments.ts';
+import { buildInstallmentGroups, parcelaQuitadaNoCiclo } from '../lib/installments.ts';
 import type { InstallmentGroup } from '../lib/installments.ts';
 
 /** Parcelamentos: agrupa transações por `installmentGroup` e mostra o progresso. */
 export const InstallmentsPage: React.FC = () => {
-  const { transactions, categories, updateTransaction, formatCurrency, formatDate } = useApp();
+  const { transactions, categories, cards, cardStatementPayments, anteciparParcelas, cancelarParcelas, editarParcelas, formatCurrency, formatDate } = useApp();
   const [expanded, setExpanded] = useState<string | null>(null);
   const [editGroup, setEditGroup] = useState<InstallmentGroup | null>(null);
   const [editForm, setEditForm] = useState({ description: '', amount: '' });
   const [confirm, setConfirm] = useState<{ kind: 'advance' | 'cancel'; group: InstallmentGroup } | null>(null);
 
   // Agrupamento na FONTE ÚNICA (`src/lib/installments.ts`): o mesmo cálculo alimenta os
-  // indicadores do Dashboard — antes cada tela tinha a sua própria conta.
+  // indicadores do Dashboard — antes cada tela tinha a sua própria conta. O contexto de cartão
+  // é o que permite quitar a parcela pelo CICLO da fatura (§9/A), não pelo `status`.
   const groups = useMemo<InstallmentGroup[]>(
-    () => buildInstallmentGroups(transactions),
-    [transactions],
+    () => buildInstallmentGroups(transactions, { cards, payments: cardStatementPayments }),
+    [transactions, cards, cardStatementPayments],
   );
 
   const activeGroups = groups.filter((g) => g.remaining > 0);
@@ -40,31 +41,43 @@ export const InstallmentsPage: React.FC = () => {
   const editAmount = Number(editForm.amount.replace(',', '.'));
   const canApplyEdit = !!editForm.description.trim() && editAmount > 0;
 
-  /** Antecipar: quita agora as parcelas em aberto (debita a conta de cada uma). */
+  /**
+   * Antecipar = QUITAÇÃO REAL no ciclo em que ela acontece (§9/A + Modelo 1): ação de domínio no
+   * servidor. No CARTÃO, traz as parcelas para o ciclo e paga a fatura daquele ciclo (o `status`
+   * da compra não muda); SEM cartão, realiza a parcela com efeito no caixa.
+   */
   const handleAdvance = () => {
     if (!confirm) return;
-    confirm.group.openItems.forEach((item) => updateTransaction({ ...item, status: 'paid' }));
+    const transactionIds = confirm.group.openItems.map((item) => item.id);
     setConfirm(null);
+    void anteciparParcelas({ transactionIds });
   };
 
-  /** Cancelar futuras: marca as parcelas em aberto como canceladas (mantém o histórico). */
+  /**
+   * Cancelar futuras = ação de DOMÍNIO no servidor. `status` de lançamento importado é FATO (§50),
+   * então o `updateTransaction` recebia 409 e a parcela voltava na sincronização seguinte. No
+   * cartão ela sai do ciclo (fatura/limite recalculam) e a conta NÃO muda.
+   */
   const handleCancelFuture = () => {
     if (!confirm) return;
-    confirm.group.openItems.forEach((item) => updateTransaction({ ...item, status: 'cancelled' }));
+    const transactionIds = confirm.group.openItems.map((item) => item.id);
     setConfirm(null);
+    void cancelarParcelas({ transactionIds });
   };
 
-  /** Editar futuras: nova descrição/valor apenas nas parcelas em aberto. */
+  /**
+   * Editar futuras = ação de DOMÍNIO no servidor (o VALOR também é FATO para importado, §50).
+   * A composição "<base> - Parcela N/M" acontece no servidor, num lugar só.
+   */
   const handleEditFuture = () => {
     if (!editGroup || !canApplyEdit) return;
-    editGroup.openItems.forEach((item) => {
-      updateTransaction({
-        ...item,
-        description: `${editForm.description.trim()} - Parcela ${item.installmentNumber}/${item.installmentTotal}`,
-        amount: editAmount,
-      });
-    });
+    const transactionIds = editGroup.openItems.map((item) => item.id);
     setEditGroup(null);
+    void editarParcelas({
+      transactionIds,
+      descriptionBase: editForm.description.trim(),
+      amount: editAmount,
+    });
   };
 
   const months = useMemo(
@@ -72,8 +85,12 @@ export const InstallmentsPage: React.FC = () => {
     [transactions],
   );
   const month = months[0] ?? getCurrentMonth();
+  // "Parcela paga no mês" pelo CONTRATO: no cartão quem quita é o CICLO da fatura (§9/A).
   const paidThisMonth = transactions.filter(
-    (t) => t.installmentGroup && t.status === 'paid' && t.date.startsWith(month),
+    (t) =>
+      t.installmentGroup
+      && t.date.startsWith(month)
+      && parcelaQuitadaNoCiclo(t, { cards, payments: cardStatementPayments }),
   );
 
   const handleExport = () => {
@@ -215,7 +232,7 @@ export const InstallmentsPage: React.FC = () => {
         message={
           confirm
             ? confirm.kind === 'advance'
-              ? `Quitar agora ${confirm.group.openItems.length} parcela(s) de "${confirm.group.title}" (${formatCurrency(confirm.group.remaining)})? Elas serão marcadas como pagas e debitadas na conta de cada uma.`
+              ? `Quitar agora ${confirm.group.openItems.length} parcela(s) de "${confirm.group.title}" (${formatCurrency(confirm.group.remaining)})? No cartão, elas entram no ciclo atual e a fatura do ciclo é paga uma vez; sem cartão, elas são realizadas no caixa.`
               : `Cancelar ${confirm.group.openItems.length} parcela(s) em aberto de "${confirm.group.title}"? As já pagas continuam no histórico.`
             : ''
         }

@@ -3,6 +3,8 @@ import { useApp } from '../context/AppContext.tsx';
 import { Button } from '../components/ui/Button.tsx';
 import { Card } from '../components/ui/Card.tsx';
 import { getCurrentMonth } from '../lib/format.ts';
+import { cardPurchasesTotal, totalByType } from '../lib/totals.ts';
+import { categoryBreakdown } from '../lib/reportSections.ts';
 
 /**
  * Assistente Financeiro ("FIN") — respostas heurísticas derivadas dos dados reais.
@@ -23,11 +25,11 @@ export const AIAssistantPage: React.FC = () => {
     const monthTx = transactions.filter(t => t.date.startsWith(currentMonth));
 
     if (q.includes('gastei') || q.includes('gastos') || q.includes('despesas')) {
-      const total = monthTx.filter(t => t.type === 'expense' && t.status === 'paid').reduce((s, t) => s + t.amount, 0);
+      const total = totalByType(monthTx, 'expense');
       return `Este mês você gastou um total de ${formatCurrency(total)} em despesas. Isso representa suas saídas até o momento.`;
     }
     if (q.includes('recebi') || q.includes('receita') || q.includes('renda')) {
-      const total = monthTx.filter(t => t.type === 'income' && t.status === 'paid').reduce((s, t) => s + t.amount, 0);
+      const total = totalByType(monthTx, 'income');
       return `Suas receitas deste mês totalizam ${formatCurrency(total)}.`;
     }
     if (q.includes('saldo') || q.includes('quanto tenho')) {
@@ -35,18 +37,14 @@ export const AIAssistantPage: React.FC = () => {
       return `Seu saldo total atual é de ${formatCurrency(total)}, distribuído em ${accounts.length} contas.`;
     }
     if (q.includes('cartão') || q.includes('fatura')) {
-      const cardSpent = monthTx.filter(t => t.cardId && t.type === 'expense').reduce((s, t) => s + t.amount, 0);
+      const cardSpent = cardPurchasesTotal(monthTx);
       return `Seus gastos com cartão de crédito este mês totalizam ${formatCurrency(cardSpent)}.`;
     }
     if (q.includes('categoria') || q.includes('mais gastei')) {
-      const catMap: Record<string, number> = {};
-      monthTx.filter(t => t.type === 'expense' && t.status === 'paid').forEach(t => {
-        const cat = categories.find(c => c.id === t.categoryId);
-        if (cat) catMap[cat.name] = (catMap[cat.name] || 0) + t.amount;
-      });
-      const sorted = Object.entries(catMap).sort((a, b) => b[1] - a[1]);
+      // Composição pelo CONTRATO (§3), na fonte única de Relatórios.
+      const sorted = categoryBreakdown(monthTx, 'expense', categories).slice(0, 5);
       if (sorted.length > 0) {
-        return `Suas maiores categorias de gasto este mês são:\n${sorted.slice(0, 5).map(([name, val], i) => `${i + 1}. ${name}: ${formatCurrency(val)}`).join('\n')}`;
+        return `Suas maiores categorias de gasto este mês são:\n${sorted.map((item, i) => `${i + 1}. ${item.name}: ${formatCurrency(item.value)}`).join('\n')}`;
       }
       return 'Não há dados de despesas por categoria neste mês.';
     }
@@ -60,14 +58,14 @@ export const AIAssistantPage: React.FC = () => {
       return `Seu patrimônio em investimentos é de ${formatCurrency(total)}, com rentabilidade de ${formatCurrency(ret)} (${((ret / invested) * 100).toFixed(2)}%).`;
     }
     if (q.includes('resumo') || q.includes('summary')) {
-      const income = monthTx.filter(t => t.type === 'income').reduce((s, t) => s + t.amount, 0);
-      const expenses = monthTx.filter(t => t.type === 'expense').reduce((s, t) => s + t.amount, 0);
+      const income = totalByType(monthTx, 'income');
+      const expenses = totalByType(monthTx, 'expense');
       const balance = accounts.reduce((s, a) => s + a.balance, 0);
       return `Resumo Financeiro:\n\nSaldo total: ${formatCurrency(balance)}\nReceitas do mês: ${formatCurrency(income)}\nDespesas do mês: ${formatCurrency(expenses)}\nResultado: ${formatCurrency(income - expenses)}\n\n${income > expenses ? 'Você está no positivo! Continue assim.' : 'Atenção: suas despesas estão maiores que suas receitas.'}`;
     }
     if (q.includes('previsão') || q.includes('projetado') || q.includes('futuro')) {
       const balance = accounts.reduce((s, a) => s + a.balance, 0);
-      const avgExpenses = monthTx.filter(t => t.type === 'expense').reduce((s, t) => s + t.amount, 0);
+      const avgExpenses = totalByType(monthTx, 'expense');
       const projected = balance - avgExpenses;
       return `Com base nas suas despesas deste mês (${formatCurrency(avgExpenses)}), seu saldo projetado para o final do mês seria aproximadamente ${formatCurrency(projected)}.`;
     }

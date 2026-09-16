@@ -6,20 +6,18 @@ import uuid
 from typing import Any
 
 from fastapi import APIRouter, Body, Depends, File, Form, HTTPException, UploadFile
-from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..db import get_db
 from ..domain.balances import apply_effect
-from ..domain.dates import today_iso
-from ..domain.dedup import classificar_candidatos, summarize_levels
 from ..domain.ignored import (
-    chaves_nao_duplicata,
     origem_do_formato,
     registrar_desfeitos,
     registrar_nao_duplicata,
 )
-from ..domain.pdf import extrair_texto, parse_linhas
+from ..domain.ingest import ingerir_lote
+from ..domain.lancamentos import criar as criar_lancamento
+from ..domain.pdf import extrair_texto, parse_linhas, parse_linhas_fatura
 from ..models import ImportJob, Transaction
 from ..security import get_current_user_id, owned_workspace_ids
 from .generic import validate_payload
@@ -64,10 +62,12 @@ def import_transactions(
     db: Session = Depends(get_db),
     user_id: str | None = Depends(get_current_user_id),
 ) -> dict[str, Any]:
-    """Importa um lote aplicando a prioridade de deduplicacao (§43).
+    """Importa um lote por ARQUIVO pelo mesmo FLUXO das outras origens (§1).
 
-    Possiveis correspondencias NAO entram sozinhas: ficam no job para decisao na
-    conciliacao (§44).
+    A coleta (parse + mapeamento + override de categoria) fica no cliente; o TRATAMENTO inteiro
+    — deduplicacao, categorizacao final, saldo, `ImportJob` e pareamento — roda em
+    `ingerir_lote`, o caminho unico. Possiveis correspondencias NAO entram sozinhas: ficam no
+    job para decisao na conciliacao (§44).
     """
     items = payload.get("items") or []
     if not items:
@@ -76,78 +76,55 @@ def import_transactions(
     workspace_id = _workspace_of(payload, user_id, db)
     meta = payload.get("meta") or {}
 
-    existing_statement = select(Transaction)
-    if workspace_id:
-        existing_statement = existing_statement.where(Transaction.workspaceId == workspace_id)
-    existing = [row.to_dict() for row in db.execute(existing_statement).scalars().all()]
+    # DESTINO do lote (§P1): uma CONTA (no proprio item) ou um CARTAO (no topo, §I1). O molde e o
+    # fluxo ja sabem ler `cardId`; faltava o HTTP encaminhar. Sem nenhum dos dois o lancamento nao
+    # teria onde entrar — nem saldo (conta) nem fatura (cartao) —, entao e 422.
+    card_id = str(payload.get("cardId") or "").strip()
+    tem_conta = any(str(item.get("accountId") or "").strip() for item in items)
+    if not card_id and not tem_conta:
+        raise HTTPException(422, "Informe a conta (`accountId` do item) ou o cartao (`cardId`).")
+    if card_id:
+        # Compra de CARTAO nao tem conta (§I1): a conta so e debitada no pagamento da fatura.
+        # Zerar o `accountId` aqui garante que a deduplicacao use o CARTAO como portador (§P2) e
+        # que `apply_effect` nao mexa no saldo — dois cartoes com a mesma compra nao colidem.
+        items = [{**item, "accountId": ""} for item in items]
 
-    candidates = [{**item, "workspaceId": workspace_id} for item in items]
-    # §R4: alem do dedup normal (mesma conta), compara ENTRE CONTAS (MP x banco x arquivo) e
-    # respeita as decisoes de "nao e duplicata" ja tomadas pelo usuario.
-    unique, duplicates = classificar_candidatos(
-        candidates,
-        existing,
-        ignorados=frozenset(chaves_nao_duplicata(db, workspace_id)),
+    job = ingerir_lote(
+        db,
+        {
+            "workspaceId": workspace_id,
+            "cardId": card_id or None,
+            "format": meta.get("format"),
+            "meta": meta,
+            "items": items,
+        },
+        user_id=user_id,
     )
-
-    job_id = str(uuid.uuid4())
-    formato = str(meta.get("format") or "OFX")
-    ids: list[str] = []
-    errors = 0
-    for candidate in unique:
-        try:
-            data = _clean_row(candidate)
-            row = Transaction(
-                id=str(uuid.uuid4()),
-                workspaceId=workspace_id,
-                importJobId=job_id,
-                reconciled=False,
-                # Origem do lancamento (§46) — derivada do formato do lote.
-                source=origem_do_formato(formato),
-                **data,
-            )
-            db.add(row)
-            db.flush()  # garante os defaults da coluna antes de aplicar o efeito no saldo
-            apply_effect(db, row.to_dict(), 1)
-            ids.append(row.id)
-        except Exception:  # noqa: BLE001 - conta a linha como erro, sem derrubar o lote
-            errors += 1
-
-    exact = [match for match in duplicates if match[1]["level"] != "similar"]
-    possible = [match for match in duplicates if match[1]["level"] == "similar"]
-
-    job = ImportJob(
-        id=job_id,
-        workspaceId=workspace_id,
-        file=str(meta.get("file") or "importacao"),
-        format=formato,
-        date=today_iso(),
-        found=len(items),
-        imported=len(unique),
-        duplicates=len(exact),
-        possible=len(possible),
-        errors=errors,
-        levels=summarize_levels(duplicates),
-        transactionIds=ids,
-        possibleItems=[_clean_row(dict(item)) for item, _ in possible],
-    )
-    db.add(job)
-    db.commit()
-    db.refresh(job)
-    return job.to_dict()
+    if job.job is None:  # nunca acontece com `items` preenchido; rede de seguranca
+        raise HTTPException(422, "Nenhum lançamento pôde ser importado.")
+    return job.job.to_dict()
 
 
 @router.post("/pdf")
 async def preview_pdf(
     file: UploadFile = File(...),
     workspaceId: str = Form(default=""),
+    modo: str = Form(default="extrato"),
+    anoPadrao: int | None = Form(default=None),
+    cardId: str = Form(default=""),
     db: Session = Depends(get_db),
     user_id: str | None = Depends(get_current_user_id),
 ) -> dict[str, Any]:
-    """Le um extrato em **PDF de texto** e devolve os lancamentos para a tela confirmar.
+    """Le um **PDF de texto** (extrato ou fatura) e devolve os lancamentos para a tela confirmar.
 
     Nao grava nada: a confirmacao continua no `POST /api/imports`, com a mesma deduplicacao
     (externalId -> FITID -> hash) e o registro no historico com `format: "PDF"`.
+
+    `modo`:
+    - `extrato` (padrao): extrato bancario — `parse_linhas`;
+    - `fatura`: fatura de CARTAO — `parse_linhas_fatura` (ignora o resumo e o PAGAMENTO, §P3/§I3),
+      usando `anoPadrao` (o ano do CICLO) para datas `dd/mm` sem ano e `cardId` no grupo das
+      parcelas (§1.3).
 
     PDF de scanner (imagem) nao tem camada de texto — nesse caso a resposta explica que o
     caminho seria OCR, em vez de devolver uma lista vazia sem motivo.
@@ -169,12 +146,17 @@ async def preview_pdf(
             "precisaria de OCR.",
         ) from erro
 
-    lancamentos, ignoradas = parse_linhas(texto)
+    if modo.strip().lower() == "fatura":
+        lancamentos, ignoradas = parse_linhas_fatura(
+            texto, ano_padrao=anoPadrao, card_id=cardId or None
+        )
+    else:
+        lancamentos, ignoradas = parse_linhas(texto, ano_padrao=anoPadrao)
     if not lancamentos:
         raise HTTPException(
             422,
-            "Nenhum lancamento reconhecido no PDF. Extratos digitalizados (imagem) precisam de "
-            "OCR; nos demais, confira se o texto e selecionavel.",
+            "Nenhum lancamento reconhecido no PDF. Extratos/faturas digitalizados (imagem) "
+            "precisam de OCR; nos demais, confira se o texto e selecionavel.",
         )
 
     return {
@@ -215,17 +197,16 @@ def confirm_possible_item(
     )
 
     data = _clean_row(dict(possible_items[index]))
-    row = Transaction(
-        id=str(uuid.uuid4()),
-        workspaceId=job.workspaceId,
-        importJobId=job.id,
-        reconciled=False,
+    # FLUXO ÚNICO (§M3): o item já veio categorizado da prévia (`manual`/`rule`/`provider`…),
+    # então a decisão é preservada — a conciliação não reclassifica.
+    row = criar_lancamento(
+        db,
+        data,
         source=origem_do_formato(job.format),
-        **data,
+        workspace_id=job.workspaceId,
+        import_job_id=job.id,
+        reconciled=False,
     )
-    db.add(row)
-    db.flush()
-    apply_effect(db, row.to_dict(), 1)
 
     remaining = [item for position, item in enumerate(possible_items) if position != index]
     job.possibleItems = remaining
@@ -290,26 +271,34 @@ def undo_import(
         raise HTTPException(403, "Acesso negado.")
 
     removed = 0
-    # Lotes que NAO ajustaram saldo quando entraram (quem manda no saldo de uma conta
-    # sincronizada e a instituicao/provedor): desfazer tambem nao pode ajustar, senao o
-    # saldo sairia errado. Para os demais formatos o efeito e revertido normalmente.
-    reverte_saldo = (job.format or "") not in {"Open Finance", "Mercado Pago"}
 
-    # ANTES de apagar: guarda o `externalId` de cada lancamento. Sem isto o provedor
-    # recriaria tudo na proxima sincronizacao, porque a deduplicacao so ve o que existe hoje.
+    # ANTES de apagar: guarda o `externalId` de cada lancamento — inclusive os ABSORVIDOS por
+    # pareamento (`absorbedExternalIds`), que nao existem mais como linha propria. Sem isto o
+    # provedor recriaria tudo na proxima sincronizacao, porque a deduplicacao so ve o que existe
+    # hoje no banco (o id absorvido sumiu com a perna fundida).
     externos: list[str | None] = []
     for transaction_id in job.transactionIds or []:
         row = db.get(Transaction, transaction_id)
-        if row is not None:
-            externos.append(row.externalId)
+        # So considera o que E do lote: um `ImportJob` apontando para lancamentos de outro lote
+        # nao pode registrar os ids deles como desfeitos.
+        if row is None or row.importJobId != job.id:
+            continue
+        externos.append(row.externalId)
+        externos.extend(row.absorbedExternalIds or [])
     registrar_desfeitos(db, job.workspaceId, externos, origem_do_formato(job.format))
 
     for transaction_id in job.transactionIds or []:
         row = db.get(Transaction, transaction_id)
         if row is None:
             continue
-        if reverte_saldo:
-            apply_effect(db, row.to_dict(), -1)
+        # Remove APENAS o que e do lote: sem esta trava, um lote manipulado apagaria lancamentos
+        # de outro lote (sem contar em `removed`).
+        if row.importJobId != job.id:
+            continue
+        # Quem decide o saldo e o `balanceSource` da conta, NUNCA o formato: `adjust_account` ja
+        # ignora conta `institution` (o banco manda no valor — Open Finance). Numa conta `app`
+        # (manual, arquivo, Mercado Pago) o efeito e revertido normalmente. Um unico caminho.
+        apply_effect(db, row.to_dict(), -1)
         db.delete(row)
         removed += 1
 

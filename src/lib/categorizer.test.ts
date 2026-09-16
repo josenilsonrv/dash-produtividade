@@ -1,11 +1,25 @@
 import { describe, expect, it } from 'vitest';
-import { bestCategoryId, fatorPreferencial, resolveCategory, ruleCategoryId } from './categorizer.ts';
-import type { Category, CategoryRule } from '../types/index.ts';
+import { bestCategoryId, fatorPreferencial, resolveCategory, ruleCategoryId, suggestCategoryId } from './categorizer.ts';
+import type { Category, CategoryKeyword, CategoryRule, Transaction } from '../types/index.ts';
 
 const CATEGORIAS = [
-  { id: 'c1', name: 'Transporte', icon: 'car', color: '#6366f1', type: 'expense', subcategories: [] },
-  { id: 'c2', name: 'Alimentação', icon: 'car', color: '#6366f1', type: 'expense', subcategories: [] },
+  { id: 'c1', name: 'Transporte', categoryKey: 'transporte', icon: 'car', color: '#6366f1', type: 'expense', subcategories: [] },
+  { id: 'c2', name: 'Alimentação', categoryKey: 'alimentacao', icon: 'car', color: '#6366f1', type: 'expense', subcategories: [] },
+  { id: 'c3', name: 'Compras', categoryKey: 'compras', icon: 'car', color: '#6366f1', type: 'expense', subcategories: [] },
+  { id: 'c4', name: 'Salário', categoryKey: 'salario', icon: 'wallet', color: '#22c55e', type: 'income', subcategories: [] },
 ] as unknown as Category[];
+
+/**
+ * Mesmos VETORES do backend (`test_naming_parity.py`): a mesma lista, com prioridade e tipo.
+ * Aqui é um recorte do dicionário semeado — o teste prova a REGRA, não a semente inteira.
+ */
+const PALAVRAS: CategoryKeyword[] = [
+  { id: 'kw1', term: 'mercado livre', categoryKey: 'compras', priority: 1, type: 'expense', active: true },
+  { id: 'kw2', term: 'mercado', categoryKey: 'alimentacao', priority: 3, type: 'expense', active: true },
+  { id: 'kw3', term: 'uber', categoryKey: 'transporte', priority: 4, type: 'expense', active: true },
+  { id: 'kw4', term: 'salario', categoryKey: 'salario', priority: 5, type: 'income', active: true },
+  { id: 'kw5', term: 'supermercado', categoryKey: 'alimentacao', priority: 2, type: 'expense', active: true },
+];
 
 const REGRA: CategoryRule = {
   id: 'r1',
@@ -21,13 +35,29 @@ const REGRA: CategoryRule = {
   updatedAt: '',
 };
 
+const tx = (campos: Partial<Transaction>): Transaction =>
+  ({
+    id: 't1',
+    workspaceId: 'w1',
+    type: 'expense',
+    description: 'Padaria da esquina',
+    amount: 25,
+    date: '2026-09-10',
+    categoryId: 'c3',
+    accountId: 'a1',
+    status: 'paid',
+    tags: [],
+    source: 'ofx',
+    ...campos,
+  }) as Transaction;
+
 describe('categorização persistente (§45)', () => {
   it('a regra vence a legenda que mudou', () => {
     expect(ruleCategoryId('UBER *TRIP BRASIL', 'expense', [REGRA])).toBe('c1');
   });
 
   it('a regra vence o aprendizado e as palavras-chave', () => {
-    expect(bestCategoryId('Uber do Brasil', 'expense', CATEGORIAS, [], [REGRA])).toBe('c1');
+    expect(bestCategoryId('Uber do Brasil', 'expense', CATEGORIAS, [], [REGRA], undefined, PALAVRAS)).toBe('c1');
   });
 
   it('regra de despesa não categoriza receita', () => {
@@ -51,15 +81,6 @@ describe('categorização persistente (§45)', () => {
     expect(ruleCategoryId('Uber do Brasil', 'expense', [REGRA], 'csv')).toBe('c1');
   });
 
-  it('resolveCategory devolve o RASTRO da decisão (§46)', () => {
-    expect(resolveCategory('UBER *TRIP BRASIL', 'expense', CATEGORIAS, [], [REGRA], 'csv')).toEqual({
-      categoryId: 'c1',
-      source: 'rule',
-    });
-    expect(resolveCategory('Uber do Brasil', 'expense', CATEGORIAS, [], []).source).toBe('keyword');
-    expect(resolveCategory('Descrição sem palavra-chave', 'expense', CATEGORIAS, [], []).source).toBe('fallback');
-  });
-
   it('fator preferencial é estabelecimento > pessoa > instituição', () => {
     const fator = fatorPreferencial([
       { kind: 'institution', name: 'Nubank' },
@@ -69,5 +90,64 @@ describe('categorização persistente (§45)', () => {
     expect(fator?.kind).toBe('merchant');
     expect(fatorPreferencial([{ kind: 'institution', name: 'Nubank' }])?.name).toBe('Nubank');
     expect(fatorPreferencial([])).toBeUndefined();
+  });
+});
+
+describe('dicionário como DADO (§P12)', () => {
+  it('respeita a PRIORIDADE: "mercado livre" vence "mercado"', () => {
+    // Antes o navegador dizia Alimentação e o servidor dizia Compras; agora há UMA resposta.
+    expect(suggestCategoryId('Mercado Livre', 'expense', CATEGORIAS, PALAVRAS)).toBe('c3');
+    expect(suggestCategoryId('MERCADO LIVRE*123', 'expense', CATEGORIAS, PALAVRAS)).toBe('c3');
+    expect(suggestCategoryId('Supermercado Extra', 'expense', CATEGORIAS, PALAVRAS)).toBe('c2');
+  });
+
+  it('respeita o TIPO: palavra de receita não casa despesa', () => {
+    expect(suggestCategoryId('Salário mensal', 'income', CATEGORIAS, PALAVRAS)).toBe('c4');
+    expect(suggestCategoryId('Salário mensal', 'expense', CATEGORIAS, PALAVRAS)).toBeUndefined();
+  });
+
+  it('casa por PALAVRA (fronteira): "das" não casa "vendas"', () => {
+    const palavras: CategoryKeyword[] = [
+      { id: 'x', term: 'das', categoryKey: 'impostos', priority: 1, type: 'expense', active: true },
+    ];
+    const categorias = [
+      ...CATEGORIAS,
+      { id: 'c9', name: 'Impostos', categoryKey: 'impostos', type: 'expense' },
+    ] as unknown as Category[];
+    expect(suggestCategoryId('Vendas da loja', 'expense', categorias, palavras)).toBeUndefined();
+    expect(suggestCategoryId('DAS MEI 2026', 'expense', categorias, palavras)).toBe('c9');
+  });
+
+  it('palavra desligada é ignorada', () => {
+    const desligada = PALAVRAS.map((p) => (p.term === 'uber' ? { ...p, active: false } : p));
+    expect(suggestCategoryId('Uber do Brasil', 'expense', CATEGORIAS, desligada)).toBeUndefined();
+  });
+
+  it('SEM o dado não há adivinhação: nenhum termo vive no código', () => {
+    // Se houvesse RULES embutido, "Mercado Livre" casaria sem `keywords`.
+    expect(suggestCategoryId('Mercado Livre', 'expense', CATEGORIAS, [])).toBeUndefined();
+    expect(suggestCategoryId('Uber do Brasil', 'expense', CATEGORIAS)).toBeUndefined();
+  });
+});
+
+describe('rastro da decisão (§46)', () => {
+  it('resolveCategory devolve o RASTRO da decisão', () => {
+    expect(resolveCategory('UBER *TRIP BRASIL', 'expense', CATEGORIAS, [], [REGRA], 'csv')).toEqual({
+      categoryId: 'c1',
+      source: 'rule',
+    });
+    expect(
+      resolveCategory('Mercado Livre', 'expense', CATEGORIAS, [], [], undefined, PALAVRAS),
+    ).toEqual({ categoryId: 'c3', source: 'keyword' });
+    expect(
+      resolveCategory('Descrição sem palavra-chave', 'expense', CATEGORIAS, [], [], undefined, PALAVRAS).source,
+    ).toBe('fallback');
+  });
+
+  it('o aprendizado (mesma descrição) vence a palavra-chave', () => {
+    const historico = [tx({ description: 'Padaria da esquina', type: 'expense', categoryId: 'c1' })];
+    expect(
+      resolveCategory('Padaria da esquina', 'expense', CATEGORIAS, historico, [], undefined, PALAVRAS),
+    ).toEqual({ categoryId: 'c1', source: 'learned' });
   });
 });

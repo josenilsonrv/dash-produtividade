@@ -1,0 +1,134 @@
+import { describe, expect, it } from 'vitest';
+import {
+  contaComoDespesa,
+  contaComoReceita,
+  efeitoNoCaixa,
+  ePrevisto,
+  estaNaFatura,
+  isExpected,
+  isPaid,
+  mesDeCompetencia,
+  parcelaQuitada,
+} from './financeRules.ts';
+import type { Transaction } from '../types/index.ts';
+
+const tx = (overrides: Partial<Transaction> = {}): Transaction => ({
+  id: 't1',
+  type: 'expense',
+  description: 'Lançamento',
+  amount: 100,
+  date: '2026-09-10',
+  categoryId: 'cat1',
+  accountId: 'acc1',
+  status: 'paid',
+  tags: [],
+  isFixed: false,
+  ...overrides,
+});
+
+/**
+ * TABELA-VERDADE COMPLETA (§3): `type × status × cardId` — nenhuma combinação sem resposta.
+ *
+ * Os valores esperados foram escritos a partir do CONTRATO (não da implementação), para o teste
+ * pegar qualquer divergência entre os dois.
+ */
+interface Row {
+  type: Transaction['type'];
+  status: Transaction['status'];
+  card: boolean;
+  receita: boolean;
+  despesa: boolean;
+  caixa: number;
+  previsto: boolean;
+  fatura: boolean;
+}
+
+const CARD = 'card1';
+const matrix: Row[] = [
+  // income ------------------------------------------------------------------------------------
+  { type: 'income', status: 'paid', card: false, receita: true, despesa: false, caixa: 100, previsto: false, fatura: false },
+  { type: 'income', status: 'paid', card: true, receita: true, despesa: false, caixa: 0, previsto: false, fatura: false },
+  { type: 'income', status: 'pending', card: false, receita: false, despesa: false, caixa: 0, previsto: true, fatura: false },
+  { type: 'income', status: 'pending', card: true, receita: false, despesa: false, caixa: 0, previsto: false, fatura: false },
+  { type: 'income', status: 'overdue', card: false, receita: false, despesa: false, caixa: 0, previsto: true, fatura: false },
+  { type: 'income', status: 'overdue', card: true, receita: false, despesa: false, caixa: 0, previsto: false, fatura: false },
+  { type: 'income', status: 'cancelled', card: false, receita: false, despesa: false, caixa: 0, previsto: false, fatura: false },
+  { type: 'income', status: 'cancelled', card: true, receita: false, despesa: false, caixa: 0, previsto: false, fatura: false },
+  // expense -----------------------------------------------------------------------------------
+  { type: 'expense', status: 'paid', card: false, receita: false, despesa: true, caixa: -100, previsto: false, fatura: false },
+  { type: 'expense', status: 'paid', card: true, receita: false, despesa: true, caixa: 0, previsto: false, fatura: true },
+  { type: 'expense', status: 'pending', card: false, receita: false, despesa: false, caixa: 0, previsto: true, fatura: false },
+  { type: 'expense', status: 'pending', card: true, receita: false, despesa: true, caixa: 0, previsto: false, fatura: true },
+  { type: 'expense', status: 'overdue', card: false, receita: false, despesa: false, caixa: 0, previsto: true, fatura: false },
+  { type: 'expense', status: 'overdue', card: true, receita: false, despesa: true, caixa: 0, previsto: false, fatura: true },
+  { type: 'expense', status: 'cancelled', card: false, receita: false, despesa: false, caixa: 0, previsto: false, fatura: false },
+  { type: 'expense', status: 'cancelled', card: true, receita: false, despesa: false, caixa: 0, previsto: false, fatura: false },
+  // transfer ----------------------------------------------------------------------------------
+  { type: 'transfer', status: 'paid', card: false, receita: false, despesa: false, caixa: 0, previsto: false, fatura: false },
+  { type: 'transfer', status: 'paid', card: true, receita: false, despesa: false, caixa: 0, previsto: false, fatura: false },
+  { type: 'transfer', status: 'pending', card: false, receita: false, despesa: false, caixa: 0, previsto: false, fatura: false },
+  { type: 'transfer', status: 'pending', card: true, receita: false, despesa: false, caixa: 0, previsto: false, fatura: false },
+  { type: 'transfer', status: 'overdue', card: false, receita: false, despesa: false, caixa: 0, previsto: false, fatura: false },
+  { type: 'transfer', status: 'overdue', card: true, receita: false, despesa: false, caixa: 0, previsto: false, fatura: false },
+  { type: 'transfer', status: 'cancelled', card: false, receita: false, despesa: false, caixa: 0, previsto: false, fatura: false },
+  { type: 'transfer', status: 'cancelled', card: true, receita: false, despesa: false, caixa: 0, previsto: false, fatura: false },
+];
+
+describe('financeRules — tabela-verdade do contrato (§3)', () => {
+  it('cobre TODAS as combinações de type × status × cartão', () => {
+    const tipos: Transaction['type'][] = ['income', 'expense', 'transfer'];
+    const status: Transaction['status'][] = ['paid', 'pending', 'overdue', 'cancelled'];
+    const esperado = tipos.length * status.length * 2;
+    expect(matrix).toHaveLength(esperado);
+    expect(new Set(matrix.map((r) => `${r.type}|${r.status}|${r.card}`)).size).toBe(esperado);
+  });
+
+  it.each(matrix)(
+    '$type / $status / cartão=$card → receita=$receita despesa=$despesa caixa=$caixa previsto=$previsto fatura=$fatura',
+    ({ type, status, card, receita, despesa, caixa, previsto, fatura }) => {
+      const t = tx({ type, status, cardId: card ? CARD : undefined });
+      expect(contaComoReceita(t)).toBe(receita);
+      expect(contaComoDespesa(t)).toBe(despesa);
+      expect(efeitoNoCaixa(t)).toBe(caixa);
+      expect(ePrevisto(t)).toBe(previsto);
+      expect(estaNaFatura(t)).toBe(fatura);
+    },
+  );
+
+  it('isPaid/isExpected são as definições de "aconteceu" e "previsto"', () => {
+    expect(isPaid(tx({ status: 'paid' }))).toBe(true);
+    expect(isPaid(tx({ status: 'pending' }))).toBe(false);
+    expect(isExpected(tx({ status: 'pending' }))).toBe(true);
+    expect(isExpected(tx({ status: 'overdue' }))).toBe(true);
+    expect(isExpected(tx({ status: 'paid' }))).toBe(false);
+    expect(isExpected(tx({ status: 'cancelled' }))).toBe(false);
+  });
+
+  it('mesDeCompetencia é o mês da data (antecipação redefine pela data)', () => {
+    expect(mesDeCompetencia(tx({ date: '2026-09-10' }))).toBe('2026-09');
+    expect(mesDeCompetencia(tx({ date: '2027-01-01' }))).toBe('2027-01');
+  });
+});
+
+describe('financeRules — parcela quitada (§9/A + antecipação Modelo 1)', () => {
+  it('parcela de cartão é quitada pelo CICLO, não pelo status do provedor', () => {
+    const compra = tx({ type: 'expense', cardId: CARD, status: 'pending' });
+    expect(parcelaQuitada(compra, true)).toBe(true);
+    expect(parcelaQuitada(compra, false)).toBe(false);
+
+    // Mesmo com o status `paid` do provedor, o ciclo NÃO pago mantém a parcela em aberto.
+    const pagaNoProvedor = tx({ type: 'expense', cardId: CARD, status: 'paid' });
+    expect(parcelaQuitada(pagaNoProvedor, false)).toBe(false);
+  });
+
+  it('parcela cancelada nunca está quitada, mesmo com o ciclo pago', () => {
+    const cancelada = tx({ type: 'expense', cardId: CARD, status: 'cancelled' });
+    expect(parcelaQuitada(cancelada, true)).toBe(false);
+  });
+
+  it('parcela SEM cartão é quitada pelo status (realização real)', () => {
+    expect(parcelaQuitada(tx({ type: 'expense', status: 'paid' }), false)).toBe(true);
+    expect(parcelaQuitada(tx({ type: 'expense', status: 'pending' }), false)).toBe(false);
+    expect(parcelaQuitada(tx({ type: 'expense', status: 'cancelled' }), false)).toBe(false);
+  });
+});

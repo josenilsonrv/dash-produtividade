@@ -48,6 +48,12 @@ export const StatementPage: React.FC = () => {
 
   const displayRows = useMemo(() => [...rows].reverse(), [rows]);
 
+  /**
+   * EXCEÇÃO DOCUMENTADA (§M4): o extrato NÃO é "cálculo de despesa". Ele mostra TODAS as
+   * transações da conta no mês — inclusive pendentes e transferências — porque a finalidade é
+   * reproduzir o extrato bancário, não apurar resultado. Só o SALDO ACUMULADO da conta é somado
+   * aqui; os totais de receita/despesa do app vêm do contrato (§3).
+   */
   const inflow = filtered.filter((t) => t.type === 'income').reduce((s, t) => s + t.amount, 0);
   const outflow = filtered.filter((t) => t.type === 'expense').reduce((s, t) => s + t.amount, 0);
   const result = inflow - outflow;

@@ -248,3 +248,88 @@ describe('importDedup — duplicata ENTRE CONTAS (§R4)', () => {
     expect(resultado.duplicates).toHaveLength(1);
   });
 });
+
+describe('importDedup — portador conta ou cartão (§P2)', () => {
+  it('transactionHash usa o cartão quando não há conta (paridade com o Python)', () => {
+    const card1 = {
+      workspaceId: 'w1',
+      accountId: '',
+      cardId: 'card1',
+      date: '2025-01-05',
+      amount: 100,
+      description: 'Mercado',
+    };
+    const card2 = { ...card1, cardId: 'card2' };
+
+    expect(transactionHash(card1)).toBe('7598f4cb');
+    expect(transactionHash(card2)).toBe('89120c0c');
+    expect(transactionHash(card1)).not.toBe(transactionHash(card2));
+  });
+
+  it('dois cartões com a mesma compra NÃO são duplicata', () => {
+    const existente = tx({
+      id: 't1',
+      workspaceId: 'w1',
+      accountId: '',
+      cardId: 'card1',
+      date: '2025-01-05',
+      amount: 100,
+      description: 'Mercado',
+    });
+    const outroCartao = row({
+      workspaceId: 'w1',
+      accountId: '',
+      cardId: 'card2',
+      date: '2025-01-05',
+      amount: 100,
+      description: 'Mercado',
+    });
+
+    expect(findDuplicate(outroCartao, [existente])).toBeNull();
+  });
+
+  it('o MESMO cartão com a mesma compra é duplicata (hash)', () => {
+    const existente = tx({
+      id: 't1',
+      workspaceId: 'w1',
+      accountId: '',
+      cardId: 'card1',
+      date: '2025-01-05',
+      amount: 100,
+      description: 'Mercado',
+    });
+    const mesma = row({
+      workspaceId: 'w1',
+      accountId: '',
+      cardId: 'card1',
+      date: '2025-01-05',
+      amount: 100,
+      description: 'Mercado',
+    });
+
+    expect(findDuplicate(mesma, [existente])).toEqual({ level: 'hash', transactionId: 't1' });
+  });
+
+  it('compra de cartão fica fora da dedup cruzada', () => {
+    const existente = tx({
+      id: 't1',
+      workspaceId: 'w1',
+      accountId: '',
+      cardId: 'card1',
+      date: '2025-01-05',
+      amount: 100,
+      description: 'Supermercado Extra',
+    });
+    const candidato = row({
+      workspaceId: 'w1',
+      accountId: '',
+      cardId: 'card2',
+      date: '2025-01-06',
+      amount: 100,
+      description: 'Supermercado Extra',
+    });
+
+    expect(findDuplicateEntreContas(candidato, [existente])).toBeNull();
+  });
+});
+

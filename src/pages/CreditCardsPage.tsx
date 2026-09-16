@@ -27,7 +27,7 @@ interface CardDetail {
  * INLINE (sem rota, sem modal, sem recarregar) — §1/§2 do spec de cartões.
  */
 export const CreditCardsPage: React.FC = () => {
-  const { cards, transactions, deleteCard } = useApp();
+  const { cards, transactions, cardStatementPayments, deleteCard } = useApp();
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<CreditCard | null>(null);
   const [toDelete, setToDelete] = useState<CreditCard | null>(null);
@@ -38,10 +38,10 @@ export const CreditCardsPage: React.FC = () => {
     () =>
       cards.map((card) => ({
         card,
-        statement: currentStatementForCard(card, transactions),
-        limitUsed: openCardAmount(card.id, transactions),
+        statement: currentStatementForCard(card, transactions, cardStatementPayments),
+        limitUsed: openCardAmount(card, transactions, cardStatementPayments),
       })),
-    [cards, transactions],
+    [cards, transactions, cardStatementPayments],
   );
 
   const rows = useMemo(() => {

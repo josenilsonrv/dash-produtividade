@@ -1,22 +1,23 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import readXlsxFile from 'read-excel-file/browser';
 import { Modal } from '../ui/Modal.tsx';
 import { Button } from '../ui/Button.tsx';
-import { Field, Select } from '../ui/Field.tsx';
+import { Field, Input, Select } from '../ui/Field.tsx';
 import { Icon } from '../../lib/icons.tsx';
 import { useApp } from '../../context/AppContext.tsx';
 import { parseAmount, parseCsv, parseDate } from '../../lib/csv.ts';
 import { parseOfx } from '../../lib/ofx.ts';
 import { classifyCandidates } from '../../lib/importDedup.ts';
 import { resolveCategory } from '../../lib/categorizer.ts';
-import { listTemplates } from '../../services/importTemplates.ts';
 import { contaPadrao } from '../../services/settings.ts';
 import { sourceFromFormat } from '../../lib/transactionSource.ts';
 import { previewPdf } from '../../services/importPdf.ts';
+import { destinoDoLote, montarItensDoLote } from '../../lib/importDestination.ts';
+import type { DestinoDoLote } from '../../lib/importDestination.ts';
 import { Spinner } from '../ui/Spinner.tsx';
-import type { ImportTemplate } from '../../types/index.ts';
-import { todayISO } from '../../lib/format.ts';
-import type { ImportJob, Transaction } from '../../types/index.ts';
+import { getCurrentMonth, todayISO } from '../../lib/format.ts';
+import { anoDaReferencia } from '../../lib/faturaPeriodo.ts';
+import type { Account, CreditCard, ImportJob } from '../../types/index.ts';
 
 export type ImportFormat = 'OFX' | 'CSV' | 'Excel' | 'PDF';
 
@@ -24,6 +25,10 @@ export interface ImportFileModalProps {
   isOpen: boolean;
   onClose: () => void;
   format: ImportFormat;
+  /**
+   * Já abre no destino certo: o card "Fatura do cartão" abre em `card` (§3.3). Padrão: conta.
+   */
+  destinoPadrao?: DestinoDoLote;
 }
 
 interface ParsedRow {
@@ -33,6 +38,10 @@ interface ParsedRow {
   type: 'income' | 'expense';
   /** Presente nas linhas de OFX. */
   fitid?: string;
+  /** Presentes na prévia da fatura (modo fatura, `PARCELA n/m`). */
+  installmentGroup?: string;
+  installmentNumber?: number;
+  installmentTotal?: number;
 }
 
 type Step = 'file' | 'map' | 'preview';
@@ -47,8 +56,94 @@ const guess = (headers: string[], names: string[]): number => {
   return -1;
 };
 
-export const ImportFileModal: React.FC<ImportFileModalProps> = ({ isOpen, onClose, format }) => {
-  const { accounts, categories, categoryRules, transactions, importTransactions, currentWorkspace, formatCurrency } = useApp();
+/**
+ * DESTINO do lote (§I1): "Conta" (select de contas) ou "Cartão" (select de cartões).
+ *
+ * Compra de cartão não tem conta: o cartão vira o portador da deduplicação (§P2) e a conta só é
+ * debitada no pagamento da fatura. Quando o cartão é sincronizado (Open Finance), avisamos que
+ * importar o PDF pode duplicar compras já baixadas (§P4).
+ */
+interface SeletorDeDestinoProps {
+  accounts: Account[];
+  cards: CreditCard[];
+  destino: DestinoDoLote;
+  onChangeDestino: (destino: DestinoDoLote) => void;
+  accountId: string;
+  onChangeAccount: (id: string) => void;
+  cardId: string;
+  onChangeCard: (id: string) => void;
+  /** O mês/ano de referência da fatura só aparece no destino CARTÃO com PDF (§6). */
+  mostrarPeriodo: boolean;
+  mesReferencia: string;
+  onChangeMesReferencia: (valor: string) => void;
+}
+
+const SeletorDeDestino: React.FC<SeletorDeDestinoProps> = ({
+  accounts,
+  cards,
+  destino,
+  onChangeDestino,
+  accountId,
+  onChangeAccount,
+  cardId,
+  onChangeCard,
+  mostrarPeriodo,
+  mesReferencia,
+  onChangeMesReferencia,
+}) => {
+  const cartao = cards.find((item) => item.id === cardId);
+
+  return (
+    <>
+      <Field label="Destino">
+        <Select value={destino} onChange={(e) => onChangeDestino(e.target.value as DestinoDoLote)}>
+          <option value="account">Conta</option>
+          <option value="card">Cartão</option>
+        </Select>
+      </Field>
+
+      {destino === 'account' ? (
+        <Field label="Conta de destino">
+          <Select value={accountId} onChange={(e) => onChangeAccount(e.target.value)}>
+            <option value="">Selecione...</option>
+            {accounts.map((a) => <option key={a.id} value={a.id}>{a.name} - {a.institution}</option>)}
+          </Select>
+        </Field>
+      ) : (
+        <>
+          <Field label="Cartão de destino">
+            <Select value={cardId} onChange={(e) => onChangeCard(e.target.value)}>
+              <option value="">Selecione...</option>
+              {cards.map((c) => <option key={c.id} value={c.id}>{c.name} - {c.brand}</option>)}
+            </Select>
+          </Field>
+          {cartao?.externalId && (
+            <div className="flex items-start gap-2 p-3 rounded-xl bg-amber-50 dark:bg-amber-900/20 text-amber-700 dark:text-amber-300 text-sm">
+              <Icon name="alert" size={16} className="mt-0.5 shrink-0" />
+              <span>
+                Este cartão é sincronizado (Open Finance): importar o PDF pode duplicar compras já
+                baixadas pela sincronização.
+              </span>
+            </div>
+          )}
+          {mostrarPeriodo && (
+            // M1 (§6): o ano do ciclo corrige as datas `dd/mm` sem ano do PDF da fatura.
+            <Field label="Mês/ano de referência da fatura">
+              <Input
+                type="month"
+                value={mesReferencia}
+                onChange={(e) => onChangeMesReferencia(e.target.value)}
+              />
+            </Field>
+          )}
+        </>
+      )}
+    </>
+  );
+};
+
+export const ImportFileModal: React.FC<ImportFileModalProps> = ({ isOpen, onClose, format, destinoPadrao }) => {
+  const { accounts, cards, categories, categoryKeywords, categoryRules, transactions, importTransactions, currentWorkspace, formatCurrency } = useApp();
   const [step, setStep] = useState<Step>('file');
   const [fileName, setFileName] = useState('');
   const [headers, setHeaders] = useState<string[]>([]);
@@ -59,12 +154,20 @@ export const ImportFileModal: React.FC<ImportFileModalProps> = ({ isOpen, onClos
   const [amountCol, setAmountCol] = useState(-1);
   const [descCol, setDescCol] = useState(-1);
   const [accountId, setAccountId] = useState('');
+  const [destino, setDestino] = useState<DestinoDoLote>('account');
+  const [cardId, setCardId] = useState('');
   const [result, setResult] = useState<ImportJob | null>(null);
-  const [templates, setTemplates] = useState<ImportTemplate[]>([]);
-  const [templateId, setTemplateId] = useState('');
   const [categoryOverrides, setCategoryOverrides] = useState<Record<number, string>>({});
   const [lendo, setLendo] = useState(false);
+  const [enviando, setEnviando] = useState(false);
   const [erroLeitura, setErroLeitura] = useState<string | null>(null);
+  // Mês/ano de referência da fatura (§6/M1) e o arquivo guardado para permitir a re-leitura.
+  const [mesReferencia, setMesReferencia] = useState(getCurrentMonth());
+  const [arquivoPdf, setArquivoPdf] = useState<File | null>(null);
+  // Linhas que o parser do PDF ignorou (cabeçalho/resumo/pagamento) — Melhoria 2 (M2).
+  const [ignoradas, setIgnoradas] = useState(0);
+  // Último mês/ano com que o PDF foi lido: trocar o campo NÃO pode re-ler em laço (§11).
+  const periodoLido = useRef('');
 
   useEffect(() => {
     if (!isOpen) return;
@@ -77,38 +180,118 @@ export const ImportFileModal: React.FC<ImportFileModalProps> = ({ isOpen, onClos
     setAmountCol(-1);
     setDescCol(-1);
     setResult(null);
-    setTemplates([]);
-    setTemplateId('');
     setCategoryOverrides({});
     setErroLeitura(null);
     setLendo(false);
-    // Conta padrão escolhida pelo usuário (§48).
+    setEnviando(false);
+    setMesReferencia(getCurrentMonth());
+    setArquivoPdf(null);
+    setIgnoradas(0);
+    periodoLido.current = '';
+    // Conta padrão escolhida pelo usuário (§48) e o destino inicial (§I1). O card "Fatura do
+    // cartão" já abre em `card`, com o primeiro cartão selecionado para adiantar o fluxo.
     setAccountId(contaPadrao(accounts));
-  }, [isOpen, accounts]);
+    const inicial: DestinoDoLote = destinoPadrao ?? 'account';
+    setDestino(inicial);
+    setCardId(inicial === 'card' ? (cards[0]?.id ?? '') : '');
+  }, [isOpen, accounts, cards, destinoPadrao]);
 
   const accept =
     format === 'OFX' ? '.ofx,.txt' : format === 'CSV' ? '.csv,.txt' : format === 'PDF' ? '.pdf' : '.xlsx';
 
-  const findColumn = (hdrs: string[], name: string): number =>
-    hdrs.findIndex((h) => norm(h) === norm(name));
+  /**
+   * Detecção por DADOS (§13) — reduz o mapeamento manual a exceções. Escolhe a coluna que mais
+   * se parece com cada campo pelos VALORES, não pelo nome:
+   * - **data**: maior proporção de células que parseiam como data;
+   * - **valor**: coluna que parseia como moeda e tem mais VARIEDADE (a de saldo repete);
+   * - **descrição**: coluna de texto mais variada entre as que não são data nem valor.
+   */
+  const guessByData = (
+    tableRows: string[][],
+    tableHeaders: string[],
+  ): { date: number; amount: number; description: number } => {
+    const amostra = tableRows.slice(0, 100);
+    const stats = tableHeaders.map((_, col) => {
+      let preenchidos = 0;
+      let datas = 0;
+      let moedas = 0;
+      const distintos = new Set<string>();
+      for (const row of amostra) {
+        const cell = (row[col] ?? '').trim();
+        if (!cell) continue;
+        preenchidos += 1;
+        distintos.add(cell);
+        if (parseDate(cell)) datas += 1;
+        else if (parseAmount(cell) !== 0) moedas += 1;
+      }
+      const total = preenchidos || 1;
+      return {
+        col,
+        pctData: datas / total,
+        pctMoeda: moedas / total,
+        distintos: distintos.size,
+      };
+    });
 
-  const matchesTemplate = (template: ImportTemplate, hdrs: string[]): boolean =>
-    findColumn(hdrs, template.dateColumn) >= 0 &&
-    findColumn(hdrs, template.amountColumn) >= 0 &&
-    findColumn(hdrs, template.descriptionColumn) >= 0;
+    const porData = [...stats].filter((s) => s.pctData >= 0.6).sort((a, b) => b.pctData - a.pctData)[0];
+    const porMoeda = [...stats]
+      .filter((s) => s.pctMoeda >= 0.6)
+      .sort((a, b) => b.distintos - a.distintos)[0];
+    const usadas = new Set([porData?.col, porMoeda?.col]);
+    const porTexto = [...stats]
+      .filter((s) => !usadas.has(s.col) && s.pctData < 0.6 && s.pctMoeda < 0.6)
+      .sort((a, b) => b.distintos - a.distintos)[0];
 
-  const applyTemplate = (template: ImportTemplate, hdrs: string[] = headers) => {
-    const date = findColumn(hdrs, template.dateColumn);
-    const amount = findColumn(hdrs, template.amountColumn);
-    const description = findColumn(hdrs, template.descriptionColumn);
-    if (date >= 0) setDateCol(date);
-    if (amount >= 0) setAmountCol(amount);
-    if (description >= 0) setDescCol(description);
+    return {
+      date: porData?.col ?? -1,
+      amount: porMoeda?.col ?? -1,
+      description: porTexto?.col ?? -1,
+    };
+  };
+
+  /**
+   * Leitura do PDF no SERVIDOR (§P3): o navegador não interpreta o arquivo. No destino CARTÃO
+   * lemos no MODO FATURA com o ANO DA REFERÊNCIA escolhido (§6/M1), para as datas `dd/mm` sem ano
+   * caírem no ciclo certo. Guarda o arquivo para permitir a re-leitura quando o mês/ano muda.
+   */
+  const lerPdf = async (file: File, mes: string = mesReferencia) => {
+    setArquivoPdf(file);
+    setLendo(true);
+    setErroLeitura(null);
+    try {
+      const previa = await previewPdf(file, currentWorkspace?.id ?? '', {
+        modo: destino === 'card' ? 'fatura' : 'extrato',
+        anoPadrao: anoDaReferencia(mes),
+        cardId: destino === 'card' ? cardId : undefined,
+      });
+      if (previa.fileName) setFileName(previa.fileName);
+      setLinhasProntas(previa.rows.map((row) => ({ ...row, date: row.date || todayISO() })));
+      setIgnoradas(previa.ignored);
+      periodoLido.current = mes;
+      setStep('preview');
+    } catch (falha) {
+      setErroLeitura(falha instanceof Error ? falha.message : String(falha));
+    } finally {
+      setLendo(false);
+    }
+  };
+
+  /**
+   * Trocar o mês/ano da fatura RE-LÊ o PDF já escolhido (§6/M1): o ano das datas `dd/mm` muda.
+   * Só no destino cartão e só quando o valor realmente muda (guarda contra laço — §11).
+   */
+  const handleMesReferencia = (valor: string) => {
+    setMesReferencia(valor);
+    if (!arquivoPdf || destino !== 'card') return;
+    if (valor === periodoLido.current) return;
+    void lerPdf(arquivoPdf, valor);
   };
 
   const handleFile = async (file: File) => {
     setFileName(file.name);
     setErroLeitura(null);
+    // Cada arquivo tem a própria contagem de linhas ignoradas (só o PDF preenche).
+    setIgnoradas(0);
 
     if (format === 'OFX') {
       const entries = parseOfx(await file.text());
@@ -118,19 +301,9 @@ export const ImportFileModal: React.FC<ImportFileModalProps> = ({ isOpen, onClos
     }
 
     if (format === 'PDF') {
-      // A leitura do PDF acontece no SERVIDOR (pypdf + parser de extrato): o navegador não
-      // interpreta o arquivo, e o resultado entra no mesmo preview/confirmação/dedup.
-      setLendo(true);
-      try {
-        const previa = await previewPdf(file, currentWorkspace?.id ?? '');
-        if (previa.fileName) setFileName(previa.fileName);
-        setLinhasProntas(previa.rows.map((row) => ({ ...row, date: row.date || todayISO() })));
-        setStep('preview');
-      } catch (falha) {
-        setErroLeitura(falha instanceof Error ? falha.message : String(falha));
-      } finally {
-        setLendo(false);
-      }
+      // A leitura do PDF acontece no SERVIDOR (pypdf + parser): o navegador não interpreta o
+      // arquivo. O bloco vive em `lerPdf` porque a troca do mês/ano da fatura precisa repeti-lo.
+      await lerPdf(file);
       return;
     }
 
@@ -152,15 +325,16 @@ export const ImportFileModal: React.FC<ImportFileModalProps> = ({ isOpen, onClos
 
     setHeaders(tableHeaders);
     setRows(tableRows);
-    setDateCol(guess(tableHeaders, ['data', 'date', 'vencimento']));
-    setAmountCol(guess(tableHeaders, ['valor', 'amount', 'value']));
-    setDescCol(guess(tableHeaders, ['descri', 'memo', 'histor', 'lancamento']));
-
-    const available = listTemplates().filter((t) => t.format === format);
-    setTemplates(available);
-    const matching = available.find((t) => matchesTemplate(t, tableHeaders));
-    setTemplateId(matching ? matching.id : '');
-    if (matching) applyTemplate(matching, tableHeaders);
+    // Nome primeiro (mais barato); o que o nome não resolver, os DADOS decidem (§13).
+    const porNome = {
+      date: guess(tableHeaders, ['data', 'date', 'vencimento']),
+      amount: guess(tableHeaders, ['valor', 'amount', 'value']),
+      description: guess(tableHeaders, ['descri', 'memo', 'histor', 'lancamento']),
+    };
+    const porDados = guessByData(tableRows, tableHeaders);
+    setDateCol(porNome.date >= 0 ? porNome.date : porDados.date);
+    setAmountCol(porNome.amount >= 0 ? porNome.amount : porDados.amount);
+    setDescCol(porNome.description >= 0 ? porNome.description : porDados.description);
 
     setStep('map');
   };
@@ -183,21 +357,25 @@ export const ImportFileModal: React.FC<ImportFileModalProps> = ({ isOpen, onClos
       .filter((row) => row.date && row.amount > 0);
   }, [format, linhasProntas, rows, dateCol, amountCol, descCol]);
 
-  // Pré-visualização usa o MESMO motor de deduplicação da importação (§43).
+  // Estimativa de duplicadas para o botão. A decisão FINAL é do SERVIDOR (§2.6): o cliente não
+  // grava mais com `classifyCandidatesCruzado` — só usa a contagem como prévia. O portador é a
+  // CONTA ou o CARTAO (§P2), igual ao backend.
   const duplicates = useMemo(() => {
+    const alvo = destinoDoLote(destino, accountId, cardId);
     const { duplicates: matched } = classifyCandidates(
       parsedRows.map((r) => ({
         date: r.date,
         amount: r.amount,
         description: r.description,
-        accountId,
+        accountId: alvo.accountId ?? '',
+        cardId: alvo.cardId,
         workspaceId: undefined,
         fitid: r.fitid,
       })),
       transactions,
     );
     return matched.length;
-  }, [parsedRows, transactions, accountId]);
+  }, [parsedRows, transactions, destino, accountId, cardId]);
 
   /**
    * Categoria E origem da decisão por linha (§46): a sobreposição do usuário é `manual`;
@@ -215,35 +393,46 @@ export const ImportFileModal: React.FC<ImportFileModalProps> = ({ isOpen, onClos
           transactions,
           categoryRules,
           sourceFromFormat(format),
+          categoryKeywords,
         );
       }),
-    [parsedRows, categoryOverrides, categories, transactions, categoryRules, format],
+    [parsedRows, categoryOverrides, categories, transactions, categoryRules, format, categoryKeywords],
   );
 
   const resolvedCategories = useMemo(() => decisions.map((item) => item.categoryId), [decisions]);
+
+  /** Destino escolhido? Sem ele o servidor recusa ("conta OU cartão", §P1). */
+  const destinoEscolhido = destino === 'card' ? Boolean(cardId) : Boolean(accountId);
 
   const availableCategories = useMemo(
     () => categories.filter((c) => c.type === 'expense' || c.type === 'income' || c.type === 'both'),
     [categories],
   );
 
-  const handleImport = () => {
-    const list: Omit<Transaction, 'id'>[] = parsedRows.map((r, i) => ({
-      type: r.type,
-      description: r.description,
-      amount: r.amount,
-      date: r.date,
-      categoryId: resolvedCategories[i],
-      categorySource: decisions[i]?.source,
-      accountId,
-      status: 'paid',
-      tags: ['importado'],
-      isFixed: false,
-      notes: `Importado de ${fileName}`,
-      fitid: r.fitid,
-    }));
-    const job = importTransactions(list, { file: fileName || `Importação ${format}`, format });
-    setResult(job);
+  /**
+   * Envia o lote ao SERVIDOR (§2.4). A PRÉVIA fica no cliente; a GRAVAÇÃO, a deduplicação, a
+   * categoria final, o saldo, o `ImportJob` e o pareamento são do backend (`ingerir_lote`).
+   * Só o override de categoria por linha viaja como decisão do usuário (`manual`).
+   */
+  const handleImport = async () => {
+    const items = montarItensDoLote(parsedRows, destino, accountId, cardId, categoryOverrides);
+    setEnviando(true);
+    setErroLeitura(null);
+    try {
+      const job = await importTransactions(
+        items,
+        {
+          file: fileName || `Importação ${format}`,
+          format,
+        },
+        destinoDoLote(destino, accountId, cardId).cardId,
+      );
+      setResult(job);
+    } catch (falha) {
+      setErroLeitura(falha instanceof Error ? falha.message : String(falha));
+    } finally {
+      setEnviando(false);
+    }
   };
 
   return (
@@ -280,12 +469,19 @@ export const ImportFileModal: React.FC<ImportFileModalProps> = ({ isOpen, onClos
                 <span>{erroLeitura}</span>
               </div>
             )}
-            <Field label="Conta de destino">
-              <Select value={accountId} onChange={(e) => setAccountId(e.target.value)}>
-                <option value="">Selecione...</option>
-                {accounts.map((a) => <option key={a.id} value={a.id}>{a.name} - {a.institution}</option>)}
-              </Select>
-            </Field>
+            <SeletorDeDestino
+              accounts={accounts}
+              cards={cards}
+              destino={destino}
+              onChangeDestino={setDestino}
+              accountId={accountId}
+              onChangeAccount={setAccountId}
+              cardId={cardId}
+              onChangeCard={setCardId}
+              mostrarPeriodo={format === 'PDF' && destino === 'card'}
+              mesReferencia={mesReferencia}
+              onChangeMesReferencia={handleMesReferencia}
+            />
             <div className="flex justify-end">
               <Button variant="secondary" onClick={onClose}>Cancelar</Button>
             </div>
@@ -297,21 +493,6 @@ export const ImportFileModal: React.FC<ImportFileModalProps> = ({ isOpen, onClos
             <p className="text-sm text-gray-500 dark:text-gray-400">
               {headers.length} coluna(s) em <span className="font-medium">{fileName}</span>. Confirme o mapeamento:
             </p>
-            {templates.length > 0 && (
-              <Field label="Modelo salvo" hint="Aplica o mapeamento salvo automaticamente">
-                <Select
-                  value={templateId}
-                  onChange={(e) => {
-                    setTemplateId(e.target.value);
-                    const selected = templates.find((x) => x.id === e.target.value);
-                    if (selected) applyTemplate(selected);
-                  }}
-                >
-                  <option value="">Detecção automática</option>
-                  {templates.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
-                </Select>
-              </Field>
-            )}
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <Field label="Data">
                 <Select value={dateCol} onChange={(e) => setDateCol(Number(e.target.value))}>
@@ -335,7 +516,7 @@ export const ImportFileModal: React.FC<ImportFileModalProps> = ({ isOpen, onClos
             <div className="flex justify-between gap-3">
               <Button variant="ghost" onClick={() => setStep('file')}>Voltar</Button>
               <Button
-                disabled={dateCol < 0 || amountCol < 0 || descCol < 0 || !accountId}
+                disabled={dateCol < 0 || amountCol < 0 || descCol < 0 || !destinoEscolhido}
                 onClick={() => setStep('preview')}
               >
                 Pré-visualizar
@@ -363,7 +544,17 @@ export const ImportFileModal: React.FC<ImportFileModalProps> = ({ isOpen, onClos
                   </div>
                 </div>
 
-                {/* Rola nos dois eixos: com `min-w` a tabela nao espreme as colunas no celular. */}
+                {/* M2 (§7): o parser do PDF ignora cabeçalho, resumo e pagamento — avisar quando há. */}
+                {ignoradas > 0 && (
+                  <div className="flex items-start gap-2 p-3 rounded-xl bg-amber-50 dark:bg-amber-900/20 text-amber-700 dark:text-amber-300 text-sm">
+                    <Icon name="alert" size={16} className="mt-0.5 shrink-0" />
+                    <span>
+                      {ignoradas} linha(s) não reconhecida(s) — cabeçalho, resumo ou pagamento. Confira o
+                      PDF se algum lançamento importante não aparecer.
+                    </span>
+                  </div>
+                )}
+
                 <div className="max-h-56 overflow-auto rounded-xl border border-gray-200 dark:border-gray-700">
                   <table className="w-full min-w-[560px]">
                     <thead className="bg-gray-50 dark:bg-gray-700/50 sticky top-0">
@@ -403,18 +594,34 @@ export const ImportFileModal: React.FC<ImportFileModalProps> = ({ isOpen, onClos
                   </p>
                 )}
 
-                <Field label="Conta de destino">
-                  <Select value={accountId} onChange={(e) => setAccountId(e.target.value)}>
-                    {accounts.map((a) => <option key={a.id} value={a.id}>{a.name} - {a.institution}</option>)}
-                  </Select>
-                </Field>
+                <SeletorDeDestino
+                  accounts={accounts}
+                  cards={cards}
+                  destino={destino}
+                  onChangeDestino={setDestino}
+                  accountId={accountId}
+                  onChangeAccount={setAccountId}
+                  cardId={cardId}
+                  onChangeCard={setCardId}
+                  mostrarPeriodo={format === 'PDF' && destino === 'card'}
+                  mesReferencia={mesReferencia}
+                  onChangeMesReferencia={handleMesReferencia}
+                />
 
                 <div className="flex justify-between gap-3">
-                  <Button variant="ghost" onClick={() => setStep(format === 'OFX' || format === 'PDF' ? 'file' : 'map')}>Voltar</Button>
-                  <Button disabled={parsedRows.length === 0} onClick={handleImport}>
-                    <Icon name="download" size={16} /> Importar {parsedRows.length - duplicates} transações
+                  <Button variant="ghost" onClick={() => setStep(format === 'OFX' || format === 'PDF' ? 'file' : 'map')} disabled={enviando}>Voltar</Button>
+                  <Button disabled={parsedRows.length === 0 || enviando || !destinoEscolhido} onClick={() => void handleImport()}>
+                    {enviando ? <Spinner size={16} /> : <Icon name="download" size={16} />}
+                    {enviando ? ' Importando…' : ` Importar ${parsedRows.length - duplicates} transações`}
                   </Button>
                 </div>
+
+                {erroLeitura && (
+                  <div className="flex items-start gap-2 p-3 rounded-xl bg-amber-50 dark:bg-amber-900/20 text-amber-700 dark:text-amber-300 text-sm">
+                    <Icon name="alert" size={16} className="mt-0.5 shrink-0" />
+                    <span>{erroLeitura}</span>
+                  </div>
+                )}
               </>
             ) : (
               <>

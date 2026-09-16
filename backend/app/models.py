@@ -452,6 +452,37 @@ class Institution(Base):
     provider: Mapped[str] = mapped_column(String(16), nullable=False, default="sandbox")
 
 
+class CategoryKeyword(Base):
+    """DICIONARIO de palavras-chave (descricao -> categoria), como DADO (§P12).
+
+    Antes o de/para vivia DUAS vezes no codigo (`domain/naming.py` e
+    `src/lib/categorizer.ts`) e ja tinha divergido ("Mercado Livre" caia em Compras no
+    servidor e em Alimentacao no navegador). Aqui ele vira uma TABELA global de referencia
+    (sem dono, como `institutions`), semeada na migracao e lida pelos dois lados: mudar uma
+    palavra passa a ser mexer em UM lugar.
+
+    - `term` e o termo JA NORMALIZADO (minusculo, sem acento, sem pontuacao), como
+      `naming.normalizar` — o casamento acontece sempre sobre o mesmo molde;
+    - `categoryKey` e a CHAVE ESTAVEL da categoria (nunca o nome): renomear a categoria
+      continua funcionando;
+    - `priority` define a precedencia (menor primeiro): o termo mais ESPECIFICO vem antes
+      ("mercado livre" antes de "mercado");
+    - `type` limita a palavra a receita/despesa (`both` vale para os dois);
+    - `active=false` desliga a palavra sem apagar.
+    """
+
+    __tablename__ = "categoryKeywords"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    term: Mapped[str] = mapped_column(String(255), nullable=False, default="")
+    categoryKey: Mapped[str] = mapped_column(
+        "categoryKey", String(64), nullable=False, default="", index=True
+    )
+    priority: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    type: Mapped[str] = mapped_column(String(16), nullable=False, default="both")
+    active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+
+
 class ImportJob(Base):
     __tablename__ = "importJobs"
 
@@ -465,6 +496,10 @@ class ImportJob(Base):
     duplicates: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     possible: Mapped[int | None] = mapped_column(Integer, nullable=True)
     errors: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    # "IGNORADOS": movimentos que o usuario DESFEZ (`ignoredMovements`) e a sincronizacao
+    # pulou de proposito. Antes isso era somado em `duplicates`, o que confundia duas coisas
+    # diferentes (duplicata x escolha do usuario). Uma definicao por origem (§2.4 / P7).
+    ignored: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     levels: Mapped[dict[str, Any] | None] = mapped_column(JsonType, nullable=True)
     transactionIds: Mapped[list[str] | None] = mapped_column("transactionIds", JsonType, nullable=True)
     possibleItems: Mapped[list[dict[str, Any]] | None] = mapped_column("possibleItems", JsonType, nullable=True)

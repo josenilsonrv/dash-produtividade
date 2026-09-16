@@ -99,6 +99,8 @@ export const ReceivablesPage: React.FC = () => {
         amount: receivable.amount,
         date: today,
         categoryId: categoria?.id ?? '',
+        // §M9/D1: a categoria vem da ação de SISTEMA (Contas a receber) — não reclassifica.
+        categorySource: 'system',
         accountId: contaId,
         status: 'paid',
         tags: ['recebível'],

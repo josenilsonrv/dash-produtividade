@@ -67,20 +67,26 @@ describe('statusBreakdown', () => {
 });
 
 describe('categoryBreakdown', () => {
-  it('agrupa, ordena do maior para o menor e calcula a participação', () => {
+  it('agrupa, ordena do maior para o menor e calcula a participação (contrato §3)', () => {
     const rows = [
       tx({ id: 'a', amount: 100, categoryId: 'c1' }),
       tx({ id: 'b', amount: 50, categoryId: 'c1' }),
+      // Despesa pendente SEM cartão é PREVISTO: NÃO entra na composição de despesa.
       tx({ id: 'c', amount: 50, categoryId: 'c2', status: 'pending' }),
       tx({ id: 'd', amount: 999, categoryId: 'c2', status: 'cancelled' }),
       tx({ id: 'e', amount: 10, categoryId: 'c1', type: 'income' }),
     ];
     const result = categoryBreakdown(rows, 'expense', [cat('c1', 'Mercado'), cat('c2', 'Transporte')]);
-    expect(result.map((r) => r.name)).toEqual(['Mercado', 'Transporte']);
+    expect(result.map((r) => r.name)).toEqual(['Mercado']);
     expect(result[0].value).toBe(150);
     expect(result[0].count).toBe(2);
-    expect(result[0].share).toBeCloseTo(75);
-    expect(result[1].share).toBeCloseTo(25);
+    expect(result[0].share).toBeCloseTo(100);
+  });
+
+  it('a compra de CARTÃO pendente entra na composição (competência, §D7)', () => {
+    const rows = [tx({ amount: 200, categoryId: 'c1', status: 'pending', cardId: 'card1' })];
+    const result = categoryBreakdown(rows, 'expense', [cat('c1', 'Mercado')]);
+    expect(result[0].value).toBe(200);
   });
 
   it('rotula categoria desconhecida', () => {

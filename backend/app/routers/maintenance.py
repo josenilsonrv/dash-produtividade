@@ -8,8 +8,9 @@ Duas travas que valem registro:
 
 - **`userEdited` nunca e tocado** (§50): o que o usuario assumiu (titulo/categoria/anotacoes) vence
   qualquer reprocesso. O pareamento ja respeita; a recategorizacao respeita aqui.
-- **`categorySource == "manual"` nunca e sobrescrito**: uma categoria escolhida a mao nao volta
-  atras por causa de uma regra.
+- **`categorySource == "manual"` ou `"system"` nunca e sobrescrito**: a categoria escolhida a mao
+  nao volta atras por causa de uma regra, e a decisao de sistema (folha/estoque/lucros/recebiveis)
+  tambem nao (§M9/D4).
 
 `preview=true` roda tudo dentro de um savepoint e desfaz no fim: nada muda.
 """
@@ -22,7 +23,7 @@ from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from ..db import get_db
-from ..domain.categorization import categoria_por_regra
+from ..domain.categorization import categoria_por_regra, decisao_nao_sobrescrivivel
 from ..domain.matching import parear_workspace
 from ..models import CategoryRule, Transaction
 from ..security import get_current_user_id, owned_workspace_ids
@@ -44,37 +45,39 @@ def _regras_ativas(db: Session, user_id: str | None) -> list[CategoryRule]:
 
 def _recategorizar(
     db: Session, workspace_id: str, user_id: str | None
-) -> tuple[int, list[dict[str, Any]]]:
-    """Reaplica as regras ao historico do workspace. Devolve `(quantos, detalhes)`.
+) -> tuple[int, int, list[dict[str, Any]]]:
+    """Reaplica as regras ao historico. Devolve `(reclassificados, ignorados, detalhes)`.
 
-    Pula o que o usuario assumiu (`userEdited`) e o que foi categorizado a mao
-    (`categorySource == "manual"`).
+    Pula o que o usuario ASSUMIU (`userEdited`, §50) e as decisoes `manual`/`system` (§M9/D4) — o
+    MESMO criterio da regra retroativa (`category_rules._reaplicar`). `userEdited` nulo/falso =
+    nunca assumido: continua elegivel, inclusive o historico antigo.
     """
     regras = _regras_ativas(db, user_id)
     if not regras:
-        return 0, []
+        return 0, 0, []
     regras_dict = [regra.to_dict() for regra in regras]
 
     linhas = db.execute(
         select(Transaction)
-        .where(
-            Transaction.workspaceId == workspace_id,
-            Transaction.userEdited.is_(False),
-        )
+        .where(Transaction.workspaceId == workspace_id)
         .order_by(Transaction.date)
     ).scalars().all()
 
     alterados = 0
+    ignorados = 0
     detalhes: list[dict[str, Any]] = []
     for linha in linhas:
         if alterados >= LIMITE:
             break
-        if linha.categorySource == "manual":
+        if decisao_nao_sobrescrivivel(linha.categorySource):
             continue
         categoria_id, regra = categoria_por_regra(
             regras_dict, list(linha.counterparties or []), linha.type, ""
         )
         if not categoria_id or categoria_id == linha.categoryId:
+            continue
+        if linha.userEdited:
+            ignorados += 1
             continue
         linha.categoryId = categoria_id
         linha.categorySource = "rule"
@@ -86,7 +89,7 @@ def _recategorizar(
                 "categoryId": categoria_id,
             }
         )
-    return alterados, detalhes
+    return alterados, ignorados, detalhes
 
 
 @router.post("/reprocess")
@@ -109,7 +112,7 @@ def reprocess(
     savepoint = db.begin_nested()
 
     pareados = parear_workspace(db, workspace_id)
-    recategorizados, detalhes = _recategorizar(db, workspace_id, user_id)
+    recategorizados, ignorados, detalhes = _recategorizar(db, workspace_id, user_id)
 
     if preview:
         # PREVIA NAO GRAVA: desfaz o pareamento (que chega a apagar a perna absorvida) e a
@@ -118,6 +121,7 @@ def reprocess(
         return {
             "pareados": pareados,
             "recategorizados": recategorizados,
+            "ignorados": ignorados,
             "detalhes": detalhes,
             "preview": True,
         }
@@ -126,6 +130,7 @@ def reprocess(
     return {
         "pareados": pareados,
         "recategorizados": recategorizados,
+        "ignorados": ignorados,
         "detalhes": detalhes,
         "preview": False,
     }

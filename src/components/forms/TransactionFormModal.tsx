@@ -42,8 +42,24 @@ function ehPadraoGenerico(texto: string): boolean {
   return normalizado.split(' ').filter(Boolean).length < 2;
 }
 
+/**
+ * Mensagem do resultado da regra (§50): informa os RECLASSIFICADOS e os IGNORADOS por o usuário
+ * já ter editado o lançamento — assim o efeito da regra fica auditável na hora.
+ */
+function mensagemDaRegra(
+  resultado: { applied: number; ignored?: number },
+  { prefixo, nada }: { prefixo: string; nada: string },
+): string {
+  const detalhes: string[] = [];
+  if (resultado.applied > 0) detalhes.push(`${resultado.applied} reclassificado(s)`);
+  if ((resultado.ignored ?? 0) > 0) {
+    detalhes.push(`${resultado.ignored} ignorado(s) porque você já editou`);
+  }
+  return detalhes.length > 0 ? `${prefixo}${detalhes.join(' · ')}.` : nada;
+}
+
 export const TransactionFormModal: React.FC<TransactionFormModalProps> = ({ isOpen, onClose, editing }) => {
-  const { costCenters, importJobs, addTransaction, updateTransaction, addCategoryRule, pushToast, categories, transactions, categoryRules } = useApp();
+  const { costCenters, importJobs, addTransaction, updateTransaction, addCategoryRule, pushToast, categories, categoryKeywords, transactions, categoryRules } = useApp();
   const [form, setForm] = useState<TransactionFormState>(emptyTransactionForm);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [permanente, setPermanente] = useState(false);
@@ -63,15 +79,22 @@ export const TransactionFormModal: React.FC<TransactionFormModalProps> = ({ isOp
     setForm((prev) => ({ ...prev, [key]: value }));
   }
 
-  /** Fator que a sincronização detectou: estabelecimento, pessoa, instituição ou nada. */
-  const fator = useMemo(
-    () => (editing ? fatorPreferencial(editing.counterparties) : undefined),
-    [editing],
-  );
-  const pattern = fator?.name ?? editing?.description ?? '';
+  /**
+   * Fator de contraparte da regra:
+   * - edição: o fator que a sincronização detectou (estabelecimento/pessoa/instituição);
+   * - criação: o CONSTRUTOR CANÔNICO do digitado — `{kind:'unknown', name: descrição}`, o mesmo
+   *   fator que o backend cria quando a origem não manda campo estruturado (M2b).
+   */
+  const fator = useMemo(() => {
+    if (editing) return fatorPreferencial(editing.counterparties);
+    const descricao = form.description.trim();
+    return descricao ? fatorPreferencial([{ kind: 'unknown', name: descricao }]) : undefined;
+  }, [editing, form.description]);
+  const pattern = fator?.name ?? editing?.description ?? form.description.trim();
   const generico = ehPadraoGenerico(pattern);
+  /** §M9/D6: "permanente" vale na CRIAÇÃO e na edição (regra por contraparte/descrição). */
   const podeTornarPermanente =
-    Boolean(editing) && form.type !== 'transfer' && Boolean(form.categoryId) && !generico;
+    form.type !== 'transfer' && Boolean(form.categoryId) && Boolean(pattern) && !generico;
 
   /** Lote que trouxe o lançamento (§46) — o rastro fica visível na tela. */
   const lote = editing?.importJobId
@@ -90,6 +113,7 @@ export const TransactionFormModal: React.FC<TransactionFormModalProps> = ({ isOp
       categories,
       transactions,
       rules: categoryRules,
+      keywords: categoryKeywords,
     });
     if (!restaurado) {
       pushToast('Nada a restaurar: este lançamento já está no estado original.', 'info');
@@ -122,6 +146,36 @@ export const TransactionFormModal: React.FC<TransactionFormModalProps> = ({ isOp
 
     if (!editing) {
       addTransaction(transaction);
+      // §M9/D6: "permanente" TAMBÉM na criação — a regra nasce DEPOIS do lançamento. O lançamento
+      // recém-criado já é `manual` (`formToTransaction`) e a reaplicação retroativa o respeita.
+      if (permanente && podeTornarPermanente) {
+        setSalvando(true);
+        void addCategoryRule({
+          kind: fator?.kind ?? 'unknown',
+          pattern,
+          categoryId: form.categoryId,
+          type: form.type === 'transfer' ? 'both' : form.type,
+          counterpartyId: fator?.id,
+          applyNow: aplicarAnteriores,
+        })
+          .then((resultado) => {
+            pushToast(
+              mensagemDaRegra(resultado, {
+                prefixo: 'Lançamento salvo e regra criada: ',
+                nada: 'Lançamento salvo e categorização permanente criada.',
+              }),
+              'success',
+            );
+          })
+          .catch((falha) => {
+            pushToast(falha instanceof Error ? falha.message : String(falha), 'error');
+          })
+          .finally(() => {
+            setSalvando(false);
+            onClose();
+          });
+        return;
+      }
       onClose();
       return;
     }
@@ -145,9 +199,10 @@ export const TransactionFormModal: React.FC<TransactionFormModalProps> = ({ isOp
     })
       .then((resultado) => {
         pushToast(
-          resultado.applied > 0
-            ? `Regra criada: ${resultado.applied} lançamento(s) reclassificado(s).`
-            : 'Categorização permanente criada.',
+          mensagemDaRegra(resultado, {
+            prefixo: 'Regra criada: ',
+            nada: 'Categorização permanente criada.',
+          }),
           'success',
         );
       })
@@ -178,7 +233,7 @@ export const TransactionFormModal: React.FC<TransactionFormModalProps> = ({ isOp
         lockFacts={Boolean(editing && isImported(editing))}
       />
 
-      {editing && form.type !== 'transfer' && (
+      {form.type !== 'transfer' && (
         <div className="mt-4 p-3 rounded-xl border border-indigo-200/70 dark:border-indigo-900/40 bg-indigo-50/60 dark:bg-indigo-950/20 space-y-2">
           <label className="flex items-start gap-2 text-sm text-gray-700 dark:text-gray-200">
             <input
@@ -195,7 +250,7 @@ export const TransactionFormModal: React.FC<TransactionFormModalProps> = ({ isOp
                   <strong>{`“${fator.name}”`}</strong> como esta categoria.</>
               ) : (
                 <> — sempre categorizar lançamentos com a descrição{' '}
-                  <strong>{`“${editing.description}”`}</strong> como esta categoria.</>
+                  <strong>{`“${pattern || 'sem nome'}”`}</strong> como esta categoria.</>
               )}
             </span>
           </label>

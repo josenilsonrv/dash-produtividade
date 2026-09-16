@@ -75,4 +75,46 @@ describe('previewPdf', () => {
       previewPdf(new File(['x'], 'scan.pdf', { type: 'application/pdf' }), 'wPDF'),
     ).rejects.toThrow(/PDF/);
   });
+
+  it('no modo FATURA envia modo, ano do ciclo e cardId (compras do cartão)', async () => {
+    const chamadas: { init: RequestInit }[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (_url: string, init: RequestInit) => {
+        chamadas.push({ init });
+        return new Response(JSON.stringify(PREVIA), { status: 200 });
+      }),
+    );
+
+    await previewPdf(new File(['x'], 'fatura.pdf', { type: 'application/pdf' }), 'wFat', {
+      modo: 'fatura',
+      anoPadrao: 2026,
+      cardId: 'card1',
+    });
+
+    const corpo = chamadas[0].init.body as FormData;
+    expect(corpo.get('modo')).toBe('fatura');
+    expect(corpo.get('anoPadrao')).toBe('2026');
+    expect(corpo.get('cardId')).toBe('card1');
+  });
+
+  it('no modo EXTRATO não envia modo/ano/cardId (default do servidor)', async () => {
+    const chamadas: { init: RequestInit }[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (_url: string, init: RequestInit) => {
+        chamadas.push({ init });
+        return new Response(JSON.stringify(PREVIA), { status: 200 });
+      }),
+    );
+
+    await previewPdf(new File(['x'], 'extrato.pdf', { type: 'application/pdf' }), 'wPDF', {
+      modo: 'extrato',
+    });
+
+    const corpo = chamadas[0].init.body as FormData;
+    expect(corpo.get('modo')).toBe('extrato');
+    expect(corpo.get('anoPadrao')).toBeNull();
+    expect(corpo.get('cardId')).toBeNull();
+  });
 });

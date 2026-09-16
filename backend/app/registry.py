@@ -38,6 +38,7 @@ RESOURCES: dict[str, type[DeclarativeBase]] = {
     "importJobs": models.ImportJob,
     "openFinanceConnections": models.OpenFinanceConnection,
     "importTemplates": models.ImportTemplate,
+    "categoryKeywords": models.CategoryKeyword,
     "userProfile": models.UserProfile,
     # Movimentos externos que o usuario desfez: fica no registro (e no "Excluir tudo") para a
     # proxima sincronizacao nao recriar o que ele apagou de proposito.

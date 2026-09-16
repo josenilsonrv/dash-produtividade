@@ -22,7 +22,18 @@ export interface DedupCandidate {
   fitid?: string;
 }
 
-export type DedupSource = Pick<Transaction, 'workspaceId' | 'accountId' | 'date' | 'amount' | 'description'>;
+export type DedupSource = Pick<Transaction, 'workspaceId' | 'accountId' | 'date' | 'amount' | 'description'> & {
+  /** Compra de cartão não tem conta: é o cartão o portador (§P2). */
+  cardId?: string;
+};
+
+/**
+ * Portador do lançamento: a CONTA quando existe, senão o CARTÃO (§P2).
+ *
+ * Espelho de `backend/app/domain/dedup.py::_portador`. Sem isto, dois cartões diferentes com a
+ * mesma data/valor/descrição colidiriam e a compra de cartão seria comparada com a conta errada.
+ */
+const portador = (t: Pick<DedupSource, 'accountId' | 'cardId'>): string => t.accountId || t.cardId || '';
 
 const pad = (n: number): string => String(n).padStart(2, '0');
 
@@ -57,12 +68,12 @@ export const hashString = (value: string): string => {
 };
 
 /**
- * Hash do lançamento: workspace + conta + data + valor + descrição normalizada.
+ * Hash do lançamento: workspace + portador + data + valor + descrição normalizada.
  * É o terceiro critério da prioridade de duplicidade.
  */
 export const transactionHash = (t: DedupSource): string =>
   hashString(
-    [t.workspaceId ?? '', t.accountId, t.date, t.amount.toFixed(2), normalizeText(t.description)].join('|'),
+    [t.workspaceId ?? '', portador(t), t.date, t.amount.toFixed(2), normalizeText(t.description)].join('|'),
   );
 
 const tokens = (value: string): Set<string> =>
@@ -124,7 +135,7 @@ export function findDuplicate(
   }
 
   const sameAccount = existing.filter(
-    (t) => t.accountId === candidate.accountId && sameWorkspace(t, candidate),
+    (t) => portador(t) === portador(candidate) && sameWorkspace(t, candidate),
   );
 
   // 3) Hash exato
@@ -200,13 +211,19 @@ export function findDuplicateEntreContas(
   candidate: DedupSource & DedupCandidate,
   existing: Transaction[],
 ): DuplicateMatch | null {
+  // Compra de CARTÃO fica fora da comparação CRUZADA (§P2): o portador é o cartão e o dedup
+  // normal (por cartão) já cuida. Sem isto, dois cartões diferentes com a mesma compra virariam
+  // "duplicata" — exatamente o problema que o P2 corrige.
+  if (candidate.cardId) return null;
+
   const from = addDays(candidate.date, -SIMILARITY_WINDOW_DAYS);
   const to = addDays(candidate.date, SIMILARITY_WINDOW_DAYS);
 
   let best: { transactionId: string; score: number } | null = null;
   for (const t of existing) {
     if (!sameWorkspace(t, candidate)) continue;
-    if (t.accountId === candidate.accountId) continue;
+    if (t.cardId) continue;
+    if (portador(t) === portador(candidate)) continue;
     if (t.date < from || t.date > to) continue;
     if (Math.abs(t.amount - candidate.amount) >= 0.01) continue;
     const score = descriptionSimilarity(t.description, candidate.description);

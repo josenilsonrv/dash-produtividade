@@ -18,8 +18,13 @@ continua possivel) — ver `categorization.py`.
 """
 from __future__ import annotations
 
+import re
 from typing import Any
 
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from ..models import CategoryKeyword
 from .dedup import description_similarity, normalize_text
 
 # Nome de item/comerciante do provedor pode vir longo (e com espacos/quebras repetidas).
@@ -43,97 +48,11 @@ def similaridade(a: Any, b: Any) -> float:
     return description_similarity(str(a or ""), str(b or ""))
 
 
-# Palavras na descricao -> nome das nossas categorias (as do seed, em pt-BR).
-#
-# A ordem IMPORTA: a primeira palavra encontrada decide, entao o termo mais ESPECIFICO vem
-# antes ("mercado livre" antes de "mercado", senao uma compra no Mercado Livre cairia em
-# Alimentacao). Era so do Mercado Pago; agora e o fallback COMPARTILHADO com o Open
-# Finance (que tambem usa a categoria do banco, quando a Pluggy manda).
-PALAVRAS_POR_CATEGORIA = {
-    # Receitas
-    "salario": "Salário",
-    "salário": "Salário",
-    "proventos": "Salário",
-    "rendimento": "Investimentos",
-    "dividendo": "Investimentos",
-    # Compras (antes do generico "mercado")
-    "mercado livre": "Compras",
-    "mercadolivre": "Compras",
-    "shopee": "Compras",
-    "aliexpress": "Compras",
-    "shein": "Compras",
-    "amazon": "Compras",
-    "magazine": "Compras",
-    "renner": "Compras",
-    "zara": "Compras",
-    # Alimentacao
-    "supermercado": "Alimentação",
-    "mercado": "Alimentação",
-    "padaria": "Alimentação",
-    "restaurante": "Alimentação",
-    "lanchonete": "Alimentação",
-    "ifood": "Alimentação",
-    "rappi": "Alimentação",
-    # Transporte
-    "posto": "Transporte",
-    "ipiranga": "Transporte",
-    "shell": "Transporte",
-    "combustivel": "Transporte",
-    "combustível": "Transporte",
-    "uber": "Transporte",
-    "99app": "Transporte",
-    "estacionamento": "Transporte",
-    "pedagio": "Transporte",
-    "pedágio": "Transporte",
-    "passagem": "Transporte",
-    "onibus": "Transporte",
-    "ônibus": "Transporte",
-    "mecanica": "Transporte",
-    "mecânica": "Transporte",
-    # Saude
-    "farmacia": "Saúde",
-    "farmácia": "Saúde",
-    "drogasil": "Saúde",
-    "drogaria": "Saúde",
-    "laboratorio": "Saúde",
-    "laboratório": "Saúde",
-    "dentista": "Saúde",
-    "academia": "Saúde",
-    "hospital": "Saúde",
-    # Educacao
-    "curso": "Educação",
-    "escola": "Educação",
-    "faculdade": "Educação",
-    "livraria": "Educação",
-    "udemy": "Educação",
-    # Lazer / assinaturas
-    "netflix": "Lazer",
-    "spotify": "Lazer",
-    "prime video": "Lazer",
-    "disney": "Lazer",
-    "hbo": "Lazer",
-    "cinema": "Lazer",
-    "steam": "Lazer",
-    "assinatura": "Assinaturas",
-    "google": "Assinaturas",
-    "microsoft": "Assinaturas",
-    "apple": "Assinaturas",
-    # Moradia / contas
-    "aluguel": "Moradia",
-    "condominio": "Moradia",
-    "condomínio": "Moradia",
-    "energia": "Moradia",
-    "eletrica": "Moradia",
-    "elétrica": "Moradia",
-    "agua": "Moradia",
-    "água": "Moradia",
-    "internet": "Moradia",
-    # Impostos / tarifas
-    "imposto": "Impostos",
-    "iptu": "Impostos",
-    "ipva": "Impostos",
-    "tarifa": "Impostos",
-}
+# O de/para palavra -> categoria NAO mora mais aqui: virou DADO (§P12), semeado na tabela
+# `categoryKeywords` (`domain/seed.py`) e lido pela API. Este modulo guarda o que e CODIGO:
+# normalizacao, rotulos, o de/para de banco por codigo e a FUNCAO PURA que casa as palavras
+# recebidas por parametro. Assim corrigir uma palavra e mexer em UM lugar (o dado), e os dois
+# lados (servidor Python e navegador TypeScript) leem a MESMA lista.
 
 # payment_type_id (Mercado Pago) -> rotulo do lancamento (linguagem do app, nao da API).
 TIPOS_DE_PAGAMENTO = {
@@ -279,22 +198,86 @@ def id_da_categoria(nome: str, categorias: list[dict[str, Any]]) -> str:
     return ""
 
 
+# Chave estavel -> nome canonico (inverso). Serve para categorias anteriores a coluna
+# `categoryKey` (sem chave): o dicionario aponta para a CHAVE, e a resolucao ainda encontra a
+# categoria pelo NOME canonico.
+NOME_POR_CHAVE = {chave: nome for nome, chave in CHAVE_POR_NOME.items()}
+
+
+def id_por_chave(chave: str, categorias: list[dict[str, Any]]) -> str:
+    """Chave estavel da categoria -> `id` do usuario (ou `""`).
+
+    Prefere `categoryKey`; sem ela (categoria antiga), cai no NOME canonico da chave — e assim
+    renomear a categoria continua funcionando.
+    """
+    if not chave:
+        return ""
+    for item in categorias:
+        if str(item.get("categoryKey") or "") == chave:
+            return str(item.get("id") or "")
+    nome = NOME_POR_CHAVE.get(chave, "")
+    if nome:
+        for item in categorias:
+            if str(item.get("name")) == nome:
+                return str(item.get("id") or "")
+    return ""
+
+
+def _tipo_compativel(valor: Any, tipo: str) -> bool:
+    """O tipo da palavra/categoria vale para o lancamento? (`both` vale para os dois.)"""
+    return str(valor or "both") in (tipo, "both")
+
+
+def _termo_casa(termo: str, texto: str) -> bool:
+    """O termo aparece no texto como PALAVRA (fronteira), nao no meio de outra palavra.
+
+    "das" nao casa "vendas"; "gas" nao casa "gasolina"; "mercado" casa em "mercado livre"
+    (mas o termo especifico tem prioridade menor e decide antes). O texto ja vem normalizado.
+    """
+    if not termo or not texto:
+        return False
+    padrao = rf"(?<![a-z0-9]){re.escape(termo)}(?![a-z0-9])"
+    return re.search(padrao, texto) is not None
+
+
+def palavras_chave(db: Session) -> list[dict[str, Any]]:
+    """Dicionario do banco, ordenado por `priority` (menor primeiro = mais prioritario)."""
+    consulta = select(CategoryKeyword).order_by(CategoryKeyword.priority)
+    return [linha.to_dict() for linha in db.execute(consulta).scalars().all()]
+
+
 def categoria_por_palavra_chave(
+    palavras: list[dict[str, Any]],
     descricao: str | None,
     tipo: str,
     categorias: list[dict[str, Any]],
 ) -> str:
-    """Descricao -> id da nossa categoria, pelo de/para de palavras-chave (ou `""`)."""
-    texto = (descricao or "").strip().lower()
-    alvo = ""
-    if texto:
-        for palavra, nome in PALAVRAS_POR_CATEGORIA.items():
-            if palavra in texto:
-                alvo = nome
-                break
-    if not alvo:
+    """Descricao -> id da nossa categoria, pelo dicionario SEMEADO (ou `""`).
+
+    FUNCAO PURA: recebe as linhas (`palavras`) e as categorias; nao toca banco. A ordem e a
+    `priority` (menor primeiro), entao "mercado livre" decide antes de "mercado". A palavra e a
+    categoria precisam ser compativeis com o `tipo` do lancamento.
+    """
+    texto = normalizar(descricao)
+    if not texto:
         return ""
-    return id_da_categoria(alvo, categorias)
+
+    for palavra in sorted(palavras, key=lambda linha: int(linha.get("priority") or 0)):
+        if not palavra.get("active", True):
+            continue
+        if not _tipo_compativel(palavra.get("type"), tipo):
+            continue
+        termo = str(palavra.get("term") or "")
+        if not _termo_casa(termo, texto):
+            continue
+        alvo = id_por_chave(str(palavra.get("categoryKey") or ""), categorias)
+        if not alvo:
+            continue
+        categoria = next((item for item in categorias if str(item.get("id")) == alvo), None)
+        if categoria is not None and not _tipo_compativel(categoria.get("type"), tipo):
+            continue
+        return alvo
+    return ""
 
 
 def primeira_do_tipo(tipo: str, categorias: list[dict[str, Any]]) -> str:
@@ -306,12 +289,13 @@ def primeira_do_tipo(tipo: str, categorias: list[dict[str, Any]]) -> str:
 
 
 def categoria_de_fallback(
+    palavras: list[dict[str, Any]],
     descricao: str | None,
     tipo: str,
     categorias: list[dict[str, Any]],
 ) -> str:
     """Palavra-chave quando casar; senao a primeira categoria do tipo (nunca vazio)."""
-    return categoria_por_palavra_chave(descricao, tipo, categorias) or primeira_do_tipo(
+    return categoria_por_palavra_chave(palavras, descricao, tipo, categorias) or primeira_do_tipo(
         tipo, categorias
     )
 

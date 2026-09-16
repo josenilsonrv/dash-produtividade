@@ -15,7 +15,6 @@ from .categorization import FONTE_MERCADOPAGO, contraparte, contrapartes_unicas
 from .dates import add_months_iso
 from .naming import (
     LIMITE_DA_DESCRICAO,  # reexportado: quem ja importa daqui continua funcionando
-    PALAVRAS_POR_CATEGORIA,
     ROTULOS_DE_METODO,
     TIPOS_DE_PAGAMENTO,
     categoria_de_fallback,
@@ -274,17 +273,18 @@ def cor_para(chave: str) -> str:
 
 
 def categoria_por_nome(
+    palavras: list[dict[str, Any]],
     descricao: str | None,
     tipo: str,
     categorias: list[dict[str, Any]],
 ) -> str:
     """Descricao do movimento -> id da nossa categoria (fallback compartilhado).
 
-    Procura uma palavra conhecida no texto; sem correspondencia, cai na primeira categoria
-    do mesmo tipo (despesa ou receita), porque `categoryId` e obrigatorio no nosso banco.
-    A lista de palavras e a mesma do Open Finance (ver `naming.py`).
+    Procura uma palavra conhecida no TEXTO usando o dicionario SEMEADO (`palavras`, lido do
+    banco); sem correspondencia, cai na primeira categoria do mesmo tipo (despesa ou receita),
+    porque `categoryId` e obrigatorio no nosso banco. A lista e a MESMA do Open Finance.
     """
-    return categoria_de_fallback(descricao, tipo, categorias)
+    return categoria_de_fallback(palavras, descricao, tipo, categorias)
 
 
 

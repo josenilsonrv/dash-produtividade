@@ -5,6 +5,7 @@ Regras (identicas as do frontend):
 - `expense` pago: subtrai o valor da conta.
 - `transfer` pago: subtrai da origem e soma no destino.
 - Status diferente de `paid` nao altera saldo.
+- Compra de CARTAO (`cardId`): NAO altera saldo — o dinheiro sai no pagamento da fatura (§D2).
 """
 from __future__ import annotations
 
@@ -39,6 +40,13 @@ def apply_effect(db: Session, transaction: Mapping[str, Any], sign: int = 1) -> 
     if transaction.get("status") != "paid":
         return
 
+    # §D2 (regra de ouro): uma compra no CARTAO nao movimenta a conta. Ela e uma despesa do
+    # cartao e entra na fatura do ciclo; a conta e debitada UMA vez, no pagamento da fatura
+    # (`POST /api/statements/pay`). Sem esta trava, a mesma compra seria debitada duas vezes
+    # (na compra "paga" e, de novo, na fatura).
+    if transaction.get("cardId"):
+        return
+
     kind = transaction.get("type")
     amount = float(transaction.get("amount") or 0)
 
@@ -54,3 +62,46 @@ def apply_effect(db: Session, transaction: Mapping[str, Any], sign: int = 1) -> 
 def clear_effect(db: Session, transaction: Mapping[str, Any]) -> None:
     """Reverte o efeito de um lancamento (usado ao editar/excluir)."""
     apply_effect(db, transaction, -1)
+
+
+def saldo_das_movimentacoes(db: Session, account_id: str) -> float:
+    """Saldo da conta somando as movimentacoes JA REALIZADAS (receitas menos despesas).
+
+    Usado onde a fonte nao expoe o saldo da conta (o Mercado Pago recusa o endpoint de conta),
+    entao o valor mostrado e o resultado das movimentacoes que estao no app. Recalcular do zero
+    mantem o valor estavel mesmo rodando a sincronizacao de novo.
+
+    Entram apenas as PAGAS: pendente/atrasado ainda nao saiu da conta — e, com o parcelamento,
+    isso e o que separa "parcela que ja venceu" de "parcela futura".
+
+    Compra de CARTAO (`cardId`) fica FORA (§D2): ela nao movimenta a conta — o dinheiro sai no
+    pagamento da fatura. Sem isso, uma compra de cartao "paga" derrubaria o saldo duas vezes
+    (uma aqui e outra na fatura).
+
+    Transferencia entre contas do proprio usuario (§47) conta pelos DOIS lados: se a conta e a
+    ORIGEM, o valor sai; se e o DESTINO, entra. Sem isso, uma carga de carteira ficaria negativa
+    no extrato (o dinheiro entrou e o saldo cairia).
+    """
+    from sqlalchemy import or_, select
+
+    from ..models import Transaction
+
+    linhas = db.execute(
+        select(Transaction).where(
+            or_(Transaction.accountId == account_id, Transaction.toAccountId == account_id)
+        )
+    ).scalars().all()
+    total = 0.0
+    for linha in linhas:
+        if linha.status != "paid":
+            continue
+        if linha.cardId:
+            continue
+        valor = float(linha.amount or 0)
+        if linha.type == "income":
+            total += valor
+        elif linha.type == "expense":
+            total -= valor
+        elif linha.type == "transfer":
+            total += valor if linha.toAccountId == account_id else -valor
+    return round(total, 2)

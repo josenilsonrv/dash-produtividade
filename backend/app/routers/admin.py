@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 
 from ..config import env_summary, settings
 from ..db import engine, get_db, revisoes_do_banco
+from ..domain.finance_rules import totais as totais_do_contrato
 from ..domain.mercadopago import direcao_do_pagamento, id_do_coletor, id_do_pagador
 from ..domain.seed import (
     SEED_INSTITUTIONS,
@@ -20,9 +21,10 @@ from ..domain.seed import (
     contas_padrao,
     insert_rows,
     metas_padrao,
+    palavras_chave_padrao,
     seed_database,
 )
-from ..models import Account, Category, Goal, Institution, Transaction, Workspace
+from ..models import Account, Category, CategoryKeyword, Goal, Institution, Transaction, Workspace
 from ..registry import RESOURCES
 from ..security import (
     CurrentUser,
@@ -699,6 +701,16 @@ def restaurar_padroes(
     if novas:
         criados["institutions"] = len(novas)
 
+    # 6) Dicionario de palavras-chave (§P12): dado de referencia GLOBAL, como as instituicoes.
+    #    Sem ele a categorizacao automatica ficaria sem palavra nenhuma. So entra quando a
+    #    tabela esta VAZIA — o usuario pode corrigir/desligar termos sem a rota desfazer.
+    if db.query(CategoryKeyword).count() == 0:
+        semeadas = palavras_chave_padrao()
+        for item in semeadas:
+            db.add(CategoryKeyword(**item))
+        if semeadas:
+            criados["categoryKeywords"] = len(semeadas)
+
     db.commit()
     return criados
 
@@ -861,10 +873,17 @@ def bootstrap(
 @router.get("/dashboard/summary")
 def dashboard_summary(
     workspaceId: str | None = None,
+    month: str | None = None,
     db: Session = Depends(get_db),
     user_id: str | None = Depends(get_current_user_id),
 ) -> dict[str, Any]:
-    """Resumo usado pelos cards do dashboard."""
+    """Resumo usado pelos cards do dashboard.
+
+    `month` (`YYYY-MM`) dá PARIDADE DE PERÍODO com o frontend: sem ele o resumo é all-time; com
+    ele, receitas/despesas são do mês informado. A classificação vem do espelho
+    `domain/finance_rules.py` (mesma regra de `src/lib/financeRules.ts`, §M7) — antes era um
+    cálculo inline que podia divergir do frontend.
+    """
     transaction_statement = select(Transaction)
     account_statement = select(Account)
     if workspaceId:
@@ -878,13 +897,19 @@ def dashboard_summary(
     transactions = [row.to_dict() for row in db.execute(transaction_statement).scalars().all()]
     accounts = [row.to_dict() for row in db.execute(account_statement).scalars().all()]
 
-    income = sum(float(t.get("amount") or 0) for t in transactions if t.get("type") == "income")
-    expense = sum(float(t.get("amount") or 0) for t in transactions if t.get("type") == "expense")
+    if month:
+        transactions = [t for t in transactions if str(t.get("date") or "").startswith(month)]
+
+    resumo = totais_do_contrato(transactions)
+    income = resumo["receitas"]
+    expense = resumo["despesas"]
     balance = sum(float(account.get("balance") or 0) for account in accounts)
 
     pending_query = select(func.count()).select_from(Transaction).where(Transaction.status == "pending")
     if workspaceId:
         pending_query = pending_query.where(Transaction.workspaceId == workspaceId)
+    if month:
+        pending_query = pending_query.where(Transaction.date.like(f"{month}-%"))
     pending = int(db.execute(pending_query).scalar() or 0)
 
     return {
@@ -895,4 +920,5 @@ def dashboard_summary(
         "accounts": len(accounts),
         "transactions": len(transactions),
         "pending": pending,
+        "month": month or "",
     }

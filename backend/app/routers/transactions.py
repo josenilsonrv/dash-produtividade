@@ -14,7 +14,6 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..db import get_db
-from ..domain.balances import apply_effect
 from ..domain.dates import today_iso
 from ..domain.defaults import conta_padrao
 from ..domain.inventory import (
@@ -23,7 +22,17 @@ from ..domain.inventory import (
     natureza_do_movimento,
     valor_do_movimento,
 )
-from ..domain.provenance import assert_editable, mark_user_edited
+from ..domain.installments import (
+    antecipar as antecipar_parcelas_dominio,
+    cancelar as cancelar_parcelas_dominio,
+    editar as editar_parcelas_dominio,
+)
+from ..domain.lancamentos import (
+    atualizar as atualizar_lancamento,
+    criar as criar_lancamento,
+    remover as remover_lancamento,
+)
+from ..domain.provenance import assert_editable
 from ..domain.system_categories import garantir_categoria_estoque
 from ..models import InventoryMovement, InventoryProduct, Transaction
 from ..schemas import SCHEMAS_BY_TABLE
@@ -110,10 +119,14 @@ def create_transaction(
     if db.get(Transaction, data["id"]) is not None:
         raise HTTPException(409, "Ja existe uma transacao com esse id.")
 
-    row = Transaction(**data)
-    db.add(row)
-    db.flush()  # aplica os defaults da coluna (ex.: status='paid') antes de mexer no saldo
-    apply_effect(db, row.to_dict(), 1)
+    # FLUXO ÚNICO (§M3): defaults + categorização (M9) + efeito no saldo + proveniência.
+    row = criar_lancamento(
+        db,
+        data,
+        source="manual",
+        workspace_id=data.get("workspaceId"),
+        user_id=user_id,
+    )
     db.commit()
     db.refresh(row)
     return row.to_dict()
@@ -142,24 +155,9 @@ def update_transaction(
     except ValueError as exc:
         raise HTTPException(409, str(exc)) from exc
 
-    apply_effect(db, row.to_dict(), -1)  # reverte o efeito anterior
-
-    categoria_anterior = row.categoryId
-    for key, value in data.items():
-        setattr(row, key, value)
-
-    # Edicao MANUAL da categoria marca a origem (§45): uma regra persistida nunca
-    # sobrescreve "manual" (a escolha do usuario prevalece na reaplicacao retroativa).
-    if "categoryId" in data and row.categoryId != categoria_anterior:
-        if "categorySource" not in data:
-            row.categorySource = "manual"
-
-    # §50: daqui em diante o titulo/categoria/anotacoes deste lancamento sao do usuario —
-    # nenhum reprocesso (pareamento, dedup) pode sobrescrever.
-    mark_user_edited(row, data)
-
-    db.flush()
-    apply_effect(db, row.to_dict(), 1)  # aplica o efeito novo
+    # FLUXO ÚNICO (§M3): reverte o efeito anterior, aplica o novo e cuida da proveniência
+    # (`manual` na categoria + `userEdited` — §45/§50).
+    atualizar_lancamento(db, row, data)
     db.commit()
     db.refresh(row)
     return row.to_dict()
@@ -177,8 +175,7 @@ def delete_transaction(
     if user_id is not None and row.workspaceId not in owned_workspace_ids(db, user_id):
         raise HTTPException(403, "Acesso negado.")
 
-    apply_effect(db, row.to_dict(), -1)
-    db.delete(row)
+    remover_lancamento(db, row)
     db.commit()
     return {"ok": True}
 
@@ -279,11 +276,108 @@ def lancar_movimentacao_de_estoque(
     if proposta is None:
         return {"created": False, "reason": "movimento_sem_dinheiro", "transaction": None}
 
-    row = Transaction(**_validate(proposta))
-    db.add(row)
-    db.flush()  # aplica os defaults da coluna antes de mexer no saldo
-    apply_effect(db, row.to_dict(), 1)
+    # FLUXO ÚNICO (§M3): a decisão de categoria do ESTOQUE é de SISTEMA (nunca sobrescrita).
+    dados = dict(_validate(proposta))
+    dados["categorySource"] = "system"
+    row = criar_lancamento(
+        db,
+        dados,
+        source="stock",
+        workspace_id=movimento.workspaceId,
+        user_id=user_id,
+    )
     db.commit()
     db.refresh(row)
     return {"created": True, "reason": "", "transaction": row.to_dict()}
+
+
+@router.post("/anticipate")
+def antecipar_parcelas(
+    payload: dict[str, Any] = Body(...),
+    db: Session = Depends(get_db),
+    user_id: str | None = Depends(get_current_user_id),
+) -> dict[str, Any]:
+    """Antecipa parcelas (§9/A + Modelo 1): quitação real no ciclo em que ela acontece.
+
+    - Parcela de CARTÃO: a competência vai para o ciclo alvo (padrão: ciclo atual) e o ciclo é
+      PAGO uma vez — a parcela fica quitada pelo `CardStatementPayment` (§D1=A). O `status` da
+      compra não muda.
+    - Parcela SEM cartão: vira PAGA (efeito no caixa) e a data vai para o mês da quitação.
+
+    É o único caminho da tela de Parcelamentos para antecipar — antes ela mandava `status='paid'`
+    direto, o que não quitava nada no cartão.
+    """
+    workspace_id = payload.get("workspaceId")
+    if user_id is not None and workspace_id and workspace_id not in owned_workspace_ids(db, user_id):
+        raise HTTPException(403, "Workspace nao pertence ao usuario autenticado.")
+
+    ids = [str(item) for item in (payload.get("transactionIds") or [])]
+    try:
+        resultado = antecipar_parcelas_dominio(
+            db,
+            transaction_ids=ids,
+            workspace_id=workspace_id,
+            target_month=payload.get("targetMonth"),
+            account_id=payload.get("accountId"),
+        )
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    db.commit()
+    return resultado
+
+
+@router.post("/installments/cancel")
+def cancelar_parcelas(
+    payload: dict[str, Any] = Body(...),
+    db: Session = Depends(get_db),
+    user_id: str | None = Depends(get_current_user_id),
+) -> dict[str, Any]:
+    """CANCELA parcelas em aberto (§9/A + Modelo 1) — ação de domínio.
+
+    O `PUT /api/transactions` recusaria (`status` de lançamento importado é FATO, §50 → 409) e a
+    tela mostraria "sucesso" até a próxima sincronização. Aqui a mudança é deliberada: no cartão a
+    parcela sai do ciclo (fatura/limite/passivo recalculam) e a conta NÃO muda; parcela já quitada
+    (paga ou de ciclo pago) não é cancelada.
+    """
+    workspace_id = payload.get("workspaceId")
+    if user_id is not None and workspace_id and workspace_id not in owned_workspace_ids(db, user_id):
+        raise HTTPException(403, "Workspace nao pertence ao usuario autenticado.")
+
+    ids = [str(item) for item in (payload.get("transactionIds") or [])]
+    try:
+        resultado = cancelar_parcelas_dominio(db, transaction_ids=ids, workspace_id=workspace_id)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    db.commit()
+    return resultado
+
+
+@router.post("/installments/edit")
+def editar_parcelas(
+    payload: dict[str, Any] = Body(...),
+    db: Session = Depends(get_db),
+    user_id: str | None = Depends(get_current_user_id),
+) -> dict[str, Any]:
+    """EDITA parcelas em aberto (descrição e/ou valor) — ação de domínio (§50).
+
+    `descriptionBase` vira `"<base> - Parcela N/M"` no domínio (a composição fica num lugar só) e
+    `originalDescription` (§53) nunca é tocada.
+    """
+    workspace_id = payload.get("workspaceId")
+    if user_id is not None and workspace_id and workspace_id not in owned_workspace_ids(db, user_id):
+        raise HTTPException(403, "Workspace nao pertence ao usuario autenticado.")
+
+    ids = [str(item) for item in (payload.get("transactionIds") or [])]
+    try:
+        resultado = editar_parcelas_dominio(
+            db,
+            transaction_ids=ids,
+            workspace_id=workspace_id,
+            description_base=payload.get("descriptionBase"),
+            amount=payload.get("amount"),
+        )
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    db.commit()
+    return resultado
 

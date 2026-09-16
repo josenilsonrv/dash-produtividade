@@ -108,6 +108,8 @@ export const ProfitDistributionPage: React.FC = () => {
         amount,
         date: form.date,
         categoryId: form.categoryId,
+        // §M9/D1: a categoria vem da ação de SISTEMA (Distribuição de lucros) — não reclassifica.
+        categorySource: 'system',
         subcategoryId: form.subcategoryId || undefined,
         accountId: form.accountId,
         status: 'paid',

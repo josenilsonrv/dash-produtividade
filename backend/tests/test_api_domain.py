@@ -144,14 +144,17 @@ def test_pagar_fatura_quita_compras_e_debita_a_conta(client: TestClient) -> None
     assert response.status_code == 201, response.text
     assert response.json()["purchasesPaid"] == 2
 
+    # §D1=A: o pagamento NAO altera o `status` da compra (que e a situacao no provedor).
     purchases = client.get("/api/transactions?cardId=card1").json()
-    assert {item["status"] for item in purchases} == {"paid"}
+    assert {item["status"] for item in purchases} == {"pending"}
     # 10/01 com fechamento no dia 22 cai na fatura de 2025-01 -> debita 150.
     assert client.get("/api/accounts/acc1").json()["balance"] == 850
 
     statement = client.get("/api/statements/card1?referenceMonth=2025-01").json()
     assert statement["total"] == 150
+    # A quitacao vem do CardStatementPayment do ciclo, nao do status das compras.
     assert statement["paidAmount"] == 150
+    assert statement["openAmount"] == 0
     assert statement["status"] == "paid"
     assert statement["referenceMonth"] == "2025-01"
 
@@ -346,7 +349,9 @@ def test_recursos_sem_workspace_sao_globais(client: TestClient) -> None:
 
 
 def test_dashboard_summary(client: TestClient) -> None:
+    """Paridade com `src/lib/totals.ts`: receita PAGA; despesa PAGA ou compra de CARTAO (§D7)."""
     _account(client, "acc1", 1000)
+    _card(client)
     for kind, amount in (("income", 500), ("expense", 200)):
         client.post(
             "/api/transactions",
@@ -357,17 +362,42 @@ def test_dashboard_summary(client: TestClient) -> None:
                 "date": "2025-01-10",
                 "workspaceId": "w1",
                 "accountId": "acc1",
-                "status": "pending",
+                "status": "paid",
                 "tags": [],
             },
         )
+    # Compra de cartao PENDENTE: entra como despesa por COMPETENCIA e nao move a conta (§D2).
+    client.post(
+        "/api/transactions",
+        json={
+            "type": "expense",
+            "description": "Compra no cartao",
+            "amount": 300,
+            "date": "2025-01-10",
+            "workspaceId": "w1",
+            "cardId": "card1",
+            "accountId": "",
+            "status": "pending",
+            "tags": [],
+        },
+    )
 
     summary = client.get("/api/dashboard/summary?workspaceId=w1").json()
     assert summary["income"] == 500
-    assert summary["expense"] == 200
-    assert summary["result"] == 300
-    assert summary["balance"] == 1000
-    assert summary["pending"] == 2
+    assert summary["expense"] == 500  # 200 pago + 300 do cartao
+    assert summary["result"] == 0
+    assert summary["balance"] == 1300  # 1000 + 500 - 200 (a compra no cartao nao debita a conta)
+    assert summary["pending"] == 1
+
+    # Paridade de PERÍODO (§5): com `month` o resumo é do mês informado — mesma janela do frontend.
+    do_mes = client.get("/api/dashboard/summary?workspaceId=w1&month=2025-01").json()
+    assert do_mes["income"] == 500
+    assert do_mes["expense"] == 500
+    assert do_mes["month"] == "2025-01"
+
+    vazio = client.get("/api/dashboard/summary?workspaceId=w1&month=2024-12").json()
+    assert vazio["income"] == 0
+    assert vazio["expense"] == 0
 
 
 def test_recursos_globais_agora_sao_por_usuario(client: TestClient) -> None:

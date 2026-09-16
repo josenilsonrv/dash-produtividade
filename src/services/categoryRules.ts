@@ -16,6 +16,11 @@ export interface CategoryRuleResult {
   created: boolean;
   /** Quantos lançamentos existentes foram reclassificados (`applyNow`). */
   applied: number;
+  /**
+   * Quantos lançamentos a regra alcançaria, mas foram **respeitados** por já terem sido editados
+   * pelo usuário (`userEdited`, §50) — o efeito fica auditável na mensagem.
+   */
+  ignored?: number;
 }
 
 /** Cria a regra aprendida uma vez e recarrega o cache local. */

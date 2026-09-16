@@ -10,6 +10,7 @@ import { reportSections } from '../lib/reportSections.ts';
 import type { ReportKind } from '../lib/reportSections.ts';
 import { downloadText, openPrintableHtml, toCsv } from '../lib/download.ts';
 import { formatDate, todayISO } from '../lib/format.ts';
+import { totalByType } from '../lib/totals.ts';
 
 /**
  * Relatórios: visão anual + 8 cards que abrem painéis de análise INLINE.
@@ -44,8 +45,9 @@ export const ReportsPage: React.FC = () => {
       const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
       const label = d.toLocaleDateString('pt-BR', { month: 'short', year: '2-digit' });
       const monthTx = transactions.filter(t => t.date.startsWith(key));
-      const inc = monthTx.filter(t => t.type === 'income').reduce((s, t) => s + t.amount, 0);
-      const exp = monthTx.filter(t => t.type === 'expense').reduce((s, t) => s + t.amount, 0);
+      // Receitas/despesas do mês pelo CONTRATO (§3) — mesma regra do Dashboard e da DRE.
+      const inc = totalByType(monthTx, 'income');
+      const exp = totalByType(monthTx, 'expense');
       months.push({ month: label, receitas: inc, despesas: exp });
     }
     return months;

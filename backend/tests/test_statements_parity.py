@@ -50,7 +50,21 @@ def test_card_purchases_e_open_amount() -> None:
     ]
     purchases = card_purchases("card1", transactions)
     assert [item["id"] for item in purchases] == ["t1", "t2"]  # sem cancelada/receita/outro cartao
-    assert statement_open_amount("card1", transactions) == 100
+
+    # §D1=A/§11.3: sem pagamento registrado, o em aberto e o TOTAL dos ciclos (o `status` da
+    # compra nao quita a fatura — t2 veio `paid` do provedor e continua em aberto).
+    assert statement_open_amount(CARD, transactions) == 150
+
+
+def test_open_amount_zera_o_ciclo_pago() -> None:
+    """§11.3: o ciclo com `CardStatementPayment` nao entra no limite usado; o outro entra."""
+    transactions = [
+        {"id": "t1", "cardId": "card1", "type": "expense", "status": "pending", "amount": 100, "date": "2025-01-10"},
+        {"id": "t2", "cardId": "card1", "type": "expense", "status": "pending", "amount": 40, "date": "2025-02-10"},
+    ]
+    pagamentos = [{"cardId": "card1", "referenceMonth": "2025-01", "amount": 100}]
+    # 10/01 e 10/02 caem em ciclos diferentes (fechamento dia 22).
+    assert statement_open_amount(CARD, transactions, pagamentos) == 40
 
 
 def test_purchases_for_ciclo() -> None:
@@ -64,15 +78,37 @@ def test_purchases_for_ciclo() -> None:
 
 def test_build_statement_status_paga() -> None:
     purchases = [
-        {"id": "t1", "type": "expense", "status": "paid", "amount": 100, "date": "2025-01-10"},
+        {"id": "t1", "type": "expense", "status": "pending", "amount": 100, "date": "2025-01-10"},
     ]
-    statement = build_statement(CARD, "2025-01", purchases)
+    # §D1=A: quem quita a fatura e o `CardStatementPayment` do ciclo, nao o `status` da compra.
+    statement = build_statement(CARD, "2025-01", purchases, {"amount": 100})
     assert statement["total"] == 100
     assert statement["paidAmount"] == 100
     assert statement["openAmount"] == 0
     assert statement["status"] == "paid"
     assert statement["label"] == "Janeiro 2025"
     assert statement["cardId"] == "card1"
+
+
+def test_compra_paid_do_provedor_nao_quita_a_fatura() -> None:
+    """§D1=A: compra `POSTED`/`paid` do provedor NAO deixa a fatura paga (falta o pagamento)."""
+    purchases = [
+        {"id": "t1", "type": "expense", "status": "paid", "amount": 100, "date": "2025-01-10"},
+    ]
+    statement = build_statement(CARD, "2025-01", purchases)
+    assert statement["total"] == 100
+    assert statement["paidAmount"] == 0
+    assert statement["openAmount"] == 100
+    assert statement["status"] != "paid"
+
+
+def test_pagamento_menor_que_o_total_deixa_o_resto_em_aberto() -> None:
+    purchases = [
+        {"id": "t1", "type": "expense", "status": "pending", "amount": 100, "date": "2025-01-10"},
+    ]
+    statement = build_statement(CARD, "2025-01", purchases, {"amount": 40})
+    assert statement["paidAmount"] == 40
+    assert statement["openAmount"] == 60
 
 
 def test_build_statement_sem_compras_esta_aberta() -> None:

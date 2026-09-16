@@ -1,0 +1,52 @@
+import { describe, expect, it } from 'vitest';
+import { ApiError } from '../services/api.ts';
+import {
+  MENSAGEM_PADRAO_DA_IMPORTACAO,
+  detalheDaFalhaDeImportacao,
+  mensagemDaFalhaDeImportacao,
+} from './importMessages.ts';
+
+/**
+ * O que este teste protege (foi queixa de uso): ao importar o lote, a tela mostrava SEMPRE
+ * "Não foi possível importar o lote. Nada foi gravado." e a mensagem real do servidor ficava só
+ * no console. Sem o motivo, não havia como corrigir a importação.
+ */
+describe('mensagemDaFalhaDeImportacao (§T1)', () => {
+  it('usa a mensagem do SERVIDOR quando ela existe (422 de destino)', () => {
+    const erro = new ApiError(422, 'Informe a conta (`accountId` do item) ou o cartao (`cardId`).');
+
+    expect(mensagemDaFalhaDeImportacao(erro)).toBe(
+      'Informe a conta (`accountId` do item) ou o cartao (`cardId`).',
+    );
+  });
+
+  it('mantém o texto padrão quando o erro não traz mensagem', () => {
+    expect(mensagemDaFalhaDeImportacao(new Error(''))).toBe(MENSAGEM_PADRAO_DA_IMPORTACAO);
+    expect(mensagemDaFalhaDeImportacao(undefined)).toBe(MENSAGEM_PADRAO_DA_IMPORTACAO);
+    expect(mensagemDaFalhaDeImportacao({})).toBe(MENSAGEM_PADRAO_DA_IMPORTACAO);
+  });
+
+  it('aceita um texto de reserva específico da operação', () => {
+    expect(mensagemDaFalhaDeImportacao(null, 'Não foi possível descartar a linha.')).toBe(
+      'Não foi possível descartar a linha.',
+    );
+  });
+
+  it('usa o texto quando o erro é uma string (timeout do fetch)', () => {
+    expect(mensagemDaFalhaDeImportacao('Tempo esgotado: o servidor não respondeu em 60 s.')).toBe(
+      'Tempo esgotado: o servidor não respondeu em 60 s.',
+    );
+  });
+});
+
+describe('detalheDaFalhaDeImportacao (§T1)', () => {
+  it('acrescenta o status HTTP — o primeiro dado que se procura no console', () => {
+    expect(detalheDaFalhaDeImportacao(new ApiError(422, 'Estrutura invalida.'))).toBe(
+      'HTTP 422: Estrutura invalida.',
+    );
+  });
+
+  it('sem status, devolve só a mensagem', () => {
+    expect(detalheDaFalhaDeImportacao(new Error('Falha de rede'))).toBe('Falha de rede');
+  });
+});

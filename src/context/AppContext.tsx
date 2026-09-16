@@ -19,6 +19,10 @@ import {
   importTransactionsRequest,
   undoImportJob,
 } from '../services/imports.ts';
+import {
+  detalheDaFalhaDeImportacao,
+  mensagemDaFalhaDeImportacao,
+} from '../lib/importMessages.ts';
 import type { ImportBatchItem } from '../types/index.ts';
 import { createCategoryRule, removeCategoryRule, updateCategoryRule } from '../services/categoryRules.ts';
 import {
@@ -752,8 +756,12 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
       );
       return job;
     } catch (error) {
-      console.error('[FinControl] falha ao importar o lote:', error);
-      pushToast('Não foi possível importar o lote. Nada foi gravado.', 'error');
+      // A mensagem do SERVIDOR prevalece (§T1): antes o toast era sempre o mesmo texto genérico
+      // e o MOTIVO (422 de destino, 403, 500, tempo esgotado) ficava só no console — o usuário
+      // não sabia o que corrigir. `detalheDaFalhaDeImportacao` acrescenta o status HTTP.
+      const detalhe = detalheDaFalhaDeImportacao(error);
+      console.error(`[FinControl] falha ao importar o lote: ${detalhe}`, error);
+      pushToast(mensagemDaFalhaDeImportacao(error), 'error');
       throw error;
     }
   }, [transactions, accounts, importJobs, pushToast, currentWorkspace]);
@@ -771,8 +779,11 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
       await Promise.all([transactions.refresh(), accounts.refresh(), importJobs.refresh()]);
       pushToast('Linha importada e marcada como "não é duplicata".', 'success');
     } catch (error) {
-      console.error('[FinControl] falha ao confirmar a linha:', error);
-      pushToast('Não foi possível importar a linha. Nada foi alterado.', 'error');
+      console.error(`[FinControl] falha ao confirmar a linha: ${detalheDaFalhaDeImportacao(error)}`, error);
+      pushToast(
+        mensagemDaFalhaDeImportacao(error, 'Não foi possível importar a linha. Nada foi alterado.'),
+        'error',
+      );
     }
   }, [transactions, accounts, importJobs, pushToast]);
 
@@ -788,8 +799,11 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
       await importJobs.refresh();
       pushToast('Duplicata confirmada: esta linha não volta mais.', 'info');
     } catch (error) {
-      console.error('[FinControl] falha ao descartar a linha:', error);
-      pushToast('Não foi possível descartar a linha. Nada foi alterado.', 'error');
+      console.error(`[FinControl] falha ao descartar a linha: ${detalheDaFalhaDeImportacao(error)}`, error);
+      pushToast(
+        mensagemDaFalhaDeImportacao(error, 'Não foi possível descartar a linha. Nada foi alterado.'),
+        'error',
+      );
     }
   }, [importJobs, pushToast]);
 

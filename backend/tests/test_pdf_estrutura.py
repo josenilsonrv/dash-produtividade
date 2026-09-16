@@ -845,6 +845,72 @@ def test_linha_dobrada_sem_evidencia_entra_no_diagnostico() -> None:
     assert any(item["reason"] == "ROW_NOT_SPLIT" for item in diagnostico["ignoredCandidates"])
 
 
+def test_legenda_repetida_em_cada_pagina_nao_corta_as_primeiras() -> None:
+    """RECALL (extrato real do Mercado Pago, 13 paginas): a legenda REPETE no topo de cada pagina.
+
+    Escolher a legenda pela PONTUACAO elegia a de uma pagina do MEIO — tudo o que vinha antes era
+    tratado como "acima da legenda" e descartado: 3 das 13 paginas sumiam sem entrar em
+    `ignoradas`. A legenda que delimita o corpo e a PRIMEIRA.
+    """
+    linhas: list[list[str]] = [["EXTRATO DE CONTA"], ["Periodo: De 01-08-2026 al 31-08-2026"]]
+    valores = 0
+    for pagina in range(1, 4):
+        linhas.append(["Data", "Descrição", "Valor", "Saldo"])
+        for indice in range(2):
+            valores += 1
+            linhas.append(
+                [f"0{pagina}/08/2026", f"MOV {pagina}-{indice}", f"-R$ {valores},00", "R$ 1,00"]
+            )
+        linhas.append([f"{pagina} /3"])
+    posicionado = estrutura.agrupar_fragmentos(fragmentos(linhas, [30.0, 120.0, 320.0, 420.0]))
+
+    analise = estrutura.analisar("", None, 2026, posicionado)
+
+    # A PRIMEIRA legenda (indice 2: depois do titulo e do periodo), nao a de uma pagina do meio.
+    assert analise["headerRow"] == 2
+    lancamentos, _, diagnostico = estrutura.parse_com_configuracao(
+        "", analise["suggestedConfig"], 2026, None, analise, posicionado
+    )
+
+    assert len(lancamentos) == 6
+    assert sorted(item["amount"] for item in lancamentos) == [1.0, 2.0, 3.0, 4.0, 5.0, 6.0]
+    # As legendas das paginas seguintes sao reconhecidas como repeticao, nao como movimentacao.
+    assert diagnostico["motivos"].get("REPEATED_HEADER", 0) == 2
+
+
+def test_valor_deslocado_para_a_esquerda_nao_e_perdido() -> None:
+    """RECALL (extrato real): um valor longo comeca um pouco a ESQUERDA da banda da coluna.
+
+    A celula disputava a banda ja ocupada pela descricao e era DESCARTADA em silencio — a ultima
+    movimentacao do extrato (`R$ -3.000,00`) desaparecia, e a soma das saidas ficava R$ 3.000,00
+    menor que a do proprio PDF. Agora ela ocupa a banda livre vizinha.
+    """
+    posicionado = [
+        {
+            "page": 0,
+            "y": 700.0,
+            "size": 10.0,
+            "cells": [
+                {"pos": 30.0, "text": "31-08-2026", "fim": 80.0},
+                {"pos": 210.0, "text": "Dinheiro reservado", "fim": 300.0},
+                {"pos": 380.0, "text": "R$ -3.000,00", "fim": 416.0},
+            ],
+        }
+    ]
+
+    lancamentos, _, _ = estrutura.parse_com_configuracao(
+        "",
+        config_colunas("date", "description", "amount"),
+        2026,
+        None,
+        analise_manual_de_tres_colunas(),
+        posicionado,
+    )
+
+    assert [item["amount"] for item in lancamentos] == [3000.0]
+    assert lancamentos[0]["type"] == "expense"
+
+
 def test_rodape_e_resumo_contam_separado_do_que_nao_foi_reconhecido() -> None:
     """§T5: 'fora da tabela' (rodape/resumo) e 'nao reconhecidas' sao contagens DIFERENTES.
 

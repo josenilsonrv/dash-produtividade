@@ -326,16 +326,61 @@ def _banda_da_celula(
     return indice if distancia <= tolerancia else None
 
 
+def _banda_livre_mais_proxima(
+    celula: dict[str, Any],
+    bandas: list[dict[str, float]],
+    base: float,
+    ocupadas: set[int],
+) -> int | None:
+    """Banda LIVRE mais adequada para uma celula que disputou uma banda ja ocupada.
+
+    Duas celulas da MESMA linha podem apontar para a MESMA banda quando o alinhamento real esta
+    um pouco deslocado (um valor longo comeca um pouco a esquerda da coluna). Antes a segunda era
+    simplesmente descartada — e com ela a movimentacao: no extrato do Mercado Pago a ultima linha
+    (`R$ -3.000,00`) caia na banda do ID, ja ocupada, e sumia. Agora ela ocupa a banda livre com
+    maior sobreposicao; sem sobreposicao, a mais proxima dentro da folga.
+    """
+    inicio, fim = _intervalo_da_celula(celula, base)
+    livres = [indice for indice in range(len(bandas)) if indice not in ocupadas]
+    if not livres:
+        return None
+    melhor: int | None = None
+    melhor_sobreposicao = 0.0
+    for indice in livres:
+        banda = bandas[indice]
+        sobreposicao = min(fim, banda["end"]) - max(inicio, banda["start"])
+        if sobreposicao > melhor_sobreposicao:
+            melhor, melhor_sobreposicao = indice, sobreposicao
+    if melhor is not None:
+        return melhor
+    mais_proxima = min(
+        livres,
+        key=lambda indice: min(
+            abs(inicio - bandas[indice]["start"]), abs(inicio - bandas[indice]["end"])
+        ),
+    )
+    distancia = min(
+        abs(inicio - bandas[mais_proxima]["start"]), abs(inicio - bandas[mais_proxima]["end"])
+    )
+    return mais_proxima if distancia <= max(base * 1.5, 1.0) else None
+
+
 def mapear_linha(
     linha: list[dict[str, Any]],
     bandas: list[dict[str, float]],
     base: float = 1.0,
     tolerancia: float = DISTANCIA_CARACTERE,
 ) -> dict[int, str]:
-    """Celulas da linha -> `{indice_da_coluna: texto}` (por cobertura, com fallback posicional)."""
+    """Celulas da linha -> `{indice_da_coluna: texto}` (por cobertura, com fallback posicional).
+
+    Uma celula NUNCA e descartada por a banda estar tomada: ela vai para a banda livre mais
+    adequada. Descartar em silencio apagava movimentacao (ver `_banda_livre_mais_proxima`).
+    """
     mapa: dict[int, str] = {}
     for celula in linha:
         indice = _banda_da_celula(celula, bandas, base, tolerancia)
+        if indice is not None and indice in mapa:
+            indice = _banda_livre_mais_proxima(celula, bandas, base, set(mapa))
         if indice is not None and indice not in mapa:
             mapa[indice] = celula["text"]
     if not mapa and len(linha) == len(bandas):
@@ -521,6 +566,15 @@ def _indice_do_cabecalho(
 
     Devolve `-1` quando nenhuma candidata se sustenta (tabela sem cabecalho).
     """
+    # A PRIMEIRA linha que e SO rotulos conhecidos e a legenda. Extratos REPETEM a legenda no
+    # topo de CADA pagina (13 paginas no extrato do Mercado Pago), e escolher pela pontuacao
+    # elegia a legenda de uma pagina do MEIO — tudo o que vinha ANTES era descartado como se
+    # estivesse "acima da legenda": paginas inteiras perdidas, sem contar em `ignoradas`. A
+    # legenda e o LIMITE do corpo; as repeticoes seguintes sao tratadas por `_e_legenda`.
+    for posicao, linha in enumerate(linhas_celulas):
+        if len(linha) >= 2 and _e_legenda(linha):
+            return posicao
+
     melhor = -1
     melhor_pontos = 0
     for posicao, linha in enumerate(linhas_celulas):
@@ -1442,20 +1496,19 @@ def _extrair_por_colunas(
                 ignoradas += 1
                 ignorados.append({"raw": texto_da_linha, "reason": "SUMMARY_OR_FOOTER"})
                 continue
-            # Linha de CONTINUACAO da descricao (movimentacao quebrada em duas linhas, §22/§26):
-            # guarda o texto para juntar na proxima movimentacao em vez de perder a informacao.
-            # Rodape/resumo NAO entra nesse buffer.
-            if (
-                descricao
-                and _texto_util(descricao)
-                and not _rotulado(texto_da_linha, ROTULOS_SALDO + ROTULOS_RESUMO + ROTULOS_DOCUMENTO)
-                and len(descricoes_pendentes) < 5
-            ):
+            # CONTINUACAO da descricao (movimentacao quebrada em varias linhas, §22/§26). O
+            # extrato do Mercado Pago quebra a descricao em 2-3 linhas que vem ANTES da linha do
+            # valor. Esse texto NAO e perda: ele entra na descricao da proxima movimentacao — por
+            # isso a linha sai da contagem (era ela que inflava o "linhas ficaram de fora").
+            if descricao and _texto_util(descricao) and len(descricoes_pendentes) < 5:
                 descricoes_pendentes.append(descricao)
+                continue
+            # Sem data, sem valor e sem texto aproveitavel (ex.: "1/13", "Página 2 de 5"): e
+            # rodape/ruido do documento, nao uma movimentacao que nao deu para ler.
             if texto_data or texto_valor or descricao:
                 ignoradas += 1
-                if texto_valor:
-                    ignorados.append({"raw": texto_valor, "reason": "NOT_A_TRANSACTION_VALUE"})
+                motivo = "NOT_A_TRANSACTION_VALUE" if texto_valor else "SUMMARY_OR_FOOTER"
+                ignorados.append({"raw": texto_valor or texto_da_linha, "reason": motivo})
             continue
         if not data_corrente:
             ignoradas += 1

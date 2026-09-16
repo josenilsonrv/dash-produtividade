@@ -372,6 +372,11 @@ O valor trafega como **string já mascarada**, então as conversões dos formul�
   resolve a virada de ano (compras de dezembro num ciclo que fecha em janeiro).
 - **Linhas ignoradas**: a prévia do PDF mostra quantas linhas não eram lançamento (cabeçalho,
   resumo ou pagamento), quando houver — vale para extrato e fatura.
+- **Cuidado com os efeitos da modal**: `accounts`/`cards` do `AppContext` são **arrays novos a cada
+  render** (o provider usa `.filter`). Nenhum efeito que zere estado pode depender deles — o reset
+  da modal usa `useRef` + `isOpen`, e o preenchimento de conta/cartão padrão só age quando o campo
+  está vazio. Foi esse acoplamento que fazia a janela de configuração do extrato “sumir”
+  (ver `docs/plano-extrator-pdf-configuravel.md` §9).
 
 **Prévia SEM categorizar (§D8).** A tabela da prévia mostra **Data | Descrição | Valor** — a coluna
 Categoria e o `<select>` por linha foram **removidos**. A categorização continua acontecendo no

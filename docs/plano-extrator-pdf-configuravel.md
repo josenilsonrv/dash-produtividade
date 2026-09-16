@@ -201,3 +201,33 @@ IMPORTAR PDF EXTRATO → escolher arquivo → /imports/pdf/analisar
   `AUTOMATIC_LEGACY` + `confidence: low` e a tela oferece configurar — preferimos isso a adivinhar.
 - **A quebra de página** é reconstruída pelas linhas marcadas como `IGNORAR` (cabeçalho repetido);
   sem configuração, linhas de cabeçalho no meio da descrição podem entrar no texto extraído.
+
+---
+
+## §9 — Armadilha conhecida: efeito de reset da modal × arrays do `AppContext`
+
+**Sintoma** (relatado em uso): a **janela de configuração do extrato sumia** — a modal voltava ao
+passo de escolher o arquivo, como se a análise nunca tivesse acontecido.
+
+**Causa:** o `AppContext` monta o valor com `.filter(...)`:
+
+```tsx
+accounts: accounts.items.filter((a) => a.workspaceId === currentWorkspace.id),
+cards: cards.items.filter((c) => c.workspaceId === currentWorkspace.id),
+```
+
+`filter` devolve um **array novo a cada render** do provider. O efeito de reset do `ImportFileModal`
+listava `accounts`/`cards` nas dependências, então **qualquer re-render do provider** (toast, evento
+de tempo real, `refresh()` de qualquer coleção, troca de workspace) re-executava o efeito e zerava o
+estado — inclusive `analisePdf` e `modeloEstrutura`. No fluxo antigo (arquivo → prévia) a janela era
+curta e o defeito quase não aparecia; com a análise + a etapa de escolha, ele ficou evidente.
+
+**Conserto (não desfaça):**
+1. O reset roda **uma vez por abertura** (`useRef`), com dependências só de `isOpen`/`destinoPadrao`.
+2. O preenchimento de conta/cartão padrão virou um **efeito separado que nunca limpa nada** — só
+   age quando o campo está vazio.
+3. Se a **análise falhar**, a modal cai na extração automática de sempre (`lerPdf`) em vez de
+   devolver o usuário à tela de arquivo.
+
+**Ao mexer em qualquer efeito que dependa do contexto:** use valores primitivos (ids, flags) ou
+`useRef` — nunca os arrays/objetos de coleção.

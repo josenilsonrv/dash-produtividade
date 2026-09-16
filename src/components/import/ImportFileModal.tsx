@@ -197,9 +197,29 @@ export const ImportFileModal: React.FC<ImportFileModalProps> = ({ isOpen, onClos
   const [avisos, setAvisos] = useState<string[]>([]);
   // Último mês/ano com que o PDF foi lido: trocar o campo NÃO pode re-ler em laço (§11).
   const periodoLido = useRef('');
+  // O reset roda UMA vez por abertura (ver comentário no efeito abaixo).
+  const jaResetou = useRef(false);
 
+  /**
+   * Zera o estado a cada ABERTURA da modal.
+   *
+   * As dependências são SÓ `isOpen` de propósito. `accounts`/`cards` vêm do `AppContext`, que os
+   * monta com `.filter(...)` — um array NOVO a cada render do provider (toast, tempo real, sync de
+   * qualquer coleção). Com eles na lista de dependências, este efeito re-disparava em qualquer
+   * re-render e devolvia a modal ao passo `file`, apagando a análise da estrutura e o modelo em
+   * configuração: era a janela de configuração do extrato "sumindo".
+   *
+   * Como a modal é desmontada ao fechar (`ImportPage`/`ReconciliationPage` só a renderizam com
+   * config ativa), o reset é defensivo — e o preenchimento de conta/cartão padrão fica no efeito
+   * seguinte, que nunca apaga nada.
+   */
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen) {
+      jaResetou.current = false;
+      return;
+    }
+    if (jaResetou.current) return;
+    jaResetou.current = true;
     setStep('file');
     setFileName('');
     setHeaders([]);
@@ -225,13 +245,21 @@ export const ImportFileModal: React.FC<ImportFileModalProps> = ({ isOpen, onClos
     // Modelos salvos (§18) lidos uma vez ao abrir a modal.
     setModelosSalvos(listarModelos());
     periodoLido.current = '';
-    // Conta padrão escolhida pelo usuário (§48) e o destino inicial (§I1). O card "Fatura do
-    // cartão" já abre em `card`, com o primeiro cartão selecionado para adiantar o fluxo.
-    setAccountId(contaPadrao(accounts));
-    const inicial: DestinoDoLote = destinoPadrao ?? 'account';
-    setDestino(inicial);
-    setCardId(inicial === 'card' ? (cards[0]?.id ?? '') : '');
-  }, [isOpen, accounts, cards, destinoPadrao]);
+    // Destino inicial (§I1): o card "Fatura do cartão" já abre em `card`.
+    setDestino(destinoPadrao ?? 'account');
+  }, [isOpen, destinoPadrao]);
+
+  /**
+   * Preenche a CONTA/CARTÃO padrão (§48/§I1) quando os dados chegam — sem limpar nada.
+   *
+   * Roda a cada mudança de `accounts`/`cards`, mas só age quando o campo está VAZIO: uma vez
+   * preenchido, sai sem tocar no estado (por isso não pode "sumir" com o que o usuário escolheu).
+   */
+  useEffect(() => {
+    if (!isOpen) return;
+    if (!accountId && accounts.length > 0) setAccountId(contaPadrao(accounts));
+    if (!cardId && destino === 'card' && cards.length > 0) setCardId(cards[0]?.id ?? '');
+  }, [isOpen, accounts, cards, accountId, cardId, destino]);
 
   const accept =
     format === 'OFX' ? '.ofx,.txt' : format === 'CSV' ? '.csv,.txt' : format === 'PDF' ? '.pdf' : '.xlsx';
@@ -357,8 +385,12 @@ export const ImportFileModal: React.FC<ImportFileModalProps> = ({ isOpen, onClos
       );
       setStep('estrutura-oferta');
     } catch (falha) {
-      setErroLeitura(falha instanceof Error ? falha.message : String(falha));
-      setStep('file');
+      // A analise pode falhar (backend ainda sem a rota, PDF que ela nao conseguiu ler): em vez de
+      // deixar o usuario preso na tela de arquivo, seguimos na extracao AUTOMATICA de sempre —
+      // ela propria mostra a mensagem quando o PDF tambem nao puder ser lido. Configurar continua
+      // sendo opcional: nunca e pre-requisito para importar.
+      console.info('[FinControl] analise da estrutura indisponivel; usando a extracao automatica.');
+      await lerPdf(file, mesReferencia, null);
     } finally {
       setLendo(false);
     }

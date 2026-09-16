@@ -383,6 +383,48 @@ def test_endpoint_pdf_automatico_nao_confunde_saldo_com_valor(
     assert corpo["extractionMode"] == "AUTOMATIC"
 
 
+def test_endpoint_pdf_separa_as_contagens_do_que_ficou_de_fora(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """§T5: a resposta mantem `ignored` (SOMA) e ganha o detalhe por SIGNIFICADO.
+
+    A tela podia dizer "141 linhas ficaram de fora (resumo, cabecalho ou rodape)" misturando
+    rodape de verdade com movimentacao nao reconhecida. Agora a resposta separa as duas.
+    """
+    client.post("/api/workspaces", json={"id": "wFora", "name": "Fora", "type": "personal"})
+    linhas = [
+        ["Data", "Descrição", "Valor", "Saldo"],
+        ["15/08/2026", "SUPERMERCADO ABC", "-R$ 50,00", "R$ 950,00"],
+        ["16/08/2026", "FARMACIA CENTRAL", "-R$ 30,00", "R$ 920,00"],
+        ["Página", "2 de 5"],
+        ["Data", "Descrição", "Valor", "Saldo"],
+        ["17/08/2026", "PADARIA DO BAIRRO", "-R$ 12,00", "R$ 908,00"],
+        ["31/08/2026", "Saldo final", "R$ 908,00", "R$ 908,00"],
+    ]
+    texto_junto = "\n".join(" ".join(valor for valor in linha if valor) for linha in linhas)
+    monkeypatch.setattr(imports, "extrair_texto", lambda _conteudo: texto_junto)
+    monkeypatch.setattr(imports, "extrair_texto_layout", lambda _conteudo: texto_junto)
+    monkeypatch.setattr(
+        imports,
+        "extrair_fragmentos",
+        lambda _conteudo: _fragmentos_de(linhas, [30.0, 130.0, 320.0, 420.0]),
+    )
+
+    resposta = client.post(
+        "/api/imports/pdf",
+        data={"workspaceId": "wFora", "anoPadrao": "2026"},
+        files={"file": ("extrato.pdf", b"%PDF-1.4", "application/pdf")},
+    )
+
+    assert resposta.status_code == 200, resposta.text
+    corpo = resposta.json()
+    assert len(corpo["rows"]) == 3
+    assert corpo["ignored"] == corpo["foraDaTabela"] + corpo["naoReconhecidas"]
+    assert corpo["foraDaTabela"] >= 2  # legenda repetida + rodape/resumo
+    assert corpo["naoReconhecidas"] == 0
+    assert corpo["motivos"]["REPEATED_HEADER"] >= 1
+
+
 def test_endpoint_pdf_configuracao_tem_prioridade(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:

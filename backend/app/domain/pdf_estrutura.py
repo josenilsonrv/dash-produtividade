@@ -50,7 +50,26 @@ from .pdf_config import (
 # o usuario define a FUNCAO do elemento. Serve para SUGERIR e para classificar valores.
 ROTULOS_DATA = ("data", "date", "dia", "dt")
 ROTULOS_DESCRICAO = ("descri", "histor", "memo", "lanc", "detalh", "estabelec", "titulo")
-ROTULOS_VALOR = ("valor", "amount", "value", "movim", "valor lanc", "vlr")
+ROTULOS_VALOR = (
+    "valor",
+    "amount",
+    "value",
+    "movim",
+    "valor lanc",
+    "vlr",
+    # Colunas SEPARADAS de movimentacao (extrato/fatura com debito e credito lado a lado). Sem
+    # estes rotulos, a 2a coluna de dinheiro caia em `UNKNOWN` e era rebaixada a `BALANCE` — as
+    # linhas do "outro lado" (o credito, tipicamente) eram perdidas (§recall).
+    "debito",
+    "credito",
+    "entrada",
+    "saida",
+    "lancamento",
+)
+# Colunas cujo ROTULO define o SINAL do valor: em muitos extratos o valor vem SEM sinal e e a
+# COLUNA que diz se a movimentacao e entrada ou saida.
+ROTULOS_DEBITO = ("debito", "saida")
+ROTULOS_CREDITO = ("credito", "entrada")
 ROTULOS_SALDO = ("saldo", "balance", "disponivel")
 ROTULOS_RESUMO = (
     "total",
@@ -88,6 +107,14 @@ UNKNOWN_VALUE = "UNKNOWN"
 
 # Teto da amostra enviada para a tela do configurador (§6). Nao vai o PDF inteiro.
 LIMITE_AMOSTRA = 12
+
+# Valores de exemplo por COLUNA na tela do configurador (§T7): com varias colunas de dinheiro sem
+# rotulo claro, e a lista de valores que permite ao usuario decidir qual e a movimentacao.
+LIMITE_AMOSTRA_COLUNA = 5
+
+# Teto do detalhamento do que ficou de fora (§T5). Acima disso a TELA nao teria como mostrar os
+# motivos agregados — o corte antigo (20) escondia a maior parte dos descartes.
+LIMITE_IGNORADOS = 200
 
 _SEPARADOR = re.compile(r"[ \t]{2,}|\t+")
 _PEDACO = re.compile(r"[^ \t]+(?:[ \t][^ \t]+)*")
@@ -599,17 +626,33 @@ def corpo_da_tabela(
     return corpo
 
 
+def _sinal_do_valor(header: str) -> int:
+    """`-1`/`+1` quando o ROTULO da coluna define o sinal; `0` = o sinal vem do proprio valor.
+
+    Em muitos extratos a coluna de DEBITO traz o valor positivo e a de CREDITO tambem — sem esta
+    regra, um debito viraria `income`. O sinal explicito no texto (`-R$ 50,00`) continua valendo
+    quando a coluna nao tem rotulo de lado.
+    """
+    if _rotulado(header, ROTULOS_DEBITO):
+        return -1
+    if _rotulado(header, ROTULOS_CREDITO):
+        return 1
+    return 0
+
+
 def _classificar_valor(header: str, valores: list[str]) -> str:
     """Classificacao inicial de TODO valor monetario (§15)."""
     problema = f"{normalizar_texto(header)} {normalizar_texto(' '.join(valores[:5]))}"
     if _rotulado(header, ROTULOS_SALDO):
         return BALANCE
-    if _rotulado(header, ROTULOS_VALOR):
-        return AMOUNT
+    # TOTAIS ANTES dos rotulos genericos de valor: "Total de saidas" casa "saida" (rotulo de
+    # movimentacao), mas e RESUMO — quem decide e a ordem das evidencias.
     if any(palavra in problema for palavra in ("total de entrada", "entradas", "creditos")):
         return TOTAL_ENTRADAS
     if any(palavra in problema for palavra in ("total de saida", "saidas", "debitos")):
         return TOTAL_SAIDAS
+    if _rotulado(header, ROTULOS_VALOR):
+        return AMOUNT
     if _rotulado(header, ROTULOS_RESUMO):
         return SUMMARY
     return UNKNOWN_VALUE
@@ -866,7 +909,7 @@ def _analisar_tabela(
                 "tipo": tipo,
                 "ordinal": ordinal,
                 "classificacao": _classificar_valor(header, celulas_coluna) if tipo == "money" else "",
-                "amostra": [valor for valor in celulas_coluna if valor][:3],
+                "amostra": [valor for valor in celulas_coluna if valor][:LIMITE_AMOSTRA_COLUNA],
                 "sugestao": _sugestao_por_tipo(tipo, header),
             }
         )
@@ -1145,12 +1188,30 @@ def _diagnostico(
     selecionado: dict[str, Any] | None,
     ignorados: list[dict[str, str]],
     validacoes: dict[str, Any],
+    ignoradas: int = 0,
 ) -> dict[str, Any]:
+    """Observabilidade da extracao (§29) com a contagem HONESTA do que ficou de fora (§T5).
+
+    `ignoradas` e separado em duas contagens, porque significam coisas diferentes para quem le a
+    tela: **fora da tabela** (rodape/resumo/legenda repetida) NAO e movimentacao perdida;
+    **nao reconhecidas** (sem data ou sem valor) e o que exige acao do usuario. `ignored` continua
+    sendo a SOMA, entao o contrato anterior nao quebra.
+    """
+    motivos: dict[str, int] = {}
+    for item in ignorados:
+        motivo = str(item.get("reason") or "")
+        motivos[motivo] = motivos.get(motivo, 0) + 1
+    # Cada linha de rodape/resumo registrada corresponde a UM incremento de `ignoradas`.
+    fora = motivos.get("REPEATED_HEADER", 0) + motivos.get("SUMMARY_OR_FOOTER", 0)
     return {
         "extractionMode": modo,
         "organization": organization,
         "selected": selecionado,
-        "ignoredCandidates": ignorados[:20],
+        "ignoredCandidates": ignorados[:LIMITE_IGNORADOS],
+        "ignoradas": ignoradas,
+        "foraDaTabela": fora,
+        "naoReconhecidas": max(ignoradas - fora, 0),
+        "motivos": motivos,
         "validations": validacoes,
     }
 
@@ -1188,6 +1249,74 @@ def _e_legenda(celulas_linha: list[dict[str, Any]]) -> bool:
     )
 
 
+def _dividir_linha_dobrada(
+    celulas_linha: list[dict[str, Any]],
+    bandas: list[dict[str, float]],
+    base: float,
+    casamento: float,
+) -> list[list[dict[str, Any]]]:
+    """Duas movimentacoes na MESMA linha visual -> duas linhas logicas (§recall).
+
+    Pagina em duas colunas (ou relatorio que imprime a mesma tabela duas vezes por faixa) entrega
+    as duas movimentacoes na mesma baseline. Sem dividir, `mapear_linha` guarda so a PRIMEIRA
+    celula de cada coluna e a segunda movimentacao desaparecia — sem contar em `ignoradas` e sem
+    aparecer no diagnostico (o pior tipo de perda: a silenciosa).
+
+    A divisao e por BANDA, nao por "metade da lista": no layout de duas movimentacoes por linha
+    as celulas se INTERCALAM em x (a data da 2a vem antes da descricao da 1a). Quando cada banda
+    tem EXATAMENTE duas celulas, a k-esima ocorrencia de cada banda forma a k-esima linha logica.
+    Qualquer outra distribuicao (banda com 1 ou 3 celulas, celula fora das bandas) devolve `[]` —
+    e quem chama registra o motivo em vez de descartar em silencio.
+    """
+    if len(bandas) < 2 or len(celulas_linha) < 2 * len(bandas):
+        return []
+    por_banda: dict[int, list[dict[str, Any]]] = {}
+    for celula in celulas_linha:
+        indice = _banda_da_celula(celula, bandas, base, casamento)
+        if indice is None:
+            return []
+        por_banda.setdefault(indice, []).append(celula)
+    if len(por_banda) != len(bandas):
+        return []
+    repeticoes = {len(celulas_da_banda) for celulas_da_banda in por_banda.values()}
+    if repeticoes != {2}:
+        return []
+    return [
+        [por_banda[indice][ocorrencia] for indice in range(len(bandas))]
+        for ocorrencia in range(2)
+    ]
+
+
+def _expandir_linhas_dobradas(
+    linhas: list[list[dict[str, Any]]],
+    bandas: list[dict[str, float]],
+    base: float,
+    casamento: float,
+    comeca_em: int,
+    ignorados: list[dict[str, str]],
+) -> list[list[dict[str, Any]]]:
+    """Divide as linhas DOBRADAS do corpo; o que nao puder ser dividido vira diagnostico.
+
+    A linha que PARECE dobrada (celulas demais para o numero de colunas) mas nao tem a evidencia
+    necessaria entra como `ROW_NOT_SPLIT`: se houver movimentacao ali, o usuario precisa saber.
+    """
+    resultado: list[list[dict[str, Any]]] = []
+    for posicao, linha in enumerate(linhas):
+        if posicao >= comeca_em and linha and len(bandas) >= 2 and len(linha) >= 2 * len(bandas):
+            metades = _dividir_linha_dobrada(linha, bandas, base, casamento)
+            if metades:
+                resultado.extend(metades)
+                continue
+            ignorados.append(
+                {
+                    "raw": " ".join(celula["text"] for celula in linha),
+                    "reason": "ROW_NOT_SPLIT",
+                }
+            )
+        resultado.append(linha)
+    return resultado
+
+
 def _extrair_por_colunas(
     texto_layout: str,
     config: dict[str, Any],
@@ -1202,8 +1331,10 @@ def _extrair_por_colunas(
     indices_desc = mapa.get(ROLE_DESCRIPTION) or []
     indices_valor = mapa.get(ROLE_AMOUNT) or []
     if indice_data is None or not indices_valor:
+        # Mensagem ACIONAVEL (§T6): diz ONDE olhar no configurador, em vez de só "nao casa".
         raise ConfiguracaoInvalida(
-            "A estrutura configurada nao casa com este PDF. Revise a configuracao."
+            "A estrutura configurada nao casa com este PDF: confira a coluna da DATA e a do "
+            "VALOR DA MOVIMENTACAO na tabela lida (as legendas podem estar em outra posicao)."
         )
     # Coluna de valor de RESERVA: a que a analise classificou como movimentacao. Serve de rede
     # quando a linha nao tem valor na coluna escolhida pelo usuario (estrutura um pouco diferente
@@ -1236,6 +1367,16 @@ def _extrair_por_colunas(
     valores_amount: list[int | None] = []
     valores_saldo: list[int | None] = []
     coluna_saldo = next((c["index"] for c in colunas if c.get("classificacao") == BALANCE), None)
+    # H3: uma linha visual com DUAS movimentacoes vira duas linhas logicas antes de ler as colunas.
+    celulas_das_linhas = _expandir_linhas_dobradas(
+        celulas_das_linhas, bandas, base, casamento, comeca_em, ignorados
+    )
+    # Sinal por COLUNA (debito x credito): em muitos extratos o valor vem sem sinal e e o rotulo
+    # da coluna que diz se a movimentacao e entrada ou saida.
+    sinal_das_colunas = {
+        int(coluna["index"]): _sinal_do_valor(str(coluna.get("header") or ""))
+        for coluna in colunas
+    }
 
     for posicao, celulas_linha in enumerate(celulas_das_linhas):
         if not celulas_linha or posicao < comeca_em:
@@ -1250,16 +1391,19 @@ def _extrair_por_colunas(
         # Varias colunas de valor (ex.: debito/credito): vale a primeira que tiver conteudo.
         texto_valor = ""
         centavos = None
+        indice_valor: int | None = None
         for indice in indices_valor:
             texto_valor = mapa_linha.get(indice, "")
             centavos = valor_em_texto(texto_valor)
             if centavos:
+                indice_valor = indice
                 break
         if (centavos is None or centavos == 0) and reserva_valor is not None:
             texto_reserva = mapa_linha.get(reserva_valor, "")
             centavos = valor_em_texto(texto_reserva)
             if centavos:
                 texto_valor = texto_reserva
+                indice_valor = reserva_valor
         if centavos is None or centavos == 0:
             # ULTIMO recurso: qualquer coluna de DINHEIRO que nao seja saldo/resumo. Numa pagina com
             # estrutura deslocada, ler a movimentacao na coluna que a analise apontou e melhor do
@@ -1273,8 +1417,14 @@ def _extrair_por_colunas(
                 centavos = valor_em_texto(candidato)
                 if centavos:
                     texto_valor = candidato
+                    indice_valor = int(coluna["index"])
                     ignorados.append({"raw": candidato, "reason": "ROW_FALLBACK_COLUMN"})
                     break
+
+        # O SINAL pode vir da COLUNA (debito x credito) quando o valor nao traz sinal no texto.
+        sinal = sinal_das_colunas.get(indice_valor, 0) if indice_valor is not None else 0
+        if sinal and centavos:
+            centavos = abs(centavos) * sinal
 
         if data:
             data_corrente = data
@@ -1284,6 +1434,13 @@ def _extrair_por_colunas(
                 # Legenda repetida (outra pagina): nao e movimentacao NEM continuacao de texto.
                 ignoradas += 1
                 ignorados.append({"raw": texto_da_linha, "reason": "REPEATED_HEADER"})
+                continue
+            # Rodape/resumo SEM valor (ex.: "Pagina 2 de 5", "Saldo bloqueado"): e "fora da
+            # tabela", NAO uma movimentacao nao reconhecida. E o MESMO vocabulario que ja impede
+            # esta linha de entrar no buffer de descricao (§25) — a contagem passa a concordar.
+            if _rotulado(texto_da_linha, ROTULOS_SALDO + ROTULOS_RESUMO + ROTULOS_DOCUMENTO):
+                ignoradas += 1
+                ignorados.append({"raw": texto_da_linha, "reason": "SUMMARY_OR_FOOTER"})
                 continue
             # Linha de CONTINUACAO da descricao (movimentacao quebrada em duas linhas, §22/§26):
             # guarda o texto para juntar na proxima movimentacao em vez de perder a informacao.
@@ -1358,6 +1515,7 @@ def _extrair_por_colunas(
             selecionado,
             ignorados,
             validacoes,
+            ignoradas,
         ),
     )
 
@@ -1454,6 +1612,7 @@ def _extrair_por_linhas(
             selecionado,
             ignorados,
             {"lines": len(linhas)},
+            ignoradas,
         ),
     )
 

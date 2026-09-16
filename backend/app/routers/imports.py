@@ -126,6 +126,30 @@ def import_transactions(
     return job.job.to_dict()
 
 
+def _contagens_de_linhas(ignoradas: int, diagnostico: dict[str, Any]) -> dict[str, Any]:
+    """Linhas que ficaram de fora, com os DOIS significados SEPARADOS (§T5).
+
+    `ignored` continua sendo a SOMA (o contrato anterior nao muda). `foraDaTabela`
+    (rodape/resumo/legenda repetida) NAO e movimentacao perdida; `naoReconhecidas` (sem data ou
+    sem valor) e o que exige acao do usuario. Nos caminhos que nao separam (fatura/legado),
+    `naoReconhecidas` recebe o total — a soma nunca mente, apenas nao ha detalhe.
+    """
+    motivos = {
+        str(chave): int(valor) for chave, valor in (diagnostico.get("motivos") or {}).items()
+    }
+    fora = int(diagnostico.get("foraDaTabela") or 0)
+    if "naoReconhecidas" in diagnostico:
+        nao = int(diagnostico.get("naoReconhecidas") or 0)
+    else:
+        nao = max(ignoradas - fora, 0)
+    return {
+        "ignored": ignoradas,
+        "foraDaTabela": fora,
+        "naoReconhecidas": nao,
+        "motivos": motivos,
+    }
+
+
 def _config_do_formulario(config: str) -> dict[str, Any] | None:
     """`config` (JSON do formulario) -> configuracao VALIDADA. `None` quando nao foi enviada."""
     texto = (config or "").strip()
@@ -263,7 +287,7 @@ async def preview_pdf(
         return {
             "fileName": file.filename or "extrato.pdf",
             "rows": lancamentos,
-            "ignored": ignoradas,
+            **_contagens_de_linhas(ignoradas, {}),
             "chars": len(texto),
         }
 
@@ -309,7 +333,7 @@ async def preview_pdf(
     return {
         "fileName": file.filename or "extrato.pdf",
         "rows": lancamentos,
-        "ignored": ignoradas,
+        **_contagens_de_linhas(ignoradas, diagnostico),
         "chars": len(texto),
         "extractionMode": diagnostico.get("extractionMode"),
         "organization": diagnostico.get("organization"),

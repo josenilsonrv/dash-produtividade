@@ -679,3 +679,202 @@ def test_extracao_com_coordenadas_respeita_a_configuracao() -> None:
         "2026-08-17",
     ]
     assert diagnostico["validations"]["balanceMath"] is True
+
+
+# ============ recall: varias colunas de valor e linha dobrada (T3/T4/T5) ============
+
+
+def test_debito_e_credito_em_colunas_separadas_sao_lidos() -> None:
+    """RECALL: com DEBITO e CREDITO lado a lado TODAS as movimentacoes entram, com o sinal certo.
+
+    Antes a 2a coluna de dinheiro (`Credito`) era rebaixada a `BALANCE` — o fallback ignorava
+    saldo — e as linhas de ENTRADA eram descartadas. Era o defeito relatado ("nao estao
+    aparecendo todas as transacoes").
+    """
+    posicionado = estrutura.agrupar_fragmentos(
+        fragmentos(
+            [
+                ["Data", "Descrição", "Débito", "Crédito", "Saldo"],
+                ["15/08/2026", "SUPERMERCADO ABC", "50,00", "", "R$ 950,00"],
+                ["16/08/2026", "SALARIO EMPRESA XYZ", "", "8.500,00", "R$ 9.450,00"],
+                ["17/08/2026", "FARMACIA CENTRAL", "30,00", "", "R$ 9.420,00"],
+                ["18/08/2026", "PIX RECEBIDO JOAO", "", "100,00", "R$ 9.520,00"],
+            ],
+            [30.0, 120.0, 300.0, 400.0, 500.0],
+        )
+    )
+    analise = estrutura.analisar("", None, 2026, posicionado)
+
+    classificacoes = [coluna["classificacao"] for coluna in analise["columns"]]
+    assert classificacoes[2] == estrutura.AMOUNT
+    assert classificacoes[3] == estrutura.AMOUNT
+    assert classificacoes[4] == estrutura.BALANCE
+    assert analise["ambiguous"] is False
+
+    lancamentos, _, _ = estrutura.parse_com_configuracao(
+        "", analise["suggestedConfig"], 2026, None, analise, posicionado
+    )
+
+    assert [item["description"] for item in lancamentos] == [
+        "SUPERMERCADO ABC",
+        "SALARIO EMPRESA XYZ",
+        "FARMACIA CENTRAL",
+        "PIX RECEBIDO JOAO",
+    ]
+    # O SINAL vem da COLUNA: debito e despesa, credito e receita (mesmo sem `-` no texto).
+    assert [item["amount"] for item in lancamentos] == [50.0, 8500.0, 30.0, 100.0]
+    assert [item["type"] for item in lancamentos] == ["expense", "income", "expense", "income"]
+
+
+def analise_manual_de_tres_colunas() -> dict:
+    """Analise de TABELA com Data/Descricao/Valor — usada nos testes de linha DOBRADA.
+
+    As bandas sao largas de proposito: e o que permite duas movimentacoes na MESMA baseline
+    caírem nas mesmas colunas (o layout "duas por linha").
+    """
+    return {
+        "organization": "TABLE",
+        "headerRow": -1,
+        "columns": [
+            {
+                "index": 0,
+                "header": "Data",
+                "startX": 30.0,
+                "endX": 200.0,
+                "tipo": "date",
+                "ordinal": 0,
+                "classificacao": "",
+                "amostra": [],
+                "sugestao": "date",
+            },
+            {
+                "index": 1,
+                "header": "Descrição",
+                "startX": 200.0,
+                "endX": 400.0,
+                "tipo": "text",
+                "ordinal": 0,
+                "classificacao": "",
+                "amostra": [],
+                "sugestao": "description",
+            },
+            {
+                "index": 2,
+                "header": "Valor",
+                "startX": 400.0,
+                "endX": 600.0,
+                "tipo": "money",
+                "ordinal": 0,
+                "classificacao": "TRANSACTION_AMOUNT",
+                "amostra": [],
+                "sugestao": "amount",
+            },
+        ],
+    }
+
+
+def test_duas_movimentacoes_na_mesma_linha_visual_viram_duas() -> None:
+    """RECALL: a pagina imprime DUAS movimentacoes na mesma baseline.
+
+    As celulas se INTERCALAM em x (a data da 2a vem antes da descricao da 1a). Sem dividir por
+    banda, `mapear_linha` guardava so a primeira celula de cada coluna e a 2a movimentacao
+    desaparecia sem contar em `ignoradas` — a pior perda, porque era silenciosa.
+    """
+    posicionado = [
+        {
+            "page": 0,
+            "y": 700.0,
+            "size": 10.0,
+            "cells": [
+                {"pos": 30.0, "text": "15/08/2026", "fim": 80.0},
+                {"pos": 130.0, "text": "16/08/2026", "fim": 180.0},
+                {"pos": 210.0, "text": "PADARIA DO BAIRRO", "fim": 300.0},
+                {"pos": 310.0, "text": "FARMACIA CENTRAL", "fim": 390.0},
+                {"pos": 430.0, "text": "-R$ 12,00", "fim": 480.0},
+                {"pos": 540.0, "text": "-R$ 30,00", "fim": 590.0},
+            ],
+        }
+    ]
+
+    lancamentos, _, diagnostico = estrutura.parse_com_configuracao(
+        "",
+        config_colunas("date", "description", "amount"),
+        2026,
+        None,
+        analise_manual_de_tres_colunas(),
+        posicionado,
+    )
+
+    assert [item["description"] for item in lancamentos] == [
+        "PADARIA DO BAIRRO",
+        "FARMACIA CENTRAL",
+    ]
+    assert [item["date"] for item in lancamentos] == ["2026-08-15", "2026-08-16"]
+    assert [item["amount"] for item in lancamentos] == [12.0, 30.0]
+    # A contagem passa a ser a das linhas LOGICAS (a dobrada virou duas).
+    assert diagnostico["validations"]["lines"] == 2
+
+
+def test_linha_dobrada_sem_evidencia_entra_no_diagnostico() -> None:
+    """Sem evidencia para dividir, a linha NAO pode sumir em silencio: fica o motivo."""
+    posicionado = [
+        {
+            "page": 0,
+            "y": 700.0,
+            "size": 10.0,
+            "cells": [
+                {"pos": 30.0, "text": "15/08/2026", "fim": 80.0},
+                {"pos": 130.0, "text": "16/08/2026", "fim": 180.0},
+                {"pos": 190.0, "text": "17/08/2026", "fim": 250.0},
+                {"pos": 210.0, "text": "PADARIA DO BAIRRO", "fim": 300.0},
+                {"pos": 310.0, "text": "FARMACIA CENTRAL", "fim": 390.0},
+                {"pos": 430.0, "text": "-R$ 12,00", "fim": 480.0},
+            ],
+        }
+    ]
+
+    _, _, diagnostico = estrutura.parse_com_configuracao(
+        "",
+        config_colunas("date", "description", "amount"),
+        2026,
+        None,
+        analise_manual_de_tres_colunas(),
+        posicionado,
+    )
+
+    assert any(item["reason"] == "ROW_NOT_SPLIT" for item in diagnostico["ignoredCandidates"])
+
+
+def test_rodape_e_resumo_contam_separado_do_que_nao_foi_reconhecido() -> None:
+    """§T5: 'fora da tabela' (rodape/resumo) e 'nao reconhecidas' sao contagens DIFERENTES.
+
+    Somar as duas numa frase so ("141 linhas ficaram de fora (resumo, cabecalho ou rodape)")
+    fazia a tela mentir sobre o que exigia acao do usuario.
+    """
+    posicionado = estrutura.agrupar_fragmentos(
+        fragmentos(
+            [
+                ["Data", "Descrição", "Valor", "Saldo"],
+                ["15/08/2026", "SUPERMERCADO ABC", "-R$ 50,00", "R$ 950,00"],
+                ["16/08/2026", "FARMACIA CENTRAL", "-R$ 30,00", "R$ 920,00"],
+                ["Página", "2 de 5"],
+                ["Data", "Descrição", "Valor", "Saldo"],
+                ["17/08/2026", "PADARIA DO BAIRRO", "-R$ 12,00", "R$ 908,00"],
+                ["31/08/2026", "Saldo final", "R$ 908,00", "R$ 908,00"],
+            ],
+            [30.0, 130.0, 320.0, 420.0],
+        )
+    )
+    analise = estrutura.analisar("", None, 2026, posicionado)
+
+    lancamentos, ignoradas, diagnostico = estrutura.parse_com_configuracao(
+        "", analise["suggestedConfig"], 2026, None, analise, posicionado
+    )
+
+    assert len(lancamentos) == 3
+    # A soma continua fechando com `ignored` (o contrato anterior nao muda).
+    assert ignoradas == diagnostico["foraDaTabela"] + diagnostico["naoReconhecidas"]
+    assert diagnostico["foraDaTabela"] >= 2  # legenda repetida + resumo
+    assert diagnostico["naoReconhecidas"] == 0
+    assert diagnostico["motivos"]["REPEATED_HEADER"] >= 1
+    assert diagnostico["motivos"]["SUMMARY_OR_FOOTER"] >= 1

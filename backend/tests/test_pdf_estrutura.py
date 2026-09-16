@@ -476,8 +476,55 @@ def test_todas_as_movimentacoes_do_arquivo_sao_importadas() -> None:
         "2026-08-17",
     ]
     assert lancamentos[5]["description"] == "SALARIO EMPRESA XYZ"
+    # Nenhuma descricao foi poluida pela legenda repetida, pelo rodape ou pelo resumo.
+    assert [item["description"] for item in lancamentos] == [
+        "PIX RECEBIDO JOAO",
+        "PAGAMENTO MERCADO",
+        "UBER VIAGEM",
+        "PIX ENVIADO MARIA",
+        "FARMACIA CENTRAL",
+        "SALARIO EMPRESA XYZ",
+        "PADARIA DO BAIRRO",
+        "POSTO TOTAL",
+    ]
     assert "Saldo final" not in [item["description"] for item in lancamentos]
     assert any("SUMMARY" in item["reason"] for item in diagnostico["ignoredCandidates"])
+
+
+def test_movimentacoes_vizinhas_nao_viram_uma_linha_so() -> None:
+    """Duas movimentacoes em linhas consecutivas continuam SEPARADAS (nao "grudam")."""
+    posicionado = estrutura.agrupar_fragmentos(
+        [
+            {"page": 0, "x": 30.0, "y": 700.0, "text": "15/08/2026", "size": 10.0},
+            {"page": 0, "x": 130.0, "y": 700.0, "text": "MERCADO", "size": 10.0},
+            {"page": 0, "x": 30.0, "y": 686.0, "text": "16/08/2026", "size": 10.0},
+            {"page": 0, "x": 130.0, "y": 686.0, "text": "FARMACIA", "size": 10.0},
+        ]
+    )
+
+    assert len(posicionado) == 2
+    assert [celula["text"] for celula in posicionado[0]["cells"]] == ["15/08/2026", "MERCADO"]
+    assert [celula["text"] for celula in posicionado[1]["cells"]] == ["16/08/2026", "FARMACIA"]
+
+
+def test_linha_com_baseline_diferente_nao_se_parte() -> None:
+    """Fonte menor na mesma linha (baseline alguns pontos abaixo) NAO cria uma linha separada."""
+    posicionado = estrutura.agrupar_fragmentos(
+        [
+            {"page": 0, "x": 30.0, "y": 700.0, "text": "15/08/2026", "size": 10.0},
+            {"page": 0, "x": 130.0, "y": 697.5, "text": "SUPERMERCADO ABC", "size": 8.0},
+            {"page": 0, "x": 320.0, "y": 700.0, "text": "-R$ 50,00", "size": 10.0},
+            {"page": 0, "x": 420.0, "y": 700.0, "text": "R$ 950,00", "size": 10.0},
+        ]
+    )
+
+    assert len(posicionado) == 1
+    assert [celula["text"] for celula in posicionado[0]["cells"]] == [
+        "15/08/2026",
+        "SUPERMERCADO ABC",
+        "-R$ 50,00",
+        "R$ 950,00",
+    ]
 
 
 def test_descricao_de_continuacao_nao_perde_a_movimentacao() -> None:

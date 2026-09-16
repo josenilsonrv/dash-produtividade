@@ -160,7 +160,7 @@ IMPORTAR PDF EXTRATO → escolher arquivo → /imports/pdf/analisar
         ↓
 "Configurar estrutura do extrato?"   (etapa OPCIONAL)
    ├── Continuar automaticamente ──────────────────────────────► extração automática
-   └── Configurar estrutura → DATA / DESCRIÇÃO / VALOR / IGNORAR ─► aplicar
+   └── Configurar estrutura → DATA / DESCRIÇÃO / VALOR / IGNORAR → [Salvar] ─► aplicar
         ↓
    PRÉVIA (Data | Descrição | Valor — sem categorizar)
         ↓
@@ -220,7 +220,8 @@ movimentações parecerem grudadas. Guardado por `EstruturadorExtrato.test.tsx` 
 | 8 | Prévia antes de importar | Etapa `preview` inalterada (agora sem categorizar) |
 | 9 | Salvar e reutilizar modelos | `pdfExtractModels` + **assinatura** do documento (§18/§19) |
 | 10 | Contrato final `{date, description, amount}` | `_item()` e o molde continuam produzindo exatamente isso |
-| **11** | **IMPORTAR TODAS as movimentações do arquivo** | `linhas_que_encaixam` (a extração **não** corta na primeira linha fora da grade: rodapé no meio/cabeçalho repetido não truncam o resto), data herdada, data por extenso (com ou sem ano), valor com espaço não separável/negativo entre parênteses, várias colunas de valor, coluna de valor de reserva, **último recurso em qualquer coluna de dinheiro** e descrição de continuação. Guardado por `test_todas_as_movimentacoes_do_arquivo_sao_importadas` |
+| **11** | **IMPORTAR TODAS as movimentações do arquivo** | A extração lê **tudo o que está abaixo da legenda** (não exige a grade: página com estrutura deslocada não perde lançamento), com data herdada, data por extenso (com ou sem ano), valor com espaço não separável/negativo entre parênteses, várias colunas de valor, coluna de valor de reserva, **último recurso em qualquer coluna de dinheiro**, descrição de continuação e **descrição vazia não descarta** o lançamento. As linhas de **legenda repetida** e de **resumo/rodapé** são descartadas pelo vocabulário (§25) — sem poluir a descrição vizinha. Guardado por `test_todas_as_movimentacoes_do_arquivo_sao_importadas` (8 movimentações com cabeçalho repetido, rodapé no meio e valores atípicos) |
+| **12** | O botão do configurador **salva** a estrutura | Rótulo **Salvar** (antes "Aplicar e pré-visualizar"); a pendência do contrato explica que o botão fica indisponível, e **o erro da extração aparece no próprio configurador** — antes uma configuração que não casava com o PDF falhava em silêncio |
 
 
 ---

@@ -73,6 +73,7 @@ ROTULOS_RESUMO = (
     "fechamento",
     "pagina",
     "gerado",
+    "emitido",
     "extrato",
 )
 ROTULOS_DOCUMENTO = ("id", "documento", "doc", "autentic", "protocolo", "referencia", "n doc")
@@ -149,6 +150,21 @@ def _celulas_da_linha(fragmentos: list[dict[str, Any]], base: float) -> list[dic
     return [{"pos": celula["pos"], "text": celula["text"], "fim": celula["fim"]} for celula in celulas]
 
 
+def _mesma_linha(
+    linha: dict[str, Any], y: float, tamanho: float, tolerancia: float
+) -> bool:
+    """O fragmento pertence a linha atual?
+
+    Duas evidencias: a BASELINE na mesma altura (tolerancia estreita) ou as FAIXAS verticais dos
+    textos se sobrepondo — e o que mantem data e valor na MESMA linha quando a fonte de um deles e
+    menor (baselines diferentes por alguns pontos), sem juntar duas movimentacoes vizinhas.
+    """
+    if abs(float(linha["y"]) - y) <= tolerancia:
+        return True
+    topo = float(linha["y"]) + float(linha.get("size") or 0) * 0.8
+    return y <= topo and y + tamanho * 0.8 >= float(linha["y"])
+
+
 def agrupar_fragmentos(
     fragmentos: list[dict[str, Any]], tolerancia_y: float | None = None
 ) -> list[dict[str, Any]]:
@@ -176,8 +192,9 @@ def agrupar_fragmentos(
             lista, key=lambda item: (-float(item.get("y") or 0), float(item.get("x") or 0))
         ):
             y = float(fragmento.get("y") or 0)
-            if atual is None or abs(atual["y"] - y) > tolerancia:
-                atual = {"page": pagina, "y": y, "size": base, "fragmentos": []}
+            tamanho = float(fragmento.get("size") or base)
+            if atual is None or not _mesma_linha(atual, y, tamanho, tolerancia):
+                atual = {"page": pagina, "y": y, "size": tamanho or base, "fragmentos": []}
                 linhas.append(atual)
             atual["fragmentos"].append(fragmento)
 
@@ -541,9 +558,9 @@ def linhas_que_encaixam(
 ) -> set[int]:
     """TODAS as linhas na mesma grade da tabela — sem cortar na primeira que nao encaixa.
 
-    E o que a EXTRACAO usa: um bloco de rodape no meio (ou uma pagina com estrutura um pouco
-    diferente) nao pode fazer o resto do arquivo ser descartado. Quem delimita o corpo para a
-    ANALISE (tipos/amostra) e `corpo_da_tabela`, que para na primeira sequencia fora da grade.
+    A EXTRACAO nao usa mais este filtro (ela le tudo o que esta abaixo da legenda, para nao
+    perder movimentacao); ele fica como EVIDENCIA: quantas linhas do documento estao na grade da
+    tabela (observabilidade de §29 e amostra da analise).
     """
     return {
         posicao
@@ -1147,6 +1164,30 @@ def _e_resumo(descricao: str) -> bool:
     return bool(NAO_E_LANCAMENTO.search(str(descricao or "").strip()))
 
 
+def _texto_util(texto: str) -> bool:
+    """Tem conteudo de descricao de verdade? (evita guardar `2 de 5`, `-`, numeros soltos)."""
+    limpo = str(texto or "").strip()
+    return len(limpo) >= 3 and any(caractere.isalpha() for caractere in limpo)
+
+
+def _e_legenda(celulas_linha: list[dict[str, Any]]) -> bool:
+    """A linha e uma LEGENDA repetida (todos os elementos sao rotulos conhecidos)?"""
+    textos = [celula["text"].strip() for celula in celulas_linha if celula["text"].strip()]
+    if len(textos) < 2:
+        return False
+    return all(
+        _rotulado(
+            texto,
+            ROTULOS_DATA
+            + ROTULOS_DESCRICAO
+            + ROTULOS_VALOR
+            + ROTULOS_SALDO
+            + ROTULOS_DOCUMENTO,
+        )
+        for texto in textos
+    )
+
+
 def _extrair_por_colunas(
     texto_layout: str,
     config: dict[str, Any],
@@ -1181,11 +1222,10 @@ def _extrair_por_colunas(
         if posicionado
         else [celulas(linha) for linha in _linhas_layout(texto_layout)]
     )
-    # O CORPO para a EXTRACAO: todas as linhas na grade (sem cortar na primeira fora). O
-    # `headerRow` delimita o inicio; daí para baixo vale tudo o que encaixa.
-    corpo = linhas_que_encaixam(
-        celulas_das_linhas, bandas, casamento, base, int(analise.get("headerRow", -1)) + 1
-    )
+    # A EXTRACAO le TUDO o que esta ABAIXO DA LEGENDA (§6): exigir a grade exata descartaria
+    # movimentacao de pagina com estrutura deslocada — e o que importa aqui e nao perder lancamento.
+    # O que separa resumo/rodape e a guarda de vocabulario (§25), nao a geometria.
+    comeca_em = max(int(analise.get("headerRow", -1)) + 1, 0)
 
     lancamentos: list[dict[str, Any]] = []
     ignoradas = 0
@@ -1198,7 +1238,7 @@ def _extrair_por_colunas(
     coluna_saldo = next((c["index"] for c in colunas if c.get("classificacao") == BALANCE), None)
 
     for posicao, celulas_linha in enumerate(celulas_das_linhas):
-        if not celulas_linha or (corpo and posicao not in corpo):
+        if not celulas_linha or posicao < comeca_em:
             continue
         mapa_linha = mapear_linha(celulas_linha, bandas, base, casamento)
         texto_data = mapa_linha.get(indice_data, "")
@@ -1239,9 +1279,21 @@ def _extrair_por_colunas(
         if data:
             data_corrente = data
         if centavos is None or centavos == 0:
+            texto_da_linha = " ".join(celula["text"] for celula in celulas_linha)
+            if _e_legenda(celulas_linha):
+                # Legenda repetida (outra pagina): nao e movimentacao NEM continuacao de texto.
+                ignoradas += 1
+                ignorados.append({"raw": texto_da_linha, "reason": "REPEATED_HEADER"})
+                continue
             # Linha de CONTINUACAO da descricao (movimentacao quebrada em duas linhas, §22/§26):
             # guarda o texto para juntar na proxima movimentacao em vez de perder a informacao.
-            if descricao and len(descricoes_pendentes) < 5:
+            # Rodape/resumo NAO entra nesse buffer.
+            if (
+                descricao
+                and _texto_util(descricao)
+                and not _rotulado(texto_da_linha, ROTULOS_SALDO + ROTULOS_RESUMO + ROTULOS_DOCUMENTO)
+                and len(descricoes_pendentes) < 5
+            ):
                 descricoes_pendentes.append(descricao)
             if texto_data or texto_valor or descricao:
                 ignoradas += 1

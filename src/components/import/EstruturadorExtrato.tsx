@@ -310,9 +310,15 @@ export const EstruturadorExtrato: React.FC<EstruturadorExtratoProps> = ({
           Continuar automaticamente
         </Button>
         <Button onClick={onAplicar} disabled={Boolean(pendencia) || aplicando}>
-          {aplicando ? 'Extraindo…' : 'Aplicar e pré-visualizar'}
+          {aplicando ? 'Salvando…' : 'Salvar'}
         </Button>
       </div>
+      {pendencia && (temTabela || temLinhas) && (
+        <p className="text-xs text-gray-400">
+          Enquanto a pendência acima existir, o botão <span className="font-medium">Salvar</span>{' '}
+          fica indisponível.
+        </p>
+      )}
     </div>
   );
 };

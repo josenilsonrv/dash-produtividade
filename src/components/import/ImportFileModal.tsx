@@ -761,23 +761,33 @@ export const ImportFileModal: React.FC<ImportFileModalProps> = ({ isOpen, onClos
         )}
 
         {step === 'estrutura' && analisePdf && modeloEstrutura && (
-          <EstruturadorExtrato
-            analise={analisePdf}
-            modelo={modeloEstrutura}
-            onChangeModelo={setModeloEstrutura}
-            modelosSalvos={modelosSalvos}
-            onUsarModelo={usarModeloSalvo}
-            onExcluirModelo={excluirModeloSalvo}
-            salvar={salvarModelo}
-            onChangeSalvar={setSalvarModelo}
-            nomeModelo={nomeModelo}
-            onChangeNomeModelo={setNomeModelo}
-            onAplicar={() => void aplicarConfiguracao()}
-            onCancelar={() => {
-              if (arquivoPdf) void lerPdf(arquivoPdf, mesReferencia, null);
-            }}
-            aplicando={lendo}
-          />
+          <>
+            <EstruturadorExtrato
+              analise={analisePdf}
+              modelo={modeloEstrutura}
+              onChangeModelo={setModeloEstrutura}
+              modelosSalvos={modelosSalvos}
+              onUsarModelo={usarModeloSalvo}
+              onExcluirModelo={excluirModeloSalvo}
+              salvar={salvarModelo}
+              onChangeSalvar={setSalvarModelo}
+              nomeModelo={nomeModelo}
+              onChangeNomeModelo={setNomeModelo}
+              onAplicar={() => void aplicarConfiguracao()}
+              onCancelar={() => {
+                if (arquivoPdf) void lerPdf(arquivoPdf, mesReferencia, null);
+              }}
+              aplicando={lendo}
+            />
+            {/* O erro da EXTRAÇÃO aparece AQUI: sem isto, um mapa que não casa com o PDF não
+                dava sinal nenhum ao clicar em Salvar (a modal ficava parada). */}
+            {erroLeitura && (
+              <div className="flex items-start gap-2 p-3 rounded-xl bg-amber-50 dark:bg-amber-900/20 text-amber-700 dark:text-amber-300 text-sm">
+                <Icon name="alert" size={16} className="mt-0.5 shrink-0" />
+                <span>{erroLeitura}</span>
+              </div>
+            )}
+          </>
         )}
 
         {step === 'preview' && (

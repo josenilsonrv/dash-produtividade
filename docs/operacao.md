@@ -406,6 +406,20 @@ Regras da reconciliação: casa pelo `externalId` (`mp-…`) e **só** em lança
 (valor, data, descrição e categoria não se reescrevem); vale inclusive para lançamento já
 **conciliado** — o `status` é um fato do **provedor**, não um campo do usuário.
 
+### Rodar a importação sem você clicar (operador / cron)
+
+A ação **Importar do Mercado Pago** exige você logado. Para um conserto pontual ou para manter o
+extrato em dia sozinho, existe o caminho do **operador**:
+
+```
+POST https://<sua-api>.onrender.com/api/admin/mercadopago-sync      # header X-Admin-Key
+```
+
+Ele usa as credenciais do servidor e a **conta já sincronizada** (não recebe nada no corpo: o
+workspace vem dela) e devolve o mesmo resumo da ação manual — incluindo `statusUpdated`. É o
+gancho de um **cron** (do host ou do GitHub Actions): como o Mercado Pago só avisa das vendas,
+as suas compras **nunca** geram webhook e dependem dessa varredura.
+
 > **O PULL periódico pelo cron foi removido** — junto com o endpoint `POST|GET
 > /api/mercadopago/pull`, a telemetria `pull` do `/api/admin/mercadopago-check` e o `PULL_HORAS`.
 > Motivo: era uma peça externa a mais para manter (job + `X-Admin-Key` no header) e o ganho era

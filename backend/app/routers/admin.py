@@ -14,7 +14,12 @@ from sqlalchemy.orm import Session
 from ..config import env_summary, settings
 from ..db import engine, get_db, revisoes_do_banco
 from ..domain.finance_rules import e_previsto, totais as totais_do_contrato
-from ..domain.mercadopago import direcao_do_pagamento, id_do_coletor, id_do_pagador
+from ..domain.mercadopago import (
+    direcao_do_pagamento,
+    external_id_do_usuario,
+    id_do_coletor,
+    id_do_pagador,
+)
 from ..domain.seed import (
     SEED_INSTITUTIONS,
     categorias_padrao,
@@ -555,7 +560,59 @@ def mercadopago_check(
     return resultado
 
 
-@router.get("/admin/counts", tags=["infra"])
+@router.post("/admin/mercadopago-sync", tags=["infra"])
+def mercadopago_sync_do_operador(
+    _: None = Depends(require_operator_key),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Roda a importacao do Mercado Pago pelo OPERADOR (`X-Admin-Key`).
+
+    Dois casos de uso:
+
+    1. **Conserto pontual** sem depender de alguem logado — por exemplo reconciliar o `status`
+       de um lancamento que o provedor aprovou DEPOIS da importacao (a captura do cartao de
+       debito vira `approved` dias depois de nascer `authorized`);
+    2. **Automacao**: um cron do host chama este endpoint de tempos em tempos. O
+       `POST /api/mercadopago/sync` normal exige o DONO logado, e um cron nao tem login — aqui a
+       credencial e a do operador.
+
+    Nao cria nada a partir do corpo: usa as credenciais do servidor e a CONTA ja sincronizada
+    (`mp:<id do usuario no provedor>`) para descobrir o workspace de destino. Devolve o mesmo
+    resumo da acao manual, incluindo `statusUpdated`.
+    """
+    from .mercadopago import _cliente as _cliente_do_provedor, importar_do_provedor
+
+    if not settings.mercadopago_configured:
+        raise HTTPException(503, "Mercado Pago nao configurado neste ambiente.")
+
+    try:
+        # Mesmo resolvedor do router do Mercado Pago: credenciais do servidor e falha traduzida.
+        perfil = _cliente_do_provedor().get_user()
+    except MercadoPagoError as erro:
+        raise HTTPException(502, str(erro)) from erro
+
+    provedor_user_id = str(perfil.get("id") or "").strip()
+    if not provedor_user_id:
+        raise HTTPException(502, "O Mercado Pago nao devolveu o id do usuario.")
+
+    conta = db.execute(
+        select(Account).where(Account.externalId == external_id_do_usuario(provedor_user_id))
+    ).scalars().first()
+    if conta is None or not conta.workspaceId:
+        raise HTTPException(
+            409,
+            "Nenhuma conta do Mercado Pago sincronizada ainda: rode \"Importar do Mercado "
+            "Pago\" no app uma vez (e ela que define o workspace de destino).",
+        )
+
+    workspace = db.get(Workspace, conta.workspaceId)
+    return importar_do_provedor(
+        db,
+        workspace_id=conta.workspaceId,
+        dono_id=workspace.userId if workspace is not None else None,
+        horas=None,
+        dias=None,
+    )
 def counts(
     _: None = Depends(require_operator_key),
     db: Session = Depends(get_db),

@@ -1394,6 +1394,65 @@ def test_webhook_reconcilia_o_status_do_pagamento_existente(
     assert _conta_mp(client)["balance"] == -42  # o valor passou a contar
 
 
+def test_operador_roda_a_sincronizacao_por_chave_de_admin(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+    mercadopago_ligado: None,
+    mercadopago_falsa: MercadoPagoFalsa,
+) -> None:
+    """O cron/operador reconcilia o status SEM dono logado (`X-Admin-Key`).
+
+    E o que resolve um lancamento que o provedor aprovou DEPOIS da importacao sem depender de
+    alguem entrar no app — e o gancho para automatizar a importacao por cron.
+    """
+    monkeypatch.setattr(settings, "admin_api_key", "chave-do-operador")
+    _base(client)
+    pagamento: dict[str, object] = {
+        "id": 77,
+        "description": "Compra no debito",
+        "transaction_amount": 10.92,
+        "date_created": "2026-09-15T20:56:28.000-04:00",
+        "status": "authorized",
+        "payer_id": 12345,
+        "collector_id": 999,
+    }
+    mercadopago_falsa.pagamentos = [pagamento]
+    client.post("/api/mercadopago/sync", json={"workspaceId": "wMP"})
+    assert _por_external_id(client, "mp-77")["status"] == "pending"
+
+    # Sem a chave de operador, nao roda.
+    assert client.post("/api/admin/mercadopago-sync").status_code == 401
+
+    # O provedor capturou o valor: o operador roda a importacao e o status e reconciliado.
+    pagamento["status"] = "approved"
+    resposta = client.post(
+        "/api/admin/mercadopago-sync", headers={"X-Admin-Key": "chave-do-operador"}
+    )
+
+    assert resposta.status_code == 200, resposta.text
+    assert resposta.json()["statusUpdated"] == 1
+    assert _por_external_id(client, "mp-77")["status"] == "paid"
+    assert _conta_mp(client)["balance"] == -10.92
+
+
+def test_operador_sem_conta_sincronizada_explica_o_caminho(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+    mercadopago_ligado: None,
+    mercadopago_falsa: MercadoPagoFalsa,
+) -> None:
+    """Sem conta do Mercado Pago no app, o operador nao escolhe workspace no escuro."""
+    monkeypatch.setattr(settings, "admin_api_key", "chave-do-operador")
+    _base(client)
+
+    resposta = client.post(
+        "/api/admin/mercadopago-sync", headers={"X-Admin-Key": "chave-do-operador"}
+    )
+
+    assert resposta.status_code == 409
+    assert "Importar do Mercado Pago" in resposta.json()["detail"]
+
+
 def test_webhook_desligado_responde_404(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:

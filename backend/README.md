@@ -102,6 +102,7 @@ usado pelo `Collection.replace()` do frontend). Para os recursos com regra de ne
 | POST | `/api/mercadopago/webhook` | Notificação do Mercado Pago (pagamento criado/atualizado) para atualização em tempo real — público, com `?secret=` opcional |
 | GET | `/api/admin/mercadopago-check` | Diagnóstico do Mercado Pago feito **de dentro do servidor** (credenciais, `/users/me`, saldo e movimentações) — **exige `X-Admin-Key`** |
 | GET | `/api/admin/counts` | Quantos registros existem por recurso (e quantos sem dono/workspace) — diagnóstico **só com números**, exige `X-Admin-Key` |
+| POST | `/api/admin/mercadopago-sync` | Roda a importação do Mercado Pago pelo **operador** (`X-Admin-Key`): conserto pontual (reconciliar `status`) e gancho para **cron** — o `/api/mercadopago/sync` normal exige o **dono logado** |
 | GET | `/api/dashboard/summary` | Totais de receita/despesa/resultado/saldo |
 | WS | `/api/ws` | Canal de **tempo real**: avisa as telas abertas que algo mudou (token na query, porque o navegador não define header em WebSocket) |
 

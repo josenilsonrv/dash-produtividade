@@ -406,6 +406,10 @@ Regras da reconciliação: casa pelo `externalId` (`mp-…`) e **só** em lança
 (valor, data, descrição e categoria não se reescrevem); vale inclusive para lançamento já
 **conciliado** — o `status` é um fato do **provedor**, não um campo do usuário.
 
+Num pagamento **parcelado** a regra é **por parcela**: a compra pode estar `approved` e a parcela
+que ainda não venceu continua **pendente** (o dinheiro dela não saiu). Tratar `approved` como
+"todas pagas" adiantaria dinheiro e apagaria os Parcelamentos Futuros.
+
 ### Rodar a importação sem você clicar (operador / cron)
 
 A ação **Importar do Mercado Pago** exige você logado. Para um conserto pontual ou para manter o

@@ -775,6 +775,44 @@ def test_sync_reconcilia_o_status_do_pagamento_ja_importado(
     assert terceiro["statusUpdated"] == 0
 
 
+def test_reconciliacao_de_status_nao_adianta_parcela_futura(
+    client: TestClient, mercadopago_ligado: None, mercadopago_falsa: MercadoPagoFalsa
+) -> None:
+    """Parcelado: a compra esta `approved`, mas a parcela que ainda nao venceu segue PENDENTE.
+
+    A reconciliacao usa a MESMA regra da criacao (por parcela): tratar `approved` como "todas
+    pagas" adiantaria dinheiro que ainda nao saiu — inflaria o saldo e apagaria os Parcelamentos
+    Futuros. Este teste falha se alguem "simplificar" a regra para o status do pagamento.
+    """
+    _base(client)
+    base = (date.today() - timedelta(days=10)).isoformat()
+    mercadopago_falsa.pagamentos = [
+        {
+            "id": 101,
+            "description": "Compra parcelada",
+            "transaction_amount": 300,
+            "installment_amount": 100,
+            "installments": 3,
+            "date_created": f"{base}T12:00:00.000-03:00",
+            "status": "approved",
+            "payer_id": 12345,
+            "collector_id": 999,
+        }
+    ]
+
+    client.post("/api/mercadopago/sync", json={"workspaceId": "wMP"})
+
+    # A 1a parcela venceu (paga); as duas seguintes ainda nao.
+    assert _por_external_id(client, "mp-101-1")["status"] == "paid"
+    assert _por_external_id(client, "mp-101-2")["status"] == "pending"
+    assert _por_external_id(client, "mp-101-3")["status"] == "pending"
+
+    # Sincronizar de novo nao "adianta" nada: o alvo por PARCELA ja e o que esta gravado.
+    segundo = client.post("/api/mercadopago/sync", json={"workspaceId": "wMP"}).json()
+    assert segundo["statusUpdated"] == 0
+    assert _por_external_id(client, "mp-101-2")["status"] == "pending"
+
+
 def test_sync_cancela_o_lancamento_quando_o_provedor_estorna(
     client: TestClient, mercadopago_ligado: None, mercadopago_falsa: MercadoPagoFalsa
 ) -> None:

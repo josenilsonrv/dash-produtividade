@@ -448,6 +448,37 @@ def _preencher_ocorrencias(
             row.occurredAt = instantes[str(row.externalId)]
 
 
+def _status_alvo_do_pagamento(pagamento: dict[str, Any], hoje: str) -> dict[str, str]:
+    """`externalId` -> status que CADA lancamento deve ter, segundo o provedor.
+
+    Espelha a regra da CRIACAO (`transacoes_do_pagamento`), que e o que mantem a paridade com o
+    que ja foi importado:
+
+    - o que o provedor nao permite importar (recusado/cancelado/estornado) ou o estorno TOTAL
+      (valor liquido zero) -> `cancelled`;
+    - pagamento **PARCELADO** -> a regra e por PARCELA: a vencida e `paid` e a que ainda nao
+      venceu continua `pending` (a compra esta aprovada, mas o dinheiro daquela parcela ainda
+      nao saiu — adiantar isso inflaria o saldo e apagaria os Parcelamentos Futuros);
+    - pagamento simples -> o status do provedor (`approved` -> `paid`, `authorized` -> `pending`).
+    """
+    base = external_id_do_pagamento(pagamento)
+    ids = _external_ids_do_pagamento(pagamento)
+
+    if status_do_pagamento(pagamento.get("status")) is None or valor_do_pagamento(pagamento) <= 0:
+        return {chave: "cancelled" for chave in ids}
+
+    parcelas = parcelas_do_pagamento(
+        pagamento, data_iso_para_date(instante_do_pagamento(pagamento))
+    )
+    if not parcelas:
+        return {base: status_do_pagamento(pagamento.get("status")) or "paid"}
+
+    return {
+        f"{base}-{parcela['numero']}": ("paid" if parcela["data"] <= hoje else "pending")
+        for parcela in parcelas
+    }
+
+
 def _sincronizar_status(
     db: Session, pagamentos: list[dict[str, Any]], workspace_id: str
 ) -> int:
@@ -471,11 +502,9 @@ def _sincronizar_status(
       ou deixa de contar) logo depois.
     """
     mudancas = 0
+    hoje = today_iso()
     for pagamento in pagamentos:
-        alvo = status_do_pagamento(pagamento.get("status"))
-        if alvo is None or valor_do_pagamento(pagamento) <= 0:
-            alvo = "cancelled"
-        for identificador in _external_ids_do_pagamento(pagamento):
+        for identificador, alvo in _status_alvo_do_pagamento(pagamento, hoje).items():
             row = db.execute(
                 select(Transaction).where(
                     Transaction.workspaceId == workspace_id,

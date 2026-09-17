@@ -19,7 +19,14 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..db import get_db
-from ..domain.categorization import chave, categoria_por_regra, decisao_nao_sobrescrivivel
+from ..domain.categorization import (
+    LIMITE_DA_CHAVE,
+    categoria_por_regra,
+    chave,
+    decisao_nao_sobrescrivivel,
+    texto_da_chave,
+    validar_chave,
+)
 from ..models import Category, CategoryRule, Transaction
 from ..security import get_current_user_id, owned_workspace_ids
 
@@ -103,9 +110,13 @@ def create_rule(
     faz a regra valer para TODOS os provedores (MP e Open Finance). Com `applyNow`, os
     lancamentos existentes que casam sao reclassificados.
     """
-    pattern = str(payload.get("pattern") or "").strip()
-    if not pattern:
-        raise HTTPException(422, "Informe o nome do estabelecimento/pessoa/instituicao.")
+    # A palavra da regra e ESCOLHA DO USUARIO (aceita uma palavra ou uma frase): o que se cobra
+    # e o teto de caracteres — acima dele a chave nunca casaria com a legenda do provedor.
+    # Sem esta validacao, um texto maior que a coluna (255) virava erro 500 do banco.
+    try:
+        pattern = validar_chave(payload.get("pattern"))
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
     kind = str(payload.get("kind") or "").strip()
     category_id = str(payload.get("categoryId") or "").strip()
     _categoria_do_usuario(db, category_id, user_id)
@@ -134,7 +145,13 @@ def create_rule(
         kind=kind,
         pattern=pattern,
         matchKey=match_key,
-        aliases=[str(a) for a in (payload.get("aliases") or []) if a],
+        # Aliases sao AUXILIARES (variantes ja vistas do mesmo nome): os que passam do teto sao
+        # descartados — nunca truncados, porque truncar criaria uma variante que ninguem ensinou.
+        aliases=[
+            texto_da_chave(alias)
+            for alias in (payload.get("aliases") or [])
+            if alias and len(texto_da_chave(alias)) <= LIMITE_DA_CHAVE
+        ],
         counterpartyId=str(payload.get("counterpartyId") or "").strip() or None,
         categoryId=category_id,
         type=str(payload.get("type") or "both"),
@@ -179,8 +196,12 @@ def update_rule(
     if "source" in payload and payload["source"] is not None:
         regra.source = str(payload["source"])
     if "pattern" in payload and payload["pattern"]:
-        regra.pattern = str(payload["pattern"]).strip()
-        regra.matchKey = chave(regra.pattern)
+        try:
+            novo_pattern = validar_chave(payload["pattern"])
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+        regra.pattern = novo_pattern
+        regra.matchKey = chave(novo_pattern)
     if "active" in payload and payload["active"] is not None:
         regra.active = bool(payload["active"])
 

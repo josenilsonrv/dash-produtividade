@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session
 
 from backend.app.config import settings
 from backend.app.domain import mercadopago
+from backend.app.domain.provenance import TAG_TRANSFERENCIA_INTERNA
 from backend.app.domain.seed import SEED_CATEGORY_KEYWORDS
 from backend.app.models import Transaction
 from backend.app.routers import mercadopago as mercadopago_router
@@ -636,6 +637,21 @@ def _base(client: TestClient, headers: dict[str, str] | None = None) -> None:
     )
 
 
+def _conta_mp(client: TestClient) -> dict[str, Any]:
+    """A conta sincronizada do Mercado Pago no workspace do teste."""
+    contas = [a for a in client.get("/api/accounts").json() if a["workspaceId"] == "wMP"]
+    assert contas, "a conta sincronizada deveria existir"
+    return contas[0]
+
+
+def _por_external_id(client: TestClient, external_id: str) -> dict[str, Any]:
+    """O lancamento do provedor (identidade `mp-<id>`)."""
+    for lancamento in client.get("/api/transactions").json():
+        if lancamento["externalId"] == external_id:
+            return lancamento
+    raise AssertionError(f"lancamento {external_id} nao encontrado")
+
+
 def test_status_desligado_nao_e_dono(client: TestClient) -> None:
     corpo = client.get("/api/mercadopago/status").json()
     assert corpo == {"enabled": False, "configured": False, "isOwner": False}
@@ -707,6 +723,129 @@ def test_sync_de_novo_nao_duplica(
     assert segunda["accountsUpdated"] == 1
     assert segunda["accountsCreated"] == 0
     assert len(client.get("/api/transactions").json()) == 3
+
+
+def test_sync_reconcilia_o_status_do_pagamento_ja_importado(
+    client: TestClient, mercadopago_ligado: None, mercadopago_falsa: MercadoPagoFalsa
+) -> None:
+    """O status do provedor MUDA depois da importacao — e o app passa a acompanhar.
+
+    Cenario real (visto em producao): um pagamento no CARTAO DE DEBITO do Mercado Pago nasce
+    `authorized` (`pending_capture`) e so vira `approved` na CAPTURA, dias depois. Antes desta
+    correcao o lancamento ficava "Pendente" para sempre — fora do Total (que conta o
+    realizado, §3) e fora do saldo, mesmo com o dinheiro ja tendo saido.
+    """
+    _base(client)
+    pagamento: dict[str, object] = {
+        "id": 77,
+        "description": "Compra no debito",
+        "transaction_amount": 10.92,
+        "date_created": "2026-09-15T20:56:28.000-04:00",
+        "status": "authorized",
+        "payer_id": 12345,  # o dono paga -> despesa
+        "collector_id": 999,
+        "payment_type_id": "account_money",
+    }
+    mercadopago_falsa.pagamentos = [pagamento]
+
+    primeiro = client.post("/api/mercadopago/sync", json={"workspaceId": "wMP"}).json()
+    assert primeiro["transactionsCreated"] == 1
+    assert primeiro["statusUpdated"] == 0
+    assert _por_external_id(client, "mp-77")["status"] == "pending"
+    assert _conta_mp(client)["balance"] == 0  # pendente nao move o saldo
+
+    # O provedor CAPTUROU o valor: o MESMO pagamento agora esta `approved`.
+    pagamento["status"] = "approved"
+    pagamento["date_approved"] = "2026-09-17T18:25:38.000-04:00"
+    segundo = client.post("/api/mercadopago/sync", json={"workspaceId": "wMP"}).json()
+
+    assert segundo["transactionsCreated"] == 0  # nao duplica: so reconcilia
+    assert segundo["statusUpdated"] == 1
+
+    atualizado = _por_external_id(client, "mp-77")
+    assert atualizado["status"] == "paid"
+    # So o STATUS muda: os fatos do lancamento seguem como foram importados.
+    assert atualizado["amount"] == 10.92
+    assert atualizado["description"] == "Compra no debito"
+    assert atualizado["date"] == "2026-09-15"
+    assert _conta_mp(client)["balance"] == -10.92
+
+    # Sem mudanca no provedor, a reconciliacao nao "conta" nada.
+    terceiro = client.post("/api/mercadopago/sync", json={"workspaceId": "wMP"}).json()
+    assert terceiro["statusUpdated"] == 0
+
+
+def test_sync_cancela_o_lancamento_quando_o_provedor_estorna(
+    client: TestClient, mercadopago_ligado: None, mercadopago_falsa: MercadoPagoFalsa
+) -> None:
+    """Estorno/cancelamento no provedor tira o lancamento do realizado e devolve o saldo."""
+    _base(client)
+    pagamento: dict[str, object] = {
+        "id": 88,
+        "description": "Compra estornada",
+        "transaction_amount": 50,
+        "date_created": "2026-09-10T10:00:00.000-04:00",
+        "status": "approved",
+        "payer_id": 12345,
+        "collector_id": 999,
+    }
+    mercadopago_falsa.pagamentos = [pagamento]
+
+    client.post("/api/mercadopago/sync", json={"workspaceId": "wMP"})
+    assert _por_external_id(client, "mp-88")["status"] == "paid"
+    assert _conta_mp(client)["balance"] == -50
+
+    pagamento["status"] = "refunded"
+    segundo = client.post("/api/mercadopago/sync", json={"workspaceId": "wMP"}).json()
+
+    assert segundo["statusUpdated"] == 1
+    assert _por_external_id(client, "mp-88")["status"] == "cancelled"
+    assert _conta_mp(client)["balance"] == 0  # o valor voltou
+
+
+def test_reconciliacao_de_status_nao_toca_lancamento_de_outra_origem(
+    client: TestClient,
+    db_session: Session,
+    mercadopago_ligado: None,
+    mercadopago_falsa: MercadoPagoFalsa,
+) -> None:
+    """So linhas `source="mercadopago"` sao reconciliadas — arquivo/manual nunca.
+
+    O `externalId` do provedor e a identidade do dedup: se uma linha de ARQUIVO carregasse o
+    mesmo id, mexer nela seria reescrever o extrato importado — o que nao pode acontecer.
+    """
+    _base(client)
+    db_session.add(
+        Transaction(
+            id="tArquivo",
+            workspaceId="wMP",
+            type="expense",
+            description="Veio do extrato em PDF",
+            amount=10.92,
+            date="2026-09-15",
+            accountId="",
+            status="pending",
+            source="pdf",
+            externalId="mp-77",
+        )
+    )
+    db_session.commit()
+
+    mercadopago_falsa.pagamentos = [
+        {
+            "id": 77,
+            "description": "Compra no debito",
+            "transaction_amount": 10.92,
+            "date_created": "2026-09-15T20:56:28.000-04:00",
+            "status": "approved",
+            "payer_id": 12345,
+            "collector_id": 999,
+        }
+    ]
+    resumo = client.post("/api/mercadopago/sync", json={"workspaceId": "wMP"}).json()
+
+    assert resumo["statusUpdated"] == 0
+    assert _por_external_id(client, "mp-77")["status"] == "pending"
 
 
 def test_regra_persistente_categoriza_a_proxima_compra(
@@ -1221,6 +1360,40 @@ def test_webhook_importa_o_pagamento(
     assert "mp-99" in lancamentos
 
 
+def test_webhook_reconcilia_o_status_do_pagamento_existente(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+    mercadopago_ligado: None,
+    mercadopago_falsa: MercadoPagoFalsa,
+) -> None:
+    """A notificacao pode ser justamente a MUDANCA de status (captura do debito / estorno).
+
+    Mesma reconciliacao do sync: o pagamento ja esta no extrato e o provedor acabou de aprovar.
+    """
+    monkeypatch.setattr(settings, "mercadopago_webhook_secret", "")
+    _base(client)
+    # O primeiro sync cria a conta (o webhook so atualiza conta ja sincronizada).
+    mercadopago_falsa.pagamentos = []
+    client.post("/api/mercadopago/sync", json={"workspaceId": "wMP"})
+
+    pagamento = _pagamento_detalhado(77, hora="2026-09-15T20:56:28.000-04:00")
+    pagamento["status"] = "authorized"
+    mercadopago_falsa.detalhes["77"] = pagamento
+
+    primeira = client.post("/api/mercadopago/webhook", json={"data": {"id": 77}}).json()
+    assert primeira["imported"] == 1
+    assert primeira["statusUpdated"] == 0
+    assert _por_external_id(client, "mp-77")["status"] == "pending"
+
+    pagamento["status"] = "approved"
+    segunda = client.post("/api/mercadopago/webhook", json={"data": {"id": 77}}).json()
+
+    assert segunda["imported"] == 0  # ja existia
+    assert segunda["statusUpdated"] == 1
+    assert _por_external_id(client, "mp-77")["status"] == "paid"
+    assert _conta_mp(client)["balance"] == -42  # o valor passou a contar
+
+
 def test_webhook_desligado_responde_404(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1517,4 +1690,113 @@ def test_webhook_falha_temporaria_pede_reenvio(
     resposta = client.post("/api/mercadopago/webhook", json={"data": {"id": "123456"}})
 
     assert resposta.status_code == 502
+
+
+# ============ marca da transferencia interna (§47) e rastro da decisao (§46) ============
+
+
+def test_transferencia_interna_leva_a_marca_e_o_tipo_fica_ajustavel(
+    client: TestClient, mercadopago_ligado: None, mercadopago_falsa: MercadoPagoFalsa
+) -> None:
+    """§47: a coleta marca a transferencia entre contas proprias — e so o TIPO dela e ajustavel."""
+    _base(client)
+    mercadopago_falsa.pagamentos = [_carga_de_carteira(79)]
+
+    client.post("/api/mercadopago/sync", json={"workspaceId": "wMP"})
+
+    lancamento = next(
+        t for t in client.get("/api/transactions").json() if t["externalId"] == "mp-79"
+    )
+    assert TAG_TRANSFERENCIA_INTERNA in lancamento["tags"]
+
+    resposta = client.put(f"/api/transactions/{lancamento['id']}", json={"type": "expense"})
+
+    assert resposta.status_code == 200, resposta.text
+    assert resposta.json()["type"] == "expense"
+
+
+def test_pagamento_comum_nao_recebe_a_marca(
+    client: TestClient, mercadopago_ligado: None, mercadopago_falsa: MercadoPagoFalsa
+) -> None:
+    """A marca e so da transferencia interna: uma compra continua com o tipo travado."""
+    _base(client)
+    mercadopago_falsa.pagamentos = [
+        {
+            "id": 80,
+            "transaction_amount": 40,
+            "date_created": "2026-07-13T00:00:00.000-03:00",
+            "status": "approved",
+            "payer_id": 12345,
+            "collector": {"id": 999},
+            "payment_type_id": "credit_card",
+            "description": "Padaria",
+        }
+    ]
+
+    client.post("/api/mercadopago/sync", json={"workspaceId": "wMP"})
+
+    lancamento = next(
+        t for t in client.get("/api/transactions").json() if t["externalId"] == "mp-80"
+    )
+    assert TAG_TRANSFERENCIA_INTERNA not in lancamento["tags"]
+    recusado = client.put(f"/api/transactions/{lancamento['id']}", json={"type": "income"})
+    assert recusado.status_code == 409, recusado.text
+
+
+def test_rastro_distingue_palavra_chave_de_fallback(
+    client: TestClient, mercadopago_ligado: None, mercadopago_falsa: MercadoPagoFalsa
+) -> None:
+    """§46: "primeira do tipo" (fallback) NAO se chama "palavras-chave".
+
+    Antes tudo saia como `keyword` e o Historico mostrava "Palavras-chave" mesmo quando palavra
+    nenhuma tinha casado (o caso do "Deepseerwea" que caiu na primeira categoria do tipo).
+    """
+    _base(client)
+    client.post("/api/categories", json={"id": "cTra", "name": "Transporte", "type": "expense"})
+    mercadopago_falsa.pagamentos = [
+        {
+            # Casa a palavra "uber" do dicionario semeado (§P12).
+            "id": 90,
+            "transaction_amount": 20,
+            "date_created": "2026-07-10T00:00:00.000-03:00",
+            "status": "approved",
+            "payer_id": 12345,
+            "collector": {"id": 999},
+            "payment_type_id": "credit_card",
+            "additional_info": {"items": [{"title": "Uber do Brasil"}]},
+        },
+        {
+            # Nao casa palavra nenhuma: a categoria vem da PRIMEIRA do tipo.
+            "id": 91,
+            "transaction_amount": 15,
+            "date_created": "2026-07-11T00:00:00.000-03:00",
+            "status": "approved",
+            "payer_id": 12345,
+            "collector": {"id": 999},
+            "payment_type_id": "credit_card",
+            "description": "Zzzz",
+        },
+    ]
+
+    client.post("/api/mercadopago/sync", json={"workspaceId": "wMP"})
+
+    por_id = {t["externalId"]: t for t in client.get("/api/transactions").json()}
+    assert por_id["mp-90"]["categorySource"] == "keyword"
+    assert por_id["mp-90"]["categoryId"] == "cTra"
+    assert por_id["mp-91"]["categorySource"] == "fallback"
+
+
+def test_transferencia_interna_tem_rastro_proprio(
+    client: TestClient, mercadopago_ligado: None, mercadopago_falsa: MercadoPagoFalsa
+) -> None:
+    """A categoria "Transferencias" nao vem de palavra-chave nem de fallback: foi IDENTIFICADA."""
+    _base(client)
+    mercadopago_falsa.pagamentos = [_carga_de_carteira(92)]
+
+    client.post("/api/mercadopago/sync", json={"workspaceId": "wMP"})
+
+    lancamento = next(
+        t for t in client.get("/api/transactions").json() if t["externalId"] == "mp-92"
+    )
+    assert lancamento["categorySource"] == "detected"
 

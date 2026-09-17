@@ -79,7 +79,10 @@ MP/OF entregam `category_source` explícito; a recorrência marca `rule`; a pré
 - `podeTornarPermanente` deixa de exigir `editing`;
 - ao **criar** com o checkbox marcado: `addTransaction(...)` **e depois** `addCategoryRule(...)`;
 - `kind` da regra criada na criação: `'unknown'` (fiel ao fator do digitado) com `pattern = descrição`;
-- manter o bloqueio de fator genérico ("Pix").
+- ~~manter o bloqueio de fator genérico ("Pix")~~ → **REVISTO**: a palavra da regra passou a ser
+  **escolha do usuário** (palavra simples ou frase, teto de 120 caracteres), com **aviso** de
+  rótulo de meio de pagamento e **prévia de alcance** em vez de bloqueio. Ver §9 de
+  `docs/operacao.md` ("A palavra da regra") e `LIMITE_DA_CHAVE`/`alcanceDaRegra`.
 
 **Validação:** `npm run test:backend` + `npm run verify`.
 

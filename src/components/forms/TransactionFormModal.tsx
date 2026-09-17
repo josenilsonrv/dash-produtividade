@@ -3,43 +3,37 @@ import { FormModal } from '../ui/FormModal.tsx';
 import { TransactionFields } from './TransactionFields.tsx';
 import { Icon } from '../../lib/icons.tsx';
 import { useApp } from '../../context/AppContext.tsx';
-import { fatorPreferencial, ROTULO_DO_FATOR } from '../../lib/categorizer.ts';
-import { categorySourceLabel, FACT_LOCK_MESSAGE, isImported, keepFacts, sourceLabel } from '../../lib/transactionSource.ts';
+import {
+  alcanceDaRegra,
+  ehRotuloEstrutural,
+  fatorPreferencial,
+  LIMITE_DA_CHAVE,
+  ROTULO_DO_FATOR,
+  textoDaChave,
+  validarChaveDaRegra,
+} from '../../lib/categorizer.ts';
+import {
+  categorySourceLabel,
+  FACT_LOCK_MESSAGE,
+  FACT_LOCK_MESSAGE_TRANSFERENCIA,
+  FATOS_DA_TRANSFERENCIA_INTERNA,
+  isImported,
+  keepFacts,
+  podeAjustarTipo,
+  sourceLabel,
+} from '../../lib/transactionSource.ts';
 import { restoredTransaction } from '../../lib/restore.ts';
 import type { RestoreScope } from '../../lib/restore.ts';
 import {
   emptyTransactionForm, formToTransaction, transactionToForm, validateTransactionForm,
 } from '../../lib/transactionForm.ts';
 import type { TransactionFormState } from '../../lib/transactionForm.ts';
-import type { Transaction } from '../../types/index.ts';
+import type { CategoryRule, Transaction } from '../../types/index.ts';
 
 export interface TransactionFormModalProps {
   isOpen: boolean;
   onClose: () => void;
   editing?: Transaction | null;
-}
-
-/**
- * Nomes genéricos que NÃO valem como regra permanente: uma regra por "Pix" pegaria todos
- * os Pix (§45). Quando só existe isso, a opção é bloqueada com aviso, em vez de aprender
- * algo que o usuário não quis.
- */
-const PADROES_GENERICOS = new Set([
-  'pix', 'ted', 'doc', 'boleto', 'transferencia', 'pagamento', 'compra',
-  'recebido', 'enviado', 'pix recebido', 'pix enviado', 'saldo mercado pago',
-]);
-
-function ehPadraoGenerico(texto: string): boolean {
-  const normalizado = texto
-    .toLowerCase()
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .replace(/[^a-z0-9\s]/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
-  if (!normalizado) return true;
-  if (PADROES_GENERICOS.has(normalizado)) return true;
-  return normalizado.split(' ').filter(Boolean).length < 2;
 }
 
 /**
@@ -65,6 +59,14 @@ export const TransactionFormModal: React.FC<TransactionFormModalProps> = ({ isOp
   const [permanente, setPermanente] = useState(false);
   const [aplicarAnteriores, setAplicarAnteriores] = useState(true);
   const [salvando, setSalvando] = useState(false);
+  /**
+   * PALAVRA da regra (§45): `null` = acompanha o nome detectado (o fator de contraparte ou a
+   * descrição). A partir do primeiro caractere digitado, a escolha é do usuário — simples ou
+   * frase, sem julgamento de "genérico".
+   */
+  const [chaveManual, setChaveManual] = useState<string | null>(null);
+  /** Abrangência por tipo. `null` = acompanha o tipo do lançamento (Despesa/Receita). */
+  const [tipoManual, setTipoManual] = useState<CategoryRule['type'] | null>(null);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -72,6 +74,8 @@ export const TransactionFormModal: React.FC<TransactionFormModalProps> = ({ isOp
     setPermanente(false);
     setAplicarAnteriores(true);
     setSalvando(false);
+    setChaveManual(null);
+    setTipoManual(null);
     setForm(editing ? transactionToForm(editing) : emptyTransactionForm());
   }, [isOpen, editing]);
 
@@ -90,11 +94,26 @@ export const TransactionFormModal: React.FC<TransactionFormModalProps> = ({ isOp
     const descricao = form.description.trim();
     return descricao ? fatorPreferencial([{ kind: 'unknown', name: descricao }]) : undefined;
   }, [editing, form.description]);
-  const pattern = fator?.name ?? editing?.description ?? form.description.trim();
-  const generico = ehPadraoGenerico(pattern);
+  const chaveSugerida = fator?.name ?? editing?.description ?? form.description.trim();
+  const chaveDaRegra = chaveManual ?? chaveSugerida;
+  const erroDaChave = validarChaveDaRegra(chaveDaRegra);
+  const tipoDaRegra: CategoryRule['type'] =
+    tipoManual ?? (form.type === 'transfer' ? 'both' : form.type);
+  /** A palavra escolhida é um rótulo de instrumento ("Pix", "Saldo Mercado Pago")? Aviso, não trava. */
+  const rotuloEstrutural = ehRotuloEstrutural(chaveDaRegra);
+  /**
+   * ALCANCE: quantos lançamentos já existentes a regra pegaria (mesmo motor do casamento).
+   * É a informação que substitui o antigo bloqueio de "nome genérico" — o usuário decide com o
+   * número na mão e, se a escolha for ampla demais, a decisão (e a consequência) é dele.
+   */
+  const alcance = useMemo(
+    () => (permanente ? alcanceDaRegra(chaveDaRegra, transactions, tipoDaRegra) : null),
+    [permanente, chaveDaRegra, tipoDaRegra, transactions],
+  );
   /** §M9/D6: "permanente" vale na CRIAÇÃO e na edição (regra por contraparte/descrição). */
-  const podeTornarPermanente =
-    form.type !== 'transfer' && Boolean(form.categoryId) && Boolean(pattern) && !generico;
+  const podeTornarPermanente = Boolean(form.categoryId) && !erroDaChave;
+  /** §47: só a transferência entre contas próprias admite ajustar o TIPO (o resto é fato, §50). */
+  const ajustaTipo = Boolean(editing && podeAjustarTipo(editing, categories));
 
   /** Lote que trouxe o lançamento (§46) — o rastro fica visível na tela. */
   const lote = editing?.importJobId
@@ -141,8 +160,15 @@ export const TransactionFormModal: React.FC<TransactionFormModalProps> = ({ isOp
      * §50: lançamento importado é FATO. A tela devolve os fatos originais (valor, data, tipo,
      * conta, situação) e deixa passar apenas o que é do usuário: título, categoria e anotações.
      * É a mesma regra do backend (que responde 409) — aqui para não gravar e ter de voltar.
+     *
+     * §47: a transferência entre contas do PRÓPRIO titular é a exceção — nela o TIPO é liberado
+     * (a ponta única entra como receita/despesa por falta da outra conta).
      */
-    const transaction = editing ? keepFacts(editing, base) : base;
+    const transaction = editing
+      ? keepFacts(editing, base, {
+          liberar: ajustaTipo ? FATOS_DA_TRANSFERENCIA_INTERNA : [],
+        })
+      : base;
 
     if (!editing) {
       addTransaction(transaction);
@@ -152,9 +178,9 @@ export const TransactionFormModal: React.FC<TransactionFormModalProps> = ({ isOp
         setSalvando(true);
         void addCategoryRule({
           kind: fator?.kind ?? 'unknown',
-          pattern,
+          pattern: textoDaChave(chaveDaRegra),
           categoryId: form.categoryId,
-          type: form.type === 'transfer' ? 'both' : form.type,
+          type: tipoDaRegra,
           counterpartyId: fator?.id,
           applyNow: aplicarAnteriores,
         })
@@ -191,9 +217,9 @@ export const TransactionFormModal: React.FC<TransactionFormModalProps> = ({ isOp
     setSalvando(true);
     void addCategoryRule({
       kind: fator?.kind ?? '',
-      pattern,
+      pattern: textoDaChave(chaveDaRegra),
       categoryId: form.categoryId,
-      type: form.type === 'transfer' ? 'both' : form.type,
+      type: tipoDaRegra,
       counterpartyId: fator?.id,
       applyNow: aplicarAnteriores,
     })
@@ -229,8 +255,10 @@ export const TransactionFormModal: React.FC<TransactionFormModalProps> = ({ isOp
         errors={errors}
         onChange={set}
         showCostCenter={costCenters.length > 0}
-        /* §50: lançamento importado é fato — a tela trava o que não se altera. */
+        /* §50: lançamento importado é fato — a tela trava o que não se altera.
+           §47: a transferência entre contas próprias libera SÓ o tipo. */
         lockFacts={Boolean(editing && isImported(editing))}
+        lockType={Boolean(editing && isImported(editing)) && !ajustaTipo}
       />
 
       {form.type !== 'transfer' && (
@@ -239,45 +267,128 @@ export const TransactionFormModal: React.FC<TransactionFormModalProps> = ({ isOp
             <input
               type="checkbox"
               checked={permanente}
-              disabled={!podeTornarPermanente}
+              disabled={!form.categoryId}
               onChange={(e) => setPermanente(e.target.checked)}
               className="mt-0.5 w-4 h-4 rounded border-gray-300 text-indigo-600 focus:ring-indigo-500 disabled:opacity-50"
             />
             <span>
-              <strong>Categorização permanente</strong>
-              {fator ? (
-                <> — sempre categorizar este <strong>{ROTULO_DO_FATOR[fator.kind]}</strong>{' '}
-                  <strong>{`“${fator.name}”`}</strong> como esta categoria.</>
-              ) : (
-                <> — sempre categorizar lançamentos com a descrição{' '}
-                  <strong>{`“${pattern || 'sem nome'}”`}</strong> como esta categoria.</>
+              <strong>Categorização permanente</strong> — sempre categorizar como esta categoria
+              os lançamentos que casarem com a palavra abaixo.
+              {fator && (
+                <span className="block text-xs text-gray-500 dark:text-gray-400">
+                  Nome detectado na importação: {ROTULO_DO_FATOR[fator.kind]}{' '}
+                  <strong>{`“${fator.name}”`}</strong>
+                </span>
               )}
             </span>
           </label>
 
-          {generico && (
-            <p className="flex items-start gap-1.5 text-xs text-amber-700 dark:text-amber-300">
-              <Icon name="info" size={14} className="mt-0.5 shrink-0" />
-              <span>
-                O nome é genérico ({`“${pattern || 'sem nome'}”`}): uma regra assim pegaria
-                lançamentos diferentes. Edite a descrição para um nome mais específico para
-                poder torná-la permanente.
-              </span>
-            </p>
+          {permanente && (
+            <div className="space-y-2 ps-6">
+              {/*
+                PALAVRA da regra (§45): escolha do USUÁRIO — palavra simples ou frase, sem
+                julgamento de "genérico". O teto de caracteres é o da legenda do provedor:
+                acima dele a chave nunca casaria (o servidor recusa com o mesmo número).
+              */}
+              <div>
+                <label
+                  htmlFor="chave-da-regra"
+                  className="block text-xs font-medium text-gray-700 dark:text-gray-200 mb-1"
+                >
+                  Palavra da regra
+                </label>
+                <input
+                  id="chave-da-regra"
+                  value={chaveDaRegra}
+                  maxLength={LIMITE_DA_CHAVE}
+                  onChange={(e) => setChaveManual(e.target.value)}
+                  placeholder="Ex.: Netflix, Uber, saldo mercado pago"
+                  className={`w-full px-3 py-2 rounded-xl border text-sm bg-white dark:bg-gray-700 text-gray-900 dark:text-white outline-none focus:ring-2 focus:ring-indigo-500 ${
+                    erroDaChave ? 'border-red-400' : 'border-gray-200 dark:border-gray-600'
+                  }`}
+                />
+                <p className="mt-1 flex flex-wrap items-center gap-x-2 text-xs">
+                  <span className={erroDaChave ? 'text-red-500' : 'text-gray-400'}>
+                    {erroDaChave ??
+                      'Casa quando a legenda for igual, contiver a palavra ou for muito parecida.'}
+                  </span>
+                  <span className="text-gray-400">
+                    {textoDaChave(chaveDaRegra).length}/{LIMITE_DA_CHAVE}
+                  </span>
+                  {chaveManual !== null && chaveSugerida && (
+                    <button
+                      type="button"
+                      onClick={() => setChaveManual(null)}
+                      className="text-indigo-600 dark:text-indigo-400 underline"
+                    >
+                      usar o nome detectado (“{chaveSugerida}”)
+                    </button>
+                  )}
+                </p>
+              </div>
+
+              <label className="flex items-center gap-2 text-xs text-gray-600 dark:text-gray-300">
+                Vale para
+                <select
+                  value={tipoDaRegra}
+                  onChange={(e) => setTipoManual(e.target.value as CategoryRule['type'])}
+                  className="px-2 py-1 rounded-lg border border-gray-200 dark:border-gray-600 bg-white dark:bg-gray-700 text-gray-900 dark:text-white text-xs"
+                >
+                  <option value="expense">Despesas</option>
+                  <option value="income">Receitas</option>
+                  <option value="both">Ambas</option>
+                </select>
+              </label>
+
+              {/* Aviso (NÃO bloqueio): a palavra é um rótulo de instrumento do próprio app. */}
+              {rotuloEstrutural && (
+                <p className="flex items-start gap-1.5 text-xs text-amber-700 dark:text-amber-300">
+                  <Icon name="info" size={14} className="mt-0.5 shrink-0" />
+                  <span>
+                    “{chaveDaRegra || 'sem nome'}” é o nome de um <strong>meio de pagamento</strong>{' '}
+                    (não de uma contraparte): a regra tende a alcançar lançamentos de origens
+                    diferentes. Confira o alcance abaixo — se for o que você quer, siga.
+                  </span>
+                </p>
+              )}
+
+              {alcance && (
+                <p className="text-xs text-gray-600 dark:text-gray-300">
+                  <strong>Alcance:</strong> pega {alcance.total} lançamento(s) já existente(s)
+                  {alcance.total > 0 &&
+                    ` (${[
+                      alcance.despesas > 0 ? `${alcance.despesas} despesa(s)` : '',
+                      alcance.receitas > 0 ? `${alcance.receitas} receita(s)` : '',
+                      alcance.transferencias > 0
+                        ? `${alcance.transferencias} transferência(s)`
+                        : '',
+                    ]
+                      .filter(Boolean)
+                      .join(' · ')})`}
+                  .
+                  {alcance.nomes.length > 0 && (
+                    <span className="block text-gray-400">Ex.: {alcance.nomes.join(' · ')}</span>
+                  )}
+                </p>
+              )}
+
+              <label className="flex items-center gap-2 text-xs text-gray-600 dark:text-gray-300">
+                <input
+                  type="checkbox"
+                  checked={aplicarAnteriores}
+                  onChange={(e) => setAplicarAnteriores(e.target.checked)}
+                  className="w-3.5 h-3.5 rounded border-gray-300 text-indigo-600 focus:ring-indigo-500"
+                />
+                Aplicar também aos lançamentos anteriores que casarem (não sobrescreve categorias
+                definidas à mão).
+              </label>
+            </div>
           )}
 
-          {permanente && podeTornarPermanente && (
-            <label className="flex items-center gap-2 text-xs text-gray-600 dark:text-gray-300 ps-6">
-              <input
-                type="checkbox"
-                checked={aplicarAnteriores}
-                onChange={(e) => setAplicarAnteriores(e.target.checked)}
-                className="w-3.5 h-3.5 rounded border-gray-300 text-indigo-600 focus:ring-indigo-500"
-              />
-              Aplicar também aos lançamentos anteriores deste{' '}
-              {fator ? ROTULO_DO_FATOR[fator.kind] : 'lançamento'} (não sobrescreve categorias
-              definidas à mão).
-            </label>
+          {!form.categoryId && (
+            <p className="text-xs text-gray-500 dark:text-gray-400">
+              Escolha a categoria do lançamento para poder torná-la permanente.
+            </p>
           )}
         </div>
       )}
@@ -334,7 +445,8 @@ export const TransactionFormModal: React.FC<TransactionFormModalProps> = ({ isOp
           </p>
           {isImported(editing) && (
             <p className="text-amber-700 dark:text-amber-300">
-              <strong>Dados importados:</strong> {FACT_LOCK_MESSAGE}
+              <strong>Dados importados:</strong>{' '}
+              {ajustaTipo ? FACT_LOCK_MESSAGE_TRANSFERENCIA : FACT_LOCK_MESSAGE}
             </p>
           )}
 

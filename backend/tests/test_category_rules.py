@@ -8,7 +8,7 @@ from __future__ import annotations
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
-from backend.app.domain.categorization import registrar_aliases
+from backend.app.domain.categorization import LIMITE_DA_CHAVE, registrar_aliases
 from backend.app.models import Budget, Category, CategoryRule, Transaction, Workspace
 
 
@@ -213,3 +213,73 @@ def test_regra_de_outro_usuario_nao_pode_ser_excluida(
     resposta = client.delete("/api/categoryRules/r1", headers={"X-User-Id": "user-b"})
 
     assert resposta.status_code == 403, resposta.text
+
+
+def test_palavra_da_regra_aceita_palavra_simples_e_frase(
+    client: TestClient, db_session: Session
+) -> None:
+    """A chave e a ESCOLHA DO USUARIO: palavra simples (Netflix) ou frase — sem bloqueio.
+
+    O antigo bloqueio de "nome generico" barrava nomes de uma palavra (Netflix, Uber, iFood) e
+    rotulos do proprio app; agora a tela mostra o ALCANCE e o usuario decide.
+    """
+    _seed(db_session)
+
+    simples = _criar_regra(client, pattern="Netflix", kind="unknown")
+    assert simples.status_code == 201, simples.text
+    assert simples.json()["rule"]["matchKey"] == "netflix"
+
+    # Frase com espacos repetidos: o texto e LIMPO (uma linha), nunca truncado.
+    frase = _criar_regra(client, pattern="  saldo   mercado pago ", kind="unknown")
+    assert frase.status_code == 201, frase.text
+    assert frase.json()["rule"]["pattern"] == "saldo mercado pago"
+    assert frase.json()["rule"]["matchKey"] == "saldo mercado pago"
+
+
+def test_palavra_da_regra_recusa_frase_longa_sem_estourar_o_banco(
+    client: TestClient, db_session: Session
+) -> None:
+    """Acima do teto a resposta e 422 explicando — antes a coluna estourava (500 do banco)."""
+    _seed(db_session)
+
+    resposta = _criar_regra(client, pattern="p" * (LIMITE_DA_CHAVE + 1))
+
+    assert resposta.status_code == 422, resposta.text
+    assert str(LIMITE_DA_CHAVE) in resposta.text
+    assert client.get("/api/categoryRules").json() == []
+
+
+def test_palavra_da_regra_no_limite_e_aceita(client: TestClient, db_session: Session) -> None:
+    """O teto e INCLUSIVO: exatamente `LIMITE_DA_CHAVE` caracteres entram."""
+    _seed(db_session)
+
+    resposta = _criar_regra(client, pattern="p" * LIMITE_DA_CHAVE)
+
+    assert resposta.status_code == 201, resposta.text
+    assert len(resposta.json()["rule"]["pattern"]) == LIMITE_DA_CHAVE
+
+
+def test_palavra_da_regra_vazia_e_recusada(client: TestClient, db_session: Session) -> None:
+    """Sem palavra nao ha regra: a resposta explica o que falta."""
+    _seed(db_session)
+
+    resposta = _criar_regra(client, pattern="   ")
+
+    assert resposta.status_code == 422, resposta.text
+
+
+def test_editar_regra_tambem_valida_o_tamanho(client: TestClient, db_session: Session) -> None:
+    """A edicao passa pela MESMA validacao da criacao (nada de gravar pelo PUT)."""
+    _seed(db_session)
+    criada = _criar_regra(client).json()["rule"]
+
+    resposta = client.put(
+        f"/api/categoryRules/{criada['id']}",
+        json={"pattern": "p" * (LIMITE_DA_CHAVE + 1)},
+    )
+    assert resposta.status_code == 422, resposta.text
+
+    # E a palavra continua a anterior: a recusa nao deixou nada pela metade.
+    atual = client.get("/api/categoryRules").json()[0]
+    assert atual["pattern"] == "Uber do Brasil"
+

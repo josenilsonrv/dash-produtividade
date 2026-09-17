@@ -8,7 +8,10 @@ A prova que interessa: a MESMA descricao produz a MESMA categoria, resolvida por
 """
 from __future__ import annotations
 
+from pathlib import Path
+
 from backend.app.domain import naming
+from backend.app.domain.categorization import LIMITE_DA_CHAVE
 from backend.app.domain.seed import SEED_CATEGORY_KEYWORDS
 
 # Categorias do usuario com a CHAVE estavel (o dicionario aponta para a chave, nunca o nome).
@@ -53,3 +56,16 @@ def test_normalizacao_igual_a_do_navegador() -> None:
     """Acentos/pontuacao/caixa nao mudam o resultado (mesma forma canonica dos dois lados)."""
     assert _categoria("Pão de Açúcar", "expense") == _categoria("PAO DE ACUCAR", "expense")
     assert _categoria("Uber", "expense") == _categoria("UBER!!!", "expense")
+
+
+def test_teto_da_palavra_da_regra_igual_nos_dois_lados() -> None:
+    """O teto da chave da regra e o MESMO numero no servidor e no navegador.
+
+    Sem isso a tela aceitaria uma palavra que o servidor recusa (ou, pior, uma que nunca casaria
+    com a legenda do provedor). O teto e o do PROPRIO dado comparado.
+    """
+    assert LIMITE_DA_CHAVE == naming.LIMITE_DA_DESCRICAO
+    fonte = Path(__file__).resolve().parents[2] / "src" / "lib" / "categorizer.ts"
+    texto = fonte.read_text(encoding="utf-8")
+    assert f"export const LIMITE_DA_CHAVE = {LIMITE_DA_CHAVE}" in texto
+

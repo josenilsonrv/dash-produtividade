@@ -20,6 +20,7 @@ from .naming import (
     categoria_de_fallback,
     texto_limpo as _texto_limpo,
 )
+from .provenance import TAG_TRANSFERENCIA_INTERNA
 
 
 PALETA = ["#0ea5e9", "#22c55e", "#f97316", "#8b5cf6", "#ec4899", "#facc15"]
@@ -398,7 +399,10 @@ def mapear_pagamento(
         "cardId": None,
         "status": status_do_pagamento(pagamento.get("status")) or "paid",
         "externalId": external_id_do_pagamento(pagamento),
-        "tags": ["importado"],
+        # §47: a transferencia entre contas do PROPRIO titular leva a marca que deixa o TIPO
+        # ajustavel depois — a ponta unica entra como receita/despesa por falta da outra conta.
+        "tags": ["importado"]
+        + ([TAG_TRANSFERENCIA_INTERNA] if eh_transferencia_interna(pagamento, user_id) else []),
         "isFixed": False,
         "counterparties": counterparties or [],
         "categorySource": category_source,

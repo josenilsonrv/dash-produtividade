@@ -2,11 +2,35 @@ import { describe, expect, it } from 'vitest';
 import {
   categoriaDeSistema,
   categoriaNaoSobrescrivivel,
+  FATOS_DA_TRANSFERENCIA_INTERNA,
   isImported,
+  keepFacts,
+  podeAjustarTipo,
   sourceFromFormat,
   sourceLabel,
   categorySourceLabel,
 } from './transactionSource.ts';
+import type { Category, Transaction } from '../types/index.ts';
+
+const CATEGORIAS = [
+  { id: 'catTr', name: 'Transferências', categoryKey: 'transferencias', type: 'both' },
+  { id: 'catAli', name: 'Alimentação', categoryKey: 'alimentacao', type: 'expense' },
+] as unknown as Category[];
+
+const lancamento = (campos: Partial<Transaction> = {}): Transaction =>
+  ({
+    id: 't1',
+    type: 'expense',
+    description: 'Saldo Mercado Pago',
+    amount: 5,
+    date: '2026-09-16',
+    categoryId: 'catAli',
+    accountId: 'acc1',
+    status: 'paid',
+    tags: ['importado'],
+    source: 'mercadopago',
+    ...campos,
+  }) as Transaction;
 
 describe('origem do lançamento (§46)', () => {
   it('traduz o formato do lote para a origem', () => {
@@ -49,6 +73,9 @@ describe('origem do lançamento (§46)', () => {
     expect(categorySourceLabel('provider')).toBe('Categoria do banco');
     expect(categorySourceLabel('manual')).toBe('Definida por você');
     expect(categorySourceLabel('system')).toBe('Decisão do sistema');
+    // "Identificada pelo app" (§47): a transferência entre contas próprias não veio de
+    // palavra-chave nem de "primeira do tipo" — o app a reconheceu.
+    expect(categorySourceLabel('detected')).toBe('Identificada pelo app');
     expect(categorySourceLabel('')).toBe('Automática');
     expect(categorySourceLabel(undefined)).toBe('Automática');
   });
@@ -62,5 +89,51 @@ describe('origem do lançamento (§46)', () => {
     // Só o sistema é estrutural (não se restaura); manual é restaurável por definição.
     expect(categoriaDeSistema('system')).toBe(true);
     expect(categoriaDeSistema('manual')).toBe(false);
+  });
+});
+
+describe('tipo ajustável na transferência entre contas próprias (§47)', () => {
+  it('libera só quando há a MARCA da coleta', () => {
+    expect(podeAjustarTipo(lancamento({ tags: ['importado'] }), CATEGORIAS)).toBe(false);
+    expect(
+      podeAjustarTipo(lancamento({ tags: ['importado', 'transferencia-interna'] }), CATEGORIAS),
+    ).toBe(true);
+  });
+
+  it('reconhece os lançamentos anteriores pela CHAVE da categoria "Transferências"', () => {
+    // Sem a tag (importado antes de a marca existir), a categoria estável (§48) decide.
+    expect(podeAjustarTipo(lancamento({ categoryId: 'catTr' }), CATEGORIAS)).toBe(true);
+  });
+
+  it('não vale para lançamento manual nem para outra categoria', () => {
+    expect(
+      podeAjustarTipo(lancamento({ source: 'manual', categoryId: 'catTr' }), CATEGORIAS),
+    ).toBe(false);
+    expect(podeAjustarTipo(lancamento({ categoryId: 'catAli' }), CATEGORIAS)).toBe(false);
+  });
+
+  it('keepFacts libera o tipo SEMPRE só quando pedido', () => {
+    const original = lancamento({ type: 'expense', accountId: 'acc1' });
+    const editado = lancamento({ type: 'income', accountId: 'acc9', amount: 99 });
+
+    // Sem liberação: o fato vence (valor, conta e tipo voltam ao original).
+    const travado = keepFacts(original, editado);
+    expect(travado.type).toBe('expense');
+    expect(travado.amount).toBe(5);
+    expect(travado.accountId).toBe('acc1');
+
+    // Com a liberação da transferência interna: o tipo passa; o resto continua fato.
+    const liberado = keepFacts(original, editado, { liberar: FATOS_DA_TRANSFERENCIA_INTERNA });
+    expect(liberado.type).toBe('income');
+    expect(liberado.amount).toBe(5);
+    expect(liberado.accountId).toBe('acc1');
+    expect(liberado.date).toBe('2026-09-16');
+    expect(liberado.status).toBe('paid');
+  });
+
+  it('lançamento manual continua livre (a trava é do importado)', () => {
+    const original = lancamento({ source: 'manual' });
+    const editado = lancamento({ type: 'income' });
+    expect(keepFacts(original, editado).type).toBe('income');
   });
 });

@@ -1,4 +1,4 @@
-import type { ImportJob, Transaction, TransactionSource } from '../types/index.ts';
+import type { Category, ImportJob, Transaction, TransactionSource } from '../types/index.ts';
 
 /**
  * Origem do lançamento (§46).
@@ -50,6 +50,7 @@ export const CATEGORY_SOURCE_LABEL: Record<string, string> = {
   learned: 'Aprendido (mesma descrição)',
   keyword: 'Palavras-chave',
   fallback: 'Primeira do tipo',
+  detected: 'Identificada pelo app',
   manual: 'Definida por você',
   system: 'Decisão do sistema',
 };
@@ -112,6 +113,42 @@ export type FactField = (typeof FACT_FIELDS)[number];
 export const FACT_LOCK_MESSAGE =
   'Lançamento importado é um fato: valor, data, tipo e conta não mudam. Só o título, a categoria e as anotações podem ser ajustados.';
 
+/** Mesma regra, para o caso em que a transferência entre contas próprias libera o TIPO (§47). */
+export const FACT_LOCK_MESSAGE_TRANSFERENCIA =
+  'Lançamento importado é um fato: valor, data e conta não mudam. Nesta transferência entre contas próprias o tipo pode ser ajustado — a outra conta não é conhecida.';
+
+/**
+ * MARCA da transferência entre contas do PRÓPRIO titular (§47). É gravada na importação
+ * (Mercado Pago e Open Finance) e espelha `provenance.TAG_TRANSFERENCIA_INTERNA` no servidor.
+ */
+export const TAG_TRANSFERENCIA_INTERNA = 'transferencia-interna';
+
+/** Chave ESTÁVEL (§48) da categoria "Transferências" — marca os lançamentos anteriores à tag. */
+const CHAVE_TRANSFERENCIA = 'transferencias';
+
+/**
+ * Fatos que uma transferência entre contas próprias admite ajustar (§47): o TIPO (a ponta única
+ * entra como receita/despesa porque a outra conta não é conhecida) e o destino, quando ela vira
+ * `transfer`. Espelha `provenance.FATOS_DA_TRANSFERENCIA_INTERNA`.
+ */
+export const FATOS_DA_TRANSFERENCIA_INTERNA = ['type', 'toAccountId'] as const;
+
+/**
+ * Este lançamento é uma transferência entre contas do PRÓPRIO titular (§47)?
+ *
+ * A marca vem da importação; a chave estável da categoria "Transferências" cobre os lançamentos
+ * importados antes de a tag existir — sem migração de dados.
+ */
+export function podeAjustarTipo(
+  transaction: Pick<Transaction, 'source' | 'tags' | 'categoryId'>,
+  categories: Category[] = [],
+): boolean {
+  if (!isImported(transaction)) return false;
+  if ((transaction.tags ?? []).includes(TAG_TRANSFERENCIA_INTERNA)) return true;
+  const chave = categories.find((c) => c.id === transaction.categoryId)?.categoryKey;
+  return chave === CHAVE_TRANSFERENCIA;
+}
+
 /** Este campo é um FATO que precisa ser travado (só quando o lançamento é importado)? */
 export const isLockedFact = (
   field: FactField,
@@ -123,20 +160,24 @@ export const isLockedFact = (
  *
  * Cai na mesma regra do backend, mas no cliente: mesmo que algum campo travado escape pela
  * interface, o que é gravado continua sendo o fato registrado na importação.
+ *
+ * `liberar` são os fatos que ESTE lançamento admite ajustar (ver `FATOS_DA_TRANSFERENCIA_INTERNA`)
+ * — hoje só a transferência entre contas próprias, e só o tipo/destino.
  */
 export const keepFacts = (
   original: Transaction,
   edited: Transaction,
+  options: { liberar?: readonly FactField[] } = {},
 ): Transaction => {
   if (!isImported(original)) return edited;
-  return {
-    ...edited,
-    type: original.type,
-    amount: original.amount,
-    date: original.date,
-    accountId: original.accountId,
-    toAccountId: original.toAccountId,
-    cardId: original.cardId,
-    status: original.status,
-  };
+  const liberados = new Set<FactField>(options.liberar ?? []);
+  const preservado: Transaction = { ...edited };
+  if (!liberados.has('type')) preservado.type = original.type;
+  if (!liberados.has('amount')) preservado.amount = original.amount;
+  if (!liberados.has('date')) preservado.date = original.date;
+  if (!liberados.has('accountId')) preservado.accountId = original.accountId;
+  if (!liberados.has('toAccountId')) preservado.toAccountId = original.toAccountId;
+  if (!liberados.has('cardId')) preservado.cardId = original.cardId;
+  if (!liberados.has('status')) preservado.status = original.status;
+  return preservado;
 };

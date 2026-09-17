@@ -171,7 +171,7 @@ export const ROTULO_DO_FATOR: Record<Counterparty['kind'], string> = {
   merchant: 'estabelecimento',
   person: 'pessoa',
   institution: 'instituição',
-  unknown: 'lançamento',
+  unknown: 'por descrição',
 };
 
 /** Fator preferencial entre os detectados pela sincronização. */
@@ -209,15 +209,139 @@ function similaridadeDeNomes(a: string, b: string): number {
   return intersecao / (ta.size + tb.size - intersecao);
 }
 
-function casaTexto(regra: CategoryRule, texto: string): boolean {
-  const alvo = normalizarNome(regra.matchKey || regra.pattern);
+/**
+ * Núcleo do casamento de regra (§45): a CHAVE casa com este texto?
+ *
+ * Igualdade exata, nome contido (com tamanho útil) ou similaridade alta. É a MESMA regra do
+ * servidor (`categorization._casa`) — a prévia de alcance na tela usa este núcleo para mostrar
+ * exatamente o que a regra pegaria.
+ */
+export function chaveCasa(chave: string, texto: string, aliases: string[] = []): boolean {
+  const alvo = normalizarNome(chave);
   if (!alvo || !texto) return false;
   if (alvo === texto) return true;
-  const candidatos = [alvo, ...(regra.aliases ?? []).map(normalizarNome)];
+  const candidatos = [alvo, ...aliases.map(normalizarNome)];
   for (const candidato of candidatos) {
     if (candidato.length >= 4 && (texto.includes(candidato) || candidato.includes(texto))) return true;
   }
   return similaridadeDeNomes(alvo, texto) >= 0.6;
+}
+
+function casaTexto(regra: CategoryRule, texto: string): boolean {
+  return chaveCasa(regra.matchKey || regra.pattern, texto, regra.aliases ?? []);
+}
+
+/**
+ * Teto da PALAVRA da regra (§45) — o MESMO número do servidor (`categorization.LIMITE_DA_CHAVE`,
+ * que espelha o teto da legenda do provedor): uma chave maior que isso nunca casaria por
+ * igualdade com o nome registrado na importação. Aqui a tela impede antes de gravar e explica;
+ * o servidor responde 422 com o mesmo limite.
+ */
+export const LIMITE_DA_CHAVE = 120;
+
+/** Palavra da regra como o usuário digitou, só limpa (uma linha, sem espaços repetidos). */
+export const textoDaChave = (valor: string): string =>
+  (valor ?? '').split(/\s+/).filter(Boolean).join(' ');
+
+/**
+ * A palavra da regra serve? Devolve a mensagem de erro, ou `undefined` quando está ok.
+ *
+ * Aceita palavra simples ou frase: o que se cobra é o teto de caracteres. NÃO truncamos —
+ * cortar em silêncio mudaria a chave que o usuário escolheu.
+ */
+export function validarChaveDaRegra(valor: string): string | undefined {
+  const texto = textoDaChave(valor);
+  if (!texto) return 'Informe a palavra da regra.';
+  if (texto.length > LIMITE_DA_CHAVE) {
+    return `A palavra da regra pode ter no máximo ${LIMITE_DA_CHAVE} caracteres — o mesmo teto da legenda que o provedor envia.`;
+  }
+  return undefined;
+}
+
+/**
+ * Rótulos que o PRÓPRIO app inventa para o MEIO DE PAGAMENTO (mesma lista do servidor em
+ * `naming.ROTULOS_DE_METODO`/`TIPOS_DE_PAGAMENTO`) e termos de direção.
+ *
+ * Não são contraparte: são o nome do instrumento. Servem só para AVISAR quando a palavra
+ * escolhida tende a alcançar lançamentos de contrapartes diferentes — o usuário segue se
+ * quiser, e vê o alcance antes.
+ */
+const ROTULOS_ESTRUTURAIS = new Set([
+  'pix',
+  'pix recebido',
+  'pix enviado',
+  'ted',
+  'doc',
+  'boleto',
+  'transferencia',
+  'transferencia/pix',
+  'transferencia bancaria',
+  'saldo mercado pago',
+  'cartao de credito',
+  'cartao de debito',
+  'cartao visa',
+  'cartao mastercard',
+  'cartao elo',
+  'cartao amex',
+  'cartao hipercard',
+  'cartao diners',
+  'debito automatico',
+  'caixa eletronico',
+  'carteira digital',
+  'voucher',
+  'recebido',
+  'enviado',
+  'pagamento',
+  'compra',
+  'saldo',
+]);
+
+/** A palavra escolhida é um rótulo de instrumento (aviso, nunca bloqueio)? */
+export const ehRotuloEstrutural = (texto: string): boolean =>
+  ROTULOS_ESTRUTURAIS.has(normalizarNome(texto));
+
+export interface AlcanceDaRegra {
+  total: number;
+  despesas: number;
+  receitas: number;
+  transferencias: number;
+  /** Nomes distintos que casariam hoje (até 5) — o usuário vê o que está pegando. */
+  nomes: string[];
+}
+
+/**
+ * Quantos lançamentos JÁ existentes a palavra alcançaria (§45).
+ *
+ * Usa o MESMO casamento do motor (`chaveCasa`), sobre o mesmo texto que a regra compara — o
+ * fator de contraparte, com a descrição como reserva. É a informação que substitui o antigo
+ * bloqueio de "nome genérico": o usuário decide com o número na mão.
+ */
+export function alcanceDaRegra(
+  chave: string,
+  transactions: Transaction[],
+  type: CategoryRule['type'] = 'both',
+): AlcanceDaRegra {
+  const alvo = normalizarNome(textoDaChave(chave));
+  const alcance: AlcanceDaRegra = {
+    total: 0,
+    despesas: 0,
+    receitas: 0,
+    transferencias: 0,
+    nomes: [],
+  };
+  if (!alvo) return alcance;
+
+  for (const item of transactions) {
+    if (type !== 'both' && item.type !== type) continue;
+    const nome = normalizarNome(fatorPreferencial(item.counterparties)?.name ?? item.description);
+    if (!chaveCasa(alvo, nome)) continue;
+    alcance.total += 1;
+    if (item.type === 'expense') alcance.despesas += 1;
+    else if (item.type === 'income') alcance.receitas += 1;
+    else alcance.transferencias += 1;
+    if (alcance.nomes.length < 5) alcance.nomes.push(item.description);
+  }
+  return alcance;
 }
 
 /**

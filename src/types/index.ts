@@ -66,9 +66,19 @@ export interface Transaction {
   counterparties?: Counterparty[];
   /**
    * De onde veio a categoria: `manual` é escolha do usuário, `system` é decisão de uma ação de
-   * sistema (folha/estoque/lucros/recebíveis) — nenhuma das duas é sobrescrita.
+   * sistema (folha/estoque/lucros/recebíveis) — nenhuma das duas é sobrescrita. `detected` é a
+   * decisão que o app tomou ao RECONHECER uma transferência entre contas próprias (§47).
    */
-  categorySource?: 'provider' | 'keyword' | 'rule' | 'learned' | 'fallback' | 'manual' | 'system' | '';
+  categorySource?:
+    | 'provider'
+    | 'keyword'
+    | 'rule'
+    | 'learned'
+    | 'fallback'
+    | 'detected'
+    | 'manual'
+    | 'system'
+    | '';
   /**
    * ORIGEM do lançamento (§46) — a base da rastreabilidade de ponta a ponta:
    * digitado à mão, importado de arquivo ou sincronizado de um provedor.
@@ -726,10 +736,14 @@ export interface AppContextType {
 
   /** Regras de categorização persistente por estabelecimento/pessoa/instituição (§45). */
   categoryRules: CategoryRule[];
-  /** Cria a regra; com `applyNow`, reclassifica os lançamentos existentes que casam. */
+  /**
+   * Cria a regra; com `applyNow`, reclassifica os lançamentos existentes que casam. A resposta
+   * diz quantos foram reclassificados e quantos foram **respeitados** por já terem sido editados
+   * pelo usuário (`ignored`, §50) — o efeito fica auditável na hora.
+   */
   addCategoryRule: (
     input: CategoryRuleInput,
-  ) => Promise<{ rule: CategoryRule; created: boolean; applied: number }>;
+  ) => Promise<{ rule: CategoryRule; created: boolean; applied: number; ignored?: number }>;
   updateCategoryRule: (rule: CategoryRule) => void;
   deleteCategoryRule: (id: string) => void;
 

@@ -331,7 +331,7 @@ sai **desligada** — os demais usuários não veem o card nem conseguem chamar 
 | O que entra no Histórico | A chegada em **tempo real** não cria linha: ela nasce na ação **Atualizar histórico**, uma linha por clique com tudo o que ainda não foi documentado. **Importar do Mercado Pago** cria o lote do que ela trouxe |
 | O saldo da conta | E calculado pela soma das movimentacoes importadas (a API publica do Mercado Pago nao expoe o saldo da carteira) |
 | O que a sincronizacao traz | Os **pagamentos** em que voce aparece como pagador (saida) ou recebedor (entrada) — Pix, boleto, cartao e saldo. O **saldo da carteira** e movimentacoes que nao sao pagamento (retirada para banco) nao sao expostos pela API; para isso use o **Open Finance (Pluggy)** |
-| Transferencia entre contas proprias | Entra com a categoria **"Transferências"** (criada na primeira vez, e uma categoria normal: renomeie ou troque no lançamento quando quiser). Aplica-se a `money_transfer` e a **Pix recebido de banco** (carga da carteira) |
+| Transferencia entre contas proprias | Entra com a categoria **"Transferências"** (criada na primeira vez, e uma categoria normal: renomeie ou troque no lançamento quando quiser) e com o rastro **"Identificada pelo app"**. Aplica-se a `money_transfer` e a **Pix recebido de banco** (carga da carteira) |
 | Atualizacao em tempo real | Registre em *sua aplicacao → Webhooks → Pagamentos* a URL `https://<sua-api>/api/mercadopago/webhook?secret=<SEGREDO>` e defina `MERCADOPAGO_WEBHOOK_SECRET` no backend. O modal mostra o selo **"Tempo real ativo"** com o último aviso recebido (`/mercadopago/status`). Sem o segredo o webhook aceita qualquer chamada (mas nunca cria nada a partir do corpo) |
 | Primeira transacao em tempo real | Defina `MERCADOPAGO_OWNER_USER_IDS` (o `sub` do Supabase) para o webhook **criar a conta sozinho**; sem isso a conta nasce na ação **Importar do Mercado Pago** e, até lá, as notificações são ignoradas |
 | Compra no cartao | **Nao vira fatura** (`cardId` fica vazio, de proposito): o saldo da conta ja e a soma das movimentacoes, entao marcar a compra num cartao contaria a mesma despesa duas vezes |
@@ -363,6 +363,28 @@ Assinaturas, Point, Wallet Connect). Um **Pix recebido direto na carteira não �
 aplicação** — logo, **não gera notificação**. Ele entra pela ação **Importar do Mercado Pago**
 (`POST /api/mercadopago/sync`, restrita ao dono), com a janela que você escolher (`hours` ou
 `days`); a partir daí o tempo real cuida das próximas.
+
+### Status do pagamento muda depois da importação (captura e estorno)
+
+O Mercado Pago **altera o status** de um pagamento depois dele já existir — e o app agora
+acompanha. Antes, o lançamento ficava **"Pendente" para sempre**: fora do Total (que conta o
+realizado) e fora do saldo, mesmo com o dinheiro já tendo saído da conta.
+
+O caso comum é o **cartão de débito**: o pagamento nasce `authorized` / `pending_capture` (valor
+**autorizado**, ainda não **capturado**) e só vira `approved` na captura — às vezes dias depois. O
+app **relê o status** a cada **Importar do Mercado Pago** (`POST /api/mercadopago/sync`) **e** a
+cada notificação do webhook:
+
+| O que o provedor diz | Como o lançamento fica |
+|---|---|
+| `approved` | **Pago** — entra no Total e no saldo |
+| `authorized` / `pending` / `in_process` | **Pendente** (previsto) |
+| `refunded` / `charged_back` / `cancelled` / `rejected` / estorno total | **Cancelado** — o valor volta ao saldo |
+
+Regras da reconciliação: casa pelo `externalId` (`mp-…`) e **só** em lançamentos de origem
+`mercadopago` (arquivo, Open Finance e manual **nunca** são tocados); muda **apenas** o `status`
+(valor, data, descrição e categoria não se reescrevem); vale inclusive para lançamento já
+**conciliado** — o `status` é um fato do **provedor**, não um campo do usuário.
 
 > **O PULL periódico pelo cron foi removido** — junto com o endpoint `POST|GET
 > /api/mercadopago/pull`, a telemetria `pull` do `/api/admin/mercadopago-check` e o `PULL_HORAS`.
@@ -405,8 +427,33 @@ entrega de forma ESTRUTURADA (não há classificador de texto):
 
 Quando pagador e recebedor são a **mesma pessoa** (transferência entre contas próprias — Pix
 do dono para outro banco, carga da carteira), o nome não discrimina: o fator usado é a
-**instituição**. Sem nenhum campo estruturado, o fator é `unknown` (confiança baixa) e a tela
-avisa — uma regra por "Pix" pegaria todos os Pix.
+**instituição** e, quando o provedor não expõe nada, o fator é `unknown` (o nome de origem).
+
+### A palavra da regra (quem escolhe é você)
+
+A regra case pelo **texto que você escolher** — palavra simples (`Netflix`, `Uber`) ou frase
+(`saldo mercado pago`). O app **não julga** o nome: ele mostra o efeito e obedece.
+
+- **Teto de 120 caracteres** — o mesmo da legenda que o provedor envia. Acima disso uma chave
+  nunca casaria; a tela conta os caracteres (`N/120`) e o servidor recusa com **422**
+  explicando. O texto é **limpo** (uma linha, sem espaços repetidos), nunca truncado.
+- **Aviso de rótulo de instrumento** — quando a palavra é o nome de um **meio de pagamento**
+  ("Pix", "Saldo Mercado Pago", "TED", "Cartão de crédito"...), a tela avisa que ela tende a
+  alcançar lançamentos de contrapartes diferentes. É só aviso: se for o que você quer, siga.
+- **Alcance antes de aplicar** — a tela mostra quantos lançamentos já existentes a palavra
+  pegaria, com a divisão por tipo ("8 lançamento(s): 7 despesa(s) · 1 receita(s)") e exemplos de
+  nomes. Usa o **mesmo motor** do casamento (`chaveCasa`/`categorization._casa`).
+- **Vale para** despesas, receitas ou ambas — explícito, em vez de implícito.
+- O casamento é: nome **igual**, nome **contido** (a partir de 4 caracteres, nos dois sentidos)
+  ou **muito parecido** (Jaccard ≥ 0,6). Assim `saldo` alcança `saldo mercado pago` e
+  `UBER *TRIP BRASIL` continua casando a regra `Uber do Brasil` (via aliases aprendidos).
+- A mesma validação vale para a ação em lote (*Transações → Tornar permanente*), que antes não
+  passava por checagem nenhuma.
+
+Implementação: `backend/app/domain/categorization.py` (`LIMITE_DA_CHAVE`, `texto_da_chave`,
+`validar_chave`) e `src/lib/categorizer.ts` (`LIMITE_DA_CHAVE`, `validarChaveDaRegra`,
+`textoDaChave`, `chaveCasa`, `alcanceDaRegra`, `ehRotuloEstrutural`). Há teste de **paridade** do
+teto entre servidor e navegador (`backend/tests/test_naming_parity.py`).
 
 ### Como a regra é lembrada
 - aponta para o **`categoryId`**, nunca para o nome da categoria: renomear não quebra a regra
@@ -643,7 +690,7 @@ Depois de importado, só duas coisas podem ser ajustadas:
 |---|---|
 | **Título** (descrição) | Valor |
 | **Categorização** (categoria, subcategoria, centro de custo) | Data |
-| Anotações (tags, observações, Fixa/Recorrente) | Tipo (receita/custo/transferência) |
+| Anotações (tags, observações, Fixa/Recorrente) | Tipo (receita/custo/transferência) — **exceto** na transferência entre contas próprias, §47 |
 | Conciliação (conferido/a conferir) | Conta/cartão de origem e situação (pago/pendente) |
 
 O backend **recusa** a alteração de um fato com `409` e a recusa acontece **antes** de mexer no
@@ -659,6 +706,21 @@ Implementação: `backend/app/domain/provenance.py` (`is_imported`, `fact_change
 `assert_editable`, `mark_user_edited`) e, no frontend, `src/lib/transactionSource.ts`
 (`FACT_FIELDS`, `isLockedFact`, `keepFacts`). Migração: `f1a2b3c4d5e6` (coluna
 `transactions.userEdited`).
+
+**A exceção (§47): o TIPO da transferência entre contas próprias.** Quando o provedor diz que o
+dinheiro apenas mudou de conta (money transfer, Pix recebido de banco, pagador = recebedor), o
+lançamento entra como **ponta única** — receita ou despesa — porque a outra conta o app não
+conhece. Ali a direção é **leitura nossa, não fato do extrato**: o **tipo pode ser ajustado**
+por você (inclusive virando `transfer`, escolhendo a conta de destino). Valor, data, conta de
+origem e situação continuam fatos.
+
+A marca nasce na **coleta** (`transferencia-interna` na tag, gravada por
+`domain/mercadopago.mapear_pagamento` e `domain/openfinance.mapear_transacao`); os lançamentos
+importados antes dela são reconhecidos pela **chave estável da categoria "Transferências"**
+(`categoryKey`), sem migração de dados. Mexer no tipo marca o lançamento como **assumido**
+(`userEdited`) — o pareamento (§52) e o reprocesso não desfazem a sua escolha. A categoria
+desses lançamentos tem rastro próprio: **`detected`** ("Identificada pelo app"), porque não veio
+de palavra-chave nem de "primeira do tipo".
 
 ### §51 — Diagnóstico de divergência de saldo
 O saldo de uma conta conectada vem do **banco**. O app guarda a última foto que ele mandou (a
@@ -886,7 +948,12 @@ fatura** — nunca na compra.
   todas as compras `paid`, os dois ficavam zerados);
 - nenhum caminho debita a mesma compra duas vezes (uma na compra, outra na fatura): o
   `apply_effect` (backend) e o `AppContext.applyEffect` (frontend) **ignoram** lançamento com
-  `cardId`.
+  `cardId`;
+- o pagamento da fatura é **caixa real** debitado na conta, mas **não** é lançamento: ele vive no
+  `CardStatementPayment`. Por isso os gráficos derivados de **transações** mostram a fatura como
+  queda do **saldo de abertura** do período, nunca como `outflow` datado — o gráfico fecha porque o
+  saldo inicial é reconstruído do saldo real das contas. Fixado em
+  `backend/tests/test_invariantes.py::test_pagamento_de_fatura_nao_cria_lancamento`.
 
 **Paridade:** a regra existe nos dois lados — `backend/app/domain/statements.py` ⇄
 `src/lib/creditCardStatements.ts` e `backend/app/domain/balances.py` ⇄

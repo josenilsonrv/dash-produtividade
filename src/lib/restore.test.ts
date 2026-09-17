@@ -118,4 +118,20 @@ describe('Restaurar (§53)', () => {
     expect(resultado?.categoryId).toBe('cat2');
     expect(resultado?.categorySource).not.toBe('manual');
   });
+
+  it('não restaura a categoria de uma transferência identificada pelo app (§47)', () => {
+    // "Transferências" veio da IDENTIFICAÇÃO da transferência entre contas próprias — não é
+    // escolha do usuário nem resultado da cadeia: não há o que restaurar (e trocar por "primeira
+    // do tipo" perderia a marca).
+    const resultado = restoredTransaction(
+      'categories',
+      entrar({
+        type: 'income',
+        description: 'Saldo Mercado Pago',
+        originalDescription: 'Saldo Mercado Pago',
+        categorySource: 'detected',
+      }),
+    );
+    expect(resultado).toBeNull();
+  });
 });

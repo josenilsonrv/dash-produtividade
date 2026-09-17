@@ -56,7 +56,7 @@ from ..domain.mercadopago import (
 from ..domain.ignored import external_ids_ignorados
 from ..domain.dates import today_iso
 from ..domain.ingest import ingerir_candidatos, montar_import_job
-from ..domain.naming import palavras_chave
+from ..domain.naming import categoria_por_palavra_chave, palavras_chave
 from ..models import Account, Category, IgnoredMovement, Transaction, Workspace
 from ..security import (
     CurrentUser,
@@ -311,18 +311,32 @@ def _preparar_pagamentos(
 
         if not category_id:
             # 2) Transferencia entre contas do usuario ganha a categoria propria (criada na
-            #    hora); 3) o resto cai no mapeamento por palavra-chave.
+            #    hora); 3) o resto cai no mapeamento por palavra-chave e, sem casar, na
+            #    primeira do tipo.
+            # O nome do estabelecimento (quando existe) categoriza melhor que a descricao.
+            texto_da_categoria = nome_do_item(pagamento) or pagamento.get("description")
             if eh_transferencia_interna(pagamento, user_id):
                 category_id = _categoria_de_transferencia(db, categorias, dono_id)
+                # §46: nao foi palavra-chave nem fallback — foi o app IDENTIFICANDO uma
+                # transferencia entre contas proprias. O rastro diz exatamente isso.
+                category_source = "detected"
             else:
                 category_id = categoria_por_nome(
                     palavras,
-                    # O nome do estabelecimento (quando existe) categoriza melhor que a descricao.
-                    nome_do_item(pagamento) or pagamento.get("description"),
+                    texto_da_categoria,
                     tipo,
                     categorias,
                 )
-            category_source = "keyword"
+                # §46: o rastro diz DE ONDE a categoria veio. Palavra-chave do dicionario e
+                # "primeira do tipo" (fallback) sao coisas diferentes: antes tudo saia como
+                # `keyword`, e o Historico mostrava "Palavras-chave" sem palavra nenhuma.
+                category_source = (
+                    "keyword"
+                    if categoria_por_palavra_chave(
+                        palavras, texto_da_categoria, tipo, categorias
+                    )
+                    else "fallback"
+                )
 
         transacoes = transacoes_do_pagamento(
             pagamento,
@@ -432,6 +446,50 @@ def _preencher_ocorrencias(
     for row in linhas:
         if not str(row.occurredAt or "").strip():
             row.occurredAt = instantes[str(row.externalId)]
+
+
+def _sincronizar_status(
+    db: Session, pagamentos: list[dict[str, Any]], workspace_id: str
+) -> int:
+    """Reconcilia o `status` dos lancamentos JA importados com o que o provedor diz agora.
+
+    O status do Mercado Pago MUDA depois da importacao: um pagamento no cartao de debito nasce
+    `authorized` (`pending_capture`) e so vira `approved` na CAPTURA; um estorno vira
+    `refunded`/`charged_back`. Antes disto o lancamento ficava "Pendente" para sempre — fora do
+    Total (que conta o REALIZADO, §3) e fora do saldo.
+
+    Decisoes desta reconciliacao:
+    - casa por `externalId` (`mp-<id>`, um por parcela) e **so** em linhas `source="mercadopago"`:
+      lancamento manual ou importado por arquivo nunca e tocado;
+    - muda **apenas** o `status` (valor/data/descricao/categoria sao fatos e nao se reescrevem);
+    - status nao importavel no provedor (`rejected`/`cancelled`/`refunded`/`charged_back`/
+      `in_mediation`) ou valor liquido ZERO (estorno total) -> `cancelled`;
+    - atualiza mesmo em linha CONCILIADA (`reconciled`): o `status` e um fato do PROVEDOR
+      (§D1=A), nunca um campo "do usuario" — diferente de titulo/categoria/notas (`userEdited`),
+      que continuam intocados;
+    - devolve quantos lancamentos mudaram; quem chama RECALCULA o saldo (o valor passa a contar
+      ou deixa de contar) logo depois.
+    """
+    mudancas = 0
+    for pagamento in pagamentos:
+        alvo = status_do_pagamento(pagamento.get("status"))
+        if alvo is None or valor_do_pagamento(pagamento) <= 0:
+            alvo = "cancelled"
+        for identificador in _external_ids_do_pagamento(pagamento):
+            row = db.execute(
+                select(Transaction).where(
+                    Transaction.workspaceId == workspace_id,
+                    Transaction.externalId == identificador,
+                    Transaction.source == FONTE_MERCADOPAGO,
+                )
+            ).scalars().first()
+            if row is None or row.status == alvo:
+                continue
+            row.status = alvo
+            mudancas += 1
+    if mudancas:
+        db.flush()
+    return mudancas
 
 
 @router.post("/sync")
@@ -581,6 +639,11 @@ def importar_do_provedor(
     # lancamentos antigos, gravados quando a hora ainda era descartada.
     _preencher_ocorrencias(db, pagamentos, workspace_id)
 
+    # RECONCILIACAO DE STATUS: o provedor muda o status DEPOIS da importacao (a CAPTURA do
+    # cartao de debito vira `approved`; um estorno vira `refunded`). Sem esta linha o
+    # lancamento ficava pendente para sempre — fora do Total e fora do saldo.
+    status_atualizados = _sincronizar_status(db, pagamentos, workspace_id)
+
     # O saldo da conta e a soma das movimentacoes importadas (a API nao devolve o saldo da
     # carteira). Recalcular do zero a cada sync evita acumular diferenca ao repetir.
     db.flush()
@@ -599,6 +662,9 @@ def importar_do_provedor(
         # Quantos lancamentos que o usuario havia DESFEITO voltaram nesta importacao (0 quando
         # `trazerDeVolta` nao foi pedido).
         "transactionsRestored": restaurados,
+        # Quantos lancamentos JA importados tiveram o `status` reconciliado com o provedor
+        # (0 = nada mudou; nao e lote novo).
+        "statusUpdated": status_atualizados,
         # Janela usada nesta busca (o usuario ve o que foi pedido ao provedor). `hours` vem
         # preenchido quando a busca foi CURTA ("ultima hora"); nesse caso `days` e 0.
         "days": janela,
@@ -725,6 +791,10 @@ def webhook(
     )
     criados = resultado.criados
 
+    # A notificacao pode ser justamente a MUDANCA de status (captura do debito/estorno) de um
+    # pagamento que JA esta no extrato: mesma reconciliacao que o sync faz.
+    status_atualizados = _sincronizar_status(db, [pagamento], conta.workspaceId or "")
+
     db.flush()
     conta.balance = saldo_das_movimentacoes(db, conta.id)
     db.commit()
@@ -743,6 +813,8 @@ def webhook(
         "imported": len(criados),
         "skipped": resultado.pulados,
         "ignored": resultado.ignorados,
+        # Quantos lancamentos JA existentes tiveram o `status` reconciliado com o provedor.
+        "statusUpdated": status_atualizados,
     }
 
 

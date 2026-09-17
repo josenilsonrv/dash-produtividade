@@ -33,6 +33,12 @@ export interface TransactionFieldsProps {
    * lançamento IMPORTADO — que aconteceu e não se reescreve.
    */
   lockFacts?: boolean;
+  /**
+   * Trava SÓ o seletor de tipo. Existe porque a transferência entre contas do próprio titular
+   * (§47) admite ajustar o tipo mesmo sendo importada — os demais fatos continuam travados.
+   * Sem valor, segue `lockFacts`.
+   */
+  lockType?: boolean;
 }
 
 /**
@@ -50,6 +56,7 @@ export const TransactionFields: React.FC<TransactionFieldsProps> = ({
   layout = 'grid',
   dateLabel = 'Data',
   lockFacts = false,
+  lockType = lockFacts,
 }) => {
   const { categories, accounts, cards, costCenters } = useApp();
   /*
@@ -75,8 +82,14 @@ export const TransactionFields: React.FC<TransactionFieldsProps> = ({
             <button
               key={tab.value}
               type="button"
-              disabled={lockFacts}
-              title={lockFacts ? 'O tipo veio do extrato: não muda.' : undefined}
+              disabled={lockType}
+              title={
+                lockType
+                  ? 'O tipo veio do extrato: não muda.'
+                  : lockFacts
+                    ? 'Transferência entre contas próprias: o tipo pode ser ajustado.'
+                    : undefined
+              }
               onClick={() => onChange('type', tab.value)}
               className={`px-4 py-2 rounded-xl text-sm font-medium inline-flex items-center gap-1.5 transition-colors ${
                 form.type === tab.value

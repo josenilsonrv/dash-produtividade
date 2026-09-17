@@ -10,6 +10,7 @@ from typing import Any
 
 from .categorization import FONTE_OPENFINANCE, contraparte, contrapartes_unicas
 from .naming import id_da_categoria, instituicao_por_codigo, rotulo_do_metodo, texto_limpo
+from .provenance import TAG_TRANSFERENCIA_INTERNA
 
 # subtype da Pluggy -> `type` do nosso Account
 TIPOS_DE_CONTA = {
@@ -213,7 +214,10 @@ def mapear_transacao(
         "cardId": card_id,
         "status": STATUS_DA_TRANSACAO.get(str(transacao.get("status") or "").upper(), "paid"),
         "externalId": str(transacao.get("id") or ""),
-        "tags": ["importado"],
+        # §47: quando pagador e recebedor sao o PROPRIO titular, a marca deixa o TIPO ajustavel
+        # depois — a ponta unica entra como receita/despesa por falta da outra conta.
+        "tags": ["importado"]
+        + ([TAG_TRANSFERENCIA_INTERNA] if eh_transferencia_propria(transacao) else []),
         "isFixed": False,
         "counterparties": counterparties or [],
         "categorySource": category_source,

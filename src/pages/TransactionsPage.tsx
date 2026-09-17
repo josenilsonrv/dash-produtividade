@@ -7,7 +7,7 @@ import { ConfirmDialog } from '../components/ui/ConfirmDialog.tsx';
 import { ItemActionsMenu } from '../components/ui/ItemActionsMenu.tsx';
 import { TransactionFormModal } from '../components/forms/TransactionFormModal.tsx';
 import { Icon, resolveIcon } from '../lib/icons.tsx';
-import { fatorPreferencial, ROTULO_DO_FATOR } from '../lib/categorizer.ts';
+import { alcanceDaRegra, ehRotuloEstrutural, fatorPreferencial, ROTULO_DO_FATOR, textoDaChave, validarChaveDaRegra } from '../lib/categorizer.ts';
 import { isImported, sourceLabel } from '../lib/transactionSource.ts';
 import { useWorkspaceConfig } from '../hooks/useWorkspaceConfig.ts';
 import type { Transaction } from '../types/index.ts';
@@ -73,6 +73,22 @@ export const TransactionsPage: React.FC = () => {
     return mesmo ? primeiro : undefined;
   }, [transactions, selected]);
 
+  /**
+   * A MESMA validação do modal (`validarChaveDaRegra`): antes, a seleção em lote não passava
+   * por nenhuma checagem — dava para criar uma regra que o servidor recusaria (ou uma frase
+   * longa que nunca casaria).
+   */
+  const erroDaChaveEmLote = fatorComum ? validarChaveDaRegra(fatorComum.name) : undefined;
+  const podeTornarPermanenteEmLote = Boolean(fatorComum) && !erroDaChaveEmLote;
+  /** Alcance da palavra comum (mesmo motor do modal) — o usuário vê o efeito antes de aplicar. */
+  const alcanceEmLote = useMemo(
+    () =>
+      bulkPermanente && fatorComum && podeTornarPermanenteEmLote
+        ? alcanceDaRegra(fatorComum.name, transactions, 'both')
+        : null,
+    [bulkPermanente, fatorComum, podeTornarPermanenteEmLote, transactions],
+  );
+
   const applyBulkCategory = () => {
     if (!bulkCategory) return;
     const alvos = selected
@@ -80,10 +96,10 @@ export const TransactionsPage: React.FC = () => {
       .filter((t): t is Transaction => Boolean(t));
     alvos.forEach((t) => updateTransaction({ ...t, categoryId: bulkCategory }));
 
-    if (bulkPermanente && fatorComum) {
+    if (bulkPermanente && fatorComum && podeTornarPermanenteEmLote) {
       void addCategoryRule({
         kind: fatorComum.kind,
-        pattern: fatorComum.name,
+        pattern: textoDaChave(fatorComum.name),
         categoryId: bulkCategory,
         type: 'both',
         counterpartyId: fatorComum.id,
@@ -92,7 +108,11 @@ export const TransactionsPage: React.FC = () => {
         .then((resultado) =>
           pushToast(
             resultado.applied > 0
-              ? `Regra criada: ${resultado.applied} lançamento(s) reclassificado(s).`
+              ? `Regra criada: ${resultado.applied} lançamento(s) reclassificado(s)${
+                  (resultado.ignored ?? 0) > 0
+                    ? ` · ${resultado.ignored} ignorado(s) porque você já editou`
+                    : ''
+                }.`
               : 'Categorização permanente criada.',
             'success',
           ),
@@ -170,19 +190,34 @@ export const TransactionsPage: React.FC = () => {
               <Icon name="check" size={14} /> Aplicar categoria
             </Button>
             <label
-              className={`flex items-center gap-2 text-xs ${fatorComum ? 'text-gray-600 dark:text-gray-300' : 'text-gray-400 dark:text-gray-500'}`}
-              title={fatorComum ? undefined : 'Selecione lançamentos do mesmo estabelecimento/pessoa'}
+              className={`flex items-center gap-2 text-xs ${podeTornarPermanenteEmLote ? 'text-gray-600 dark:text-gray-300' : 'text-gray-400 dark:text-gray-500'}`}
+              title={
+                fatorComum
+                  ? erroDaChaveEmLote
+                  : 'Selecione lançamentos do mesmo estabelecimento/pessoa'
+              }
             >
               <input
                 type="checkbox"
                 checked={bulkPermanente}
-                disabled={!fatorComum}
+                disabled={!podeTornarPermanenteEmLote}
                 onChange={(e) => setBulkPermanente(e.target.checked)}
                 className="w-3.5 h-3.5 rounded border-gray-300 text-indigo-600 focus:ring-indigo-500 disabled:opacity-50"
               />
               Tornar permanente
               {fatorComum ? ` (${ROTULO_DO_FATOR[fatorComum.kind]}: ${fatorComum.name})` : ''}
             </label>
+            {/*
+              Mesmo critério do modal (§45): a escolha da palavra é do usuário. Aqui avisamos
+              quando ela é o nome de um MEIO DE PAGAMENTO — a regra tende a alcançar lançamentos
+              de contrapartes diferentes — e mostramos o alcance antes de aplicar.
+            */}
+            {fatorComum && ehRotuloEstrutural(fatorComum.name) && !erroDaChaveEmLote && (
+              <span className="text-xs text-amber-700 dark:text-amber-300">
+                “{fatorComum.name}” é o nome de um meio de pagamento: vai pegar lançamentos de
+                origens diferentes ({alcanceEmLote?.total ?? 0} lançamento(s) já existente(s)).
+              </span>
+            )}
             <Button size="sm" variant="danger" onClick={deleteSelected}>
               <Icon name="trash" size={14} /> Excluir selecionadas
             </Button>

@@ -62,6 +62,9 @@ export function restoredTransaction(
     // §M9/D4: decisão de SISTEMA é estrutural (folha/estoque/lucros/recebíveis) — o "Restaurar"
     // NÃO a desfaz. `manual` continua restaurável: restaurar é o desfazer explícito do usuário.
     if (categoriaDeSistema(transaction.categorySource)) return null;
+    // §47: "Identificada pelo app" (transferência entre contas próprias) não é escolha do
+    // usuário nem resultado da cadeia (regra/palavra-chave/aprendizado): não há o que restaurar.
+    if (transaction.categorySource === 'detected') return null;
     // Só faz sentido quando houve escolha manual (ou quando a categoria automática mudou).
     if (!decisao.categoryId) return null;
     if (transaction.categorySource !== 'manual' && !categoriaAutomatica.categoryId) return null;

@@ -6,6 +6,7 @@ import { Button } from '../components/ui/Button.tsx';
 import { ConfirmDialog } from '../components/ui/ConfirmDialog.tsx';
 import { Field, Input } from '../components/ui/Field.tsx';
 import { ItemActionsMenu } from '../components/ui/ItemActionsMenu.tsx';
+import { SegmentedControl } from '../components/ui/SegmentedControl.tsx';
 import { Modal } from '../components/ui/Modal.tsx';
 import { Avatar } from '../components/ui/Avatar.tsx';
 import { CategoryFormModal } from '../components/forms/CategoryFormModal.tsx';
@@ -43,6 +44,16 @@ export const SettingsPage: React.FC = () => {
   const [restaurando, setRestaurando] = useState(false);
   // Prévia do reprocessamento: o mesmo feedback no botão que abre o diálogo.
   const [carregandoPrevia, setCarregandoPrevia] = useState(false);
+  /**
+   * Filtro do gerenciador de categorias: Receitas × Despesas. Uma categoria do tipo `both`
+   * (ambos) aparece nas DUAS abas — é isso que ela significa.
+   */
+  const [tipoCategoria, setTipoCategoria] = useState<'expense' | 'income'>('expense');
+  const categoriasDespesa = categories.filter((cat) => cat.type !== 'income').length;
+  const categoriasReceita = categories.filter((cat) => cat.type !== 'expense').length;
+  const categoriasVisiveis = categories.filter((cat) =>
+    tipoCategoria === 'expense' ? cat.type !== 'income' : cat.type !== 'expense',
+  );
   const importInputRef = useRef<HTMLInputElement>(null);
 
   /** Calcula a prévia no servidor (savepoint: nada é gravado) e abre o diálogo. */
@@ -433,7 +444,17 @@ export const SettingsPage: React.FC = () => {
       {/* Categories */}
       <Card className="p-6">
         <div className="flex items-center justify-between mb-4">
-          <h3 className="text-lg font-semibold text-gray-900 dark:text-white">Categorias</h3>
+          <div className="flex items-center gap-2">
+            <h3 className="text-lg font-semibold text-gray-900 dark:text-white">Categorias</h3>
+            {/* Contagem TOTAL: `categories` é o estado da coleção, então criar/excluir já atualiza. */}
+            <span
+              title={`${categories.length} categoria(s) cadastrada(s)`}
+              aria-label={`${categories.length} categoria(s) cadastrada(s)`}
+              className="px-2 py-0.5 text-xs font-medium rounded-full bg-gray-100 text-gray-600 dark:bg-gray-700 dark:text-gray-300"
+            >
+              {categories.length}
+            </span>
+          </div>
           <div className="flex items-center gap-2">
             <Button
               size="sm"
@@ -456,8 +477,20 @@ export const SettingsPage: React.FC = () => {
           as suas personalizações — contas e metas voltam com saldo e progresso zerados),
           garantindo também um workspace e os dados de referência do sistema.
         </p>
+        <div className="flex items-center justify-between gap-3 mb-3">
+          <SegmentedControl
+            ariaLabel="Tipo de categoria"
+            size="sm"
+            value={tipoCategoria}
+            onChange={setTipoCategoria}
+            options={[
+              { value: 'expense', label: 'Despesas', count: categoriasDespesa },
+              { value: 'income', label: 'Receitas', count: categoriasReceita },
+            ]}
+          />
+        </div>
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-          {categories.map(cat => (
+          {categoriasVisiveis.map(cat => (
             <div key={cat.id} className="flex items-center justify-between gap-2 p-3 rounded-xl bg-gray-50 dark:bg-gray-700/50">
               <div className="flex items-center gap-3 min-w-0">
                 <div className="w-9 h-9 rounded-xl flex items-center justify-center flex-shrink-0" style={{ backgroundColor: cat.color + '20', color: cat.color }}>
@@ -476,6 +509,12 @@ export const SettingsPage: React.FC = () => {
             </div>
           ))}
         </div>
+        {categoriasVisiveis.length === 0 && (
+          <p className="text-sm text-gray-500 dark:text-gray-400 mt-3">
+            Nenhuma categoria de {tipoCategoria === 'expense' ? 'despesa' : 'receita'} — use
+            "Nova Categoria" para criar.
+          </p>
+        )}
       </Card>
 
       <CategoryFormModal isOpen={catModal} onClose={() => setCatModal(false)} editing={editingCat} />

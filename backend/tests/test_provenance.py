@@ -9,8 +9,15 @@ from __future__ import annotations
 from types import SimpleNamespace
 
 from fastapi.testclient import TestClient
+from sqlalchemy.orm import Session
 
-from backend.app.domain.provenance import fact_changes, is_imported, mark_user_edited
+from backend.app.domain.provenance import (
+    TAG_TRANSFERENCIA_INTERNA,
+    fact_changes,
+    is_imported,
+    mark_user_edited,
+)
+from backend.app.models import Category
 
 
 def _create_account(client: TestClient, account_id: str = "acc1", balance: float = 1000, workspace: str = "w1") -> None:
@@ -172,3 +179,95 @@ def test_tentar_reescrever_o_nome_original_e_recusado(client: TestClient) -> Non
     resposta = client.put("/api/transactions/tx6", json={"originalDescription": "outra coisa"})
     assert resposta.status_code == 409, resposta.text
     assert "originalDescription" in resposta.text
+
+
+def _categoria_transferencias(db_session: Session, categoria_id: str = "catTr") -> None:
+    """Categoria "Transferencias" com a CHAVE estavel (§48) — a marca dos importados antigos."""
+    db_session.add(
+        Category(
+            id=categoria_id,
+            userId=None,
+            name="Transferências",
+            categoryKey="transferencias",
+            icon="switch",
+            color="#64748b",
+            type="both",
+            subcategories=[],
+        )
+    )
+    db_session.commit()
+
+
+def _marcar_transferencia_interna(client: TestClient, tx_id: str) -> dict:
+    """Grava a MARCA da coleta (§47) — no fluxo real ela nasce em `mapear_pagamento`."""
+    resposta = client.put(
+        f"/api/transactions/{tx_id}",
+        json={"tags": ["importado", TAG_TRANSFERENCIA_INTERNA]},
+    )
+    assert resposta.status_code == 200, resposta.text
+    return resposta.json()
+
+
+def test_transferencia_entre_contas_proprias_ajusta_o_tipo(client: TestClient) -> None:
+    """§47: na transferencia entre contas proprias o TIPO e ajustavel; o resto continua fato.
+
+    A ponta unica entra como receita/despesa porque a outra conta o app nao conhece — a direcao
+    ali e leitura nossa, nao fato do extrato.
+    """
+    _create_account(client)
+    _create_transaction(client, "tx7", source="mercadopago")
+    _marcar_transferencia_interna(client, "tx7")
+
+    resposta = client.put("/api/transactions/tx7", json={"type": "income"})
+
+    assert resposta.status_code == 200, resposta.text
+    salvo = resposta.json()
+    assert salvo["type"] == "income"
+    # §50: mexer no tipo marca o lancamento como ASSUMIDO (o pareamento nao desfaz depois).
+    assert salvo["userEdited"] is True
+    # O saldo foi RECALCULADO pelo fluxo unico: despesa de 100 (900) revertida e a receita
+    # aplicada (1100) — 1000 da conta inicial + 100 de receita.
+    saldos = {item["id"]: item["balance"] for item in client.get("/api/accounts").json()}
+    assert saldos["acc1"] == 1100.0
+
+
+def test_transferencia_antiga_pela_categoria_ajusta_o_tipo(
+    client: TestClient, db_session: Session
+) -> None:
+    """A marca tambem e a CATEGORIA "Transferencias" (§48): cobre os importados antes da tag."""
+    _categoria_transferencias(db_session)
+    _create_account(client)
+    _create_transaction(client, "tx8", source="mercadopago")
+    client.put("/api/transactions/tx8", json={"categoryId": "catTr"})
+
+    resposta = client.put("/api/transactions/tx8", json={"type": "income"})
+
+    assert resposta.status_code == 200, resposta.text
+    assert resposta.json()["type"] == "income"
+
+
+def test_transferencia_sem_marca_continua_travada(client: TestClient) -> None:
+    """Sem a marca (nem a categoria), o tipo continua sendo FATO: a excecao e so da transferencia
+    entre contas do proprio titular."""
+    _create_account(client)
+    _create_transaction(client, "tx9", source="mercadopago")
+
+    resposta = client.put("/api/transactions/tx9", json={"type": "income"})
+
+    assert resposta.status_code == 409, resposta.text
+    assert "type" in resposta.text
+
+
+def test_transferencia_interna_ainda_recusa_valor_e_data(client: TestClient) -> None:
+    """O tipo e ajustavel; VALOR e DATA continuam fatos — a excecao nao abre o extrato inteiro."""
+    _create_account(client)
+    _create_transaction(client, "tx10", source="mercadopago")
+    _marcar_transferencia_interna(client, "tx10")
+
+    for mudanca in ({"amount": 999}, {"date": "2026-08-02"}, {"accountId": "acc2"}):
+        resposta = client.put("/api/transactions/tx10", json=mudanca)
+        assert resposta.status_code == 409, f"{mudanca} deveria ser recusado: {resposta.text}"
+
+    atual = next(item for item in client.get("/api/transactions").json() if item["id"] == "tx10")
+    assert atual["amount"] == 100.0
+    assert atual["date"] == "2026-07-01"

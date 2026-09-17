@@ -1,5 +1,17 @@
 import { describe, expect, it } from 'vitest';
-import { bestCategoryId, fatorPreferencial, resolveCategory, ruleCategoryId, suggestCategoryId } from './categorizer.ts';
+import {
+  alcanceDaRegra,
+  bestCategoryId,
+  chaveCasa,
+  ehRotuloEstrutural,
+  fatorPreferencial,
+  LIMITE_DA_CHAVE,
+  resolveCategory,
+  ruleCategoryId,
+  suggestCategoryId,
+  textoDaChave,
+  validarChaveDaRegra,
+} from './categorizer.ts';
 import type { Category, CategoryKeyword, CategoryRule, Transaction } from '../types/index.ts';
 
 const CATEGORIAS = [
@@ -149,5 +161,63 @@ describe('rastro da decisão (§46)', () => {
     expect(
       resolveCategory('Padaria da esquina', 'expense', CATEGORIAS, historico, [], undefined, PALAVRAS),
     ).toEqual({ categoryId: 'c1', source: 'learned' });
+  });
+});
+
+describe('palavra da regra: literal, com teto (§45)', () => {
+  it('aceita palavra simples ou frase — o que se cobra é o teto de caracteres', () => {
+    expect(textoDaChave('  saldo   mercado pago ')).toBe('saldo mercado pago');
+    expect(validarChaveDaRegra('Netflix')).toBeUndefined();
+    expect(validarChaveDaRegra('saldo mercado pago')).toBeUndefined();
+    expect(validarChaveDaRegra('')).toBe('Informe a palavra da regra.');
+    expect(validarChaveDaRegra('   ')).toBe('Informe a palavra da regra.');
+    // O teto é INCLUSIVO e é o mesmo do servidor (`LIMITE_DA_CHAVE`).
+    expect(validarChaveDaRegra('p'.repeat(LIMITE_DA_CHAVE))).toBeUndefined();
+    expect(validarChaveDaRegra('p'.repeat(LIMITE_DA_CHAVE + 1))).toContain(String(LIMITE_DA_CHAVE));
+  });
+
+  it('casa pelo texto literal, mesmo sendo UMA palavra (Netflix)', () => {
+    const regra: CategoryRule = { ...REGRA, kind: 'unknown', pattern: 'Netflix', matchKey: 'netflix' };
+    expect(ruleCategoryId('NETFLIX.COM', 'expense', [regra])).toBe('c1');
+    expect(ruleCategoryId('Netflix Assinatura', 'expense', [regra])).toBe('c1');
+  });
+
+  it('"saldo" alcança "Saldo Mercado Pago" (contém) e a prévia conta isso', () => {
+    expect(chaveCasa('saldo', 'saldo mercado pago')).toBe(true);
+    const alcance = alcanceDaRegra(
+      'saldo',
+      [
+        tx({ id: 'a', description: 'Saldo Mercado Pago', type: 'expense' }),
+        tx({ id: 'b', description: 'Saldo Mercado Pago', type: 'income' }),
+        tx({ id: 'c', description: 'Netflix', type: 'expense' }),
+      ],
+      'both',
+    );
+    expect(alcance.total).toBe(2);
+    expect(alcance.despesas).toBe(1);
+    expect(alcance.receitas).toBe(1);
+    expect(alcance.nomes).toEqual(['Saldo Mercado Pago', 'Saldo Mercado Pago']);
+  });
+
+  it('a prévia respeita o TIPO escolhido', () => {
+    const transacoes = [
+      tx({ id: 'a', description: 'Saldo Mercado Pago', type: 'expense' }),
+      tx({ id: 'b', description: 'Saldo Mercado Pago', type: 'income' }),
+    ];
+    expect(alcanceDaRegra('saldo', transacoes, 'expense').total).toBe(1);
+    expect(alcanceDaRegra('saldo', transacoes, 'income').total).toBe(1);
+    expect(alcanceDaRegra('saldo', transacoes, 'both').total).toBe(2);
+    // Palavra vazia não alcança nada (a tela mostra o erro antes).
+    expect(alcanceDaRegra('', transacoes).total).toBe(0);
+  });
+
+  it('reconhece o rótulo de MEIO DE PAGAMENTO (aviso, nunca bloqueio)', () => {
+    expect(ehRotuloEstrutural('Saldo Mercado Pago')).toBe(true);
+    expect(ehRotuloEstrutural('Pix')).toBe(true);
+    expect(ehRotuloEstrutural('Cartão de crédito')).toBe(true);
+    // Nomes de contraparte — inclusive de UMA palavra — não são rótulo de instrumento.
+    expect(ehRotuloEstrutural('Netflix')).toBe(false);
+    expect(ehRotuloEstrutural('Uber')).toBe(false);
+    expect(ehRotuloEstrutural('Deepseerwea')).toBe(false);
   });
 });

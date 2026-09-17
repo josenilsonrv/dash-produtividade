@@ -32,9 +32,9 @@ from ..domain.lancamentos import (
     criar as criar_lancamento,
     remover as remover_lancamento,
 )
-from ..domain.provenance import assert_editable
+from ..domain.provenance import assert_editable, fatos_liberados
 from ..domain.system_categories import garantir_categoria_estoque
-from ..models import InventoryMovement, InventoryProduct, Transaction
+from ..models import Category, InventoryMovement, InventoryProduct, Transaction
 from ..schemas import SCHEMAS_BY_TABLE
 from ..security import get_current_user_id, owned_workspace_ids
 
@@ -54,6 +54,19 @@ def _scoped(db: Session, user_id: str | None):
     if user_id is not None:
         statement = statement.where(Transaction.workspaceId.in_(owned_workspace_ids(db, user_id)))
     return statement
+
+
+def _categoria_chave(db: Session, row: Transaction) -> str:
+    """Chave ESTAVEL (§48) da categoria do lancamento — `""` quando nao ha categoria.
+
+    Existe porque a transferencia entre contas proprias (§47) tambem e reconhecida pela
+    categoria "Transferencias": os lancamentos importados antes de a marca existir continuam
+    com o tipo ajustavel, sem precisar de migracao de dados.
+    """
+    if not row.categoryId:
+        return ""
+    categoria = db.get(Category, row.categoryId)
+    return str(getattr(categoria, "categoryKey", "") or "")
 
 
 @router.get("/today")
@@ -150,8 +163,17 @@ def update_transaction(
 
     # §50: lancamento IMPORTADO e FATO — so o titulo e a categorizacao mudam. A checagem vem
     # ANTES de reverter o efeito no saldo, senao uma recusa deixaria o saldo pela metade.
+    #
+    # §47: a transferencia entre contas do PROPRIO titular e a unica excecao — nela o TIPO e a
+    # nossa leitura (ponta unica, sem a outra conta) e quem sabe o que o lancamento e de verdade
+    # e o usuario. A marca vem da coleta; a categoria "Transferencias" cobre os importados
+    # anteriores a marca, sem migracao de dados.
     try:
-        assert_editable(row, data)
+        assert_editable(
+            row,
+            data,
+            liberar=fatos_liberados(row, categoria_chave=_categoria_chave(db, row)),
+        )
     except ValueError as exc:
         raise HTTPException(409, str(exc)) from exc
 

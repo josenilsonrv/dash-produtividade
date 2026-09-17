@@ -22,6 +22,7 @@ from sqlalchemy.orm import Session
 
 from ..models import Category, CategoryRule, Transaction
 from .naming import (
+    LIMITE_DA_DESCRICAO,
     categoria_por_palavra_chave,
     normalizar,
     palavras_chave,
@@ -46,6 +47,39 @@ TAMANHO_MINIMO_PARA_CONTER = 4
 def chave(nome: Any) -> str:
     """Forma canonica do nome de uma contraparte (usada em `matchKey` e `aliases`)."""
     return normalizar(nome)
+
+
+# Teto da PALAVRA da regra (§45). E o mesmo teto da legenda que o provedor entrega
+# (`naming.LIMITE_DA_DESCRICAO`): uma chave maior que isso nunca casaria por igualdade com o
+# nome registrado na importacao — o banco de dados aceitaria (a coluna tem 255), mas o
+# resultado seria "nao pega nada". O limite existe para a INTERFACE dizer isso na hora.
+LIMITE_DA_CHAVE = LIMITE_DA_DESCRICAO
+
+
+def texto_da_chave(valor: Any) -> str:
+    """Palavra da regra como o usuario digitou, so limpa (uma linha, sem espacos repetidos).
+
+    NAO trunca: a palavra e a chave que o usuario escolheu e corta-la em silencio mudaria a
+    escolha dele. O tamanho e cobrado por `validar_chave`.
+    """
+    return " ".join(str(valor or "").split())
+
+
+def validar_chave(valor: Any) -> str:
+    """Palavra da regra pronta para gravar. Levanta `ValueError` quando nao serve.
+
+    Aceita qualquer texto — palavra simples ou frase. O que se cobra e o teto de caracteres,
+    que e o do proprio dado comparado (a legenda do provedor).
+    """
+    texto = texto_da_chave(valor)
+    if not texto:
+        raise ValueError("Informe a palavra da regra.")
+    if len(texto) > LIMITE_DA_CHAVE:
+        raise ValueError(
+            f"A palavra da regra pode ter no maximo {LIMITE_DA_CHAVE} caracteres "
+            "(o mesmo teto da legenda que o provedor envia)."
+        )
+    return texto
 
 
 def contraparte(

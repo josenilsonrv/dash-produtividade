@@ -4,6 +4,12 @@ Regra do produto: dado IMPORTADO e **fato** — aconteceu, e fato nao se reescre
 **titulo** (descricao) e a **categorizacao** (categoria, subcategoria, centro de custo) e as
 anotacoes do usuario, nada mais pode ser alterado. Vale no Pessoal e na Empresa.
 
+UMA excecao (§47): a **transferencia entre contas do proprio titular**. Quando o provedor diz
+que o dinheiro apenas mudou de conta, o lancamento entra como PONTA UNICA (receita/despesa),
+porque a outra conta o app nao conhece — e a direcao ali e uma leitura nossa, nao um fato do
+extrato. Nesse caso o **tipo** e ajustavel pelo usuario. A marca nasce na coleta
+(`TAG_TRANSFERENCIA_INTERNA`).
+
 E o que permite reprocessar lancamentos antigos (regra retroativa, pareamento de
 transferencias, deduplicacao cruzada) sem reescrever a historia nem desfazer a escolha do
 usuario. Sem esta trava, um reprocesso poderia "corrigir" um valor que veio do banco.
@@ -11,6 +17,8 @@ usuario. Sem esta trava, um reprocesso poderia "corrigir" um valor que veio do b
 from __future__ import annotations
 
 from typing import Any
+
+from .naming import CHAVE_POR_NOME
 
 # Fontes GERADAS pelo proprio app — nao sao importacao.
 # `stock` (estoque, §54) e `payroll` (folha, §55) entram aqui: sao lancamentos calculados pelo
@@ -47,6 +55,20 @@ FACT_FIELDS = frozenset(
     }
 )
 
+# MARCA da movimentacao entre contas do PROPRIO titular (§47). Gravada na coleta
+# (`mercadopago.mapear_pagamento` / `openfinance.mapear_transacao`) quando o provedor diz que
+# o dinheiro apenas mudou de conta (money_transfer, Pix recebido de banco, pagador=recebedor).
+TAG_TRANSFERENCIA_INTERNA = "transferencia-interna"
+
+# Chave ESTAVEL (§48) da categoria "Transferencias". Ela tambem serve de marca: os lancamentos
+# importados ANTES de a tag existir continuam reconheciveis sem migracao de dados.
+CHAVE_DA_TRANSFERENCIA = CHAVE_POR_NOME["Transferências"]
+
+# Fatos que a transferencia entre contas proprias admite ajustar: o TIPO (a ponta unica entra
+# como receita/despesa por falta da outra conta) e o DESTINO, quando ela vira `transfer`.
+# Valor, data, conta de origem, situacao e origem continuam fatos — o extrato nao se reescreve.
+FATOS_DA_TRANSFERENCIA_INTERNA = frozenset({"type", "toAccountId"})
+
 # O que o usuario PODE ajustar: o titulo e a categorizacao (+ anotacoes).
 EDITABLE_FIELDS = frozenset(
     {
@@ -64,8 +86,22 @@ EDITABLE_FIELDS = frozenset(
 )
 
 # Ajustar qualquer um destes marca o lancamento como "assumido pelo usuario" (`userEdited`).
+# `type`/`toAccountId` entram porque so um fato LIBERADO pode ser ajustado (hoje apenas a
+# transferencia entre contas proprias, §47): mexer nele e o usuario assumindo o lancamento —
+# e e isso que impede o pareamento (§52) de desfazer a escolha depois.
 USER_OWNED_FIELDS = frozenset(
-    {"description", "categoryId", "subcategoryId", "costCenterId", "tags", "notes", "isFixed", "isRecurring"}
+    {
+        "description",
+        "categoryId",
+        "subcategoryId",
+        "costCenterId",
+        "tags",
+        "notes",
+        "isFixed",
+        "isRecurring",
+        "type",
+        "toAccountId",
+    }
 )
 
 
@@ -94,11 +130,38 @@ def fact_changes(transaction: Any, payload: dict[str, Any]) -> list[str]:
     )
 
 
-def assert_editable(transaction: Any, payload: dict[str, Any]) -> None:
-    """Levanta `ValueError` se o payload tentar reescrever um fato de lancamento importado."""
+def eh_transferencia_interna(transaction: Any) -> bool:
+    """O lancamento traz a MARCA de movimentacao entre contas do proprio titular (§47)?"""
+    return TAG_TRANSFERENCIA_INTERNA in (getattr(transaction, "tags", None) or [])
+
+
+def fatos_liberados(transaction: Any, *, categoria_chave: str = "") -> frozenset[str]:
+    """Fatos que ESTE lancamento admite ajustar (vazio = nenhum).
+
+    Hoje ha uma unica excecao ao §50: a transferencia entre contas proprias (§47) tem o TIPO
+    ajustavel. A marca vem da coleta; a chave estavel da categoria "Transferencias" cobre os
+    lancamentos importados antes de a tag existir (sem migracao de dados).
+    """
+    if not is_imported(transaction):
+        return frozenset()
+    if eh_transferencia_interna(transaction) or categoria_chave == CHAVE_DA_TRANSFERENCIA:
+        return FATOS_DA_TRANSFERENCIA_INTERNA
+    return frozenset()
+
+
+def assert_editable(
+    transaction: Any,
+    payload: dict[str, Any],
+    *,
+    liberar: frozenset[str] = frozenset(),
+) -> None:
+    """Levanta `ValueError` se o payload tentar reescrever um fato de lancamento importado.
+
+    `liberar` sao os fatos que ESTE lancamento admite ajustar (ver `fatos_liberados`).
+    """
     if not is_imported(transaction):
         return
-    fatos = fact_changes(transaction, payload)
+    fatos = [campo for campo in fact_changes(transaction, payload) if campo not in liberar]
     if fatos:
         raise ValueError(
             "Lancamento importado e um fato: nao se altera "

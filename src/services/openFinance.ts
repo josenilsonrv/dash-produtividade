@@ -40,6 +40,18 @@ export function listConnections(): OpenFinanceConnection[] {
   return db.openFinanceConnections.all();
 }
 
+/**
+ * Relê na Pluggy o estado das conexões já registradas.
+ *
+ * O item leva alguns segundos para ficar pronto (`UPDATED`); sem esta releitura, uma conexão
+ * criada nesse intervalo ficava mostrando "Conectando…" para sempre — o status só era atualizado
+ * ao sincronizar. Best-effort: quem chama pode ignorar a falha (a tela não depende disso).
+ */
+export async function refreshConnections(): Promise<void> {
+  await api.post('/openfinance/connections/refresh');
+  await db.openFinanceConnections.sync();
+}
+
 /** Pede ao backend o token do widget Pluggy Connect. */
 export function createConnectToken(workspaceId?: string): Promise<ConnectToken> {
   return api.post<ConnectToken>(

@@ -20,12 +20,12 @@ from datetime import date
 from typing import Any
 from uuid import uuid4
 
-from fastapi import APIRouter, Body, Depends, HTTPException
+from fastapi import APIRouter, BackgroundTasks, Body, Depends, HTTPException
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..config import settings
-from ..db import get_db
+from ..db import SessionLocal, get_db
 from ..domain.categorization import (
     FONTE_OPENFINANCE,
     categoria_por_regra,
@@ -55,6 +55,7 @@ from ..models import (
 )
 from ..security import get_current_user_id, owned_workspace_ids
 from ..services.pluggy import PluggyError, PluggyClient, pluggy_client
+from ..services.realtime import gerenciador
 
 router = APIRouter(prefix="/api/openfinance", tags=["openfinance"])
 
@@ -189,6 +190,74 @@ def create_connection(
 # ============ sincronizacao ============
 
 
+@router.post("/connections/refresh")
+def refresh_connections(
+    db: Session = Depends(get_db),
+    user_id: str | None = Depends(get_current_user_id),
+) -> dict[str, Any]:
+    """Rele na Pluggy o estado das conexoes JA registradas (best-effort, uma a uma).
+
+    O status e gravado no REGISTRO — quando o item ainda esta subindo (`UPDATING`) — e so era
+    atualizado ao SINCRONIZAR: uma conexao que ficou pronta depois aparecia como "conectando"
+    para sempre, mesmo com o item `UPDATED` na Pluggy. Aqui ele e reconciliado ao abrir a tela.
+
+    Falha de UMA conexao nao derruba as outras nem marca a conexao como quebrada (o status
+    anterior e mantido e o erro volta no resumo): indisponibilidade momentanea do provedor nao e
+    o mesmo que item invalido.
+
+    Aproveita a mesma leitura para ligar o WEBHOOK em item que ainda nao tem URL de retorno
+    (o connect token so a leva para itens criados depois de `PLUGGY_WEBHOOK_URL` existir).
+    """
+    consulta = select(OpenFinanceConnection)
+    if user_id is not None:
+        consulta = consulta.where(OpenFinanceConnection.userId == user_id)
+    conexoes = db.execute(consulta).scalars().all()
+
+    cliente = _cliente()
+    verificadas = 0
+    atualizadas = 0
+    webhooks_aplicados = 0
+    erros: list[dict[str, str]] = []
+
+    for conexao in conexoes:
+        if not conexao.itemId:
+            continue
+        try:
+            item = cliente.get_item(conexao.itemId)
+        except PluggyError as erro:
+            erros.append({"connectionId": conexao.id, "erro": str(erro)})
+            continue
+
+        verificadas += 1
+        novo_status = status_da_conexao(item.get("status"))
+        nova_instituicao = _nome_da_instituicao(item) or conexao.institutionName
+        novo_consent = str(item.get("consentExpiresAt") or "")[:10]
+        if (
+            conexao.status != novo_status
+            or conexao.institutionName != nova_instituicao
+            or conexao.consentExpiresAt != novo_consent
+        ):
+            conexao.status = novo_status
+            conexao.institutionName = nova_instituicao
+            conexao.consentExpiresAt = novo_consent
+            atualizadas += 1
+
+        if settings.pluggy_webhook_url and not str(item.get("webhookUrl") or "").strip():
+            try:
+                cliente.update_item(conexao.itemId, webhookUrl=settings.pluggy_webhook_url)
+                webhooks_aplicados += 1
+            except PluggyError as erro:
+                erros.append({"connectionId": conexao.id, "erro": f"webhook: {erro}"})
+
+    db.commit()
+    return {
+        "checked": verificadas,
+        "updated": atualizadas,
+        "webhookApplied": webhooks_aplicados,
+        "errors": erros,
+    }
+
+
 def _posso_usar(db: Session, workspace_id: str | None, user_id: str | None) -> bool:
     """Impede a sincronizacao de escrever em registro de outro usuario."""
     if user_id is None:
@@ -280,42 +349,31 @@ def _preparar_lancamentos(
     return candidatos, pulados
 
 
-@router.post("/connections/{connection_id}/sync")
-def sync_connection(
-    connection_id: str,
-    payload: dict[str, Any] = Body(default={}),
-    db: Session = Depends(get_db),
-    user_id: str | None = Depends(get_current_user_id),
+def _sincronizar(
+    db: Session,
+    conexao: OpenFinanceConnection,
+    workspace_id: str,
+    user_id: str | None,
 ) -> dict[str, Any]:
-    """Traz contas, cartoes e lancamentos da instituicao para o workspace.
+    """Traz contas, cartoes e lancamentos de UMA conexao (idempotente).
 
-    Idempotente: conta e cartao sao casados por `externalId`, e cada lancamento guarda o id
-    da Pluggy em `externalId`. Rodar de novo atualiza saldo e ciclo da fatura, sem duplicar
-    o extrato. Os lancamentos importados **nao** ajustam saldo: quem manda no saldo de uma
-    conta sincronizada e a instituicao.
+    Dono UNICO do trabalho: o endpoint `POST /connections/{id}/sync` (o usuario pede) e o
+    WEBHOOK (a instituicao avisa em tempo real) chamam ESTA funcao — nao ha dois caminhos de
+    importacao. Levanta `PluggyError` quando o provedor recusa; quem chama traduz em HTTP.
+
+    Conta e cartao sao casados por `externalId` e cada lancamento guarda o id da Pluggy no
+    `externalId`, entao rodar de novo atualiza saldo/ciclo sem duplicar o extrato. Os
+    lancamentos importados **nao** ajustam saldo: quem manda no saldo de uma conta sincronizada
+    e a instituicao (`conciliar`).
     """
-    conexao = _conexao_do_usuario(db, connection_id, user_id)
-    if not conexao.itemId:
-        raise HTTPException(409, "Conexao sem item da Pluggy; refaca a conexao.")
-
-    workspace_id = str(payload.get("workspaceId") or "").strip()
-    if not workspace_id and user_id:
-        workspace_id = (owned_workspace_ids(db, user_id) or [""])[0]
-    if not workspace_id:
-        raise HTTPException(422, "Informe o workspace que recebera os dados.")
-    _validar_workspace(db, workspace_id, user_id)
-
     cliente = _cliente()
     try:
-        item = cliente.get_item(conexao.itemId)
-        contas = cliente.list_accounts(conexao.itemId)
-    except PluggyError as erro:
+        item = cliente.get_item(conexao.itemId or "")
+        contas = cliente.list_accounts(conexao.itemId or "")
+    except PluggyError:
         conexao.status = "error"
         db.commit()
-        logger.warning(
-            "Open Finance: falha ao sincronizar a conexao %s: %s", connection_id, erro
-        )
-        raise HTTPException(502, str(erro)) from erro
+        raise
 
     conexao.status = status_da_conexao(item.get("status"))
     instituicao = _nome_da_instituicao(item) or conexao.institutionName
@@ -441,6 +499,85 @@ def sync_connection(
     return {"connection": conexao.to_dict(), **resumo}
 
 
+@router.post("/connections/{connection_id}/sync")
+def sync_connection(
+    connection_id: str,
+    payload: dict[str, Any] = Body(default={}),
+    db: Session = Depends(get_db),
+    user_id: str | None = Depends(get_current_user_id),
+) -> dict[str, Any]:
+    """Traz contas, cartoes e lancamentos da instituicao para o workspace (o usuario pede).
+
+    O trabalho mora em `_sincronizar` — o MESMO caminho que o webhook usa.
+    """
+    conexao = _conexao_do_usuario(db, connection_id, user_id)
+    if not conexao.itemId:
+        raise HTTPException(409, "Conexao sem item da Pluggy; refaca a conexao.")
+
+    workspace_id = str(payload.get("workspaceId") or "").strip()
+    if not workspace_id and user_id:
+        workspace_id = (owned_workspace_ids(db, user_id) or [""])[0]
+    if not workspace_id:
+        raise HTTPException(422, "Informe o workspace que recebera os dados.")
+    _validar_workspace(db, workspace_id, user_id)
+
+    try:
+        return _sincronizar(db, conexao, workspace_id, user_id)
+    except PluggyError as erro:
+        logger.warning(
+            "Open Finance: falha ao sincronizar a conexao %s: %s", connection_id, erro
+        )
+        raise HTTPException(502, str(erro)) from erro
+
+
+def _workspace_da_conexao(db: Session, conexao: OpenFinanceConnection) -> str:
+    """Workspace da conexao, deduzido das CONTAS que ela mesma ja criou.
+
+    A conexao nao guarda workspace (quem escolhe e a tela, na hora de sincronizar). Para o
+    aviso em TEMPO REAL, a pista e o `workspaceId` das contas criadas por ela: sem contas ainda
+    nao ha o que importar, e o primeiro sync continua sendo pela tela (que escolhe o destino).
+    """
+    if not conexao.accountIds:
+        return ""
+    linha = db.execute(
+        select(Account.workspaceId)
+        .where(Account.id.in_(list(conexao.accountIds)))
+        .limit(1)
+    ).scalar()
+    return str(linha or "")
+
+
+def _sincronizar_em_segundo_plano(connection_id: str, workspace_id: str) -> None:
+    """Sincroniza a conexao FORA do ciclo da requisicao (sessao propria).
+
+    O provedor espera resposta RAPIDA do webhook (e reenvia quando falha); a coleta de
+    contas/cartoes/lancamentos pode levar segundos. Por isso o webhook responde 200 na hora e o
+    trabalho acontece aqui. Falha nao derruba o webhook — fica no log, e o proximo aviso (ou o
+    botao Sincronizar) traz o que faltou.
+    """
+    if SessionLocal is None:
+        return
+    with SessionLocal() as db:
+        conexao = db.get(OpenFinanceConnection, connection_id)
+        if conexao is None:
+            return
+        try:
+            _sincronizar(db, conexao, workspace_id, conexao.userId)
+        except Exception as erro:  # noqa: BLE001 - aviso de terceiro nao pode virar 500
+            db.rollback()
+            logger.warning(
+                "Open Finance: a sincronizacao em segundo plano falhou (%s): %s",
+                connection_id,
+                erro,
+            )
+            return
+        gerenciador.publicar(
+            conexao.userId,
+            ["accounts", "cards", "transactions", "importJobs"],
+            source="openfinance webhook",
+        )
+
+
 @router.delete("/connections/{connection_id}")
 def delete_connection(
     connection_id: str,
@@ -468,21 +605,24 @@ def delete_connection(
 
 @router.post("/webhook")
 def webhook(
+    tarefas: BackgroundTasks,
     payload: dict[str, Any] = Body(...),
     secret: str = "",
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
-    """Eventos de item da Pluggy (criado, atualizado, com erro).
+    """Eventos da Pluggy: item (criado/atualizado/com erro) e **transacoes**.
 
     Endpoint **publico**, entao trata o corpo como nao confiavel:
 
     - com `PLUGGY_WEBHOOK_SECRET` configurado, exige o mesmo valor em `?secret=` (a URL e
-      montada por nos ao criar o connect token);
+      montada por nos ao criar o connect token e tambem aplicada a itens existentes);
     - nunca cria nada a partir do corpo: usa o `itemId` apenas para **localizar** uma
       conexao que ja e nossa. Item desconhecido e ignorado, sem revelar nada.
 
     O webhook existe porque o `onSuccess` do widget nem sempre e chamado (a propria Pluggy
-    avisa que alguns fluxos de autorizacao terminam depois, via webhook).
+    avisa que alguns fluxos de autorizacao terminam depois, via webhook) — e, a partir dos
+    eventos de TRANSACAO, e o que faz o extrato chegar **em tempo real**, sem o usuario clicar
+    em Sincronizar. A importacao em si roda em segundo plano (ver `_sincronizar_em_segundo_plano`).
     """
     if settings.pluggy_webhook_secret and secret != settings.pluggy_webhook_secret:
         raise HTTPException(401, "Webhook sem segredo valido.")
@@ -505,5 +645,16 @@ def webhook(
     else:
         conexao.status = "connected"
 
+    # TEMPO REAL DAS TRANSACOES: a Pluggy avisa quando o item ganha/muda lancamentos
+    # (`transactions/created`, `transactions/updated`, ...). O status ja foi atualizado acima e
+    # a IMPORTACAO roda em segundo plano: o provedor espera resposta rapida (e reenvia quando
+    # falha) e a coleta de contas/cartoes/lancamentos leva segundos.
+    agendada = False
+    if "transaction" in evento:
+        workspace_id = _workspace_da_conexao(db, conexao)
+        if workspace_id:
+            tarefas.add_task(_sincronizar_em_segundo_plano, conexao.id, workspace_id)
+            agendada = True
+
     db.commit()
-    return {"ok": True}
+    return {"ok": True, "queued": agendada}

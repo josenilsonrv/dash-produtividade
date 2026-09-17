@@ -9,6 +9,7 @@ import {
   createConnectToken,
   describeOpenFinanceError,
   listConnections,
+  refreshConnections,
   registerConnection,
   revokeConnection,
   syncConnection,
@@ -124,6 +125,11 @@ export const OpenFinanceModal: React.FC<OpenFinanceModalProps> = ({ isOpen, onCl
     setResumo(null);
     setToken(null);
     setWidget(null);
+    // O item leva alguns segundos para ficar PRONTO na Pluggy: reconciliar o status ao abrir
+    // evita mostrar "Conectando…" para sempre. Best-effort — a tela não depende disso.
+    refreshConnections()
+      .then(() => setConnections(listConnections()))
+      .catch(() => undefined);
   }, [isOpen]);
 
   const abrirWidget = async (): Promise<void> => {

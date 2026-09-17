@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy.orm import Session
 
 from backend.app.config import settings
 from backend.app.domain import openfinance
@@ -420,6 +421,47 @@ def test_registrar_conexao_guarda_item_provider_e_status(
     assert conexoes[0]["institutionName"] == "Nubank"
 
 
+def test_refresh_reconcilia_o_status_da_conexao(
+    client: TestClient, pluggy_falsa: PluggyFalsa
+) -> None:
+    """Conexao registrada enquanto o item subia ficava "conectando" para sempre.
+
+    O status e gravado no REGISTRO e so era atualizado ao SINCRONIZAR; a Pluggy leva alguns
+    segundos para deixar o item `UPDATED`. O refresh rele o item e conserta a tela sem exigir
+    que o usuario sincronize.
+    """
+    pluggy_falsa.item["status"] = "UPDATING"  # instante do registro: item ainda subindo
+    _base(client)
+    assert client.get("/api/openFinanceConnections").json()[0]["status"] == "connecting"
+
+    pluggy_falsa.item["status"] = "UPDATED"  # a Pluggy terminou de montar o item
+    resumo = client.post("/api/openfinance/connections/refresh", json={}).json()
+
+    assert resumo["checked"] == 1
+    assert resumo["updated"] == 1
+    assert resumo["errors"] == []
+    assert client.get("/api/openFinanceConnections").json()[0]["status"] == "connected"
+
+
+def test_refresh_nao_marca_a_conexao_como_quebrada_quando_o_provedor_falha(
+    client: TestClient, pluggy_falsa: PluggyFalsa
+) -> None:
+    """Indisponibilidade momentanea do provedor NAO e o mesmo que item invalido.
+
+    O status anterior e mantido (e o erro volta no resumo): marcar a conexao como "com erro"
+    aqui faria a tela acusar um problema que nao existe.
+    """
+    _base(client)  # status = connected
+    pluggy_falsa.erro = PluggyError("Nao foi possivel falar com a Pluggy: timeout")
+
+    resumo = client.post("/api/openfinance/connections/refresh", json={}).json()
+
+    assert resumo["checked"] == 0
+    assert resumo["updated"] == 0
+    assert len(resumo["errors"]) == 1
+    assert client.get("/api/openFinanceConnections").json()[0]["status"] == "connected"
+
+
 def test_sincronizacao_cria_conta_e_lancamentos(
     client: TestClient, pluggy_falsa: PluggyFalsa
 ) -> None:
@@ -615,11 +657,75 @@ def test_webhook_atualiza_o_status_de_uma_conexao_nossa(
     erro = client.post(
         "/api/openfinance/webhook", json={"event": "item/error", "itemId": "item-1"}
     )
-    assert erro.json() == {"ok": True}
+    assert erro.json() == {"ok": True, "queued": False}
     assert client.get("/api/openFinanceConnections").json()[0]["status"] == "error"
 
     client.post("/api/openfinance/webhook", json={"event": "item/updated", "itemId": "item-1"})
     assert client.get("/api/openFinanceConnections").json()[0]["status"] == "connected"
+
+
+class _SessaoQueNaoFecha:
+    """Empresta a sessao do teste para o trabalho em segundo plano, sem fecha-la."""
+
+    def __init__(self, sessao: Session) -> None:
+        self._sessao = sessao
+
+    def __enter__(self) -> Session:
+        return self._sessao
+
+    def __exit__(self, *_: object) -> bool:
+        return False
+
+
+def test_webhook_de_transacao_sincroniza_em_tempo_real(
+    client: TestClient,
+    db_session: Session,
+    pluggy_falsa: PluggyFalsa,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A Pluggy avisa da transacao nova e o app importa SEM o usuario clicar em Sincronizar.
+
+    O webhook responde 200 na hora (o provedor reenvia quando falha) e a importacao roda em
+    segundo plano — aqui o `SessionLocal` do trabalho de fundo empresta a sessao do teste, que
+    roda as tarefas antes de devolver a resposta.
+    """
+    monkeypatch.setattr(settings, "pluggy_webhook_secret", "")
+    monkeypatch.setattr(
+        openfinance_router, "SessionLocal", lambda: _SessaoQueNaoFecha(db_session)
+    )
+    pluggy_falsa.contas = [CONTA]
+    pluggy_falsa.transacoes = {"acc-1": []}
+    conexao_id = _base(client)
+    # O primeiro sync e pela TELA (escolhe o destino) e deixa a conexao ligada as contas.
+    client.post(
+        f"/api/openfinance/connections/{conexao_id}/sync", json={"workspaceId": "wOF"}
+    )
+
+    pluggy_falsa.transacoes = {"acc-1": LANCAMENTOS}
+    resposta = client.post(
+        "/api/openfinance/webhook",
+        json={"event": "transactions/created", "itemId": "item-1"},
+    )
+
+    assert resposta.status_code == 200
+    assert resposta.json()["queued"] is True
+    novos = [t for t in _do_workspace(client, "transactions") if t["source"] == "openfinance"]
+    assert len(novos) == len(LANCAMENTOS)
+
+
+def test_webhook_de_transacao_sem_workspace_nao_agenda_nada(
+    client: TestClient, pluggy_falsa: PluggyFalsa
+) -> None:
+    """Conexao que nunca sincronizou nao tem destino conhecido: o aviso so atualiza o status."""
+    _base(client)
+
+    resposta = client.post(
+        "/api/openfinance/webhook",
+        json={"event": "transactions/created", "itemId": "item-1"},
+    )
+
+    assert resposta.json() == {"ok": True, "queued": False}
+    assert _do_workspace(client, "transactions") == []
 
 
 def test_webhook_ignora_item_desconhecido(

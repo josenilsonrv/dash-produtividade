@@ -222,18 +222,38 @@ variáveis do Render (as duas pontas, senão a API para de autenticar no banco).
 4. Depois de conectar, a sincronização traz contas, cartões e lançamentos para o workspace.
    Rodar de novo **não duplica**: cada registro guarda o id do provedor.
 
-**Ao publicar**, para desligar o Sandbox basta `APP_ENV=production` (o widget deixa de
-exibir os conectores de teste). Para receber a mudança de status dos itens — inclusive nos
-fluxos de autorização em que o widget não chama `onSuccess` —, configure:
+**Ao publicar**, desligue o **Sandbox**: `APP_ENV=production` já o remove do widget (e
+`PLUGGY_INCLUDE_SANDBOX=false` fixa isso mesmo fora de produção). Manter o Sandbox ligado em
+produção é o que faz o conector de **teste** ("Pluggy Bank") aparecer junto dos bancos reais —
+com dados sintéticos entrando no seu workspace.
 
-```
+### Tempo real: o webhook do item e das transações
+
+Duas coisas dependem do webhook:
+
+| Aviso | O que o app faz |
+|---|---|
+| Item mudou (autorizado, com erro, expirado) | Atualiza o **status** da conexão — inclusive nos fluxos de autorização em que o widget não chama `onSuccess` |
+| **Transação nova/alterada** (`transactions/created`, `transactions/updated`, ...) | **Importa sozinho**: contas, cartões e lançamentos entram sem você clicar em Sincronizar (a coleta roda em segundo plano; o webhook responde **200 na hora**) |
+
+```bash
 PLUGGY_WEBHOOK_URL=https://sua-api.exemplo.com/api/openfinance/webhook?secret=<SEGREDO>
 PLUGGY_WEBHOOK_SECRET=<SEGREDO>
+# e, em produção:
+PLUGGY_INCLUDE_SANDBOX=false
 ```
 
-O endpoint do webhook é público, por isso o segredo vai na URL: sem ele, qualquer um poderia
-mexer no status das suas conexões. Ele nunca cria nada a partir do corpo da requisição —
-apenas localiza uma conexão que já é sua.
+- O endpoint é **público**, por isso o segredo vai na URL: sem ele, qualquer um poderia mexer no
+  status das suas conexões. Ele **nunca cria nada** a partir do corpo — só localiza uma conexão
+  que já é sua.
+- O `PLUGGY_WEBHOOK_URL` é enviado **pelo app** no connect token (itens novos) e **aplicado
+  também em itens que já existem** ao abrir a tela de Open Finance — não é preciso reconectar.
+- O aviso em tempo real importa para o **workspace da conexão**, deduzido das contas que ela já
+  criou. Numa conexão que nunca sincronizou não há destino conhecido: o primeiro sync continua
+  sendo pela tela, que é quem escolhe o workspace.
+- Ao abrir a tela, o app também **relê o status** de cada conexão na Pluggy: o item leva alguns
+  segundos para ficar pronto, e sem isso uma conexão recém-criada ficaria "Conectando…" até
+  alguém sincronizar.
 
 ### Fluxos OAuth (bancos que aprovam no app)
 

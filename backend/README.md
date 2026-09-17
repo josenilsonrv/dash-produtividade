@@ -94,7 +94,8 @@ usado pelo `Collection.replace()` do frontend). Para os recursos com regra de ne
 | POST | `/api/openfinance/connections` | Registra a conexão a partir do `itemId` — **verificado na Pluggy** antes de aceitar |
 | POST | `/api/openfinance/connections/{id}/sync` | Traz contas, cartões e lançamentos da instituição (idempotente) |
 | DELETE | `/api/openfinance/connections/{id}` | Revoga a conexão (apaga o item na Pluggy; os lançamentos ficam) |
-| POST | `/api/openfinance/webhook` | Eventos de item (opcional; exige `?secret=` quando configurado) |
+| POST | `/api/openfinance/webhook` | Eventos da Pluggy: item (**status**) e **transações** (importa em segundo plano, em tempo real); público, exige `?secret=` quando `PLUGGY_WEBHOOK_SECRET` está definido |
+| POST | `/api/openfinance/connections/refresh` | Relê na Pluggy o estado das conexões (status, instituição, consentimento) e **aplica a URL do webhook** em item que ainda não tem — uma a uma, tolerante a falha |
 | GET | `/api/mercadopago/status` | Estado da integração **pessoal** do Mercado Pago para o usuário atual (decide se o card aparece) e o **diagnóstico do tempo real** (`webhookConfigured`, `lastWebhookAt`) |
 | POST | `/api/mercadopago/sync` | **Importar do Mercado Pago** (backfill por janela): traz o que falta, preenche a hora (`occurredAt`) dos lançamentos existentes, **reconcilia o `status`** de quem mudou no provedor e atualiza o saldo — **restrito ao dono** (`MERCADOPAGO_OWNER_*`) |
 | POST | `/api/mercadopago/historico` | **Atualizar histórico**: agrupa numa nova linha do Histórico os lançamentos que o tempo real trouxe e ainda não têm lote. **Não consulta o provedor**. Restrito ao dono |
@@ -265,10 +266,11 @@ Decisões que valem registro:
 | **O saldo vem da instituição** | A sincronização grava o `balance` que o banco informa e os lançamentos importados **não** ajustam saldo. Diferente do lançamento criado à mão (que ajusta): se os dois ajustassem, o saldo contaria duas vezes |
 | **`externalId` em conta, cartão e lançamento** | É o id do provedor. Torna o sync idempotente: rodar de novo atualiza saldo/ciclo e não duplica extrato (a API devolve `transactionsSkipped`) |
 | **O widget cuida da instituição** | Escolher banco, validar credenciais e pedir MFA é responsabilidade da Pluggy. O app nunca vê senha de banco — por isso a etapa "selecionar instituição" saiu da UI |
-| **Webhook opcional, com segredo na URL** | A Pluggy avisa quando um item muda — inclusive em fluxos de autorização em que o `onSuccess` não é chamado. Como o endpoint é público, ele só **localiza** uma conexão que já é nossa (nunca cria a partir do corpo) e exige `?secret=` quando `PLUGGY_WEBHOOK_SECRET` está definido |
+| **Webhook opcional, com segredo na URL** | A Pluggy avisa quando um item muda **e quando entram/mudam transações**. O status é atualizado na hora; a **importação** das transações roda em segundo plano (o provedor espera resposta rápida e reenvia quando falha), o que entrega o extrato **sem o usuário clicar em Sincronizar**. Como o endpoint é público, ele só **localiza** uma conexão que já é nossa (nunca cria a partir do corpo) e exige `?secret=` quando `PLUGGY_WEBHOOK_SECRET` está definido |
+| **Status da conexão é reconciliado ao abrir a tela** | O status é gravado no REGISTRO (quando o item ainda está `UPDATING`) e só era atualizado ao sincronizar — uma conexão pronta aparecia como "Conectando…" para sempre. Ao abrir a tela, `POST /connections/refresh` relê cada item (e aproveita para **aplicar a URL do webhook** em item criado antes de `PLUGGY_WEBHOOK_URL` existir). Falha de uma conexão não marca as outras como quebradas |
 | **Sandbox ligado fora de produção** | O widget recebe `includeSandbox` do backend. O conector Sandbox aceita `password-ok` + MFA `123456` e devolve dados sintéticos com a mesma estrutura de produção — é assim que se testa sem banco real |
 
-Testes: `tests/test_openfinance.py` (25 casos) cobre o mapeamento puro e o fluxo inteiro
+Testes: `tests/test_openfinance.py` (36 casos) cobre o mapeamento puro e o fluxo inteiro
 (conectar, sincronizar, não duplicar, revogar, webhook, posse) com uma **Pluggy simulada** —
 sem gastar chamada real.
 

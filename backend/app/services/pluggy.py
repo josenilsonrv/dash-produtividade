@@ -166,6 +166,15 @@ class PluggyClient:
     def get_item(self, item_id: str) -> dict[str, Any]:
         return self._pedir("GET", f"/items/{item_id}", token=self.api_key()) or {}
 
+    def update_item(self, item_id: str, **campos: Any) -> dict[str, Any]:
+        """Atualiza campos do ITEM na Pluggy (ex.: `webhookUrl`).
+
+        O `webhookUrl` do connect token vale para itens **novos**: um item criado antes de
+        `PLUGGY_WEBHOOK_URL` existir nao recebe aviso nenhum, e a tela so descobre que ele ficou
+        pronto/expirou quando alguem sincroniza. Este PATCH liga o retorno num item que ja existe.
+        """
+        return self._pedir("PATCH", f"/items/{item_id}", token=self.api_key(), json=campos) or {}
+
     def list_accounts(self, item_id: str) -> list[dict[str, Any]]:
         dados = self._pedir("GET", "/accounts", token=self.api_key(), params={"itemId": item_id})
         return list((dados or {}).get("results") or [])

@@ -336,8 +336,9 @@ execução do backend. Isso também elimina a duplicação que permitiria os doi
 faturas, DRE, impostos, folha, patrimônio — ficava sem teste, e a paridade era verificada
 apenas do lado Python.
 
-**O que foi feito:** **Vitest** (`npm run test:frontend`) com **26 testes** em 3 arquivos,
-espelhando os testes de paridade do backend com **os mesmos vetores**:
+**O que foi feito:** **Vitest** (`npm run test:frontend`) — começou com **26 testes** em 3 arquivos (os
+números atuais ficam na tabela de verificação, no fim do documento), espelhando os testes de paridade do
+backend com **os mesmos vetores**:
 
 | Arquivo | Cobre |
 |---|---|
@@ -726,11 +727,11 @@ deduplicação não foi feito** (mexe no fluxo único de ingestão).
 
 | Verificação | Comando | Cobre |
 |---|---|---|
-| Unitários | `npm run test:frontend` | **291 testes** (37 arquivos): `src/lib/` (dedup, totais, recorrência, faturas, categorização, estrutura do modelo de extração e mensagens de login) com os mesmos vetores do Python, além dos serviços de leitura de PDF, de modelos salvos e do render do configurador |
+| Unitários | `npm run test:frontend` | **342 testes** (44 arquivos): `src/lib/` (dedup, totais, recorrência, faturas, categorização, estrutura do modelo de extração e mensagens de login) com os mesmos vetores do Python, além dos serviços de leitura de PDF, de modelos salvos, do render do configurador e da rosca por categoria |
 | Tipos | `npx tsc --noEmit` | Todo o `src/`, incluindo os arquivos de teste |
 | Render (SSR) | `npm run smoke` | **33 telas** + **6 guardas**, rodando em modo `smoke` determinístico (não depende do `.env` de quem roda) |
 | Build | `npm run build` | `tsc` + bundle de produção |
-| Backend | `npm run test:backend` | 484 testes (+5 de integração pulados sem `RUN_DB_TESTS=1`): paridade com `src/lib/`, regressões da auditoria, travas de segurança (`test_security.py`), normalização de URL e variáveis vazias (`test_config.py`), bootstrap com categorias padrão (`test_bootstrap.py`), o dicionário como dado (`test_category_keywords.py`, `test_naming_parity.py`), Open Finance com histórico de importação (`test_openfinance.py`, com a Pluggy simulada), leitura de PDF (`test_pdf.py`), **modelo/estrutura do PDF** (`test_pdf_config.py`, `test_pdf_estrutura.py`) e o fluxo único de importação (`test_ingest.py`, `test_fluxo_provedor.py`, `test_remocao_agnostica.py`). Com `RUN_DB_TESTS=1` os 5 de integração (RLS no Postgres real) rodam também — **489 no total** |
+| Backend | `npm run test:backend` | 508 testes (+5 de integração pulados sem `RUN_DB_TESTS=1`): paridade com `src/lib/`, regressões da auditoria, travas de segurança (`test_security.py`), normalização de URL e variáveis vazias (`test_config.py`), bootstrap com categorias padrão (`test_bootstrap.py`), o dicionário como dado (`test_category_keywords.py`, `test_naming_parity.py`), Open Finance com histórico de importação (`test_openfinance.py`, com a Pluggy simulada), leitura de PDF (`test_pdf.py`), **modelo/estrutura do PDF** (`test_pdf_config.py`, `test_pdf_estrutura.py`) e o fluxo único de importação (`test_ingest.py`, `test_fluxo_provedor.py`, `test_remocao_agnostica.py`). Com `RUN_DB_TESTS=1` os 5 de integração (RLS no Postgres real) rodam também — **513 no total** |
 
 ### Guardas de decisão de produto (no smoke)
 

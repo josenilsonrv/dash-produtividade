@@ -495,9 +495,11 @@ def _sincronizar_status(
     - muda **apenas** o `status` (valor/data/descricao/categoria sao fatos e nao se reescrevem);
     - status nao importavel no provedor (`rejected`/`cancelled`/`refunded`/`charged_back`/
       `in_mediation`) ou valor liquido ZERO (estorno total) -> `cancelled`;
-    - atualiza mesmo em linha CONCILIADA (`reconciled`): o `status` e um fato do PROVEDOR
-      (§D1=A), nunca um campo "do usuario" — diferente de titulo/categoria/notas (`userEdited`),
-      que continuam intocados;
+    - atualiza mesma em linha CONCILIADA (`reconciled`): conciliar e CONFERIR, nao editar;
+    - NAO sobrescreve o que o usuario ASSUMIU (`userEdited`): corrigir o titulo, a categoria ou a
+      PROPRIA SITUACAO e decisao dele (§50) — a marca e o que impede o provedor de desfazer a
+      escolha. Sem esta trava, uma correcao manual de "pendente -> pago" voltaria atras no
+      proximo sync;
     - devolve quantos lancamentos mudaram; quem chama RECALCULA o saldo (o valor passa a contar
       ou deixa de contar) logo depois.
     """
@@ -512,7 +514,7 @@ def _sincronizar_status(
                     Transaction.source == FONTE_MERCADOPAGO,
                 )
             ).scalars().first()
-            if row is None or row.status == alvo:
+            if row is None or row.userEdited or row.status == alvo:
                 continue
             row.status = alvo
             mudancas += 1

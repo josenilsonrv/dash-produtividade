@@ -69,7 +69,11 @@ def _create_transaction(
 
 
 def test_fato_importado_nao_pode_ser_reescrito(client: TestClient) -> None:
-    """Valor, data, tipo, conta e situacao de um lancamento do extrato nao se alteram."""
+    """Valor, data, tipo e conta de um lancamento do extrato nao se alteram.
+
+    A SITUACAO saiu desta lista (§50): corrigir "pago/pendente" e do dono do dado — o teste dela
+    e `test_situacao_do_lancamento_importado_pode_ser_corrigida`.
+    """
     _create_account(client)
     _create_transaction(client, "tx1", source="ofx")
 
@@ -78,7 +82,6 @@ def test_fato_importado_nao_pode_ser_reescrito(client: TestClient) -> None:
         {"date": "2026-08-02"},
         {"type": "income"},
         {"accountId": "acc2"},
-        {"status": "pending"},
     ):
         resposta = client.put("/api/transactions/tx1", json=mudanca)
         assert resposta.status_code == 409, f"{mudanca} deveria ser recusado: {resposta.text}"
@@ -91,6 +94,36 @@ def test_fato_importado_nao_pode_ser_reescrito(client: TestClient) -> None:
     # A recusa vem ANTES de mexer no saldo: nada ficou pela metade.
     saldos = {item["id"]: item["balance"] for item in client.get("/api/accounts").json()}
     assert saldos["acc1"] == 900.0
+
+
+def test_situacao_do_lancamento_importado_pode_ser_corrigida(client: TestClient) -> None:
+    """A SITUACAO nao e fato (§50): corrigir o status e decisao do dono do dado.
+
+    E o que permite dizer "esta compra ja foi paga" (ou o contrario) num lancamento que veio do
+    extrato — o valor, a data, o tipo e a conta continuam intocados. A correcao marca o
+    lancamento como ASSUMIDO (`userEdited`), para nenhum reprocesso desfazer a escolha.
+    """
+    _create_account(client)
+    _create_transaction(client, "txStatus", source="pdf")
+    assert client.get("/api/accounts/acc1").json()["balance"] == 900.0  # pago: saiu da conta
+
+    # Misturar um FATO no mesmo payload continua sendo recusado (e a recusa e tudo-ou-nada).
+    recusado = client.put(
+        "/api/transactions/txStatus",
+        json={"status": "pending", "amount": 999},
+    )
+    assert recusado.status_code == 409
+
+    corrigido = client.put("/api/transactions/txStatus", json={"status": "pending"})
+
+    assert corrigido.status_code == 200, corrigido.text
+    corpo = corrigido.json()
+    assert corpo["status"] == "pending"
+    assert corpo["amount"] == 100.0  # o fato segue intacto
+    assert corpo["date"] == "2026-07-01"
+    assert corpo["userEdited"] is True  # assumido: nem regra nem sincronizacao desfazem
+    # O saldo acompanha a situacao: pendente nao saiu da conta.
+    assert client.get("/api/accounts/acc1").json()["balance"] == 1000.0
 
 
 def test_titulo_e_categoria_sao_editaveis_e_marcam_o_lancamento(client: TestClient) -> None:

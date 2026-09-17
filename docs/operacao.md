@@ -729,7 +729,13 @@ Depois de importado, só duas coisas podem ser ajustadas:
 | **Título** (descrição) | Valor |
 | **Categorização** (categoria, subcategoria, centro de custo) | Data |
 | Anotações (tags, observações, Fixa/Recorrente) | Tipo (receita/custo/transferência) — **exceto** na transferência entre contas próprias, §47 |
-| Conciliação (conferido/a conferir) | Conta/cartão de origem e situação (pago/pendente) |
+| **Situação** (pago/pendente/atrasado) e a Conciliação (conferido/a conferir) | Conta/cartão de origem |
+
+**A situação (`status`) não é fato.** Corrigir "pendente → pago" (ou o inverso) é decisão do dono
+do dado: valor, data e contraparte continuam os mesmos, e o **saldo acompanha** (despesa paga sai
+da conta; pendente não sai). A correção marca o lançamento como **assumido** (`userEdited`) — num
+lançamento do **Mercado Pago** isso é o que impede a próxima sincronização de desfazer a sua
+escolha (a mesma regra do §50: o que você assumiu vence).
 
 O backend **recusa** a alteração de um fato com `409` e a recusa acontece **antes** de mexer no
 saldo (para nada ficar pela metade). A tela aplica a mesma regra: o `TransactionFormModal`
@@ -749,8 +755,8 @@ Implementação: `backend/app/domain/provenance.py` (`is_imported`, `fact_change
 dinheiro apenas mudou de conta (money transfer, Pix recebido de banco, pagador = recebedor), o
 lançamento entra como **ponta única** — receita ou despesa — porque a outra conta o app não
 conhece. Ali a direção é **leitura nossa, não fato do extrato**: o **tipo pode ser ajustado**
-por você (inclusive virando `transfer`, escolhendo a conta de destino). Valor, data, conta de
-origem e situação continuam fatos.
+por você (inclusive virando `transfer`, escolhendo a conta de destino). Valor, data e conta de
+origem continuam fatos.
 
 A marca nasce na **coleta** (`transferencia-interna` na tag, gravada por
 `domain/mercadopago.mapear_pagamento` e `domain/openfinance.mapear_transacao`); os lançamentos

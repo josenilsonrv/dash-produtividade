@@ -123,11 +123,14 @@ def atualizar(db: Session, row: Transaction, dados: dict[str, Any]) -> Transacti
     apply_effect(db, row.to_dict(), -1)
     categoria_anterior = row.categoryId
     data = limpar_lancamento(dict(dados))
+    # A AUTORIA e decidida ANTES de aplicar os campos: a marca da SITUACAO compara com o valor
+    # ANTERIOR — depois do `setattr` os dois lados seriam iguais e a correcao do usuario nao
+    # ficaria registrada (e a sincronizacao do provedor desfaria a escolha).
+    mark_user_edited(row, data)
     for chave, valor in data.items():
         setattr(row, chave, valor)
     if "categoryId" in data and row.categoryId != categoria_anterior and "categorySource" not in data:
         row.categorySource = "manual"
-    mark_user_edited(row, data)
     db.flush()
     apply_effect(db, row.to_dict(), 1)  # aplica o efeito novo
     return row

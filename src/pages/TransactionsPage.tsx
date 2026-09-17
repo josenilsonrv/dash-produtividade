@@ -8,7 +8,7 @@ import { ItemActionsMenu } from '../components/ui/ItemActionsMenu.tsx';
 import { TransactionFormModal } from '../components/forms/TransactionFormModal.tsx';
 import { Icon, resolveIcon } from '../lib/icons.tsx';
 import { alcanceDaRegra, ehRotuloEstrutural, fatorPreferencial, ROTULO_DO_FATOR, textoDaChave, validarChaveDaRegra } from '../lib/categorizer.ts';
-import { isImported, sourceLabel } from '../lib/transactionSource.ts';
+import { isImported, mudancaEmLote, sourceLabel } from '../lib/transactionSource.ts';
 import { useWorkspaceConfig } from '../hooks/useWorkspaceConfig.ts';
 import type { Transaction } from '../types/index.ts';
 
@@ -20,6 +20,7 @@ export const TransactionsPage: React.FC = () => {
   const [toDelete, setToDelete] = useState<Transaction | null>(null);
   const [selected, setSelected] = useState<string[]>([]);
   const [bulkCategory, setBulkCategory] = useState('');
+  const [bulkStatus, setBulkStatus] = useState<Transaction['status'] | ''>('');
   const [bulkPermanente, setBulkPermanente] = useState(false);
   /*
    * Padronização de vocabulário (§48): na Empresa **não existe despesa** — a saída é CUSTO.
@@ -89,12 +90,17 @@ export const TransactionsPage: React.FC = () => {
     [bulkPermanente, fatorComum, podeTornarPermanenteEmLote, transactions],
   );
 
-  const applyBulkCategory = () => {
-    if (!bulkCategory) return;
-    const alvos = selected
+  /** Alvos selecionados, já resolvidos para lançamentos (o estado guarda só os ids). */
+  const alvosSelecionados = (): Transaction[] =>
+    selected
       .map((id) => transactions.find((x) => x.id === id))
       .filter((t): t is Transaction => Boolean(t));
-    alvos.forEach((t) => updateTransaction({ ...t, categoryId: bulkCategory }));
+
+  const applyBulkCategory = () => {
+    if (!bulkCategory) return;
+    // `mudancaEmLote` preserva os FATOS de cada alvo (§50): o lote não é um caminho paralelo
+    // de edição — o que é do usuário muda, o resto (valor/data/tipo/conta) segue intocado.
+    mudancaEmLote(alvosSelecionados(), { categoryId: bulkCategory }).forEach(updateTransaction);
 
     if (bulkPermanente && fatorComum && podeTornarPermanenteEmLote) {
       void addCategoryRule({
@@ -123,6 +129,18 @@ export const TransactionsPage: React.FC = () => {
     setSelected([]);
     setBulkCategory('');
     setBulkPermanente(false);
+  };
+
+  /**
+   * Situação em LOTE: corrigir "pendente → pago" (ou o inverso) é decisão do usuário (§50) e o
+   * lote passa pelo MESMO `mudancaEmLote` — valor, data, tipo e conta de cada alvo seguem
+   * intocados, como no modal.
+   */
+  const applyBulkStatus = () => {
+    if (!bulkStatus) return;
+    mudancaEmLote(alvosSelecionados(), { status: bulkStatus }).forEach(updateTransaction);
+    setSelected([]);
+    setBulkStatus('');
   };
 
   const deleteSelected = () => {
@@ -188,6 +206,21 @@ export const TransactionsPage: React.FC = () => {
             </select>
             <Button size="sm" onClick={applyBulkCategory} disabled={!bulkCategory}>
               <Icon name="check" size={14} /> Aplicar categoria
+            </Button>
+            <select
+              value={bulkStatus}
+              onChange={(e) => setBulkStatus(e.target.value as Transaction['status'] | '')}
+              className={inputClass}
+              title="Situação do lançamento (pago, pendente, atrasado, cancelado)"
+            >
+              <option value="">Definir situação...</option>
+              <option value="paid">Pago/Recebido</option>
+              <option value="pending">Pendente</option>
+              <option value="overdue">Atrasado</option>
+              <option value="cancelled">Cancelado</option>
+            </select>
+            <Button size="sm" onClick={applyBulkStatus} disabled={!bulkStatus}>
+              <Icon name="check" size={14} /> Aplicar situação
             </Button>
             <label
               className={`flex items-center gap-2 text-xs ${podeTornarPermanenteEmLote ? 'text-gray-600 dark:text-gray-300' : 'text-gray-400 dark:text-gray-500'}`}

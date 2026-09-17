@@ -97,12 +97,16 @@ export function isImported(transaction: Pick<Transaction, 'source' | 'tags'>): b
  * Espelha `backend/app/domain/provenance.py`. O backend recusa a alteração (409) e a tela
  * trava os campos, para o usuário não editar algo que não será aceito. Vale no Pessoal e na
  * Empresa: o extrato é o extrato.
+ *
+ * A **situação** (`status`) NÃO está aqui: corrigir "pendente → pago" é decisão do dono do dado
+ * e não reescreve o extrato (valor, data e contraparte continuam os mesmos). Num lançamento do
+ * Mercado Pago, o provedor continua informando a situação — mas só sobrescreve o que você não
+ * assumiu (ver o `userEdited`).
  */
 export const FACT_FIELDS = [
   'amount',
   'date',
   'type',
-  'status',
   'accountId',
   'toAccountId',
   'cardId',
@@ -178,6 +182,20 @@ export const keepFacts = (
   if (!liberados.has('accountId')) preservado.accountId = original.accountId;
   if (!liberados.has('toAccountId')) preservado.toAccountId = original.toAccountId;
   if (!liberados.has('cardId')) preservado.cardId = original.cardId;
-  if (!liberados.has('status')) preservado.status = original.status;
   return preservado;
 };
+
+/**
+ * Mudança em LOTE sobre os alvos selecionados (`{ categoryId }`, `{ status }`, ...).
+ *
+ * Cada alvo passa por `keepFacts` (§50): o lote NUNCA reescreve valor, data, tipo, conta ou
+ * cartão de um lançamento importado — só o que é do usuário muda. Sem isso, "aplicar em lote"
+ * seria um caminho paralelo de edição, fora da regra do modal.
+ */
+export function mudancaEmLote(
+  alvos: Transaction[],
+  mudanca: Partial<Transaction>,
+  options: { liberar?: readonly FactField[] } = {},
+): Transaction[] {
+  return alvos.map((alvo) => keepFacts(alvo, { ...alvo, ...mudanca }, options));
+}

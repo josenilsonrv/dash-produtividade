@@ -27,14 +27,18 @@ INTERNAL_SOURCES = frozenset(
     {"manual", "recurrence", "receivable", "profit", "stock", "payroll"}
 )
 
-# FATOS: o que aconteceu. Valor, data, tipo, conta/cartao, situacao, origem e os ids do
-# provedor nao mudam — nem que o usuario queira (ele nao pode reescrever o extrato).
+# FATOS: o que aconteceu. Valor, data, tipo, conta/cartao, origem e os ids do provedor nao
+# mudam — nem que o usuario queira (ele nao pode reescrever o extrato).
+#
+# A SITUACAO (`status`) NAO esta aqui: corrigir "pendente -> pago" (ou o inverso) e decisao do
+# dono do dado e nao reescreve o extrato — valor, data e contraparte continuam os mesmos. Num
+# lancamento do Mercado Pago o provedor continua informando a situacao, mas so sobrescreve o que
+# o usuario NAO assumiu (`userEdited` — ver `routers/mercadopago._sincronizar_status`).
 FACT_FIELDS = frozenset(
     {
         "amount",
         "date",
         "type",
-        "status",
         "accountId",
         "toAccountId",
         "cardId",
@@ -66,7 +70,7 @@ CHAVE_DA_TRANSFERENCIA = CHAVE_POR_NOME["Transferências"]
 
 # Fatos que a transferencia entre contas proprias admite ajustar: o TIPO (a ponta unica entra
 # como receita/despesa por falta da outra conta) e o DESTINO, quando ela vira `transfer`.
-# Valor, data, conta de origem, situacao e origem continuam fatos — o extrato nao se reescreve.
+# Valor, data, conta de origem e origem continuam fatos — o extrato nao se reescreve.
 FATOS_DA_TRANSFERENCIA_INTERNA = frozenset({"type", "toAccountId"})
 
 # O que o usuario PODE ajustar: o titulo e a categorizacao (+ anotacoes).
@@ -171,8 +175,16 @@ def assert_editable(
 
 
 def mark_user_edited(transaction: Any, payload: dict[str, Any]) -> bool:
-    """Marca `userEdited` quando o usuario mexeu no que e dele (titulo/categoria/anotacoes)."""
+    """Marca `userEdited` quando o usuario mexeu no que e DELE (§50).
+
+    Titulo, categoria, subcategoria, centro de custo, tags, notas, Fixa/Recorrente e o tipo —
+    **e a SITUACAO**: corrigir o status e decisao do dono do dado, e a marca e o que impede o
+    proximo reprocesso (ou a sincronizacao do provedor) de desfazer a escolha.
+    """
     if any(key in payload for key in USER_OWNED_FIELDS):
+        transaction.userEdited = True
+        return True
+    if "status" in payload and not _same_value(getattr(transaction, "status", None), payload["status"]):
         transaction.userEdited = True
         return True
     return False

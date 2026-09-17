@@ -1432,6 +1432,40 @@ def test_webhook_reconcilia_o_status_do_pagamento_existente(
     assert _conta_mp(client)["balance"] == -42  # o valor passou a contar
 
 
+def test_sync_nao_sobrescreve_a_situacao_assumida_pelo_usuario(
+    client: TestClient, mercadopago_ligado: None, mercadopago_falsa: MercadoPagoFalsa
+) -> None:
+    """O que o usuario corrigiu (`userEdited`) vence o provedor — inclusive a SITUACAO (§50).
+
+    O status saiu da lista de FATOS: o dono do dado pode corrigir "pendente -> pago" (ou o
+    inverso) e a marca `userEdited` e o que impede a proxima sincronizacao de desfazer.
+    """
+    _base(client)
+    pagamento: dict[str, object] = {
+        "id": 77,
+        "description": "Compra no debito",
+        "transaction_amount": 10.92,
+        "date_created": "2026-09-15T20:56:28.000-04:00",
+        "status": "approved",
+        "payer_id": 12345,
+        "collector_id": 999,
+    }
+    mercadopago_falsa.pagamentos = [pagamento]
+    client.post("/api/mercadopago/sync", json={"workspaceId": "wMP"})
+    assert _por_external_id(client, "mp-77")["status"] == "paid"
+
+    # O usuario corrige a situacao (o que marca `userEdited`).
+    linha = _por_external_id(client, "mp-77")
+    corrigido = client.put(f"/api/transactions/{linha['id']}", json={"status": "pending"})
+    assert corrigido.status_code == 200, corrigido.text
+    assert corrigido.json()["userEdited"] is True
+
+    # O provedor continua dizendo `approved`: a sincronizacao NAO desfaz a escolha do usuario.
+    segundo = client.post("/api/mercadopago/sync", json={"workspaceId": "wMP"}).json()
+    assert segundo["statusUpdated"] == 0
+    assert _por_external_id(client, "mp-77")["status"] == "pending"
+
+
 def test_operador_roda_a_sincronizacao_por_chave_de_admin(
     client: TestClient,
     monkeypatch: pytest.MonkeyPatch,

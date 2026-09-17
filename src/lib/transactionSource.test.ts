@@ -5,6 +5,7 @@ import {
   FATOS_DA_TRANSFERENCIA_INTERNA,
   isImported,
   keepFacts,
+  mudancaEmLote,
   podeAjustarTipo,
   sourceFromFormat,
   sourceLabel,
@@ -136,4 +137,48 @@ describe('tipo ajustável na transferência entre contas próprias (§47)', () =
     const editado = lancamento({ type: 'income' });
     expect(keepFacts(original, editado).type).toBe('income');
   });
+
+describe('situação do lançamento: corrigir o status é do USUÁRIO (§50)', () => {
+  it('keepFacts NÃO reverte a situação — só valor, data, tipo e conta são fato', () => {
+    const original = lancamento({ status: 'pending' });
+    const editado = lancamento({ status: 'paid', amount: 99, date: '2026-10-01' });
+
+    const salvo = keepFacts(original, editado);
+
+    // A correção do usuário passa (antes ficava presa em "pending").
+    expect(salvo.status).toBe('paid');
+    // E os fatos continuam os do extrato.
+    expect(salvo.amount).toBe(5);
+    expect(salvo.date).toBe('2026-09-16');
+    expect(salvo.type).toBe('expense');
+    expect(salvo.accountId).toBe('acc1');
+  });
+
+  it('mudancaEmLote aplica a situação em TODOS e preserva os fatos de cada um', () => {
+    const alvos = [
+      lancamento({ id: 'a', status: 'pending' }),
+      lancamento({ id: 'b', status: 'overdue', amount: 42, date: '2026-09-01' }),
+    ];
+
+    const mudados = mudancaEmLote(alvos, { status: 'paid' });
+
+    expect(mudados.map((t) => t.status)).toEqual(['paid', 'paid']);
+    // Nenhum fato foi reescrito pelo lote (é o que separa "aplicar em lote" de edição livre).
+    expect(mudados.map((t) => t.amount)).toEqual([5, 42]);
+    expect(mudados.map((t) => t.date)).toEqual(['2026-09-16', '2026-09-01']);
+    expect(mudados.map((t) => t.accountId)).toEqual(['acc1', 'acc1']);
+  });
+
+  it('mudancaEmLote respeita a liberação do TIPO (transferência entre contas próprias, §47)', () => {
+    const alvos = [lancamento({ id: 'a', type: 'expense', categoryId: 'catTr' })];
+
+    // Sem liberação, o tipo é fato e volta ao original.
+    expect(mudancaEmLote(alvos, { type: 'income' })[0].type).toBe('expense');
+    // Com a liberação da ponta única, o tipo passa.
+    expect(
+      mudancaEmLote(alvos, { type: 'income' }, { liberar: FATOS_DA_TRANSFERENCIA_INTERNA })[0].type,
+    ).toBe('income');
+  });
+});
+
 });

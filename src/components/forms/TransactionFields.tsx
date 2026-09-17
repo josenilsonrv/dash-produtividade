@@ -29,8 +29,9 @@ export interface TransactionFieldsProps {
   /** Rótulo do campo de data (ex.: "Vencimento" para despesas fixas). */
   dateLabel?: string;
   /**
-   * Trava os FATOS (§50): valor, data, tipo, conta/cartão e situação. Usado ao editar um
-   * lançamento IMPORTADO — que aconteceu e não se reescreve.
+   * Trava os FATOS (§50): valor, data, tipo e conta/cartão. Usado ao editar um lançamento
+   * IMPORTADO — que aconteceu e não se reescreve. A **situação** (`status`) não entra: corrigir
+   * "pendente → pago" é decisão do usuário e continua liberada.
    */
   lockFacts?: boolean;
   /**
@@ -109,8 +110,8 @@ export const TransactionFields: React.FC<TransactionFieldsProps> = ({
         <div className="flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:border-amber-900/60 dark:bg-amber-950/30 dark:text-amber-200">
           <span>
             <strong>Dados importados.</strong> Valor, data, tipo e conta não mudam: isso
-            aconteceu. Você pode ajustar o <strong>título</strong>, a <strong>categoria</strong>{' '}
-            e as anotações.
+            aconteceu. Você pode ajustar o <strong>título</strong>, a <strong>categoria</strong>,{' '}
+            as anotações e a <strong>situação</strong> (pago/pendente).
           </span>
         </div>
       )}
@@ -234,7 +235,7 @@ export const TransactionFields: React.FC<TransactionFieldsProps> = ({
         )}
 
         <Field label="Status">
-          <Select disabled={lockFacts} value={form.status} onChange={(e) => onChange('status', e.target.value as Transaction['status'])}>
+          <Select value={form.status} onChange={(e) => onChange('status', e.target.value as Transaction['status'])}>
             <option value="paid">Pago/Recebido</option>
             <option value="pending">Pendente</option>
             <option value="overdue">Atrasado</option>

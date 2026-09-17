@@ -14,7 +14,7 @@ import { CategoryFormModal } from '../components/forms/CategoryFormModal.tsx';
 import { Icon } from '../lib/icons.tsx';
 import { downloadText, toCsv } from '../lib/download.ts';
 import { formatMonthLabel, getCurrentMonth, monthsFromDates } from '../lib/format.ts';
-import { statusBreakdown } from '../lib/reportSections.ts';
+import { categoryBreakdownWithColor, statusBreakdown } from '../lib/reportSections.ts';
 import { emptyTransactionForm, formToTransaction, validateTransactionForm } from '../lib/transactionForm.ts';
 import { contaPadrao } from '../services/settings.ts';
 import type { TransactionFormState } from '../lib/transactionForm.ts';
@@ -55,13 +55,17 @@ export const RevenuesPage: React.FC = () => {
   const open = status.pending;
   const overdue = status.overdue;
 
-  const byCategory = useMemo(() => {
-    const map = new Map<string, number>();
-    monthIncome.forEach((t) => map.set(t.categoryId, (map.get(t.categoryId) ?? 0) + t.amount));
-    return Array.from(map.entries())
-      .map(([categoryId, total]) => ({ category: categories.find((c) => c.id === categoryId), total }))
-      .sort((a, b) => b.total - a.total);
-  }, [monthIncome, categories]);
+  /**
+   * Composição por categoria pelo CONTRATO (§3 / §P2-7A): só receita RECEBIDA entra.
+   *
+   * Antes este cálculo somava TODOS os status (inclusive cancelado) e o quadro ficava MAIOR que os
+   * cards da própria tela, que usam `statusBreakdown`. A cor vem da categoria cadastrada — trocar a
+   * cor em Configurações vale aqui e nas roscas; "Sem categoria" fica no cinza neutro.
+   */
+  const byCategory = useMemo(
+    () => categoryBreakdownWithColor(monthIncome, 'income', categories),
+    [monthIncome, categories],
+  );
 
   const visible = useMemo(() => {
     const term = search.trim().toLowerCase();
@@ -237,13 +241,13 @@ export const RevenuesPage: React.FC = () => {
           <p className="text-sm text-gray-500 dark:text-gray-400">Sem dados no período.</p>
         ) : (
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-8 gap-y-3">
-            {byCategory.map(({ category, total }) => (
-              <div key={category?.id ?? 'sem'} className="flex items-center justify-between gap-3">
+            {byCategory.map((item) => (
+              <div key={item.id} className="flex items-center justify-between gap-3">
                 <div className="flex items-center gap-2 min-w-0">
-                  <span className="w-2.5 h-2.5 rounded-full flex-shrink-0" style={{ backgroundColor: category?.color ?? '#9ca3af' }} />
-                  <span className="text-sm text-gray-700 dark:text-gray-200 truncate">{category?.name ?? 'Sem categoria'}</span>
+                  <span className="w-2.5 h-2.5 rounded-full flex-shrink-0" style={{ backgroundColor: item.color ?? '#9ca3af' }} />
+                  <span className="text-sm text-gray-700 dark:text-gray-200 truncate">{item.name}</span>
                 </div>
-                <span className="text-sm font-semibold text-gray-900 dark:text-white whitespace-nowrap">{formatCurrency(total)}</span>
+                <span className="text-sm font-semibold text-gray-900 dark:text-white whitespace-nowrap">{formatCurrency(item.value)}</span>
               </div>
             ))}
           </div>

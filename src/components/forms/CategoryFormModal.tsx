@@ -25,7 +25,10 @@ interface FormState {
   subcategories: string;
 }
 
-const COLORS = ['#3b82f6', '#f59e0b', '#3b82f6', '#ef4444', '#0ea5e9', '#ec4899', '#14b8a6', '#22c55e', '#f97316', '#64748b'];
+// Paleta do seletor de cor da categoria. Sem duplicatas: o indigo (`#6366f1`) precisa ser
+// escolhível — é a cor default do tema/backend e a cor que as roscas usam quando a categoria
+// não tem cor própria (§P2/5A).
+const COLORS = ['#3b82f6', '#f59e0b', '#6366f1', '#ef4444', '#0ea5e9', '#ec4899', '#14b8a6', '#22c55e', '#f97316', '#64748b'];
 
 const emptyForm = (): FormState => ({
   name: '',

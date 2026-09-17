@@ -11,7 +11,8 @@ import { currentStatementForCard, openCardAmount } from '../lib/creditCardStatem
 import { buildPatrimony } from '../lib/patrimony.ts';
 import { receivableTotals } from '../lib/receivables.ts';
 import { formatDateShort, formatMonthLabel, getCurrentMonth, lastMonths, todayISO } from '../lib/format.ts';
-import { contaComoDespesa, fixedExpensesTotal, monthTotals, totalByType } from '../lib/totals.ts';
+import { fixedExpensesTotal, monthTotals, totalByType } from '../lib/totals.ts';
+import { categoryBreakdownWithColor } from '../lib/reportSections.ts';
 import { Icon, resolveIcon } from '../lib/icons.tsx';
 
 /**
@@ -66,17 +67,14 @@ export const Dashboard: React.FC = () => {
 
   const result = totalIncome - totalExpenses;
 
-  // Category breakdown for expenses
-  const expenseByCategory = useMemo(() => {
-    const map: Record<string, number> = {};
-    monthTransactions.filter(contaComoDespesa).forEach(t => {
-      const cat = categories.find(c => c.id === t.categoryId);
-      if (cat) {
-        map[cat.name] = (map[cat.name] || 0) + t.amount;
-      }
-    });
-    return Object.entries(map).map(([name, value]) => ({ name, value })).sort((a, b) => b.value - a.value);
-  }, [monthTransactions, categories]);
+  // Composicao por categoria: fonte UNICA (§3) e com a COR da categoria (§5A) — trocar a cor em
+  // Configuracoes vale aqui, nos Relatorios e nas listas. Agrupa por id e rotula "Sem categoria":
+  // antes o calculo inline agrupava por NOME e descartava a categoria nao encontrada (a soma das
+  // fatias ficava menor que o card de despesas).
+  const expenseByCategory = useMemo(
+    () => categoryBreakdownWithColor(monthTransactions, 'expense', categories),
+    [monthTransactions, categories],
+  );
 
 
   // Monthly evolution (last 6 months)

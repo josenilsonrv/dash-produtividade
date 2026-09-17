@@ -12,9 +12,12 @@ import { DataListPanel } from '../components/layout/DataListPanel.tsx';
 import { PageMetrics } from '../components/layout/PageMetrics.tsx';
 import { Icon } from '../lib/icons.tsx';
 import { formatMonthLabel, getCurrentMonth, monthsFromDates } from '../lib/format.ts';
+import { costCenterStructure } from '../lib/reportSections.ts';
 import type { CostCenter } from '../types/index.ts';
 
 interface CenterLine {
+  /** Id da categoria — a linha é chaveada por ID (homônimas não se misturam). */
+  id: string;
   category: string;
   amount: number;
 }
@@ -60,32 +63,18 @@ export const CostCentersPage: React.FC = () => {
   const groups = useMemo<CenterGroup[]>(() => {
     const build = (id: string, center?: CostCenter): CenterGroup => {
       const list = monthExpenses.filter((t) => (center ? t.costCenterId === center.id : !t.costCenterId));
-      const toLines = (items: typeof list): CenterLine[] => {
-        const map = new Map<string, number>();
-        items.forEach((t) => {
-          const label = categories.find((c) => c.id === t.categoryId)?.name ?? 'Sem categoria';
-          map.set(label, (map.get(label) ?? 0) + t.amount);
-        });
-        return Array.from(map.entries())
-          .map(([category, amount]) => ({ category, amount }))
-          .sort((a, b) => b.amount - a.amount);
-      };
 
-      const fixedItems = list.filter((t) => t.isFixed);
-      const variableItems = list.filter((t) => !t.isFixed);
-      const fixedTotal = fixedItems.reduce((s, t) => s + t.amount, 0);
-      const variableTotal = variableItems.reduce((s, t) => s + t.amount, 0);
-
+      /*
+       * Números e composição pelo CONTRATO (§3), na FONTE ÚNICA: `costCenterStructure` deixa de fora
+       * o cancelado e o previsto SEM cartão, e agrupa as linhas por ID de categoria. Antes esta tela
+       * somava tudo à mão (cancelado incluído) e juntava categorias homônimas numa linha só.
+       */
       return {
         id,
         name: center?.name ?? 'Sem centro de custo',
         color: center?.color,
         center,
-        fixed: toLines(fixedItems),
-        variable: toLines(variableItems),
-        fixedTotal,
-        variableTotal,
-        total: fixedTotal + variableTotal,
+        ...costCenterStructure(list, categories),
       };
     };
 
@@ -258,7 +247,7 @@ export const CostCentersPage: React.FC = () => {
                             </p>
                             <div className="space-y-1.5">
                               {lines.map((line) => (
-                                <div key={line.category} className="flex items-center justify-between gap-3 text-sm">
+                                <div key={line.id} className="flex items-center justify-between gap-3 text-sm">
                                   <span className="text-gray-600 dark:text-gray-300 truncate">{line.category}</span>
                                   <span className="text-gray-900 dark:text-white font-medium whitespace-nowrap">
                                     {formatCurrency(line.amount)}

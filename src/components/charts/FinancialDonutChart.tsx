@@ -20,11 +20,32 @@ export interface FinancialDonutChartProps {
   emptyMessage?: string;
 }
 
-/** Paleta única dos gráficos de distribuição. */
+/** Paleta única dos gráficos de distribuição — usada só como FALLBACK (categoria sem cor). */
 export const DONUT_COLORS = [
   '#6366f1', '#22c55e', '#f59e0b', '#ef4444', '#0ea5e9',
   '#ec4899', '#14b8a6', '#f97316', '#8b5cf6', '#64748b',
 ];
+
+/** Cor neutra do agrupamento "Outros" — não compete com as cores das categorias. */
+export const OUTROS_COLOR = '#64748b';
+
+/**
+ * Itens EXIBIDOS na rosca: o excedente do `legendLimit` vira "Outros" (§6A).
+ *
+ * Antes o `slice(0, legendLimit)` fazia as categorias além da 8ª DESAPARECEREM — a composição
+ * exibida não somava o total. Agora a soma é preservada: o que não cabe na legenda entra em
+ * "Outros", com cor neutra e sempre como último item. Com `legendLimit = 0` tudo vira "Outros".
+ */
+export function visibleDonutData(data: DonutDatum[], legendLimit: number): DonutDatum[] {
+  const positives = data.filter((d) => d.value > 0);
+  if (positives.length <= legendLimit) return positives;
+  const visible = positives.slice(0, legendLimit);
+  const rest = positives.slice(legendLimit);
+  return [
+    ...visible,
+    { name: 'Outros', value: rest.reduce((sum, d) => sum + d.value, 0), color: OUTROS_COLOR },
+  ];
+}
 
 /**
  * Gráfico de distribuição (rosca) do FinControl — mesma aparência em qualquer tela.
@@ -38,13 +59,13 @@ export const FinancialDonutChart: React.FC<FinancialDonutChartProps> = ({
   legendLimit = 8,
   emptyMessage = 'Nenhum dado no período.',
 }) => {
-  const visible = data.filter((d) => d.value > 0).slice(0, legendLimit);
+  const shown = visibleDonutData(data, legendLimit);
 
   return (
     <Card className="p-5 lg:p-6">
       {title && <h3 className="text-lg font-semibold text-gray-900 dark:text-white mb-5">{title}</h3>}
 
-      {visible.length === 0 ? (
+      {shown.length === 0 ? (
         <EmptyState icon="chartPie" title={emptyMessage} />
       ) : (
         <div className="flex flex-col lg:flex-row items-center gap-6 lg:gap-10">
@@ -52,7 +73,7 @@ export const FinancialDonutChart: React.FC<FinancialDonutChartProps> = ({
             <ResponsiveContainer width="100%" height={height}>
               <PieChart>
                 <Pie
-                  data={visible}
+                  data={shown}
                   cx="50%"
                   cy="50%"
                   innerRadius={height * 0.3}
@@ -60,8 +81,8 @@ export const FinancialDonutChart: React.FC<FinancialDonutChartProps> = ({
                   paddingAngle={2}
                   dataKey="value"
                 >
-                  {visible.map((item, index) => (
-                    <Cell key={item.name} fill={item.color ?? DONUT_COLORS[index % DONUT_COLORS.length]} />
+                  {shown.map((item, index) => (
+                    <Cell key={`${item.name}-${index}`} fill={item.color || DONUT_COLORS[index % DONUT_COLORS.length]} />
                   ))}
                 </Pie>
                 <Tooltip
@@ -80,12 +101,12 @@ export const FinancialDonutChart: React.FC<FinancialDonutChartProps> = ({
           </div>
 
           <div className="flex-1 w-full grid grid-cols-1 sm:grid-cols-2 gap-x-8 gap-y-3">
-            {visible.map((item, index) => (
-              <div key={item.name} className="flex items-center justify-between gap-3 text-sm">
+            {shown.map((item, index) => (
+              <div key={`${item.name}-${index}`} className="flex items-center justify-between gap-3 text-sm">
                 <div className="flex items-center gap-2 min-w-0">
                   <div
                     className="w-3 h-3 rounded-full flex-shrink-0"
-                    style={{ backgroundColor: item.color ?? DONUT_COLORS[index % DONUT_COLORS.length] }}
+                    style={{ backgroundColor: item.color || DONUT_COLORS[index % DONUT_COLORS.length] }}
                   />
                   <span className="text-gray-600 dark:text-gray-300 truncate">{item.name}</span>
                 </div>

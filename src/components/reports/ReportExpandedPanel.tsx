@@ -23,14 +23,16 @@ import { formatCurrency, formatDate, formatPercent, lastMonths, todayISO } from 
 import {
   averageTicket,
   categoryBreakdown,
+  categoryBreakdownWithColor,
   costCenterBreakdown,
+  expenseStructure,
   monthOverMonthVariation,
   reportSection,
   statusBreakdown,
   usageShare,
 } from '../../lib/reportSections.ts';
 import type { ReportKind, ReportSection } from '../../lib/reportSections.ts';
-import { fixedExpensesTotal, totalByType } from '../../lib/totals.ts';
+import { totalByType } from '../../lib/totals.ts';
 import { Icon, resolveIcon } from '../../lib/icons.tsx';
 
 /**
@@ -177,8 +179,10 @@ const ExpensePanel: React.FC<PanelProps> = ({ section, onCollapse }) => {
     () => (business ? costCenterBreakdown(scoped, 'expense', costCenters) : []),
     [business, scoped, costCenters],
   );
-  const fixed = useMemo(() => fixedExpensesTotal(scoped), [scoped]);
-  const fixedShare = status.expected > 0 ? (fixed / status.expected) * 100 : 0;
+  // Fixas × Variáveis com a MESMA base (§5): numerador (`fixedExpensesTotal`) e denominador
+  // (`totalByType`) saem do contrato — antes o denominador era `status.expected`, com outra base,
+  // e a barra não fechava com nenhum total exibido.
+  const structure = useMemo(() => expenseStructure(scoped), [scoped]);
   const ticket = useMemo(() => averageTicket(scoped, 'expense'), [scoped]);
   const empty = status.expected === 0 && status.cancelled === 0;
 
@@ -197,7 +201,7 @@ const ExpensePanel: React.FC<PanelProps> = ({ section, onCollapse }) => {
             <MiniStat label="Pago" value={formatCurrency(status.paid)} tone="negative" />
             <MiniStat label="Em aberto" value={formatCurrency(status.pending)} />
             <MiniStat label="Atrasado" value={formatCurrency(status.overdue)} tone={status.overdue > 0 ? 'negative' : 'default'} />
-            <MiniStat label="Fixas × Variáveis" value={`${formatPercent(fixedShare, 0)} / ${formatPercent(100 - fixedShare, 0)}`} />
+            <MiniStat label="Fixas × Variáveis" value={`${formatPercent(structure.fixedShare, 0)} / ${formatPercent(100 - structure.fixedShare, 0)}`} />
           </div>
           <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
             <VariationNote value={variation} />
@@ -225,8 +229,9 @@ const CategoriesPanel: React.FC<PanelProps> = ({ section, onCollapse }) => {
   const business = currentWorkspace.type === 'business';
   const [type, setType] = useState<CategoryTab>('expense');
   const scoped = useLast12Months();
-  const items = useMemo(() => categoryBreakdown(scoped, type, categories), [scoped, type, categories]);
-  const donut = useMemo(() => items.map((item) => ({ name: item.name, value: item.value })), [items]);
+  // Composição + COR da categoria (§5A): a rosca e a lista consomem o MESMO dado — trocar a cor da
+  // categoria (aqui no modal ou em Configurações) prevalece nas duas de uma vez.
+  const items = useMemo(() => categoryBreakdownWithColor(scoped, type, categories), [scoped, type, categories]);
 
   const tabs = [
     { value: 'expense' as CategoryTab, label: business ? 'Custos' : 'Despesas' },
@@ -240,7 +245,7 @@ const CategoriesPanel: React.FC<PanelProps> = ({ section, onCollapse }) => {
         <p className="text-xs text-gray-400 mb-4">Últimos 12 meses</p>
         <SegmentedControl ariaLabel="Tipo do lançamento" options={tabs} value={type} onChange={setType} size="sm" fullWidth />
       </Card>
-      <FinancialDonutChart title="Composição por categoria" data={donut} />
+      <FinancialDonutChart title="Composição por categoria" data={items} />
       <Card className="p-5 lg:p-6">
         <h4 className="text-sm font-semibold text-gray-900 dark:text-white mb-1">Todas as categorias</h4>
         <div className="max-h-[60vh] overflow-y-auto pr-1">

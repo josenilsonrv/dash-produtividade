@@ -2,13 +2,17 @@ import { describe, expect, it } from 'vitest';
 import {
   averageTicket,
   categoryBreakdown,
+  categoryBreakdownWithColor,
   costCenterBreakdown,
+  costCenterStructure,
+  expenseStructure,
   monthOverMonthVariation,
   reportSection,
   reportSections,
   statusBreakdown,
   usageShare,
 } from './reportSections.ts';
+import { totalByType } from './totals.ts';
 import type { Category, CostCenter, Transaction } from '../types/index.ts';
 
 const tx = (overrides: Partial<Transaction> = {}): Transaction => ({
@@ -95,12 +99,122 @@ describe('categoryBreakdown', () => {
   });
 });
 
+describe('categoryBreakdown — receitas (7A do §P2)', () => {
+  it('conta só a receita RECEBIDA: pending e cancelled ficam fora', () => {
+    const rows = [
+      tx({ id: 'a', type: 'income', status: 'paid', amount: 100, categoryId: 'c1' }),
+      tx({ id: 'b', type: 'income', status: 'pending', amount: 50, categoryId: 'c1' }),
+      tx({ id: 'c', type: 'income', status: 'cancelled', amount: 999, categoryId: 'c2' }),
+    ];
+
+    const result = categoryBreakdown(rows, 'income', [cat('c1', 'Salário'), cat('c2', 'Extra')]);
+
+    expect(result.map((r) => r.name)).toEqual(['Salário']);
+    expect(result[0].value).toBe(100);
+    // O quadro fecha com os cards da tela (que usam `statusBreakdown.paid`).
+    expect(result.reduce((soma, item) => soma + item.value, 0)).toBe(totalByType(rows, 'income'));
+    expect(statusBreakdown(rows, 'income').paid).toBe(100);
+  });
+});
+
+describe('categoryBreakdownWithColor (§P2 — 5A)', () => {
+  it('usa a cor cadastrada na categoria e a cor NOVA prevalece quando o usuário troca', () => {
+    const rows = [tx({ amount: 100, categoryId: 'c1' })];
+    const comCor = (color: string) =>
+      categoryBreakdownWithColor(rows, 'expense', [{ ...cat('c1', 'Mercado'), color }]);
+
+    expect(comCor('#f59e0b')[0].color).toBe('#f59e0b');
+    expect(comCor('#22c55e')[0].color).toBe('#22c55e');
+  });
+
+  it('sem cor cadastrada (ou vazia) devolve undefined — a rosca cai na paleta', () => {
+    // Cor VAZIA é o caso real de "não tem cor" (o tipo `Category` exige string): não é cor.
+    const vazia = categoryBreakdownWithColor([tx({ amount: 10 })], 'expense', [
+      { ...cat('cat1', 'Mercado'), color: '' },
+    ]);
+
+    expect(vazia[0].name).toBe('Mercado');
+    expect(vazia[0].color).toBeUndefined();
+  });
+
+  it('mantém a soma e o rótulo do id órfão, e o id órfão não tem cor', () => {
+    const rows = [tx({ id: 'a', amount: 100, categoryId: 'c1' }), tx({ id: 'b', amount: 250, categoryId: 'x' })];
+
+    const result = categoryBreakdownWithColor(rows, 'expense', [cat('c1', 'Mercado')]);
+
+    expect(result.reduce((soma, item) => soma + item.value, 0)).toBe(350);
+    expect(result.find((item) => item.name === 'Sem categoria')?.value).toBe(250);
+    expect(result.find((item) => item.name === 'Sem categoria')?.color).toBeUndefined();
+  });
+});
+
+describe('expenseStructure — fixas × variáveis com base única (§P2 — 5)', () => {
+  it('o numerador é parte do denominador: a razão fecha com o total do tipo', () => {
+    const rows = [
+      tx({ id: 'a', amount: 100, isFixed: true }),
+      tx({ id: 'b', amount: 200, status: 'pending', cardId: 'card1', isFixed: true }),
+      tx({ id: 'c', amount: 40 }), // variável
+      // Despesa pendente SEM cartão é previsto: fora do total do tipo (e fora das fixas).
+      tx({ id: 'd', amount: 999, status: 'pending', isFixed: true }),
+    ];
+
+    const structure = expenseStructure(rows);
+
+    expect(structure.total).toBe(totalByType(rows, 'expense'));
+    expect(structure.total).toBe(340);
+    expect(structure.fixed).toBe(300);
+    expect(structure.variable).toBe(40);
+    expect(structure.fixedShare).toBeCloseTo((300 / 340) * 100);
+    expect(structure.fixedShare).toBeLessThanOrEqual(100);
+    expect(structure.fixedShare + (100 - structure.fixedShare)).toBeCloseTo(100);
+  });
+
+  it('sem despesa no período devolve zeros (nunca NaN/Infinity)', () => {
+    expect(expenseStructure([])).toEqual({ total: 0, fixed: 0, variable: 0, fixedShare: 0 });
+  });
+});
+
 describe('costCenterBreakdown', () => {
   it('agrupa por centro de custo e rotula os sem centro', () => {
     const rows = [tx({ id: 'a', amount: 100, costCenterId: 'cc1' }), tx({ id: 'b', amount: 100 })];
     const result = costCenterBreakdown(rows, 'expense', [cc('cc1', 'Marketing')]);
     expect(result.find((r) => r.name === 'Marketing')?.value).toBe(100);
     expect(result.find((r) => r.name === 'Sem centro de custo')?.value).toBe(100);
+  });
+});
+
+describe('costCenterStructure — centro de custo pelo contrato (achado da auditoria do §P2)', () => {
+  it('ignora cancelado e previsto sem cartão, e chaveia a linha por ID (homônimas não se misturam)', () => {
+    const rows = [
+      tx({ id: 'a', amount: 100, isFixed: true, categoryId: 'c1' }),
+      tx({ id: 'b', amount: 50, isFixed: true, categoryId: 'c1' }),
+      tx({ id: 'c', amount: 30, categoryId: 'c1' }),
+      tx({ id: 'd', amount: 999, status: 'cancelled', categoryId: 'c1' }),
+      tx({ id: 'e', amount: 888, status: 'pending', categoryId: 'c1' }), // previsto: fora
+      tx({ id: 'f', amount: 200, status: 'pending', cardId: 'card1', categoryId: 'c2' }),
+    ];
+
+    // DUAS categorias com o MESMO nome: a linha é por id, então elas NÃO viram uma só.
+    const structure = costCenterStructure(rows, [cat('c1', 'Mercado'), cat('c2', 'Mercado')]);
+
+    expect(structure.total).toBe(380);
+    expect(structure.fixedTotal).toBe(150);
+    expect(structure.variableTotal).toBe(230);
+    expect(structure.fixed).toEqual([{ id: 'c1', category: 'Mercado', amount: 150 }]);
+    expect(structure.variable.map((line) => line.id)).toEqual(['c2', 'c1']);
+    // As linhas fecham com os SUBTOTAIS que a tela exibe.
+    expect(structure.fixed.reduce((soma, line) => soma + line.amount, 0)).toBe(structure.fixedTotal);
+    expect(structure.variable.reduce((soma, line) => soma + line.amount, 0)).toBe(structure.variableTotal);
+  });
+
+  it('sem lançamentos devolve estrutura vazia e zerada (nunca NaN)', () => {
+    expect(costCenterStructure([], [])).toEqual({
+      fixed: [],
+      variable: [],
+      fixedTotal: 0,
+      variableTotal: 0,
+      total: 0,
+    });
   });
 });
 

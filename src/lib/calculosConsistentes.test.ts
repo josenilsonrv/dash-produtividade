@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { monthTotals, fixedExpensesTotal, totalByCategory, totalByType } from './totals.ts';
 import { buildDre } from './dre.ts';
-import { categoryBreakdown } from './reportSections.ts';
+import { categoryBreakdown, categoryBreakdownWithColor } from './reportSections.ts';
 import { buildChartModel } from './financialSeries.ts';
 import { currentStatementForCard, openCardAmount, referenceMonthForDate } from './creditCardStatements.ts';
 import { todayISO } from './format.ts';
@@ -116,6 +116,48 @@ describe('fonte única — Dashboard = Despesas = Orçamento = DRE = Relatórios
 
     expect(fixedExpensesTotal(lancamentos)).toBe(300);
     expect(totalByType(lancamentos, 'expense')).toBe(340);
+  });
+});
+
+describe('rosca por categoria (§P2 — B e A)', () => {
+  it('a soma das fatias é o total do tipo, inclusive com id órfão ("Sem categoria")', () => {
+    const lancamentos = [
+      tx({ id: 'a', amount: 100, categoryId: 'cat1' }),
+      // Categoria NÃO cadastrada: antes o cálculo inline do Dashboard descartava o lançamento e a
+      // soma das fatias ficava MENOR que o card de despesas.
+      tx({ id: 'b', amount: 250, categoryId: 'cat-orfa' }),
+      tx({ id: 'c', amount: 50, status: 'pending', cardId: 'card1', categoryId: 'cat1' }),
+      tx({ id: 'd', amount: 999, status: 'cancelled', categoryId: 'cat1' }),
+    ];
+
+    const fatias = categoryBreakdown(lancamentos, 'expense', categorias);
+
+    expect(totalByType(lancamentos, 'expense')).toBe(400);
+    expect(fatias.reduce((soma, item) => soma + item.value, 0)).toBe(400);
+    expect(fatias.find((item) => item.name === 'Sem categoria')?.value).toBe(250);
+    expect(fatias.find((item) => item.name === 'Mercado')?.value).toBe(150);
+  });
+
+  it('a cor da fatia é a cor CADASTRADA da categoria — e a cor nova prevalece (§5A)', () => {
+    const lancamentos = [
+      tx({ id: 'a', amount: 100, categoryId: 'cat1' }),
+      tx({ id: 'b', amount: 50, categoryId: 'cat2' }),
+    ];
+    const comCores = [
+      { ...categoria('cat1', 'Mercado'), color: '#f59e0b' },
+      { ...categoria('cat2', 'Transporte'), color: '#3b82f6' },
+    ];
+
+    const fatias = categoryBreakdownWithColor(lancamentos, 'expense', comCores);
+    expect(fatias.map((item) => [item.name, item.color])).toEqual([
+      ['Mercado', '#f59e0b'],
+      ['Transporte', '#3b82f6'],
+    ]);
+
+    // O usuário troca a cor da categoria em Configurações: é a NOVA que a rosca passa a desenhar.
+    const trocadas = comCores.map((c) => (c.id === 'cat1' ? { ...c, color: '#22c55e' } : c));
+    const depois = categoryBreakdownWithColor(lancamentos, 'expense', trocadas);
+    expect(depois.find((item) => item.id === 'cat1')?.color).toBe('#22c55e');
   });
 });
 

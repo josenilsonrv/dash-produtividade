@@ -352,6 +352,7 @@ espelhando os testes de paridade do backend com **os mesmos vetores**:
 | `src/lib/importBatch.test.ts` | **consulta do lote** (Histórico de Importações): ordem por `transactionIds`, transação do lote fora da lista (defensivo), veredito `renomeada` e resumo (total/renomeados) |
 | `src/lib/faturaPeriodo.test.ts` | **ano de referência da fatura**: `YYYY-MM` válido vira o ano do ciclo; vazio/inválido cai no ano de hoje (`hoje` injetável) |
 | `src/lib/money.test.ts` | **máscara de dinheiro** (`10,00`): centavos digitados, vazio → `0,00`, negativo, normalização do valor de um lançamento existente e leitura de volta |
+| `src/components/charts/FinancialDonutChart.test.ts` | **rosca por categoria** (render SSR, sem DOM): "Outros" preserva a soma e respeita o `legendLimit`, a cor da fatia é a cor da categoria e a paleta entra só como fallback (§P2 5A/6A) |
 
 **Valores em dinheiro (`MoneyInput` + `src/lib/money.ts`).** Todo campo de **R$** mostra sempre a
 máscara `10,00` (vírgula, duas casas) e **abre em `0,00`**. A regra é pura (`src/lib/money.ts`) e o
@@ -448,6 +449,21 @@ Fluxo de Caixa (liquidez e projeção — único gráfico), Cartões (exposiçã
 Patrimônio (riqueza líquida), Parcelamentos (dívida futura) e Personalizado (recorte + export
 própria). As agregações puras ficam em `src/lib/reportSections.ts`, com testes em
 `reportSections.test.ts`.
+
+**Cores e composição por categoria (§P2).** A composição tem **dono único** — `categoryBreakdown`
+(por id, rotulando "Sem categoria") e `categoryBreakdownWithColor`, que anexa a cor — em
+`src/lib/reportSections.ts`. A **cor também tem dono único**: `Category.color`, escolhida em
+Configurações → Categoria → Cor (ou no gerenciador de categorias). Trocar a cor de uma categoria vale
+na hora no Dashboard, nos Relatórios, em Receitas/Orçamento e nas listas; `DONUT_COLORS` é **apenas
+fallback** para categoria sem cor. A rosca mostra no máximo `legendLimit` itens e agrupa o excedente em
+**"Outros"** (cor neutra `#64748b`), então a soma das fatias sempre fecha com `totalByType`. As
+**razões** (`share`, % recebido, Fixas × Variáveis) usam a mesma base do numerador e do denominador —
+`expenseStructure` (§P2 5). A tela **Centros de Custo** usa `costCenterStructure` — a composição por
+categoria dentro do centro sai do mesmo dono (por id, pelo contrato), então cancelado e previsto sem
+cartão não entram no total e duas categorias homônimas não viram uma linha.
+**Impacto (7A):** o quadro "Receitas por categoria" conta só o que foi
+**recebido** (contrato §3), então passou a exibir valores **menores** — iguais aos cards da própria
+tela, que já usavam `statusBreakdown`.
 
 ### 9. ✅ RESOLVIDO (Fase C) — Comentários desatualizados
 

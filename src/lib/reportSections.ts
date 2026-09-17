@@ -1,5 +1,6 @@
 import type { Category, CostCenter, Transaction, Workspace } from '../types/index.ts';
 import { contaComoDespesa, contaComoReceita } from './financeRules.ts';
+import { fixedExpensesTotal, totalByType } from './totals.ts';
 
 /**
  * Configuração e agregações da seção de Relatórios.
@@ -130,6 +131,103 @@ export function categoryBreakdown(
       totals.set(t.categoryId, { value: current.value + t.amount, count: current.count + 1 });
     });
   return toBreakdown(totals, (id) => categories.find((c) => c.id === id)?.name ?? 'Sem categoria');
+}
+
+/** Item de composição JÁ COM A COR da categoria (§P2/5A). */
+export interface CategorySeriesItem extends BreakdownItem {
+  /** Cor cadastrada na categoria; ausente quando ela não tem cor própria. */
+  color?: string;
+}
+
+/**
+ * Composição por categoria + a COR cadastrada — é o que as roscas consomem.
+ *
+ * A cor tem UM dono: `Category.color` (Configurações → Categoria → Cor). Quando o usuário troca a
+ * cor, a nova prevalece em TODAS as telas (Dashboard, Relatórios, Receitas, Orçamento) sem segunda
+ * paleta para divergir. Sem cor cadastrada devolve `undefined` e o gráfico cai na paleta de fallback.
+ */
+export function categoryBreakdownWithColor(
+  transactions: Transaction[],
+  type: Transaction['type'],
+  categories: Category[],
+): CategorySeriesItem[] {
+  return categoryBreakdown(transactions, type, categories).map((item) => ({
+    ...item,
+    color: categories.find((c) => c.id === item.id)?.color || undefined,
+  }));
+}
+
+/** Estrutura das saídas: fixas × variáveis sobre a MESMA base (contrato, §5). */
+export interface ExpenseStructure {
+  /** Total do tipo pelo contrato (`totalByType(..., 'expense')`) — base do numerador E do denominador. */
+  total: number;
+  fixed: number;
+  variable: number;
+  /** Participação das fixas no total, em pontos percentuais (0–100). */
+  fixedShare: number;
+}
+
+/**
+ * Fixas × Variáveis com base única (§5): o denominador é o total do tipo, não `statusBreakdown`
+ * (que inclui status diferentes do contrato). Como `fixed ⊆ total`, a razão nunca passa de 100%.
+ */
+export function expenseStructure(transactions: Transaction[]): ExpenseStructure {
+  const total = totalByType(transactions, 'expense');
+  const fixed = fixedExpensesTotal(transactions);
+  return {
+    total,
+    fixed,
+    variable: total - fixed,
+    fixedShare: total > 0 ? (fixed / total) * 100 : 0,
+  };
+}
+
+/** Uma linha de composição por categoria em um grupo de centro de custo. */
+export interface CenterCategoryLine {
+  /** Id da categoria — a linha é chaveada por ID, então homônimas NÃO se misturam. */
+  id: string;
+  category: string;
+  amount: number;
+}
+
+/** Estrutura de UM centro de custo: composição fixas × variáveis por categoria. */
+export interface CostCenterStructure {
+  fixed: CenterCategoryLine[];
+  variable: CenterCategoryLine[];
+  fixedTotal: number;
+  variableTotal: number;
+  total: number;
+}
+
+/**
+ * Estrutura de UM grupo de centro de custo (fixas × variáveis, por categoria), pelo CONTRATO (§3).
+ *
+ * O dono da composição é `categoryBreakdown`: cancelado e previsto SEM cartão ficam fora, e as
+ * linhas são agrupadas por **ID**. Antes a tela de Centros de Custo somava tudo à mão — o cancelado
+ * entrava no total e a categoria era chaveada por NOME, então duas categorias homônimas viravam uma
+ * linha. Como `fixedTotal ⊆ total`, `variableTotal` nunca fica negativo.
+ */
+export function costCenterStructure(
+  transactions: Transaction[],
+  categories: Category[],
+): CostCenterStructure {
+  const toLines = (items: Transaction[]): CenterCategoryLine[] =>
+    categoryBreakdown(items, 'expense', categories).map((item) => ({
+      id: item.id,
+      category: item.name,
+      amount: item.value,
+    }));
+
+  const fixedTotal = fixedExpensesTotal(transactions);
+  const total = totalByType(transactions, 'expense');
+
+  return {
+    fixed: toLines(transactions.filter((t) => t.isFixed)),
+    variable: toLines(transactions.filter((t) => !t.isFixed)),
+    fixedTotal,
+    variableTotal: total - fixedTotal,
+    total,
+  };
 }
 
 /** Composição por centro de custo (dimensão gerencial do ambiente Empresa). */

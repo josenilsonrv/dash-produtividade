@@ -104,6 +104,14 @@ usado pelo `Collection.replace()` do frontend). Para os recursos com regra de ne
 | GET | `/api/dashboard/summary` | Totais de receita/despesa/resultado/saldo |
 | WS | `/api/ws` | Canal de **tempo real**: avisa as telas abertas que algo mudou (token na query, porque o navegador não define header em WebSocket) |
 
+**Pagamento da fatura nao e lancamento (fixado em teste).** `POST /api/statements/pay` debita a conta
+**uma vez** pelo valor em aberto e grava o `CardStatementPayment`; ele **nao** cria `Transaction`
+(as compras ja sao as despesas, por competencia). Consequencia nos graficos derivados de
+transacoes: a fatura aparece como **queda do saldo de abertura** do periodo, nunca como `outflow`
+datado (o grafico fecha porque o saldo inicial e reconstruido do saldo real das contas). Coberto por
+`backend/tests/test_invariantes.py::test_pagamento_de_fatura_nao_cria_lancamento`.
+
+
 **Limitacoes do extrator de PDF (registradas).** As colunas sao lidas pelas **coordenadas x/y** do PDF
 (`visitor_text`); o texto do modo *layout* (que estima a largura da fonte e pode separar duas colunas
 por um unico espaco) fica so como reserva — sem coordenadas a grade do configurador sai imprecisa e a

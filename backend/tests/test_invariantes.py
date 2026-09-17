@@ -94,3 +94,41 @@ def test_delta_saldo_igual_soma_dos_efeitos_mais_pagamentos(client: TestClient) 
         float(p["amount"] or 0) for p in pagamentos
     )
     assert round(saldo, 2) == round(esperado, 2) == 500.0
+
+
+def test_pagamento_de_fatura_nao_cria_lancamento(client: TestClient) -> None:
+    """§C5/§D2: pagar a fatura debita a conta UMA vez, mas NAO cria lancamento.
+
+    As compras do cartao JA sao as despesas (por competencia). Criar um lancamento de saida faria
+    a mesma despesa entrar DUAS vezes (na compra e, de novo, no pagamento). Este teste fixa o
+    contrato: o pagamento e caixa REAL (a conta cai), vive no `CardStatementPayment` e nao aparece
+    em `/api/transactions` — por isso os graficos derivados de transacoes mostram a fatura como
+    queda do saldo de abertura, nunca como `outflow` datado.
+    """
+    _account(client)
+    _card(client)
+
+    _lancamento(client, type="income", amount=1000)
+    _lancamento(client, cardId="card1", amount=300, status="pending")  # compra no cartao: nao move
+
+    antes = client.get("/api/transactions?workspaceId=w1").json()
+    saldo_antes = float(client.get("/api/accounts/acc1").json()["balance"])
+    ciclo = reference_month_for_date(today_iso(), 22)
+
+    pago = client.post(
+        "/api/statements/pay",
+        json={"cardId": "card1", "referenceMonth": ciclo, "accountId": "acc1", "workspaceId": "w1"},
+    )
+    assert pago.status_code == 201, pago.text
+
+    depois = client.get("/api/transactions?workspaceId=w1").json()
+    pagamentos = client.get("/api/cardStatementPayments?workspaceId=w1").json()
+
+    # (a) NENHUM lancamento novo: o pagamento nao vira transacao.
+    assert {t["id"] for t in depois} == {t["id"] for t in antes}
+    # (b) a conta caiu pelo valor em aberto do ciclo (caixa real).
+    assert float(client.get("/api/accounts/acc1").json()["balance"]) == saldo_antes - 300
+    # (c) existe UM pagamento do ciclo, com o valor em aberto.
+    do_ciclo = [p for p in pagamentos if p["referenceMonth"] == ciclo]
+    assert len(do_ciclo) == 1
+    assert float(do_ciclo[0]["amount"]) == 300

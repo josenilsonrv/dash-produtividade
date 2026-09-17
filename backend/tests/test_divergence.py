@@ -130,6 +130,23 @@ def test_lancamento_nao_pago_nao_entra_na_reconstrucao(db_session: Session) -> N
     assert movimentos_apos_a_ancora(db_session, conta) == 0.0
 
 
+def test_compra_no_cartao_nao_move_a_conta(db_session: Session) -> None:
+    """§D2 (C1): compra de CARTAO nao move a conta — mesmo 'paga' e com `accountId`.
+
+    O formulario manual EXIGE `accountId` mesmo no cartao, entao o caso e alcancavel: sem a trava
+    de `cardId` o diagnostico acusava divergencia FALSA (-100) numa conta que estava certa.
+    """
+    conta = _conta(db_session)
+    conciliar(db_session, conta, 1000, "2026-09-01")
+    _lancamento(db_session, "txCartao", amount=100, accountId="acc1", cardId="card1")
+
+    assert movimentos_apos_a_ancora(db_session, conta) == 0.0
+    assert saldo_esperado(db_session, conta) == 1000.0
+    # O banco manda o MESMO saldo: nao ha divergencia a acusar.
+    assert conciliar(db_session, conta, 1000, "2026-09-05") == 0.0
+    assert fecha(conta.balanceDivergence) is True
+
+
 def test_centavo_de_arredondamento_nao_e_divergencia() -> None:
     """Tolerancia de um centavo: float nao pode virar alarme falso."""
     assert fecha(0.0) is True

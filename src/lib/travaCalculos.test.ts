@@ -5,11 +5,15 @@ import { describe, expect, it } from 'vitest';
  *
  * Nenhuma TELA pode somar valor com um status literal: o cálculo tem DONO único
  * (`src/lib/financeRules.ts` + os módulos que o consomem). Esta trava falha se alguém voltar a
- * escrever `filter(status === 'paid').reduce(...)` ou `!= 'cancelled'` numa página/componente.
+ * escrever `filter(status === 'paid').reduce(...)`, `('pending' || 'overdue')` ou `!= 'cancelled'`
+ * numa página/componente.
+ *
+ * A janela de 3 linhas continua valendo: a soma costuma vir em `filter(...)` na(s) linha(s)
+ * anterior(es) ao `reduce`, então olhamos `indice - 2 .. indice`.
  *
  * Rótulos de situação (badges/ternários) NÃO são soma e continuam permitidos.
  */
-const PROIBIDO = /status\s*[!=]=+\s*'(paid|cancelled)'/;
+const PROIBIDO = /status\s*[!=]=+\s*'(paid|pending|overdue|cancelled)'/;
 
 // `?raw` do Vite: lê o texto dos arquivos sem precisar de tipos do Node (o tsconfig só tem
 // `vite/client`).

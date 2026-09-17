@@ -9,6 +9,7 @@ import { expectedTotals } from '../lib/financialSeries.ts';
 import { installmentsRemaining } from '../lib/installments.ts';
 import { currentStatementForCard, openCardAmount } from '../lib/creditCardStatements.ts';
 import { buildPatrimony } from '../lib/patrimony.ts';
+import { receivableTotals } from '../lib/receivables.ts';
 import { formatDateShort, formatMonthLabel, getCurrentMonth, lastMonths, todayISO } from '../lib/format.ts';
 import { contaComoDespesa, fixedExpensesTotal, monthTotals, totalByType } from '../lib/totals.ts';
 import { Icon, resolveIcon } from '../lib/icons.tsx';
@@ -125,6 +126,10 @@ export const Dashboard: React.FC = () => {
    * (a mesma regra de `ePrevisto` que alimenta o gráfico de fluxo de caixa). "Parcelamentos
    * Futuros" é o saldo devedor das parcelas em aberto (`src/lib/installments.ts`, a mesma
    * fonte da tela de Parcelamentos; parcela de cartão é quitada pelo CICLO da fatura).
+   *
+   * O card "Contas a pagar" (topo) também usa `ePrevisto`, mas ALL-TIME e SEM cartão: compra no
+   * cartão NÃO é previsto de caixa — ela aparece em "Faturas Abertas", porque o previsto dela é a
+   * futura FATURA (antes o card somava o cartão de novo, contando 2× no mesmo Dashboard).
    */
   const planned = useMemo(
     () => expectedTotals(transactions, currentMonth),
@@ -174,21 +179,12 @@ export const Dashboard: React.FC = () => {
     ? Number(forecast.points[forecast.points.length - 1]?.closing ?? 0)
     : 0;
 
-  const receivableStats = useMemo(() => {
-    const today = todayISO();
-    const pending = receivables.filter((r) => r.status === 'open' || r.status === 'overdue');
-    return {
-      open: pending.reduce((s, r) => s + r.amount, 0),
-      overdue: pending.filter((r) => r.dueDate < today).reduce((s, r) => s + r.amount, 0),
-    };
-  }, [receivables]);
+  // Contas a receber pelo DONO do cálculo (`src/lib/receivables.ts`) — a tela não soma.
+  const receivableStats = useMemo(() => receivableTotals(receivables, todayISO()), [receivables]);
 
-  const payableTotal = useMemo(
-    () => transactions
-      .filter((t) => t.type === 'expense' && (t.status === 'pending' || t.status === 'overdue'))
-      .reduce((s, t) => s + t.amount, 0),
-    [transactions],
-  );
+  // "Contas a pagar" (Empresa): previsto de CAIXA all-time, pela mesma regra do grafico.
+  // Compra no cartao NAO entra aqui — ela aparece em "Faturas Abertas" (a fatura e o previsto).
+  const payableTotal = useMemo(() => expectedTotals(transactions).expense, [transactions]);
 
   // Estatísticas do gráfico hero (evolução)
   const heroStats = useMemo(() => {

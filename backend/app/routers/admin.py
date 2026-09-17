@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 
 from ..config import env_summary, settings
 from ..db import engine, get_db, revisoes_do_banco
-from ..domain.finance_rules import totais as totais_do_contrato
+from ..domain.finance_rules import e_previsto, totais as totais_do_contrato
 from ..domain.mercadopago import direcao_do_pagamento, id_do_coletor, id_do_pagador
 from ..domain.seed import (
     SEED_INSTITUTIONS,
@@ -900,6 +900,10 @@ def dashboard_summary(
     ele, receitas/despesas são do mês informado. A classificação vem do espelho
     `domain/finance_rules.py` (mesma regra de `src/lib/financeRules.ts`, §M7) — antes era um
     cálculo inline que podia divergir do frontend.
+
+    `pending` é o previsto de CAIXA em R$ (não mais a contagem de `status == "pending"`):
+    pendente/atrasado SEM cartão e SEM transferência (`e_previsto`). `pendingCount` dá a
+    quantidade e `pendingItems` diz QUAIS lançamentos entraram no cálculo.
     """
     transaction_statement = select(Transaction)
     account_statement = select(Account)
@@ -922,12 +926,23 @@ def dashboard_summary(
     expense = resumo["despesas"]
     balance = sum(float(account.get("balance") or 0) for account in accounts)
 
-    pending_query = select(func.count()).select_from(Transaction).where(Transaction.status == "pending")
-    if workspaceId:
-        pending_query = pending_query.where(Transaction.workspaceId == workspaceId)
-    if month:
-        pending_query = pending_query.where(Transaction.date.like(f"{month}-%"))
-    pending = int(db.execute(pending_query).scalar() or 0)
+    # "Pendente" pelo CONTRATO (§M5/§3): previsto de CAIXA = pendente/atrasado SEM cartao e SEM
+    # transferencia. Antes contava qualquer `status == "pending"` (incluia cartao e ignorava
+    # atrasado), divergindo do frontend. Os itens vao junto para ficar explicito o que entrou.
+    pendentes = [t for t in transactions if e_previsto(t)]
+    pending = round(sum(float(t.get("amount") or 0) for t in pendentes), 2)
+    pending_count = len(pendentes)
+    pending_items = [
+        {
+            "id": t.get("id"),
+            "type": t.get("type"),
+            "description": t.get("description"),
+            "amount": float(t.get("amount") or 0),
+            "date": t.get("date"),
+            "status": t.get("status"),
+        }
+        for t in pendentes
+    ]
 
     return {
         "income": income,
@@ -937,5 +952,7 @@ def dashboard_summary(
         "accounts": len(accounts),
         "transactions": len(transactions),
         "pending": pending,
+        "pendingCount": pending_count,
+        "pendingItems": pending_items,
         "month": month or "",
     }

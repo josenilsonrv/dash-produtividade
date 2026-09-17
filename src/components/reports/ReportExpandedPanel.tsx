@@ -17,6 +17,7 @@ import {
   installmentsRemaining,
 } from '../../lib/installments.ts';
 import { currentStatementForCard, openCardAmount, STATEMENT_STATUS_LABEL } from '../../lib/creditCardStatements.ts';
+import { expectedTotals } from '../../lib/financialSeries.ts';
 import { downloadText, openPrintableHtml, toCsv } from '../../lib/download.ts';
 import { formatCurrency, formatDate, formatPercent, lastMonths, todayISO } from '../../lib/format.ts';
 import {
@@ -123,6 +124,9 @@ const IncomePanel: React.FC<PanelProps> = ({ section, onCollapse }) => {
   const { transactions, categories } = useApp();
   const scoped = useLast12Months();
   const status = useMemo(() => statusBreakdown(scoped, 'income'), [scoped]);
+  // Números do SISTEMA: total do tipo pelo contrato + previsto de CAIXA (sem cartão, §3).
+  const total = useMemo(() => totalByType(scoped, 'income'), [scoped]);
+  const expected = useMemo(() => expectedTotals(scoped).income, [scoped]);
   const variation = useMemo(() => monthOverMonthVariation(transactions, 'income'), [transactions]);
   const top = useMemo(() => categoryBreakdown(scoped, 'income', categories).slice(0, 5), [scoped, categories]);
   const ticket = useMemo(() => averageTicket(scoped, 'income'), [scoped]);
@@ -132,16 +136,19 @@ const IncomePanel: React.FC<PanelProps> = ({ section, onCollapse }) => {
   return (
     <Card className="p-5 lg:p-6">
       <PanelHeader section={section} onCollapse={onCollapse} />
-      <p className="text-xs text-gray-400 mb-4">Últimos 12 meses · {formatCurrency(status.expected)} previsto</p>
+      <p className="text-xs text-gray-400 mb-4">
+        Últimos 12 meses · Total de receitas: {formatCurrency(total)} · Ainda a receber (em dinheiro): {formatCurrency(expected)}
+      </p>
       {empty ? (
         <EmptyState icon="trendingUp" title="Nenhuma receita no período." description="Os números aparecem conforme as entradas forem registradas." />
       ) : (
         <>
+          <h4 className="text-sm font-semibold text-gray-900 dark:text-white mb-2">Situação</h4>
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
             <MiniStat label="Recebido" value={formatCurrency(status.paid)} tone="positive" />
             <MiniStat label="A receber" value={formatCurrency(status.pending)} />
             <MiniStat label="Atrasado" value={formatCurrency(status.overdue)} tone={status.overdue > 0 ? 'negative' : 'default'} />
-            <MiniStat label="% recebido do previsto" value={formatPercent(receivedShare)} />
+            <MiniStat label="% recebido da situação" value={formatPercent(receivedShare)} />
           </div>
           <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
             <VariationNote value={variation} />
@@ -161,6 +168,9 @@ const ExpensePanel: React.FC<PanelProps> = ({ section, onCollapse }) => {
   const business = currentWorkspace.type === 'business';
   const scoped = useLast12Months();
   const status = useMemo(() => statusBreakdown(scoped, 'expense'), [scoped]);
+  // Números do SISTEMA: total do tipo pelo contrato + previsto de CAIXA (sem cartão, §3).
+  const total = useMemo(() => totalByType(scoped, 'expense'), [scoped]);
+  const expected = useMemo(() => expectedTotals(scoped).expense, [scoped]);
   const variation = useMemo(() => monthOverMonthVariation(transactions, 'expense'), [transactions]);
   const top = useMemo(() => categoryBreakdown(scoped, 'expense', categories).slice(0, 5), [scoped, categories]);
   const byCostCenter = useMemo(
@@ -175,11 +185,14 @@ const ExpensePanel: React.FC<PanelProps> = ({ section, onCollapse }) => {
   return (
     <Card className="p-5 lg:p-6">
       <PanelHeader section={section} onCollapse={onCollapse} />
-      <p className="text-xs text-gray-400 mb-4">Últimos 12 meses · {formatCurrency(status.expected)} previsto</p>
+      <p className="text-xs text-gray-400 mb-4">
+        Últimos 12 meses · Total de {business ? 'custos' : 'despesas'}: {formatCurrency(total)} · Ainda a pagar (em dinheiro): {formatCurrency(expected)}
+      </p>
       {empty ? (
         <EmptyState icon="trendingDown" title={`Nenhum(a) ${business ? 'custo' : 'despesa'} no período.`} description="Os números aparecem conforme as saídas forem registradas." />
       ) : (
         <>
+          <h4 className="text-sm font-semibold text-gray-900 dark:text-white mb-2">Situação</h4>
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
             <MiniStat label="Pago" value={formatCurrency(status.paid)} tone="negative" />
             <MiniStat label="Em aberto" value={formatCurrency(status.pending)} />

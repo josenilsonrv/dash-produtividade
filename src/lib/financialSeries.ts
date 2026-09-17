@@ -83,27 +83,24 @@ const labelOfDay = (iso: string): string => `${iso.slice(8, 10)}/${iso.slice(5, 
 const paidNet = (t: Transaction): number => efeitoNoCaixa(t);
 
 /**
- * Totais PREVISTOS de um mês: receita que ainda não entrou e despesa que ainda não saiu
+ * Totais PREVISTOS: receita que ainda não entrou e despesa que ainda não saiu
  * (status `pending`/`overdue`), separados por tipo.
  *
  * É o "previsto" do resumo do Dashboard — derivado dos lançamentos, nunca um valor fixo.
- * Sem nada pendente no mês, devolve zeros (é o certo: não há o que prever).
- */
-/**
- * Totais PREVISTOS de um mês: receita que ainda não entrou e despesa que ainda não saiu
- * (status `pending`/`overdue`), separados por tipo.
- *
- * É o "previsto" do resumo do Dashboard — derivado dos lançamentos, nunca um valor fixo.
- * Sem nada pendente no mês, devolve zeros (é o certo: não há o que prever).
+ * Sem nada pendente, devolve zeros (é o certo: não há o que prever).
  *
  * Compra de CARTÃO fica FORA (§11.2): o previsto é de CAIXA e a compra no cartão não movimenta a
  * conta — a saída projetada é a fatura, não a compra.
+ *
+ * `month` é OPCIONAL: com ele (`YYYY-MM`), o previsto é do mês; sem ele, é all-time. O Dashboard
+ * usa as duas formas — "Receitas Previstas"/"Saldo Projetado" do mês e o card "Contas a pagar"
+ * (all-time, SEM cartão: a compra no cartão aparece em "Faturas Abertas").
  */
 export function expectedTotals(
   transactions: Transaction[],
-  month: string,
+  month?: string,
 ): { income: number; expense: number; net: number } {
-  const expected = transactions.filter((t) => t.date.startsWith(month) && ePrevisto(t));
+  const expected = transactions.filter((t) => (!month || t.date.startsWith(month)) && ePrevisto(t));
   const income = expected.filter((t) => t.type === 'income').reduce((s, t) => s + t.amount, 0);
   const expense = expected.filter((t) => t.type === 'expense').reduce((s, t) => s + t.amount, 0);
   return { income, expense, net: income - expense };

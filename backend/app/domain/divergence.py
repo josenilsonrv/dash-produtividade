@@ -26,6 +26,11 @@ def _efeito_no_saldo(transaction: Transaction, account_id: str) -> float:
     """Quanto um lancamento pago move o saldo DESTA conta (mesma regra de `apply_effect`)."""
     if transaction.status != "paid":
         return 0.0
+    # §D2: compra de CARTAO nao move a conta — o dinheiro sai no pagamento da fatura.
+    # Sem esta trava o diagnostico acusava divergencia FALSA em conta com cartao (o
+    # formulario manual exige `accountId` mesmo no cartao, entao o caso e alcancavel).
+    if transaction.cardId:
+        return 0.0
     amount = float(transaction.amount or 0)
     if transaction.type == "income":
         return amount if transaction.accountId == account_id else 0.0

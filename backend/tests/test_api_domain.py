@@ -382,12 +382,46 @@ def test_dashboard_summary(client: TestClient) -> None:
         },
     )
 
+    # Despesa PENDENTE sem cartao: e o previsto de CAIXA de verdade (§3) — nao entra no resultado
+    # (nao foi paga) mas entra no previsto do resumo.
+    client.post(
+        "/api/transactions",
+        json={
+            "type": "expense",
+            "description": "Aluguel",
+            "amount": 400,
+            "date": "2025-01-15",
+            "workspaceId": "w1",
+            "accountId": "acc1",
+            "status": "pending",
+            "tags": [],
+        },
+    )
+    # ATRASADO sem cartao tambem e previsto (antes o resumo so olhava `status == "pending"`).
+    client.post(
+        "/api/transactions",
+        json={
+            "type": "expense",
+            "description": "Mensalidade",
+            "amount": 150,
+            "date": "2025-01-20",
+            "workspaceId": "w1",
+            "accountId": "acc1",
+            "status": "overdue",
+            "tags": [],
+        },
+    )
+
     summary = client.get("/api/dashboard/summary?workspaceId=w1").json()
     assert summary["income"] == 500
     assert summary["expense"] == 500  # 200 pago + 300 do cartao
     assert summary["result"] == 0
     assert summary["balance"] == 1300  # 1000 + 500 - 200 (a compra no cartao nao debita a conta)
-    assert summary["pending"] == 1
+    # `pending` e o VALOR em R$ do previsto de caixa: Aluguel (400) + Mensalidade (150). A compra
+    # do cartao NAO entra (o previsto dela e a FATURA) e `overdue` ENTRA.
+    assert summary["pending"] == 550
+    assert summary["pendingCount"] == 2
+    assert {item["description"] for item in summary["pendingItems"]} == {"Aluguel", "Mensalidade"}
 
     # Paridade de PERÍODO (§5): com `month` o resumo é do mês informado — mesma janela do frontend.
     do_mes = client.get("/api/dashboard/summary?workspaceId=w1&month=2025-01").json()

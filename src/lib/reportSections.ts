@@ -52,15 +52,17 @@ export function reportSection(context: Workspace['type'], kind: ReportKind): Rep
 /**
  * Quebra por situação de um tipo de lançamento (sem contar cancelados no total).
  *
- * É a visão de SITUAÇÃO/PREVISTO do painel ("Recebido / A receber / Atrasado") — não o total do
- * tipo no resultado. O total do tipo pelo CONTRATO (§3) é `contaComoReceita`/`contaComoDespesa`.
+ * É a visão de SITUAÇÃO do painel ("Recebido / A receber / Atrasado") — NÃO é o total do tipo nem
+ * o previsto de caixa. O total do tipo pelo CONTRATO (§3) é `contaComoReceita`/`contaComoDespesa`;
+ * o previsto de CAIXA é `ePrevisto` (`expectedTotals`, que exclui cartão). Aqui o `expected`
+ * **inclui** compra de cartão pendente e nem sempre bate com o previsto de caixa.
  */
 export interface StatusBreakdown {
   paid: number;
   pending: number;
   overdue: number;
   cancelled: number;
-  /** Previsto = pago + a receber/pagar + atrasado (cancelados ficam de fora). */
+  /** Soma da SITUAÇÃO = pago + a receber/pagar + atrasado (cancelados ficam de fora). */
   expected: number;
 }
 

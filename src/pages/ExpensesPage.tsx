@@ -16,7 +16,7 @@ import { downloadText, toCsv } from '../lib/download.ts';
 import { formatMonthLabel, getCurrentMonth, monthsFromDates } from '../lib/format.ts';
 import { emptyTransactionForm, formToTransaction, validateTransactionForm } from '../lib/transactionForm.ts';
 import { contaPadrao } from '../services/settings.ts';
-import { fixedExpensesTotal, largestExpense, totalByType } from '../lib/totals.ts';
+import { contaComoDespesa, fixedExpensesTotal, largestExpense, totalByType } from '../lib/totals.ts';
 import { addMonthsISO } from '../lib/recurrence.ts';
 import type { TransactionFormState } from '../lib/transactionForm.ts';
 
@@ -253,10 +253,25 @@ export const ExpensesPage: React.FC<{ initialTab?: ExpenseTab }> = ({ initialTab
                 </tr>
               </thead>
               <tbody>
-                {visible.map((t) => (
+                {visible.map((t) => {
+                  /*
+                   * A LISTA mostra a SITUAÇÃO do lançamento; o "Total" conta o REALIZADO pelo
+                   * contrato (§3): pago ou compra de cartão (competência). Pendente/atrasado SEM
+                   * cartão e cancelado ficam de fora — sem esta legenda, a soma das linhas parece
+                   * não bater com o Total.
+                   */
+                  const entraNoTotal = contaComoDespesa(t);
+                  return (
                   <tr key={t.id} className="border-b border-gray-100 dark:border-gray-700/50 hover:bg-gray-50 dark:hover:bg-gray-700/30">
                     <td className="px-4 py-3 text-sm text-gray-500 whitespace-nowrap">{formatDate(t.date)}</td>
-                    <td className="px-4 py-3 text-sm text-gray-900 dark:text-white">{t.description}</td>
+                    <td className="px-4 py-3 text-sm text-gray-900 dark:text-white">
+                      {t.description}
+                      {!entraNoTotal && (
+                        <span className="block text-xs font-normal text-gray-400 dark:text-gray-500">
+                          {t.status === 'pending' ? 'Pendente' : t.status === 'overdue' ? 'Atrasado' : 'Cancelado'} — não entra no Total
+                        </span>
+                      )}
+                    </td>
                     <td className="px-4 py-3">
                       <span
                         className={`px-2 py-1 text-xs rounded-full font-medium ${
@@ -283,7 +298,8 @@ export const ExpensesPage: React.FC<{ initialTab?: ExpenseTab }> = ({ initialTab
                       - {formatCurrency(t.amount)}
                     </td>
                   </tr>
-                ))}
+                  );
+                })}
               </tbody>
             </table>
           </div>

@@ -18,8 +18,12 @@ log do Render em cada reconexao.
 """
 from __future__ import annotations
 
+import contextvars
+import hashlib
+import json
 import logging
 import re
+from datetime import datetime, timezone
 
 # `esquema://usuario:senha@` — cobre postgresql+psycopg, postgres, http, redis, amqp...
 PADRAO_DE_CREDENCIAL = re.compile(r"([a-zA-Z][a-zA-Z0-9+.\-]*://)[^:@/\s]+:[^@/\s]+@")
@@ -108,3 +112,115 @@ def instalar_filtro_de_segredos() -> None:
                 handler.addFilter(filtro)
             if not isinstance(handler.formatter, FormatadorSemSegredos):
                 handler.setFormatter(FormatadorSemSegredos(handler.formatter))
+
+
+# ============ F5: logs estruturados em JSON ============
+
+
+# Contexto da requisicao, preenchido pelo middleware (`main.registrar_requisicao`). `contextvars`
+# (e nao um dict global) porque cada requisicao roda no proprio contexto: sem isso, requisicoes
+# concorrentes misturariam o `request_id` uma da outra.
+REQUEST_ID: contextvars.ContextVar[str] = contextvars.ContextVar("request_id", default="")
+# Ja PSEUDONIMO (hash): o id cru do usuario nunca vai para o log.
+USUARIO: contextvars.ContextVar[str] = contextvars.ContextVar("usuario", default="")
+ROTA: contextvars.ContextVar[str] = contextvars.ContextVar("rota", default="")
+
+# Campos extras que o `FormatadorJson` promove para o topo do objeto (o resto é ignorado).
+_EXTRAS_PERMITIDOS = ("metodo", "rota", "status", "duration_ms", "request_id", "usuario")
+
+
+def pseudonimizar(user_id: str | None) -> str:
+    """Hash curto e estavel do id do usuario — correlaciona sem identificar (LGPD).
+
+    Estavel de proposito: assim da para seguir "as requisicoes do usuario X" num periodo sem
+    guardar o `sub` do Supabase. Vazio continua vazio (requisicao anonima).
+    """
+    if not user_id:
+        return ""
+    return hashlib.sha256(user_id.encode("utf-8")).hexdigest()[:12]
+
+
+class FormatadorJson(logging.Formatter):
+    """Registro em UMA linha JSON, pronta para um agregador de logs.
+
+    `sem_segredo` é aplicado na mensagem e, de novo, na string final: e a ultima barreira antes
+    de a linha sair — o mesmo motivo do `FormatadorSemSegredos` (um segredo pode chegar por um
+    `extra` que ninguem previu).
+    """
+
+    def format(self, record: logging.LogRecord) -> str:  # noqa: A003 (assinatura do logging)
+        evento: dict[str, object] = {
+            "ts": datetime.now(timezone.utc).isoformat(timespec="milliseconds"),
+            "level": record.levelname,
+            "logger": record.name,
+            "message": sem_segredo(record.getMessage()),
+        }
+
+        request_id = REQUEST_ID.get() or getattr(record, "request_id", "")
+        if request_id:
+            evento["request_id"] = request_id
+        usuario = USUARIO.get() or getattr(record, "usuario", "")
+        if usuario:
+            evento["usuario"] = usuario
+        rota = ROTA.get() or getattr(record, "rota", "")
+        if rota:
+            evento["rota"] = rota
+
+        for campo in _EXTRAS_PERMITIDOS:
+            valor = getattr(record, campo, None)
+            if valor not in (None, ""):
+                evento[campo] = valor
+
+        if record.exc_info:
+            evento["excecao"] = sem_segredo(self.formatException(record.exc_info))
+
+        return sem_segredo(json.dumps(evento, ensure_ascii=False, default=str))
+
+
+class FiltroDoApp(logging.Filter):
+    """Deixa passar so os loggers da APLICACAO.
+
+    Sem isto, o handler JSON no logger raiz duplicaria cada linha do uvicorn (que ja tem o
+    handler dele) — o log ficaria com duas versoes do mesmo fato. O que nos interessa aqui e o
+    que a nossa aplicacao registra.
+    """
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        return record.name == "backend" or record.name.startswith("backend.")
+
+
+def instalar_logs_estruturados() -> None:
+    """Instala o handler JSON no logger raiz (idempotente).
+
+    Ligado SEMPRE (independente do Sentry): e a base de observabilidade sem dependencia nova.
+    A saida vai para o `stderr`, que e onde o Render coleta.
+    """
+    raiz = logging.getLogger()
+    if any(getattr(handler, "_logs_json", False) for handler in raiz.handlers):
+        return
+
+    handler = logging.StreamHandler()
+    handler.setFormatter(FormatadorJson())
+    handler.addFilter(FiltroDoApp())
+    handler.addFilter(FiltroDeSegredos())
+    handler._logs_json = True  # type: ignore[attr-defined]  # marca para a idempotencia
+    raiz.addHandler(handler)
+
+    if raiz.level in (logging.NOTSET, logging.WARNING):
+        raiz.setLevel(logging.INFO)
+
+
+__all__ = [
+    "FiltroDeSegredos",
+    "FiltroDoApp",
+    "FormatadorJson",
+    "FormatadorSemSegredos",
+    "REQUEST_ID",
+    "ROTA",
+    "USUARIO",
+    "instalar_filtro_de_segredos",
+    "instalar_logs_estruturados",
+    "pseudonimizar",
+    "sem_segredo",
+]
+

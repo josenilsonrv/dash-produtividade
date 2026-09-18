@@ -10,6 +10,8 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import time
+import uuid
 from contextlib import asynccontextmanager, suppress
 from typing import AsyncIterator
 
@@ -20,10 +22,17 @@ from fastapi.responses import JSONResponse
 
 from .config import settings, validate_runtime_settings
 from .db import SessionLocal, init_db, revisoes_do_banco
-from .logs import instalar_filtro_de_segredos
+from .logs import (
+    REQUEST_ID,
+    ROTA,
+    instalar_filtro_de_segredos,
+    instalar_logs_estruturados,
+    pseudonimizar,
+)
 from .domain.seed import seed_database
 from .routers import (
     admin,
+    analytics,
     audit as audit_router,
     categories,
     category_rules,
@@ -41,7 +50,7 @@ from .routers import (
     transactions,
     workspaces,
 )
-from .services import audit, import_worker
+from .services import audit, import_worker, observability, rate_limit
 from .services.realtime import (
     METODOS_DE_ESCRITA,
     evento_do_caminho,
@@ -55,6 +64,9 @@ logger = logging.getLogger(__name__)
 # Antes de qualquer log de boot: credencial em log vira texto copiado para outros lugares.
 # Aplica em TODO o processo, inclusive nos handlers que o uvicorn ja configurou (ver logs.py).
 instalar_filtro_de_segredos()
+# F5: logs em UMA linha JSON (stderr), so dos loggers da aplicacao. Sempre ligado, sem
+# dependencia nova — e a base de observabilidade mesmo quando o Sentry esta desligado.
+instalar_logs_estruturados()
 
 
 def _avisar_schema_atrasado() -> None:
@@ -91,6 +103,8 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
     validate_runtime_settings()
     init_db()
     _avisar_schema_atrasado()
+    # F5: Sentry CONDICIONAL. Sem `SENTRY_DSN` (ou sem o pacote) nao liga e nao derruba o boot.
+    observability.iniciar_sentry()
     # Retencao da auditoria (11b): a trilha nao cresce para sempre. Roda no boot e NUNCA impede
     # o servico de subir (`services/audit.py::podar_auditoria`).
     audit.podar_auditoria()
@@ -127,6 +141,24 @@ app = FastAPI(
     redoc_url=None if settings.is_production else "/redoc",
     openapi_url=None if settings.is_production else "/openapi.json",
 )
+
+@app.middleware("http")
+async def limitar_requisicoes(request: Request, call_next):
+    """Rate limit por usuario/IP (F6) — `/api/imports*` 10/min, escritas 120/min, leituras 600/min.
+
+    Fica registrado ANTES do `CORSMiddleware` de proposito: assim a resposta `429` sai com os
+    cabecalhos de CORS (o navegador mostra o erro real em vez de "Failed to fetch"). O health e o
+    WebSocket sao isentos e a decisao do que conta vive em `services/rate_limit.py`.
+    """
+    retry_after = rate_limit.verificar(request)
+    if retry_after is not None:
+        return JSONResponse(
+            status_code=429,
+            content={"detail": "Muitas requisicoes. Tente de novo em instantes."},
+            headers={"Retry-After": str(int(retry_after))},
+        )
+    return await call_next(request)
+
 
 if settings.allowed_hosts_list:
     # Defesa contra Host header injection: so responde pelos dominios configurados.
@@ -204,6 +236,45 @@ async def avisar_tempo_real(request: Request, call_next):
     return resposta
 
 
+@app.middleware("http")
+async def registrar_requisicao(request: Request, call_next):
+    """Log estruturado de ACESSO (F5): `request_id`, rota, status e `duration_ms`.
+
+    Registrado por ULTIMO de proposito: e o middleware mais externo, entao a duracao inclui o
+    rate limit e os cabecalhos. O `request_id` volta no `X-Request-Id` — com ele, um erro
+    relatado pelo usuario pode ser cruzado com a linha exata do log e com o evento do Sentry.
+    """
+    request_id = uuid.uuid4().hex[:12]
+    token_id = REQUEST_ID.set(request_id)
+    token_rota = ROTA.set(request.url.path)
+    inicio = time.perf_counter()
+    try:
+        resposta = await call_next(request)
+    finally:
+        REQUEST_ID.reset(token_id)
+        ROTA.reset(token_rota)
+
+    duracao_ms = round((time.perf_counter() - inicio) * 1000, 1)
+    logger.info(
+        "%s %s -> %s",
+        request.method,
+        request.url.path,
+        resposta.status_code,
+        extra={
+            "metodo": request.method,
+            "rota": request.url.path,
+            "status": resposta.status_code,
+            "duration_ms": duracao_ms,
+            "request_id": request_id,
+            # Pseudonimo: o id cru do usuario nunca entra no log. Disponivel aqui porque a
+            # dependencia de autenticacao ja rodou dentro do `call_next`.
+            "usuario": pseudonimizar(getattr(request.state, "user_id", None)),
+        },
+    )
+    resposta.headers.setdefault("X-Request-Id", request_id)
+    return resposta
+
+
 @app.exception_handler(Exception)
 async def erro_inesperado(request: Request, exc: Exception) -> JSONResponse:
     """Devolve um JSON para qualquer erro nao tratado, COM os cabecalhos de CORS.
@@ -214,6 +285,9 @@ async def erro_inesperado(request: Request, exc: Exception) -> JSONResponse:
     cabecalhos para a origem permitida e registramos o traceback no log do servidor.
     """
     logger.exception("Erro nao tratado em %s %s", request.method, request.url.path)
+    # F5: envia ANTES de responder. O `before_send` do Sentry passa por `logs.sem_segredo`, entao
+    # nem conninfo nem JWT saem do processo; sem Sentry ligado isto e um no-op.
+    observability.capturar_excecao(exc)
     resposta = JSONResponse(status_code=500, content={"detail": "Erro interno no servidor."})
     origem = request.headers.get("origin")
     if origem and origem in settings.cors_origin_list:
@@ -239,6 +313,8 @@ for _module in (
     mercadopago,
     payroll,
     maintenance,
+    # F7: analytics aditivo (leitura) — so consulta o contrato de `finance_rules`.
+    analytics,
 ):
     app.include_router(_module.router)
 

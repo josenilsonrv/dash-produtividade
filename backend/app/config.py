@@ -164,6 +164,27 @@ class Settings(BaseSettings):
     # o excedente nunca e materializado em memoria.
     max_import_bytes: int = 25 * 1024 * 1024
 
+    # ============ Rate limiting (F6) ============
+    # Janela deslizante EM MEMORIA (uma instancia hoje; com mais de uma, o mesmo modulo troca o
+    # backend por Redis sem mudar chamadores — decisao 9B). Ligado por padrao; a suite de testes
+    # desliga (`RATE_LIMIT_ENABLED=false`) porque dispara centenas de requisicoes seguidas.
+    rate_limit_enabled: bool = True
+    # Limites por minuto, por grupo de rota (decisao fechada no P3 §11.5). `/api/imports*` e o
+    # mais restrito: cada chamada custa a deduplicacao do lote inteiro. `0` desliga um grupo.
+    rate_limit_imports_per_minute: int = 10
+    rate_limit_writes_per_minute: int = 120
+    rate_limit_reads_per_minute: int = 600
+
+    # ============ Observabilidade (F5) ============
+    # DSN do Sentry (backend). VAZIO = Sentry desligado (o boot continua normal): a chave nao e
+    # versionada. `SENTRY_DSN` e usada no `services/observability.py`, que integra com o handler
+    # de erro nao tratado — sempre com `before_send` passando por `logs.sem_segredo`, para nunca
+    # enviar conninfo/JWT.
+    sentry_dsn: str = ""
+    # Amostragem de performance BAIXA de proposito: o objetivo e enxergar erro e lentidao sem
+    # estourar a cota do plano gratuito.
+    sentry_traces_sample_rate: float = 0.1
+
     # App
     cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
     # Dominios que a API aceita no header Host (separados por virgula). Vazio = aceita

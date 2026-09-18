@@ -23,6 +23,9 @@ os.environ["SEED_DEMO_DATA"] = "false"
 # Fila de importacao (F1): o worker NAO roda na suite (competiria com o `TestClient`). O unico
 # teste que exercita a fila drena a fila explicitamente e chama `import_worker.processar_item`.
 os.environ["IMPORT_WORKER_ENABLED"] = "false"
+# Rate limit (F6): a suite dispara centenas de requisicoes seguidas e estouraria os tetos.
+# Desligado aqui; os testes do limitador LIGAM de proposito (`monkeypatch.setattr(settings, ...)`).
+os.environ["RATE_LIMIT_ENABLED"] = "false"
 os.environ["ADMIN_API_KEY"] = ""
 os.environ["SUPABASE_DB_URL"] = ""
 os.environ["SUPABASE_MIGRATION_DB_URL"] = ""

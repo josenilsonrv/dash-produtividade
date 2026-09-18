@@ -711,6 +711,11 @@ data/valor) e paginação do histórico no cliente.
 à vista. É limite de *renderização*, não de dado: nenhuma linha é escondida sem aviso — o problema
 do antigo corte fixo em 50 era justamente mentir sobre o que existia.
 
+A tabela de **Transações** segue o mesmo padrão (`LIMITE_VISIVEL = 20` + "Mostrar mais", com
+"Mostrando X de Y transações"): antes ela desenhava **sempre** os 20 primeiros (`slice(0, 20)`) e o
+cabeçalho anunciava 137 — as demais linhas não existiam em lugar nenhum. Trocar qualquer filtro
+volta ao primeiro lote.
+
 **Barra de rolagem das janelas:** o corpo do `Modal` ganhou `min-h-0`. Sem ele, num flex em coluna,
 o corpo não encolhe abaixo do conteúdo: o `max-h-[90vh]` do modal cortava o excesso com
 `overflow-hidden` e o `overflow-y-auto` do corpo nunca entrava em ação — com conteúdo longo (prévia

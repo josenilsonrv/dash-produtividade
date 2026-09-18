@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useApp } from '../context/AppContext.tsx';
 import { Button } from '../components/ui/Button.tsx';
 import { Card } from '../components/ui/Card.tsx';
@@ -12,6 +12,15 @@ import { isImported, mudancaEmLote, sourceLabel } from '../lib/transactionSource
 import { useWorkspaceConfig } from '../hooks/useWorkspaceConfig.ts';
 import type { Transaction } from '../types/index.ts';
 
+/**
+ * Teto de RENDERIZAÇÃO da tabela (mesmo padrão de `PreviaDoLote`).
+ *
+ * O resto fica a um clique no "Mostrar mais" e a contagem sempre à vista. Antes a tabela desenhava
+ * SEMPRE só os 20 primeiros (`slice(0, 20)`): o cabeçalho dizia "137 transações encontradas" e as
+ * outras 117 não existiam em lugar nenhum — corte fixo que mentia sobre o que havia.
+ */
+const LIMITE_VISIVEL = 20;
+
 export const TransactionsPage: React.FC = () => {
   const { transactions, categories, accounts, formatCurrency, formatDate, deleteTransaction, updateTransaction, addCategoryRule, pushToast } = useApp();
   const [filter, setFilter] = useState({ type: '', category: '', account: '', status: '', search: '', origin: '' });
@@ -19,6 +28,7 @@ export const TransactionsPage: React.FC = () => {
   const [editing, setEditing] = useState<Transaction | null>(null);
   const [toDelete, setToDelete] = useState<Transaction | null>(null);
   const [selected, setSelected] = useState<string[]>([]);
+  const [janela, setJanela] = useState(LIMITE_VISIVEL);
   const [bulkCategory, setBulkCategory] = useState('');
   const [bulkStatus, setBulkStatus] = useState<Transaction['status'] | ''>('');
   const [bulkPermanente, setBulkPermanente] = useState(false);
@@ -41,6 +51,13 @@ export const TransactionsPage: React.FC = () => {
       })
       .sort((a, b) => b.date.localeCompare(a.date));
   }, [transactions, filter]);
+
+  /*
+   * Mostrar mais (`LIMITE_VISIVEL` por vez). Trocar qualquer filtro (ou a busca) volta ao primeiro
+   * lote — senão a pessoa procuraria um lançamento numa lista "esticada" por um filtro anterior.
+   */
+  useEffect(() => { setJanela(LIMITE_VISIVEL); }, [filter]);
+  const visiveis = filteredTransactions.slice(0, janela);
 
   const openNew = () => {
     setEditing(null);
@@ -284,7 +301,7 @@ export const TransactionsPage: React.FC = () => {
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-100 dark:divide-gray-700">
-              {filteredTransactions.slice(0, 20).map((t) => {
+              {visiveis.map((t) => {
                 const cat = categories.find((c) => c.id === t.categoryId);
                 // Transferência de um lado só (§47): sem origem, a conta exibida é o destino.
                 const acc = accounts.find((a) => a.id === t.accountId)
@@ -347,6 +364,20 @@ export const TransactionsPage: React.FC = () => {
             </tbody>
           </table>
         </div>
+        {visiveis.length < filteredTransactions.length && (
+          <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 border-t border-gray-100 dark:border-gray-700">
+            <p className="text-xs text-gray-400 dark:text-gray-500">
+              Mostrando {visiveis.length} de {filteredTransactions.length} transações.
+            </p>
+            <button
+              type="button"
+              onClick={() => setJanela((valor) => valor + LIMITE_VISIVEL)}
+              className="text-xs font-medium text-indigo-600 dark:text-indigo-400 underline underline-offset-2"
+            >
+              Mostrar mais {Math.min(LIMITE_VISIVEL, filteredTransactions.length - visiveis.length)}
+            </button>
+          </div>
+        )}
         {filteredTransactions.length === 0 && (
           <EmptyState
             icon="switch"

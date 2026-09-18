@@ -410,6 +410,36 @@ Num pagamento **parcelado** a regra é **por parcela**: a compra pode estar `app
 que ainda não venceu continua **pendente** (o dinheiro dela não saiu). Tratar `approved` como
 "todas pagas" adiantaria dinheiro e apagaria os Parcelamentos Futuros.
 
+### Um registro ruim não derruba o lote (transação × SAVEPOINT)
+
+Cada pagamento é preparado e gravado de forma **isolada**, e cada tentativa roda dentro de um
+**SAVEPOINT** (`db.begin_nested()`):
+
+- **Preparação** (`_preparar_pagamentos`): primeiro o lote inteiro (rápido); se algo estourar, o
+  servidor reprocessa **pagamento por pagamento** — o que dá para ler entra, o que não dá vira
+  `transactionsErrored` no resumo (com o `traceback` no log).
+- **Gravação** (`ingerir_candidatos`): a mesma ideia **por linha** — uma linha inválida não leva as
+  outras junto.
+- **Etapas acessórias** (preencher a hora, reconciliar o `status`, recalcular o saldo, pareamento e
+  conciliação cruzada): também blindadas; uma falha ali fica no **log** e o lote já gravado
+  permanece.
+
+**Por que o SAVEPOINT é obrigatório (e não basta um `try/except`)**: no **PostgreSQL** um erro em
+qualquer instrução **aborta a transação inteira** — sem o savepoint, *todas* as consultas seguintes
+falham em cascata e a requisição termina em **500** ("Erro interno no servidor"), mesmo com o
+`try/except` no lugar. Era exatamente o que acontecia ao sincronizar uma janela com **mais de um**
+pagamento (ex.: *Último dia*), enquanto *Última hora* — que às vezes não devolve nenhum pagamento —
+passava. No SQLite (onde os testes de backend rodam) o erro **não** aborta a transação, por isso o
+defeito só aparecia em produção.
+
+Se, ainda assim, a gravação do lote falhar por completo, a resposta é **502** com a mensagem
+*"Os pagamentos foram lidos, mas o lote não pode ser gravado…"* — nunca o 500 genérico.
+
+**Idempotência (importar de novo não duplica)**: cada pagamento tem `externalId` (`mp-<id>`; e
+`mp-<id>-<n>` quando parcelado). Antes de importar, o servidor carrega os `externalId` já existentes
+no workspace e **pula** o que já está lá (`transactionsSkipped`). O que você **desfez** também é
+respeitado (`transactionsIgnored`) — só a opção *Trazer de volta* reverte isso.
+
 ### Rodar a importação sem você clicar (operador / cron)
 
 A ação **Importar do Mercado Pago** exige você logado. Para um conserto pontual ou para manter o

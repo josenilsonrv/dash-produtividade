@@ -623,24 +623,32 @@ def importar_do_provedor(
     # lancamento a lancamento: ele e recalculado logo abaixo (a API nao expoe o saldo da carteira).
     data_hoje = hoje.isoformat()
     # A COLETA e resiliente de proposito: um registro estranho vindo do provedor NAO pode derrubar
-    # o lote inteiro com 500 (era o "Erro interno no servidor" que aparecia na sincronizacao de
-    # alguns periodos). Primeiro tentamos o lote inteiro (rapido); se algo estourar, ISOLAMOS
+    # o lote inteiro com 500. Primeiro tentamos o lote inteiro (rapido); se algo estourar, ISOLAMOS
     # pagamento por pagamento: o que e bom entra e o que falha vira `transactionsErrored` no
     # resumo, com o traceback no log do servidor.
+    #
+    # POR QUE `begin_nested` (SAVEPOINT): no POSTGRES, um erro em QUALQUER instrucao ABORTA a
+    # transacao inteira — sem savepoint, todas as consultas seguintes falham em cascata e o
+    # `try/except` so transformava o problema em "N erros" antes de estourar um 500 no primeiro
+    # ponto NAO protegido (era o "Erro interno no servidor" que so aparecia em alguns periodos,
+    # tipicamente quando havia mais pagamentos). No SQLite (onde os testes rodam) isso nao
+    # acontecia, por isso o isolamento antigo parecia suficiente. Com o savepoint, cada tentativa
+    # falha isolada e a transacao EXTERNA (com a conta ja preparada) continua utilizavel.
     erros = 0
     try:
-        candidatos, pulados, ignorados, remover = _preparar_pagamentos(
-            db,
-            pagamentos,
-            workspace_id=workspace_id,
-            account_id=conta.id,
-            user_id=provedor_user_id,
-            categorias=_categorias(db, user_id),
-            regras=regras_do_usuario(db, user_id),
-            palavras=palavras_chave(db),
-            dono_id=user_id,
-            hoje=data_hoje,
-        )
+        with db.begin_nested():
+            candidatos, pulados, ignorados, remover = _preparar_pagamentos(
+                db,
+                pagamentos,
+                workspace_id=workspace_id,
+                account_id=conta.id,
+                user_id=provedor_user_id,
+                categorias=_categorias(db, user_id),
+                regras=regras_do_usuario(db, user_id),
+                palavras=palavras_chave(db),
+                dono_id=user_id,
+                hoje=data_hoje,
+            )
     except Exception:  # noqa: BLE001 - isola o pagamento problematico
         logger.exception(
             "Mercado Pago: a preparacao do lote falhou; isolando pagamento por pagamento."
@@ -648,18 +656,19 @@ def importar_do_provedor(
         candidatos, pulados, ignorados, remover = [], 0, 0, []
         for pagamento in pagamentos:
             try:
-                um_candidato, um_pulado, um_ignorado, um_remover = _preparar_pagamentos(
-                    db,
-                    [pagamento],
-                    workspace_id=workspace_id,
-                    account_id=conta.id,
-                    user_id=provedor_user_id,
-                    categorias=_categorias(db, user_id),
-                    regras=regras_do_usuario(db, user_id),
-                    palavras=palavras_chave(db),
-                    dono_id=user_id,
-                    hoje=data_hoje,
-                )
+                with db.begin_nested():
+                    um_candidato, um_pulado, um_ignorado, um_remover = _preparar_pagamentos(
+                        db,
+                        [pagamento],
+                        workspace_id=workspace_id,
+                        account_id=conta.id,
+                        user_id=provedor_user_id,
+                        categorias=_categorias(db, user_id),
+                        regras=regras_do_usuario(db, user_id),
+                        palavras=palavras_chave(db),
+                        dono_id=user_id,
+                        hoje=data_hoje,
+                    )
             except Exception:  # noqa: BLE001 - conta como erro e segue
                 logger.exception(
                     "Mercado Pago: pagamento ignorado por falha de preparacao (id=%s).",
@@ -671,37 +680,55 @@ def importar_do_provedor(
             pulados += um_pulado
             ignorados += um_ignorado
             remover.extend(um_remover)
-    resultado = ingerir_candidatos(
-        db,
-        candidatos,
-        workspace_id=workspace_id,
-        arquivo=f"Mercado Pago — {data_hoje}",
-        formato="Mercado Pago",
-        source="mercadopago",
-        user_id=user_id,
-        job_id=_novo_id("job"),
-        pulados=pulados,
-        ignorados=ignorados,
-        aplicar_saldo=False,
-        conciliacao_cruzada_depois=True,
-        remover=remover,
-    )
+    try:
+        resultado = ingerir_candidatos(
+            db,
+            candidatos,
+            workspace_id=workspace_id,
+            arquivo=f"Mercado Pago — {data_hoje}",
+            formato="Mercado Pago",
+            source="mercadopago",
+            user_id=user_id,
+            job_id=_novo_id("job"),
+            pulados=pulados,
+            ignorados=ignorados,
+            aplicar_saldo=False,
+            conciliacao_cruzada_depois=True,
+            remover=remover,
+        )
+    except Exception as erro:  # noqa: BLE001 - falha FATAL de gravacao: traduz, nao vira 500 opaco
+        logger.exception("Mercado Pago: falha ao gravar o lote de lancamentos.")
+        db.rollback()
+        raise HTTPException(
+            502,
+            "Os pagamentos foram lidos, mas o lote nao pode ser gravado. "
+            "Nada deste lote foi salvo - tente de novo.",
+        ) from erro
     criados = resultado.criados
 
-    # BACKFILL DA HORA: quem ja estava no extrato ganha `occurredAt` a partir do pagamento
-    # correspondente (so preenche o que esta vazio). Assim esta acao tambem conserta os
-    # lancamentos antigos, gravados quando a hora ainda era descartada.
-    _preencher_ocorrencias(db, pagamentos, workspace_id)
+    # Etapas ACESSORIAS (hora, status, saldo): blindadas com savepoint — uma falha aqui nao desfaz
+    # o lote que ja entrou nem derruba a requisicao com 500.
+    status_atualizados = 0
+    try:
+        with db.begin_nested():
+            # BACKFILL DA HORA: quem ja estava no extrato ganha `occurredAt` a partir do pagamento
+            # correspondente (so preenche o que esta vazio). Assim esta acao tambem conserta os
+            # lancamentos antigos, gravados quando a hora ainda era descartada.
+            _preencher_ocorrencias(db, pagamentos, workspace_id)
 
-    # RECONCILIACAO DE STATUS: o provedor muda o status DEPOIS da importacao (a CAPTURA do
-    # cartao de debito vira `approved`; um estorno vira `refunded`). Sem esta linha o
-    # lancamento ficava pendente para sempre — fora do Total e fora do saldo.
-    status_atualizados = _sincronizar_status(db, pagamentos, workspace_id)
+            # RECONCILIACAO DE STATUS: o provedor muda o status DEPOIS da importacao (a CAPTURA do
+            # cartao de debito vira `approved`; um estorno vira `refunded`). Sem esta linha o
+            # lancamento ficava pendente para sempre — fora do Total e fora do saldo.
+            status_atualizados = _sincronizar_status(db, pagamentos, workspace_id)
 
-    # O saldo da conta e a soma das movimentacoes importadas (a API nao devolve o saldo da
-    # carteira). Recalcular do zero a cada sync evita acumular diferenca ao repetir.
-    db.flush()
-    conta.balance = saldo_das_movimentacoes(db, conta.id)
+            # O saldo da conta e a soma das movimentacoes importadas (a API nao devolve o saldo da
+            # carteira). Recalcular do zero a cada sync evita acumular diferenca ao repetir.
+            db.flush()
+            conta.balance = saldo_das_movimentacoes(db, conta.id)
+    except Exception:  # noqa: BLE001 - acessorio: o lote gravado permanece
+        logger.exception(
+            "Mercado Pago: falha nas etapas finais (hora/status/saldo); o lote ja gravado permanece."
+        )
 
     db.commit()
     return {
@@ -713,9 +740,10 @@ def importar_do_provedor(
         "transactionsCreated": len(criados),
         "transactionsSkipped": resultado.pulados,
         "transactionsIgnored": resultado.ignorados,
-        # Pagamentos que FALHARAM na preparacao (registro estranho do provedor). O lote segue; o
-        # que nao deu para ler vira um numero no resumo em vez de derrubar o sync com 500.
-        "transactionsErrored": erros,
+        # Falhas do lote: pagamentos que nao deram para LER na preparacao (`erros`) + linhas que
+        # nao deram para GRAVAR (`resultado.erros`). O lote segue; isto vira um numero no resumo
+        # (a tela avisa) em vez de derrubar o sync com 500.
+        "transactionsErrored": erros + resultado.erros,
         # Quantos lancamentos que o usuario havia DESFEITO voltaram nesta importacao (0 quando
         # `trazerDeVolta` nao foi pedido).
         "transactionsRestored": restaurados,

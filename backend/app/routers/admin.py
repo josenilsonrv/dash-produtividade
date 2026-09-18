@@ -613,6 +613,9 @@ def mercadopago_sync_do_operador(
         horas=None,
         dias=None,
     )
+
+
+@router.get("/admin/counts", tags=["infra"])
 def counts(
     _: None = Depends(require_operator_key),
     db: Session = Depends(get_db),

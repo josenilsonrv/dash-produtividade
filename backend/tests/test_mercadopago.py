@@ -12,6 +12,7 @@ from typing import Any
 import httpx
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from backend.app.config import settings
@@ -1967,3 +1968,42 @@ def test_sync_isola_um_pagamento_que_falha_na_preparacao(
     ids = {t["externalId"] for t in client.get("/api/transactions").json()}
     assert "mp-94" in ids
     assert "mp-93" not in ids
+
+
+def test_sync_isola_uma_linha_que_falha_na_gravacao(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+    mercadopago_ligado: None,
+    mercadopago_falsa: MercadoPagoFalsa,
+) -> None:
+    """Linha que estoura na GRAVACAO (erro de BANCO) nao derruba o lote nem vira 500.
+
+    No Postgres um erro de SQL ABORTA a transacao inteira: sem SAVEPOINT (`begin_nested`), a
+    linha ruim levaria junto as boas e a requisicao viraria "Erro interno no servidor". Aqui
+    travamos o comportamento: a boa entra, a ruim e contada em `transactionsErrored` e a
+    resposta e 200.
+    """
+    _base(client)
+    mercadopago_falsa.pagamentos = [
+        _pagamento_detalhado(95, hora="2026-07-13T09:00:00.000-03:00"),
+        _pagamento_detalhado(96, hora="2026-07-13T10:00:00.000-03:00"),
+    ]
+
+    from backend.app.domain import ingest as ingest_domain
+
+    original = ingest_domain.criar_lancamento
+
+    def falha_no_95(db: Session, dados: dict[str, Any], **kwargs: Any) -> Transaction:
+        if str(dados.get("externalId")) == "mp-95":
+            raise IntegrityError("INSERT INTO transactions", {}, Exception("registro invalido"))
+        return original(db, dados, **kwargs)
+
+    monkeypatch.setattr(ingest_domain, "criar_lancamento", falha_no_95)
+
+    resposta = client.post("/api/mercadopago/sync", json={"workspaceId": "wMP"})
+
+    assert resposta.status_code == 200, resposta.text
+    assert resposta.json()["transactionsErrored"] == 1
+    ids = {t["externalId"] for t in client.get("/api/transactions").json()}
+    assert "mp-96" in ids
+    assert "mp-95" not in ids

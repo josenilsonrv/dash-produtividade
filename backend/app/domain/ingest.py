@@ -281,42 +281,62 @@ def ingerir_candidatos(
     erros = 0
     for candidate in unicos:
         try:
-            # FLUXO ÚNICO (§M3): categorização (M9) + defaults + efeito no saldo + proveniência.
-            row = criar_lancamento(
-                db,
-                candidate,
-                source=source,
-                workspace_id=workspace_id,
-                contexto=contexto,
-                import_job_id=job_id if registrar_recibo else None,
-                reconciled=False,
-                aplicar_saldo=aplicar_saldo,
-            )
+            # SAVEPOINT por linha (`begin_nested`): no Postgres um INSERT invalido ABORTA a
+            # transacao inteira e todas as linhas seguintes falhariam em cascata — era o "Erro
+            # interno no servidor" em alguns lotes. Com o savepoint, SO a linha ruim fica fora; as
+            # boas entram. No SQLite isso nao acontecia, por isso o antigo `try/except` parecia
+            # suficiente.
+            with db.begin_nested():
+                # FLUXO ÚNICO (§M3): categorização (M9) + defaults + efeito no saldo + proveniência.
+                row = criar_lancamento(
+                    db,
+                    candidate,
+                    source=source,
+                    workspace_id=workspace_id,
+                    contexto=contexto,
+                    import_job_id=job_id if registrar_recibo else None,
+                    reconciled=False,
+                    aplicar_saldo=aplicar_saldo,
+                )
             criados.append(row.id)
         except Exception:  # noqa: BLE001 - conta a linha como erro, sem derrubar o lote
             logger.exception("Falha ao importar um lancamento do lote.")
             erros += 1
 
     # §52: parear as duas pontas ANTES de fechar o recibo e de qualquer recalculo de saldo (§8).
-    pareados = parear_workspace(db, workspace_id) if workspace_id else 0
+    # BLINDADO: parear/conciliar sao ACESSORIOS — um registro estranho nao pode derrubar com 500
+    # o lote que ja entrou (nem, no Postgres, abortar a transacao antes do commit).
+    try:
+        with db.begin_nested():
+            pareados = parear_workspace(db, workspace_id) if workspace_id else 0
+    except Exception:  # noqa: BLE001
+        logger.exception("Falha ao parear as duas pontas; o lote segue gravado.")
+        pareados = 0
 
     # Conciliação CRUZADA depois de criar (provedores): o que entrou agora e comparado com o que
     # ja existia em OUTRAS contas. No arquivo, a propria dedup ja separou as similares.
+    # BLINDADO: a conciliacao e acessoria e roda depois de o lote ja estar gravado — falha aqui
+    # vira log, nunca 500 (nem aborta a transacao no Postgres).
     if conciliacao_cruzada_depois and criados and workspace_id:
-        base = [
-            row.to_dict()
-            for row in db.execute(
-                select(Transaction).where(Transaction.workspaceId == workspace_id)
-            ).scalars().all()
-        ]
-        novas = [
-            row.to_dict()
-            for row in (db.get(Transaction, identificador) for identificador in criados)
-            if row is not None
-        ]
-        possiveis = possiveis_entre_contas(
-            novas, base, ignorados=frozenset(chaves_nao_duplicata(db, workspace_id))
-        )
+        try:
+            with db.begin_nested():
+                base = [
+                    row.to_dict()
+                    for row in db.execute(
+                        select(Transaction).where(Transaction.workspaceId == workspace_id)
+                    ).scalars().all()
+                ]
+                novas = [
+                    row.to_dict()
+                    for row in (db.get(Transaction, identificador) for identificador in criados)
+                    if row is not None
+                ]
+                possiveis = possiveis_entre_contas(
+                    novas, base, ignorados=frozenset(chaves_nao_duplicata(db, workspace_id))
+                )
+        except Exception:  # noqa: BLE001
+            logger.exception("Falha na conciliacao cruzada; o lote segue gravado.")
+            possiveis = []
 
     resultado = ResultadoIngestao(
         job=None,

@@ -15,11 +15,12 @@
 
 ## §0 — Como usar
 
-> **⚠️ Já em execução.** **F1–F4 estão feitas** (commits `cfa648b`, `c7eec9e`, `1e036fe`, `f75aed3`) e
-> as duas migrações **já foram aplicadas no banco real**. Antes de qualquer fase, leia o
-> **§11 — Registro de execução**: ele tem as **adaptações que mudam o texto das fases** (§11.4), as
-> **decisões já fechadas** para F5/F6/F7 (§11.5), o **aceite de cada item que falta** (§11.6) e as
-> **armadilhas do ambiente** (§11.7).
+> **✅ CONCLUÍDO.** **F1–F7 estão feitas** e as duas migrações **já foram aplicadas no banco real**.
+> Commits de referência: `cfa648b`, `c7eec9e`, `1e036fe`, `f75aed3` (F1–F4) e `d037e85`, `efe1632`
+> (F5–F7 + os 2 itens de F2). O **§11 — Registro de execução** guarda o histórico: as **adaptações**
+> (§11.4), as **decisões** (§11.5), o **aceite** (§11.6) e as **armadilhas do ambiente** (§11.7) —
+> **leia §11.7 e `docs/execucao-testes.md` antes de rodar as suítes** (o ambiente corta comandos em
+> ~30 s).
 
 1. Leia **§3 (decisões)** e **§4 (invariantes)**. Há **duas decisões que mudam todo o desenho**
    (9 = tecnologia da fila; 14 = analytics) — confirme-as **antes** de começar.
@@ -394,12 +395,12 @@ backend\.venv\Scripts\python.exe -m alembic -c backend/alembic.ini check    # se
 - [x] F1 Storage (`services/storage.py`) + `ImportJob.status` + `importQueue` + worker no `lifespan` — commit `cfa648b`
 - [x] F1 endpoint `POST /api/imports/upload` + `GET /api/imports/{jobId}/status` — commit `cfa648b`
 - [x] F1 worker reusa `ingerir_lote`/`lancamentos` (nenhuma regra nova) e é idempotente — commit `cfa648b`
-- [x] F2 frontend: caminho síncrono (pequeno) + caminho assíncrono com status/polling — commit `c7eec9e` (**2 itens de aceite abertos**: teto do síncrono e smoke do estado "Processando" — §11.5)
+- [x] F2 frontend: caminho síncrono (pequeno) + caminho assíncrono com status/polling — commit `c7eec9e`; os **2 itens de aceite** (teto do síncrono e smoke do estado "Processando") fechados no commit `efe1632`
 - [x] F3 `auditLog` + coleta pelo middleware existente + `GET /api/audit` + retenção — commit `1e036fe`
 - [x] F4 envelope de evento com `event`/`action` (compatível) — commit `f75aed3`
-- [ ] F5 Sentry condicional (ou logs estruturados) + redação de segredos — **decisão fechada em §11.5**
-- [ ] F6 rate limit + `Retry-After` — o **limite de payload** (§6.2) já entrou no F1; decisão fechada em §11.5
-- [ ] F7 `/api/analytics/*` aditivo + testes de paridade — decisão fechada em §11.5
+- [x] F5 logs estruturados em JSON + Sentry condicional ao `SENTRY_DSN` + redação de segredos — commit `d037e85`
+- [x] F6 rate limit (`429` + `Retry-After`) — commit `d037e85` (o **limite de payload** já entrara no F1)
+- [x] F7 `/api/analytics/*` aditivo + testes de paridade — commit `d037e85`
 - [x] Migrações aplicadas com RLS nas tabelas novas; `alembic check` sem drift — `c4e6f8a0b2d3` e `d5f7a9b1c3e5`
 - [x] Suítes verdes a cada fase (backend, frontend e o hook de pre-push)
 
@@ -440,11 +441,11 @@ de dados neste projeto.
 
 ## §11 — Registro de execução (o que foi feito e o que falta)
 
-> **Executado em 17/09/2026.** **F1–F4** estão em `main`, com as **duas migrações já aplicadas no
-> banco real**. **F5, F6 e F7 continuam abertos.**
+> **Executado em 17/09/2026 (F1–F4) e concluído em 18/09/2026 (F5–F7 + F2).** Tudo está em `main`,
+> com as **duas migrações já aplicadas no banco real**.
 >
-> ⚠️ **Antes de escrever código, leia §11.4** (adaptações feitas em relação ao texto das fases) e
-> **§11.5** (decisões já fechadas). Elas mudam o que as fases pedem.
+> ℹ️ **F1–F7 concluídas.** Este §11 fica como **registro** do que foi feito e das decisões. Antes de
+> tocar o código, leia **§11.4** (adaptações) e **§11.5** (decisões).
 
 ### 11.1 Commits em `main`
 
@@ -454,6 +455,8 @@ de dados neste projeto.
 | `c7eec9e` | F2 | `lib/importWindow.deveUsarFilaAssincrona` · `lib/importStatus.ts` · `services/imports.uploadImportRequest`/`aguardarImportacao` · `AppContext.importarLoteAssincrono` · estado "Processando" no `ImportFileModal` · selo de estado no Histórico |
 | `1e036fe` | F3 | `services/audit.py` (coleta no middleware, só metadados, retenção de 180 dias com poda no boot) · `routers/audit.py` (`GET /api/audit`) · modelo `auditLog` |
 | `f75aed3` | F4 | `realtime.evento_do_caminho` + `event`/`action` no envelope · `ehMudancaDeDados` no frontend |
+| `d037e85` | F5+F6+F7 | `services/rate_limit.py` (janela deslizante, `429` + `Retry-After`, `/api/health` e `/api/ws` isentos) · logs JSON no `logs.py` + `services/observability.py` (Sentry condicional ao `SENTRY_DSN`, `before_send` redigindo segredos) · `routers/analytics.py` (`/api/analytics/monthly|by-category|previsto`, aditivo) · `RATE_LIMIT_*`/`SENTRY_*` no `config.py` e `.env.example` · `sentry-sdk` no `requirements.txt` |
+| `efe1632` | F2 (2 itens) | `StatusDoLote.tsx` (componente apresentacional do estado do lote) · guarda "Processando" no smoke com `jobId` mockado · comentário do porquê de `TIMEOUT_LOTE_MS = 300 s` em `api.ts` |
 
 ### 11.2 Migrações (aplicadas e conferidas no banco real)
 
@@ -472,8 +475,11 @@ As duas são **aditivas** (nenhum `drop`). Em banco novo: `alembic upgrade head`
 | `src/lib/importStatus.test.ts` + `importWindow.test.ts` + `services/imports.test.ts` | 15 | rótulos do estado, decisão fila × síncrono, multipart do upload e o acompanhamento por polling |
 | `backend/tests/test_audit.py` | 11 | autor/recurso/ação/id, GET não audita, só metadados, falha da trilha não afeta a resposta, `error`, retenção, consulta/filtro |
 | `backend/tests/test_realtime.py` + `src/services/realtime.test.ts` | 12 | envelope com/sem evento, escrita real com evento, derivação e rotas sem evento; compatibilidade do envelope e assinatura por recurso |
+| `backend/tests/test_rate_limit.py` | 8 | estouro → `429` + `Retry-After`, grupo de importação mais restrito, rejeição não estende a janela, isenções, classificação e chave pseudônima |
+| `backend/tests/test_observability.py` | 12 | boot sem DSN, DSN sem pacote, `before_send` redigindo credenciais, captura no 500, logs JSON e pseudonimização |
+| `backend/tests/test_analytics.py` | 10 | paridade de `/monthly`, `/by-category`, `/previsto`, autorização de workspace e âncora do mês |
 
-Estado: **backend 100%** (5 skips = integração com Postgres) · **frontend 46 arquivos / 369 testes** · build e smoke verdes.
+Estado (18/09/2026): **backend 602 testes** (597 passam + **5 skips** = integração com Postgres) · **frontend 46 arquivos / 369 testes** · build e smoke verdes (`EXIT=0`).
 
 ### 11.4 Adaptações feitas (divergências do texto original — LEIA antes de codar)
 
@@ -486,6 +492,8 @@ Estado: **backend 100%** (5 skips = integração com Postgres) · **frontend 46 
 7. **Vocabulário de ação em um lugar só**: `METODOS_DE_ESCRITA` e `ACOES_POR_METODO` vivem em `services/realtime.py`; `services/audit.py` importa de lá.
 8. **`auditLog` NÃO está em `registry.RESOURCES`** (sem CRUD genérico): a trilha não pode ser forjada pela API, e o `/api/health` continua respondendo `resources: 30`.
 9. **`services/audit.py` importa de `services/realtime.py`** (o vocabulário de escrita). Não há ciclo: `realtime` não importa `audit`.
+10. **F5, F6 e F7 saíram em UM commit backend (`d037e85`)** e o F2 em outro (`efe1632`). Motivo: as três fases backend tocam os MESMOS arquivos de fiação (`main.py`, `config.py`, `.env.example`) — partir o `main.py` em commits intermediários criaria estados que não importam/passam. O frontend não compartilha arquivo nenhum com o backend.
+11. **`sentry-sdk` entrou no `requirements.txt` como dependência OPCIONAL em execução**: a integração (`services/observability.py`) é defensiva — sem o pacote (ou sem `SENTRY_DSN`) o boot segue normal e os logs JSON continuam. Os testes usam um `sentry_sdk` falso, sem rede.
 
 ### 11.5 Decisões fechadas (critério: **padrão de mercado**)
 
@@ -494,22 +502,22 @@ Estado: **backend 100%** (5 skips = integração com Postgres) · **frontend 46 
 | **F6** | Rate limit **em memória** (uma instância; a decisão 9B fica para quando houver mais de uma), chave = `user_id` autenticado ou IP, janela deslizante. **Limites: `/api/imports*` 10/min · escritas (POST/PUT/PATCH/DELETE) 120/min · leituras 600/min.** Resposta `429` com `Retry-After`; **isentos** `/api/health` e `/api/ws`; em `APP_ENV=test`/`test` o limite é alto (a suíte dispara muitas requisições). O **limite de payload** (`MAX_IMPORT_BYTES`, 25 MB → 413) **já está feito** no F1 |
 | **F5** | **Os dois**: (a) **logs estruturados em JSON** sempre ligados no `logs.py` (com `request_id`, `user_id` pseudônimo, rota, status, `duration_ms`) — base sem dependência nova; (b) **Sentry condicional ao `SENTRY_DSN`** — `before_send` passando por `logs.sem_segredo`, `traces_sample_rate` baixo, e **sem DSN fica desligado sem derrubar o boot**. O **frontend** (F5.2) fica de fora |
 | **F7** | **Aditivo (14B)**: `GET /api/analytics/monthly`, `/by-category`, `/previsto`, reusando `finance_rules.totais`/`e_previsto`, **cada um com teste de paridade** no padrão de `test_calculos_parity.py`. O frontend **não** muda e `admin.dashboard_summary` **não** é tocado |
-| **F2 (2 itens abertos)** | `TIMEOUT_LOTE_MS` **continua 300 s**: ele serve só ao caminho SÍNCRONO, e o orçamento de 6 milhões (que decide síncrono × fila) é o que corresponde aos 300 s medidos — reduzir sem baixar o limiar criaria uma faixa de lotes que estoura o teto. Fechar o item **registrando esse porquê em comentário** no `src/services/api.ts`. Além disso, **cobrir o estado "Processando" no smoke** com `jobId` mockado (§2.3) |
+| **F2 (2 itens abertos)** | **FECHADOS em `efe1632`.** `TIMEOUT_LOTE_MS` **continua 300 s**: ele serve só ao caminho SÍNCRONO, e o orçamento de 6 milhões (que decide síncrono × fila) é o que corresponde aos 300 s medidos — reduzir sem baixar o limiar criaria uma faixa de lotes que estoura o teto. O porquê ficou **registrado em comentário** em `src/services/api.ts`. O estado "Processando" passou a ser coberto no smoke com `jobId` mockado (`StatusDoLote.tsx` + guarda no `scripts/smoke-render.tsx`, §2.3) |
 
-### 11.6 Ordem recomendada e o aceite de cada item que falta
+### 11.6 Ordem recomendada e o aceite (CONCLUÍDO)
 
-Seguir a ordem do §10 (**F6 → F5 → F7**), um commit por fase, validando com §7 + o hook de pre-push.
+Ordem seguida: **F6 → F5 → F7 → F2**, validando com §7 + o hook de pre-push. O aceite de cada item:
 
-**F6 — 6.1** · novo `backend/app/services/rate_limit.py` + registro em `main.py`; chave `user_id`/IP; janela deslizante; `429` + `Retry-After`; isentar `/api/health` e `/api/ws`; limite alto em teste.
-**Aceite:** estourar devolve `429` com `Retry-After`; a suíte **não** sofre `429`.
+**F6 — 6.1** · `services/rate_limit.py` + middleware em `main.py`; chave `user_id`/IP; janela deslizante; `429` + `Retry-After`; `/api/health` e `/api/ws` isentos; suíte desliga com `RATE_LIMIT_ENABLED=false`.
+**Aceite:** ✅ estourar devolve `429` com `Retry-After`; ✅ a suíte não sofre `429`.
 
-**F5 — 5.1 + 5.3** · `SENTRY_DSN` em `config.py`/`.env.example` (a chave **não** é versionada); init condicional em `main.py`; integração com `@app.exception_handler(Exception)` enviando **antes** de responder, com `before_send` → `logs.sem_segredo` (nunca conninfo/JWT); `traces_sample_rate` baixo; logs estruturados em `logs.py`.
-**Aceite:** sem DSN o boot é normal (teste); um 500 de teste chega ao Sentry **sem** vazar credencial.
+**F5 — 5.1 + 5.3** · `SENTRY_DSN`/`SENTRY_TRACES_SAMPLE_RATE` em `config.py`/`.env.example` (chave não versionada); init condicional no `lifespan`; `capturar_excecao` no `@app.exception_handler(Exception)`; `before_send` → `logs.sem_segredo`; logs JSON no `logs.py`.
+**Aceite:** ✅ sem DSN o boot é normal (teste); ✅ um 500 de teste chega ao Sentry sem vazar credencial.
 
-**F7 — 7.1 + 7.2** · novo `backend/app/routers/analytics.py` (prefixo `/api/analytics`), autorização idêntica às demais rotas, reusando `finance_rules`.
-**Aceite:** os 3 endpoints devolvem os mesmos números de `monthTotals`/`totalByCategory`/`expectedTotals` (paridade); nenhum código do frontend é removido; `admin.dashboard_summary` não muda.
+**F7 — 7.1 + 7.2** · `routers/analytics.py` (prefixo `/api/analytics`), autorização idêntica às demais rotas, reusando `finance_rules`.
+**Aceite:** ✅ os 3 endpoints devolvem os mesmos números de `monthTotals`/`totalByCategory`/`expectedTotals` (paridade); ✅ nenhum código do frontend foi removido; ✅ `admin.dashboard_summary` não mudou.
 
-**F2 (2 itens)** · comentário do teto em `src/services/api.ts`; caso do smoke renderizando "Processando" com `jobId` mockado.
+**F2 (2 itens)** · ✅ comentário do teto em `src/services/api.ts`; ✅ smoke renderiza "Processando" com `jobId` mockado.
 
 ### 11.7 Como validar (o mesmo do §7)
 
@@ -523,15 +531,15 @@ $env:RUN_DB_TESTS='1'; npm run test:backend    # RLS contra o Postgres real
 
 **Armadilhas do ambiente (já custaram tempo nesta execução):**
 - No Windows, redirecione a saída de `npm`/`pytest` com `cmd /c "… > arquivo 2>&1"`: o PowerShell transforma o `stderr` de processo nativo em `NativeCommandError` e **falseia** o código de saída (um `exit 1` que não é falha).
-- A suíte completa passa de 30 s: inicie em segundo plano (`Start-Process`) e acompanhe o log.
+- A suíte completa passa de 30 s e o ambiente **corta o comando**: inicie destacado com `Start-Process -WindowStyle Hidden` gravando o resultado **e o código de saída** (`&& echo EXIT=0 >> saida.out || echo EXIT=1 >> saida.out`) e consulte o arquivo em chamadas seguintes. `Start-Job` **não** serve (morre com a sessão). O passo a passo completo está em **`docs/execucao-testes.md`**.
 - `alembic current`/`check` **conectam no banco real** (a URL vem do `backend/.env`) e `check` só compara: aplicar migração **exige backup** (§6 e `docs/migracoes.md`).
 
 ### 11.8 Lacunas de teste conhecidas (buracos, não falhas)
 
 1. **O loop do worker** (`executar_worker`) não é exercitado — os testes chamam `processar_item` direto (de propósito: o worker do `lifespan` fica desligado na suíte).
-2. **O estado "Processando"** existe no bundle mas não é exercitado no smoke (item do §11.5).
+2. ~~O estado "Processando" não era exercitado no smoke~~ — **resolvido em `efe1632`**: a faixa virou o componente `StatusDoLote` e o smoke a renderiza com `jobId` mockado.
 3. **A retomada de lock órfão** (`lockedAt` vencido) não tem teste dedicado.
-4. **O rate limit** ainda não existe (F6) — é a única superfície declarada sem proteção no `backend/README.md`.
+4. ~~O rate limit ainda não existe~~ — **resolvido em `d037e85`**: `services/rate_limit.py` + middleware (`test_rate_limit.py`).
 
 <!-- FIM -->
 

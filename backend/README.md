@@ -134,6 +134,10 @@ npm run test:backend
 $env:RUN_DB_TESTS='1'; npm run test:backend
 ```
 
+> **Ambiente que corta comando em ~30 s:** a suíte completa (e o hook de pre-push) passa desse
+> limite. O jeito correto de rodar — em segundo plano, com o código de saída gravado — está em
+> [`docs/execucao-testes.md`](../docs/execucao-testes.md). Leia antes de repetir tentativas.
+
 Por padrão os testes usam **SQLite em memória** (as colunas JSON viram `JSON` em vez de
 `JSONB`), então rodam sem nenhum Supabase configurado. Cobrem:
 
@@ -524,9 +528,22 @@ Verificação funcional (comprovada no banco real): com uma linha existente, o d
   ação, id do registro, origem e resultado). A consulta é `GET /api/audit`, restrita ao **dono**;
   a retenção é de **180 dias** e a poda roda no boot. Ler (GET) não gera linha e falhar ao gravar a
   trilha **não** derruba a requisição. A trilha ainda **não tem UI** (a aba em Configurações é opcional).
+- **Eventos de domínio (F4)**: o aviso `data.changed` ganhou `event`/`action` (ex.:
+  `transaction.created`) derivados do caminho + método, **sem** quebrar o cliente antigo.
+- **Rate limit (F6)**: janela deslizante **em memória** por usuário/IP — `/api/imports*` 10/min,
+  escritas 120/min, leituras 600/min; `429` + `Retry-After`; `/api/health` e `/api/ws` isentos.
+  Limites em `RATE_LIMIT_*`; a suite desliga com `RATE_LIMIT_ENABLED=false`.
+- **Observabilidade (F5)**: logs em **uma linha JSON** (sempre ligados, sem dependência nova) e
+  **Sentry condicional** ao `SENTRY_DSN` (sem DSN ou sem o pacote o boot segue normal). O
+  `before_send` passa por `logs.sem_segredo`: nem conninfo nem JWT saem do processo.
+- **Analytics (F7)**: `GET /api/analytics/monthly|by-category|previsto` respondem agregações
+  **aditivas** reusando `domain/finance_rules.py` (paridade testada). O frontend continua
+  calculando e `admin.dashboard_summary` não foi tocado.
 - **Open Finance** segue em modo sandbox (Pluggy real é o próximo passo).
 - **Sem paginação**: as listagens devolvem o conjunto inteiro.
-- **Produção**: CORS restrito a localhost, sem rate limiting nem limite de tamanho de payload.
+- **Produção**: CORS restrito a localhost. Rate limiting (F6) e o limite de tamanho de payload
+  (`MAX_IMPORT_BYTES`) **já existem**; o que falta é apontar `CORS_ORIGINS`/`ALLOWED_HOSTS` para o
+  domínio real.
 - **PDF com OCR não está implementado**: `POST /api/imports/pdf` lê PDF **com camada de
   texto** (o caso dos extratos/faturas baixados no app do banco). PDF digitalizado (imagem)
   responde 422 explicando isso. Todos os formatos (OFX/CSV/Excel/PDF) já passam pelo servidor no

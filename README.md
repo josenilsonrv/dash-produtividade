@@ -45,9 +45,9 @@ Detalhes de configuração, arquitetura do backend e pendências: **[`backend/RE
 | `npm run dev` | Frontend em modo desenvolvimento (HMR) |
 | `npm run build` | Checagem de tipos (`tsc`) + build de produção |
 | `npm run smoke` | Renderiza as 32 telas em Node (SSR) + guardas de decisão de produto |
-| `npm run test:frontend` | Roda os 68 testes unitários de `src/lib/` e `src/services/` (Vitest) |
+| `npm run test:frontend` | Roda os 369 testes unitários de `src/lib/` e `src/services/` (Vitest, 46 arquivos) |
 | `npm run start:backend` | Sobe a API FastAPI com `--reload` |
-| `npm run test:backend` | Roda os 236 testes do backend (só 5 exigem Supabase; os demais rodam sem) |
+| `npm run test:backend` | Roda os 602 testes do backend (só 5 exigem Supabase; os demais rodam sem) |
 
 ## Estrutura
 
@@ -63,7 +63,7 @@ backend/                 # API FastAPI + Supabase (veja backend/README.md)
   app/models.py          # 27 tabelas (colunas em camelCase, JSONB, numeric)
   app/routers/           # CRUD genérico + routers de domínio
   app/domain/            # portes Python de src/lib (dedup, recorrência, faturas)
-  tests/                 # 236 testes, incluindo paridade com o TypeScript
+  tests/                 # 602 testes, incluindo paridade com o TypeScript
 docs/
   frontend.md            # arquitetura, inventário de telas, PWA e pendências do frontend
 public/                  # assets estáticos: manifest.webmanifest, sw.js, ícones do app
@@ -79,11 +79,12 @@ scripts/                 # smoke-render.tsx (teste de render) e generate-icons.p
 | [`docs/operacao.md`](docs/operacao.md) | **Como ligar o login** (Google/Apple/e-mail), **recuperação de acesso** e backup — leia antes de publicar |
 | [`docs/deploy.md`](docs/deploy.md) | **Como publicar**: Render (backend) + Cloudflare Pages (frontend) + Supabase, com checklist de verificação |
 | [`docs/migracoes.md`](docs/migracoes.md) | **Como aplicar as migrações no banco real**: as revisões em ordem, backup, conferência e rollback |
+| [`docs/execucao-testes.md`](docs/execucao-testes.md) | **Como rodar as suítes sem perder tempo**: o corte de ~30 s do ambiente, execução em segundo plano, código de saída do PowerShell e o hook de pre-push |
 | [`docs/prompt-p3-arquitetura-lacunas.md`](docs/prompt-p3-arquitetura-lacunas.md) | **Arquitetura em curso (P3)**: o que já está entregue (F1–F4), as decisões fechadas e o que falta (F5–F7) — ver **§11 (Registro de execução)** |
 
 ## Estado atual
 
-Backend funcional e testado (236 testes), rodando contra o Supabase real (schema versionado
+Backend funcional e testado (602 testes), rodando contra o Supabase real (schema versionado
 por Alembic e RLS ligado em todas as tabelas); frontend integrado via `src/services/collection.ts`
 (cache hidratado + *write-through* com **fila de escritas persistida no navegador**, o que
 mantém a API síncrona que as páginas já usavam e não perde uma alteração feita offline, num F5

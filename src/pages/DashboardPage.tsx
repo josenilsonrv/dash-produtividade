@@ -5,15 +5,44 @@ import { PageMetrics } from '../components/layout/PageMetrics.tsx';
 import { FinancialTimeSeriesChart } from '../components/charts/FinancialTimeSeriesChart.tsx';
 import { FinancialDonutChart } from '../components/charts/FinancialDonutChart.tsx';
 import { useFinancialChartModel } from '../hooks/useFinancialChartModel.ts';
-import { expectedTotals } from '../lib/financialSeries.ts';
+import { expectedTotals, monthlyTotals } from '../lib/financialSeries.ts';
 import { installmentsRemaining } from '../lib/installments.ts';
 import { currentStatementForCard, openCardAmount } from '../lib/creditCardStatements.ts';
 import { buildPatrimony } from '../lib/patrimony.ts';
 import { receivableTotals } from '../lib/receivables.ts';
-import { formatDateShort, formatMonthLabel, getCurrentMonth, lastMonths, todayISO } from '../lib/format.ts';
+import { formatDateShort, formatMonthLabel, formatPercent, getCurrentMonth, lastMonths, monthsFromDates, todayISO } from '../lib/format.ts';
 import { fixedExpensesTotal, monthTotals, totalByType } from '../lib/totals.ts';
 import { categoryBreakdownWithColor } from '../lib/reportSections.ts';
 import { Icon, resolveIcon } from '../lib/icons.tsx';
+import type { IconName } from '../lib/icons.tsx';
+
+/** Tom visual de um insight (mesma paleta que a seção já usava). */
+type InsightTone = 'amber' | 'blue' | 'green';
+
+interface Insight {
+  icon: IconName;
+  tone: InsightTone;
+  title: string;
+  text: string;
+}
+
+const TONE_DO_INSIGHT: Record<InsightTone, { card: string; title: string; body: string }> = {
+  amber: {
+    card: 'bg-amber-50 dark:bg-amber-900/20 border-amber-200 dark:border-amber-800',
+    title: 'text-amber-800 dark:text-amber-200',
+    body: 'text-amber-600 dark:text-amber-400',
+  },
+  blue: {
+    card: 'bg-blue-50 dark:bg-blue-900/20 border-blue-200 dark:border-blue-800',
+    title: 'text-blue-800 dark:text-blue-200',
+    body: 'text-blue-600 dark:text-blue-400',
+  },
+  green: {
+    card: 'bg-green-50 dark:bg-green-900/20 border-green-200 dark:border-green-800',
+    title: 'text-green-800 dark:text-green-200',
+    body: 'text-green-600 dark:text-green-400',
+  },
+};
 
 /**
  * Dashboard: visão do mês escolhido (padrão = mês do lançamento mais recente).
@@ -31,6 +60,18 @@ export const Dashboard: React.FC = () => {
   }, [transactions]);
   const [selectedMonth, setSelectedMonth] = useState('');
   const currentMonth = selectedMonth || latestMonth;
+
+  /*
+   * Meses oferecidos no seletor: os meses COM DADOS primeiro, depois os 12 do calendário.
+   *
+   * Sem os meses dos dados, um histórico anterior à janela do calendário deixava o seletor SEM a
+   * opção selecionada: a tela anunciava "Março 2024" e o campo exibia outro mês (o primeiro da
+   * lista). O mês escolhido tem de existir entre as opções.
+   */
+  const monthOptions = useMemo(() => {
+    const doDados = monthsFromDates(transactions.map((t) => t.date));
+    return Array.from(new Set([...doDados, ...lastMonths(12).reverse()])).sort().reverse();
+  }, [transactions]);
 
   const monthTransactions = useMemo(() =>
     transactions.filter(t => t.date.startsWith(currentMonth)),
@@ -77,20 +118,13 @@ export const Dashboard: React.FC = () => {
   );
 
 
-  // Monthly evolution (last 6 months)
-  const monthlyEvolution = useMemo(() => {
-    const months = [];
-    for (let i = 5; i >= 0; i--) {
-      const d = new Date();
-      d.setMonth(d.getMonth() - i);
-      const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
-      const label = d.toLocaleDateString('pt-BR', { month: 'short' });
-      const monthTx = transactions.filter(t => t.date.startsWith(key));
-      const { receitas: inc, despesas: exp } = monthTotals(monthTx);
-      months.push({ month: label, receitas: inc, despesas: exp, saldo: inc - exp });
-    }
-    return months;
-  }, [transactions]);
+  /*
+   * Evolução mensal (últimos 6 meses) pela FONTE ÚNICA e ANCORADA NOS DADOS (`monthlyTotals` →
+   * `monthBuckets`): é a MESMA janela do gráfico. Antes esta tela montava a janela com `new Date()`
+   * e os lançamentos de um período anterior davam médias zeradas, enquanto o gráfico mostrava os
+   * valores — dois retratos do mesmo histórico que não fechavam entre si.
+   */
+  const monthlyEvolution = useMemo(() => monthlyTotals(transactions, 6), [transactions]);
 
   // Fixed vs Variable — pelo CONTRATO (§3), na fonte única.
   const fixedExpenses = useMemo(
@@ -194,6 +228,84 @@ export const Dashboard: React.FC = () => {
     };
   }, [monthlyEvolution]);
 
+  // Vocabulário do ambiente (§48): na Empresa a saída é CUSTO.
+  const despesaLabel = isBusinessWorkspace ? 'Custos' : 'Despesas';
+
+  /*
+   * INSIGHTS — todos DERIVADOS do mês escolhido (e das metas/contas a receber).
+   *
+   * Antes esta seção era conteúdo FIXO ("Orçamento Alimentação 92%", "Delivery aumentou 34%",
+   * "Reserva de emergência 50.7%"): aparecia igual com o sistema vazio — UI que mentia sobre os
+   * dados (§M4). Quando não há o que dizer, a seção inteira não é exibida.
+   */
+  const insights = useMemo<Insight[]>(() => {
+    const lista: Insight[] = [];
+
+    // 1) Onde o mês está concentrado: maior categoria de saída, pelo CONTRATO (§3).
+    const maior = expenseByCategory[0];
+    if (maior) {
+      lista.push({
+        icon: 'chartColumn',
+        tone: 'blue',
+        title: maior.name,
+        text: `${formatPercent(maior.share)} das ${despesaLabel.toLowerCase()} do mês (${formatCurrency(maior.value)}).`,
+      });
+    }
+
+    // 2) Para onde o mês está indo: variação vs mês anterior (saída subindo = alerta).
+    if (expenseTrend) {
+      lista.push({
+        icon: expenseTrend.positive ? 'trendingDown' : 'trendingUp',
+        tone: expenseTrend.positive ? 'green' : 'amber',
+        title: `${despesaLabel} ${expenseTrend.positive ? 'caíram' : 'subiram'} ${expenseTrend.value}%`,
+        text: `Comparado a ${formatMonthLabel(previousMonth)}.`,
+      });
+    } else if (incomeTrend) {
+      lista.push({
+        icon: incomeTrend.positive ? 'trendingUp' : 'trendingDown',
+        tone: incomeTrend.positive ? 'green' : 'amber',
+        title: `Receitas ${incomeTrend.positive ? 'cresceram' : 'caíram'} ${incomeTrend.value}%`,
+        text: `Comparado a ${formatMonthLabel(previousMonth)}.`,
+      });
+    }
+
+    /*
+     * 3) Meta mais próxima de concluir; sem metas, a inadimplência (Empresa) ou a taxa de
+     *    poupança do mês (Pessoal). Sem nenhuma das duas, a lista fica com dois itens — melhor
+     *    do que inventar o terceiro.
+     */
+    const meta = [...goals]
+      .filter((g) => g.targetAmount > 0)
+      .sort((a, b) => b.currentAmount / b.targetAmount - a.currentAmount / a.targetAmount)[0];
+    if (meta) {
+      lista.push({
+        icon: 'target',
+        tone: 'green',
+        title: `Meta ${meta.name}`,
+        text: `Está ${formatPercent((meta.currentAmount / meta.targetAmount) * 100, 0)} concluída.`,
+      });
+    } else if (isBusinessWorkspace && receivableStats.overdue > 0) {
+      lista.push({
+        icon: 'circleAlert',
+        tone: 'amber',
+        title: 'Contas a receber atrasadas',
+        text: `${formatCurrency(receivableStats.overdue)} vencidos e ainda em aberto.`,
+      });
+    } else if (totalIncome > 0) {
+      lista.push({
+        icon: 'check',
+        tone: 'green',
+        title: 'Taxa de poupança',
+        text: `${formatPercent(savingsRate)} das receitas do mês sobraram.`,
+      });
+    }
+
+    return lista.slice(0, 3);
+  }, [
+    expenseByCategory, despesaLabel, expenseTrend, incomeTrend, previousMonth,
+    goals, isBusinessWorkspace, receivableStats.overdue, totalIncome, savingsRate, formatCurrency,
+  ]);
+
   return (
     <div className="space-y-6 sm:space-y-8 lg:space-y-10">
       {/* Header */}
@@ -209,7 +321,7 @@ export const Dashboard: React.FC = () => {
             aria-label="Mês de referência"
             className="w-full sm:w-auto px-3 sm:px-4 py-2 rounded-lg border border-gray-200 dark:border-gray-600 bg-white dark:bg-gray-800 text-gray-700 dark:text-gray-200 text-sm"
           >
-            {lastMonths(12).reverse().map((m) => <option key={m} value={m}>{formatMonthLabel(m)}</option>)}
+            {monthOptions.map((m) => <option key={m} value={m}>{formatMonthLabel(m)}</option>)}
           </select>
         </div>
       </div>
@@ -406,24 +518,25 @@ export const Dashboard: React.FC = () => {
         </Card>
       </div>
 
-      {/* Insights */}
-      <Card className="p-5 lg:p-6">
-        <h3 className="text-xl font-semibold text-gray-900 dark:text-white mb-4"><Icon name="sparkles" size={18} className="inline -mt-0.5" /> Insights</h3>
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
-          <div className="p-4 rounded-inner bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800">
-            <p className="text-sm font-medium text-amber-800 dark:text-amber-200"><Icon name="alert" size={14} className="inline -mt-0.5" /> Orçamento Alimentação</p>
-            <p className="text-xs text-amber-600 dark:text-amber-400 mt-1">Você já utilizou 92% do orçamento de Alimentação deste mês.</p>
+      {/* Insights — só com dado real (nada fixo); sem o que dizer, a seção não aparece. */}
+      {insights.length > 0 && (
+        <Card className="p-5 lg:p-6">
+          <h3 className="text-xl font-semibold text-gray-900 dark:text-white mb-4"><Icon name="sparkles" size={18} className="inline -mt-0.5" /> Insights</h3>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
+            {insights.map((insight) => {
+              const tone = TONE_DO_INSIGHT[insight.tone];
+              return (
+                <div key={insight.title} className={`p-4 rounded-inner border ${tone.card}`}>
+                  <p className={`text-sm font-medium ${tone.title}`}>
+                    <Icon name={insight.icon} size={14} className="inline -mt-0.5" /> {insight.title}
+                  </p>
+                  <p className={`text-xs mt-1 ${tone.body}`}>{insight.text}</p>
+                </div>
+              );
+            })}
           </div>
-          <div className="p-4 rounded-inner bg-blue-50 dark:bg-blue-900/20 border border-blue-200 dark:border-blue-800">
-            <p className="text-sm font-medium text-blue-800 dark:text-blue-200"><Icon name="chartColumn" size={14} className="inline -mt-0.5" /> Delivery aumentou</p>
-            <p className="text-xs text-blue-600 dark:text-blue-400 mt-1">Seus gastos com delivery aumentaram 34% comparados ao mês passado.</p>
-          </div>
-          <div className="p-4 rounded-inner bg-green-50 dark:bg-green-900/20 border border-green-200 dark:border-green-800">
-            <p className="text-sm font-medium text-green-800 dark:text-green-200"><Icon name="check" size={14} className="inline -mt-0.5" /> Meta no caminho</p>
-            <p className="text-xs text-green-600 dark:text-green-400 mt-1">Reserva de emergência está 50.7% concluída. Continue assim!</p>
-          </div>
-        </div>
-      </Card>
+        </Card>
+      )}
     </div>
   );
 };

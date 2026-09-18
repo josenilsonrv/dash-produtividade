@@ -165,6 +165,33 @@ function monthBuckets(transactions: Transaction[], count: number): MonthBucket[]
 /** Saldo total atual das contas do workspace. */
 const totalBalance = (accounts: Account[]): number => accounts.reduce((s, a) => s + a.balance, 0);
 
+/** Um mês do resumo mensal do Dashboard: competência (receitas/despesas) + resultado. */
+export interface MonthlyTotals {
+  key: string;
+  label: string;
+  receitas: number;
+  despesas: number;
+  saldo: number;
+}
+
+/**
+ * Últimos `count` meses com os totais de COMPETÊNCIA, ancorados no mês com DADOS (`monthBuckets`).
+ *
+ * É o dono único do recorte de 6 meses do Dashboard ("Média de receitas/despesas" e "Resultado
+ * acumulado"). Antes a tela montava essa mesma janela com `new Date()`: com lançamentos de um
+ * período anterior, as médias davam R$ 0,00 enquanto o gráfico — ancorado nos dados — mostrava os
+ * valores. Dois retratos do mesmo histórico que não fechavam entre si.
+ */
+export function monthlyTotals(transactions: Transaction[], count = 6): MonthlyTotals[] {
+  return monthBuckets(transactions, count).map((bucket) => ({
+    key: bucket.key,
+    label: formatMonthLabel(bucket.key),
+    receitas: bucket.income,
+    despesas: bucket.expense,
+    saldo: bucket.income - bucket.expense,
+  }));
+}
+
 // ============ MODELOS MENSAIS ============
 
 function incomeExpenseModel(context: ChartContext, buckets: MonthBucket[]): ChartModel {

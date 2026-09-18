@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { buildChartModel, expectedTotals } from './financialSeries.ts';
+import { buildChartModel, expectedTotals, monthlyTotals } from './financialSeries.ts';
+import { getCurrentMonth } from './format.ts';
 import type { Account, Transaction } from '../types/index.ts';
 
 /**
@@ -94,5 +95,54 @@ describe('financialSeries — gráfico de barras e saldo (contrato §3)', () => 
     // Só o lancamento PAGO e SEM cartão move o caixa: 100 (não 400).
     const ultimo = model.points[model.points.length - 1];
     expect(Number(ultimo.outflow)).toBe(100);
+  });
+});
+
+/**
+ * `monthlyTotals` é a janela de 6 meses do Dashboard ("Média de receitas/despesas" e "Resultado
+ * acumulado"). Antes a tela montava essa janela com `new Date()` e as médias davam R$ 0,00 quando
+ * o histórico era anterior ao calendário — enquanto o gráfico (ancorado nos dados) mostrava os
+ * valores. Estes testes travam a âncora e a classificação.
+ */
+describe('financialSeries — monthlyTotals (janela do Dashboard ancorada nos DADOS)', () => {
+  it('termina no mês com DADOS, mesmo que seja anterior à janela do calendário', () => {
+    const meses = monthlyTotals(
+      [
+        lancamento({ id: 'a', type: 'income', amount: 5000, status: 'paid', date: '2024-03-05' }),
+        lancamento({ id: 'b', type: 'expense', amount: 1200, status: 'paid', date: '2024-03-10' }),
+      ],
+      6,
+    );
+
+    expect(meses).toHaveLength(6);
+    expect(meses[meses.length - 1]).toMatchObject({
+      key: '2024-03',
+      receitas: 5000,
+      despesas: 1200,
+      saldo: 3800,
+    });
+    // Dois retratos do mesmo histórico: o gráfico usa a MESMA âncora (`monthBuckets`).
+    expect(meses[0].key).toBe('2023-10');
+  });
+
+  it('classifica pelo CONTRATO: cartão pendente é despesa, transferência é neutra e pendente sem cartão fica fora', () => {
+    const [mes] = monthlyTotals(
+      [
+        lancamento({ id: 'a', type: 'expense', amount: 300, status: 'pending', cardId: 'card1', date: '2024-03-01' }),
+        lancamento({ id: 'b', type: 'expense', amount: 90, status: 'pending', date: '2024-03-02' }),
+        lancamento({ id: 'c', type: 'transfer', amount: 700, status: 'paid', date: '2024-03-03' }),
+        lancamento({ id: 'd', type: 'income', amount: 1000, status: 'paid', date: '2024-03-04' }),
+      ],
+      1,
+    );
+
+    expect(mes).toMatchObject({ key: '2024-03', receitas: 1000, despesas: 300, saldo: 700 });
+  });
+
+  it('sem lançamento nenhum, a janela termina no mês atual e tudo é zero', () => {
+    const meses = monthlyTotals([], 6);
+
+    expect(meses[meses.length - 1].key).toBe(getCurrentMonth());
+    expect(meses.every((m) => m.receitas === 0 && m.despesas === 0 && m.saldo === 0)).toBe(true);
   });
 });

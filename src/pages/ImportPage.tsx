@@ -119,13 +119,17 @@ export const ImportPage: React.FC = () => {
     }
     try {
       const dados = await atualizarHistorico(workspaceId);
+      // NADA PENDENTE: mostra o aviso e INTERROMPE. Não há o que recarregar nas telas — era o
+      // recarregamento "a mais" que deixava a faixa "Sincronizando…" acesa depois do aviso.
+      if (dados.documented === 0) {
+        pushToast('O histórico já está atualizado — nada pendente.', 'info');
+        return;
+      }
       // Atualiza o ESTADO das telas (o serviço já recarregou o cache das coleções).
       await refreshAfterSync();
       pushToast(
-        dados.documented > 0
-          ? `Histórico atualizado: ${dados.documented} lançamento(s) documentado(s).`
-          : 'O histórico já está atualizado — nada pendente.',
-        dados.documented > 0 ? 'success' : 'info',
+        `Histórico atualizado: ${dados.documented} lançamento(s) documentado(s).`,
+        'success',
       );
     } catch (falha) {
       pushToast(describeMercadoPagoError(falha), 'error');

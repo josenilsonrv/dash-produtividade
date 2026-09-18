@@ -4,7 +4,7 @@ import { Modal } from '../ui/Modal.tsx';
 import { Button } from '../ui/Button.tsx';
 import { Icon } from '../../lib/icons.tsx';
 import { useApp } from '../../context/AppContext.tsx';
-import { describeMercadoPagoError, importarDoMercadoPago } from '../../services/mercadoPago.ts';
+import { describeMercadoPagoError, importarDoMercadoPago, syncMudouAlgo } from '../../services/mercadoPago.ts';
 import type { MercadoPagoStatus, MercadoPagoSyncSummary, MercadoPagoWindow } from '../../services/mercadoPago.ts';
 
 export interface MercadoPagoModalProps {
@@ -113,12 +113,17 @@ export const MercadoPagoModal: React.FC<MercadoPagoModalProps> = ({ isOpen, onCl
     setOcupado(true);
     try {
       const dados = await importarDoMercadoPago(workspaceId, janela, trazer);
-      // Atualiza as TELAS (contas, lançamentos e o Histórico de Importações). O `importar` do
-      // serviço só recarrega o cache das coleções; sem isto, o resumo diz "218 novos" e a
-      // lista continua vazia até recarregar a página.
-      await refreshAfterSync();
+      // Atualiza as TELAS só quando algo MUDOU (contas, lançamentos e o Histórico de Importações).
+      // O `importar` do serviço já recarrega o cache das coleções; sem este passo o resumo diz
+      // "218 novos" e a lista continua vazia. Sem mudança, NADA é relido — a faixa
+      // "Sincronizando…" não fica acesa à toa.
+      if (syncMudouAlgo(dados)) {
+        await refreshAfterSync();
+        pushToast('Importação do Mercado Pago concluída.', 'success');
+      } else {
+        pushToast('Nada novo no Mercado Pago para este período.', 'info');
+      }
       setResumo(dados);
-      pushToast('Importação do Mercado Pago concluída.', 'success');
     } catch (falha) {
       setErro(describeMercadoPagoError(falha));
     } finally {

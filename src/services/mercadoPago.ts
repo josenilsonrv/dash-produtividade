@@ -57,6 +57,11 @@ export interface MercadoPagoSyncSummary {
    * Sempre 0 quando `trazerDeVolta` não foi pedido (e o cron nunca pede).
    */
   transactionsRestored?: number;
+  /**
+   * Quantos lançamentos **já importados** tiveram o `status` reconciliado com o provedor
+   * (0 = nada mudou). É uma mudança que as telas precisam recarregar.
+   */
+  statusUpdated?: number;
   /** Janela de busca usada nesta sincronização, em dias (0 quando a busca foi em horas). */
   days: number;
   /** Horas usadas na busca CURTA ("última hora"/"último dia"); `null` nas demais. */
@@ -81,6 +86,27 @@ export interface MercadoPagoHistorySummary {
   documented: number;
   /** Id do lote criado — `null` quando não havia nada pendente. */
   jobId: string | null;
+}
+
+/**
+ * A sincronização MUDOU algo que as telas precisam recarregar?
+ *
+ * Existe para **INTERROMPER** o trabalho quando não há nada novo: sem isto, uma sincronização que
+ * não encontrou nada (ex.: "Atualizar histórico" sem pendentes) ainda disparava o recarregamento de
+ * contas/cartões/lançamentos/Histórico — e a faixa **"Sincronizando…"** ficava acesa DEPOIS do
+ * aviso, como se ainda houvesse algo em andamento.
+ *
+ * `accountsUpdated`/`cardsUpdated` **não** entram: o backend marca "1" sempre que o registro já
+ * existia (é contador de "confirmou", não de mudança), então usá-los nunca interromperia nada.
+ */
+export function syncMudouAlgo(resumo: MercadoPagoSyncSummary): boolean {
+  return (
+    resumo.accountsCreated > 0 ||
+    resumo.cardsCreated > 0 ||
+    resumo.transactionsCreated > 0 ||
+    (resumo.transactionsRestored ?? 0) > 0 ||
+    (resumo.statusUpdated ?? 0) > 0
+  );
 }
 
 /** Estado da integração para o usuário atual (decide se o card aparece). */
@@ -109,7 +135,9 @@ export async function importarDoMercadoPago(
     ...janela,
     ...(trazerDeVolta ? { trazerDeVolta: true } : {}),
   });
-  await refreshAfterSync();
+  // NADA MUDOU? Não recarrega as telas: a faixa "Sincronizando…" não acende sem motivo. O resumo
+  // volta do mesmo jeito (quem chama mostra o que veio).
+  if (syncMudouAlgo(resumo)) await refreshAfterSync();
   return resumo;
 }
 
@@ -126,7 +154,9 @@ export async function atualizarHistorico(
   const resumo = await api.post<MercadoPagoHistorySummary>('/mercadopago/historico', {
     workspaceId,
   });
-  await refreshAfterSync();
+  // SEM PENDENTES nada foi criado: INTERROMPE aqui, sem reler as coleções. Era isso que deixava a
+  // faixa "Sincronizando…" acesa depois do aviso "O histórico já está atualizado".
+  if (resumo.documented > 0) await refreshAfterSync();
   return resumo;
 }
 

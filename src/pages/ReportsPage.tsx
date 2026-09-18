@@ -25,15 +25,7 @@ export const ReportsPage: React.FC = () => {
 
   const sections = useMemo(() => reportSections(currentWorkspace.type), [currentWorkspace.type]);
 
-  /**
-   * Linhas de 4 cards: o painel abre full-width logo abaixo da LINHA do card clicado,
-   * empurrando o restante do conteúdo para baixo (sem rolagem horizontal).
-   */
-  const reportRows = useMemo(() => {
-    const chunks: (typeof sections)[] = [];
-    for (let i = 0; i < sections.length; i += 4) chunks.push(sections.slice(i, i + 4));
-    return chunks;
-  }, [sections]);
+
 
   const toggleReport = (kind: ReportKind) => setExpandedKind((prev) => (prev === kind ? null : kind));
 
@@ -90,50 +82,46 @@ export const ReportsPage: React.FC = () => {
         title={currentWorkspace.type === 'business' ? 'Visão Anual — Receitas × Custos' : 'Visão Anual — Receitas × Despesas'}
       />
 
-      {/* Tipos de relatório: cards clicáveis; o painel abre abaixo da LINHA do card */}
-      <div className="space-y-4">
-        {reportRows.map((row, rowIndex) => {
-          const expanded = expandedKind ? row.find((item) => item.kind === expandedKind) ?? null : null;
-          return (
-            <Fragment key={rowIndex}>
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-                {row.map((report) => {
-                  const isOpen = expandedKind === report.kind;
-                  return (
-                    <Card
-                      key={report.kind}
-                      className={`p-5 transition-shadow ${isOpen ? 'ring-2 ring-indigo-500/60' : 'hover:shadow-lg'}`}
-                    >
-                      <button
-                        type="button"
-                        onClick={() => toggleReport(report.kind)}
-                        aria-expanded={isOpen}
-                        aria-controls={`report-panel-${report.kind}`}
-                        className="w-full text-left rounded-inner focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
-                      >
-                        <div className="flex items-start justify-between gap-2">
-                          <span className="text-2xl"><Icon name={resolveIcon(report.icon)} size={24} /></span>
-                          <Icon name={isOpen ? 'chevronUp' : 'chevronDown'} size={16} />
-                        </div>
-                        <p className="font-medium text-gray-900 dark:text-white mt-2">{report.title}</p>
-                        <p className="text-sm text-gray-500">{report.desc}</p>
-                      </button>
-                    </Card>
-                  );
-                })}
-              </div>
-              <AnimatePresence>
-                {expanded && (
-                  <ReportExpandedPanel
-                    key={expanded.kind}
-                    kind={expanded.kind}
-                    onCollapse={() => setExpandedKind(null)}
-                  />
+      {/*
+       * Cards clicáveis: o painel abre logo ABAIXO do card clicado, dentro da MESMA grade.
+       *
+       * Antes o painel era renderizado depois da LINHA inteira: no celular (1 coluna) ele
+       * aparecia 4 cards abaixo do card clicado, longe de quem clicou. Um item de grade
+       * `col-span-full` fica imediatamente abaixo no celular e abaixo da linha no desktop.
+       */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <AnimatePresence>
+          {sections.map((report) => {
+            const isOpen = expandedKind === report.kind;
+            return (
+              <Fragment key={report.kind}>
+                <Card
+                  className={`p-5 transition-shadow ${isOpen ? 'ring-2 ring-indigo-500/60' : 'hover:shadow-lg'}`}
+                >
+                  <button
+                    type="button"
+                    onClick={() => toggleReport(report.kind)}
+                    aria-expanded={isOpen}
+                    aria-controls={`report-panel-${report.kind}`}
+                    className="w-full text-left rounded-inner focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <span className="text-2xl"><Icon name={resolveIcon(report.icon)} size={24} /></span>
+                      <Icon name={isOpen ? 'chevronUp' : 'chevronDown'} size={16} />
+                    </div>
+                    <p className="font-medium text-gray-900 dark:text-white mt-2">{report.title}</p>
+                    <p className="text-sm text-gray-500">{report.desc}</p>
+                  </button>
+                </Card>
+                {isOpen && (
+                  <div id={`report-panel-${report.kind}`} className="col-span-full">
+                    <ReportExpandedPanel kind={report.kind} onCollapse={() => setExpandedKind(null)} />
+                  </div>
                 )}
-              </AnimatePresence>
-            </Fragment>
-          );
-        })}
+              </Fragment>
+            );
+          })}
+        </AnimatePresence>
       </div>
     </div>
   );

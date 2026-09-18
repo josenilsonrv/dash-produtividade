@@ -1,4 +1,4 @@
-import { Fragment, useMemo, useState } from 'react';
+import { Fragment, useState } from 'react';
 import { AnimatePresence } from 'framer-motion';
 import { useApp } from '../context/AppContext.tsx';
 import { ConfirmDialog } from '../components/ui/ConfirmDialog.tsx';
@@ -13,8 +13,7 @@ import { GoalExpandedPanel } from '../components/goals/GoalExpandedPanel.tsx';
 import { GoalFormModal } from '../components/forms/GoalFormModal.tsx';
 import type { Goal } from '../types/index.ts';
 
-/** Metas por linha no desktop (mesmo ritmo dos Cartões). */
-const GOALS_PER_ROW = 3;
+
 
 /**
  * Metas e Cofrinhos — MESMO conceito da seção de Cartões:
@@ -41,11 +40,7 @@ export const GoalsPage: React.FC = () => {
 
   const movementCount = (goalId: string) => goalMovements.filter((m) => m.goalId === goalId).length;
 
-  const rows = useMemo(() => {
-    const chunks: Goal[][] = [];
-    for (let i = 0; i < goals.length; i += GOALS_PER_ROW) chunks.push(goals.slice(i, i + GOALS_PER_ROW));
-    return chunks;
-  }, [goals]);
+
 
   /** Cadastro rápido: cor e ícone ficam no modal de edição. */
   const handleCreate = () => {
@@ -141,37 +136,31 @@ export const GoalsPage: React.FC = () => {
             description="Use o formulário ao lado para criar sua primeira meta ou cofrinho."
           />
         ) : (
-          <div className="space-y-6">
-            {rows.map((row, rowIndex) => {
-              const expanded = expandedId ? row.find((goal) => goal.id === expandedId) ?? null : null;
-              return (
-                <Fragment key={rowIndex}>
-                  <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-                    {row.map((goal) => (
-                      <GoalSummary
-                        key={goal.id}
-                        goal={goal}
-                        expanded={expandedId === goal.id}
-                        movementCount={movementCount(goal.id)}
-                        onToggle={() => setExpandedId((prev) => (prev === goal.id ? null : goal.id))}
-                        onEdit={() => { setEditing(goal); setModalOpen(true); }}
-                        onDelete={() => setToDelete(goal)}
-                      />
-                    ))}
-                  </div>
-
-                  <AnimatePresence>
-                    {expanded && (
-                      <GoalExpandedPanel
-                        key={expanded.id}
-                        goal={expanded}
-                        onCollapse={() => setExpandedId(null)}
-                      />
-                    )}
-                  </AnimatePresence>
+          /*
+           * O painel da meta abre logo ABAIXO do card dela, na MESMA grade (`col-span-full`).
+           * Antes ele vinha depois da LINHA: no celular (1 coluna) aparecia 3 cards abaixo do
+           * card clicado, longe de quem clicou.
+           */
+          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+            <AnimatePresence>
+              {goals.map((goal) => (
+                <Fragment key={goal.id}>
+                  <GoalSummary
+                    goal={goal}
+                    expanded={expandedId === goal.id}
+                    movementCount={movementCount(goal.id)}
+                    onToggle={() => setExpandedId((prev) => (prev === goal.id ? null : goal.id))}
+                    onEdit={() => { setEditing(goal); setModalOpen(true); }}
+                    onDelete={() => setToDelete(goal)}
+                  />
+                  {expandedId === goal.id && (
+                    <div className="md:col-span-2 xl:col-span-3">
+                      <GoalExpandedPanel goal={goal} onCollapse={() => setExpandedId(null)} />
+                    </div>
+                  )}
                 </Fragment>
-              );
-            })}
+              ))}
+            </AnimatePresence>
           </div>
         )}
       </DataListPanel>

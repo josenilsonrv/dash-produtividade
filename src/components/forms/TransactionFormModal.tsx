@@ -34,6 +34,11 @@ export interface TransactionFormModalProps {
   isOpen: boolean;
   onClose: () => void;
   editing?: Transaction | null;
+  /**
+   * Chamado quando o lancamento e SALVO (nunca no cancelar). Usado pelo botao "+" do menu
+   * inferior: ele abre esta janela de qualquer tela e, ao salvar, mostra a secao de Transacoes.
+   */
+  onSaved?: () => void;
 }
 
 /**
@@ -52,7 +57,7 @@ function mensagemDaRegra(
   return detalhes.length > 0 ? `${prefixo}${detalhes.join(' · ')}.` : nada;
 }
 
-export const TransactionFormModal: React.FC<TransactionFormModalProps> = ({ isOpen, onClose, editing }) => {
+export const TransactionFormModal: React.FC<TransactionFormModalProps> = ({ isOpen, onClose, editing, onSaved }) => {
   const { costCenters, importJobs, addTransaction, updateTransaction, addCategoryRule, pushToast, categories, categoryKeywords, transactions, categoryRules } = useApp();
   const [form, setForm] = useState<TransactionFormState>(emptyTransactionForm);
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -151,6 +156,12 @@ export const TransactionFormModal: React.FC<TransactionFormModalProps> = ({ isOp
     );
   }
 
+  /** Fecha a janela e avisa quem a abriu que o lancamento foi SALVO (e nao cancelado). */
+  const concluir = () => {
+    onSaved?.();
+    onClose();
+  };
+
   const handleSubmit = () => {
     const next = validateTransactionForm(form);
     setErrors(next);
@@ -198,11 +209,11 @@ export const TransactionFormModal: React.FC<TransactionFormModalProps> = ({ isOp
           })
           .finally(() => {
             setSalvando(false);
-            onClose();
+            concluir();
           });
         return;
       }
-      onClose();
+      concluir();
       return;
     }
 
@@ -210,7 +221,7 @@ export const TransactionFormModal: React.FC<TransactionFormModalProps> = ({ isOp
     // qualquer regra). Depois, se ele pedir, criamos a regra persistente.
     updateTransaction(transaction);
     if (!(permanente && podeTornarPermanente)) {
-      onClose();
+      concluir();
       return;
     }
 
@@ -237,7 +248,7 @@ export const TransactionFormModal: React.FC<TransactionFormModalProps> = ({ isOp
       })
       .finally(() => {
         setSalvando(false);
-        onClose();
+        concluir();
       });
   };
 

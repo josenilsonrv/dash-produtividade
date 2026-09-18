@@ -6,6 +6,7 @@ import { ItemActionsMenu } from '../components/ui/ItemActionsMenu.tsx';
 import { ConfirmDialog } from '../components/ui/ConfirmDialog.tsx';
 import { FinancialDonutChart } from '../components/charts/FinancialDonutChart.tsx';
 import { InvestmentFormModal } from '../components/forms/InvestmentFormModal.tsx';
+import { OperationalPageLayout } from '../components/layout/OperationalPageLayout.tsx';
 import { Icon } from '../lib/icons.tsx';
 import { formatPercent, percentual } from '../lib/format.ts';
 import type { Investment } from '../types/index.ts';
@@ -30,16 +31,21 @@ export const InvestmentsPage: React.FC = () => {
 
 
   return (
-    <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-2xl font-bold text-gray-900 dark:text-white">Investimentos</h1>
-          <p className="text-gray-500 dark:text-gray-400">Patrimônio investido</p>
-        </div>
+    /*
+     * Mesmo PADRÃO das demais seções (`OperationalPageLayout`): título, descrição e as ações no
+     * cabeçalho — que no celular empilha em vez de espremer o título. Antes o cabeçalho era um
+     * `flex items-center justify-between` fixo e o botão ficava fora do padrão da seção.
+     */
+    <OperationalPageLayout
+      title="Investimentos"
+      description="Patrimônio investido"
+      actions={
         <Button onClick={() => { setEditing(null); setModalOpen(true); }}>
           <Icon name="add" size={16} /> Novo Investimento
         </Button>
-      </div>
+      }
+    >
+      <div className="space-y-6">
 
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <MetricCard title="Total Investido" value={formatCurrency(totalInvested)} icon="wallet" color="#3b82f6" />
@@ -58,14 +64,14 @@ export const InvestmentsPage: React.FC = () => {
             {investments.map(inv => {
               const returnPercent = percentual(inv.currentValue - inv.amount, inv.amount);
               return (
-                <div key={inv.id} className="flex items-center justify-between p-3 rounded-xl bg-gray-50 dark:bg-gray-700/50">
-                  <div>
-                    <p className="font-medium text-gray-900 dark:text-white">{inv.name}</p>
-                    <p className="text-xs text-gray-500">{inv.type} • {inv.institution}</p>
+                <div key={inv.id} className="flex items-center justify-between gap-2 p-3 rounded-xl bg-gray-50 dark:bg-gray-700/50">
+                  <div className="min-w-0">
+                    <p className="font-medium text-gray-900 dark:text-white break-words">{inv.name}</p>
+                    <p className="text-xs text-gray-500 truncate">{inv.type} • {inv.institution}</p>
                   </div>
-                  <div className="text-right">
-                    <p className="font-semibold text-gray-900 dark:text-white">{formatCurrency(inv.currentValue)}</p>
-                    <p className={`text-xs font-medium ${returnPercent >= 0 ? 'text-green-600' : 'text-red-500'}`}>
+                  <div className="text-right flex-shrink-0">
+                    <p className="font-semibold text-gray-900 dark:text-white whitespace-nowrap">{formatCurrency(inv.currentValue)}</p>
+                    <p className={`text-xs font-medium whitespace-nowrap ${returnPercent >= 0 ? 'text-green-600' : 'text-red-500'}`}>
                       {returnPercent >= 0 ? '+' : ''}{formatPercent(returnPercent, 2)}%
                     </p>
                   </div>
@@ -81,6 +87,9 @@ export const InvestmentsPage: React.FC = () => {
           </div>
         </Card>
 
+      </div>
+
+      {/* Modais fora do empilhamento, como nas demais seções. */}
       <InvestmentFormModal isOpen={modalOpen} onClose={() => setModalOpen(false)} editing={editing} />
 
       <ConfirmDialog
@@ -91,6 +100,6 @@ export const InvestmentsPage: React.FC = () => {
         onConfirm={() => { if (toDelete) deleteInvestment(toDelete.id); }}
         onClose={() => setToDelete(null)}
       />
-    </div>
+    </OperationalPageLayout>
   );
 };

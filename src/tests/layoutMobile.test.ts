@@ -129,3 +129,41 @@ describe('layout mobile - leitura dos nomes de conta', () => {
     expect(contas).toContain('whitespace-nowrap hidden sm:block');
   });
 });
+describe('layout mobile - padroes que nao podem regredir', () => {
+  const fonte = (caminho: string): string => ARQUIVOS()[caminho] ?? '';
+
+  it('o "+" do menu inferior abre a JANELA de nova transacao e, ao salvar, vai para Transacoes', () => {
+    const main = fonte('../components/layout/MainLayout.tsx');
+    expect(main).toContain('setNovaTransacao(true)');
+    expect(main).toContain('<TransactionFormModal');
+    expect(main).toContain("onSaved={() => setCurrentPage('transactions')}");
+    // A janela precisa avisar quem a abriu que o lancamento foi SALVO (e nao cancelado).
+    expect(fonte('../components/forms/TransactionFormModal.tsx')).toContain('onSaved?.()');
+  });
+
+  it('a barra lateral anima so a LARGURA e os rotulos nao montam/desmontam', () => {
+    const main = fonte('../components/layout/MainLayout.tsx');
+    expect(main).toContain('transition-[width]');
+    // `transition-all` animava padding/bordas junto e dava a sensacao de "pulo" ao abrir.
+    expect(main).not.toContain('transition-all duration-300');
+    // Rotulo montado/desmontado era a outra metade do pulo: agora ele so perde a opacidade.
+    expect(main).not.toContain('{sidebarOpen && <span>{item.label}</span>}');
+    expect(main).toContain('whitespace-nowrap transition-opacity');
+  });
+
+  it('o painel expandido abre logo abaixo do PROPRIO card (nao da linha)', () => {
+    const relatorios = fonte('../pages/ReportsPage.tsx');
+    expect(relatorios).toContain('className="col-span-full"');
+    expect(relatorios).not.toContain('reportRows');
+
+    const metas = fonte('../pages/GoalsPage.tsx');
+    expect(metas).toContain('md:col-span-2 xl:col-span-3');
+    expect(metas).not.toContain('GOALS_PER_ROW');
+  });
+
+  it('Investimentos segue o padrao das secoes (OperationalPageLayout)', () => {
+    const investimentos = fonte('../pages/InvestmentsPage.tsx');
+    expect(investimentos).toContain('OperationalPageLayout');
+    expect(investimentos).toContain('actions={');
+  });
+});

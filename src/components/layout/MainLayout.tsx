@@ -6,6 +6,7 @@ import { SyncBanner } from './SyncBanner.tsx';
 import { Avatar } from '../ui/Avatar.tsx';
 import { BrandMark } from '../ui/BrandMark.tsx';
 import { WorkspaceManagerModal } from '../workspaces/WorkspaceManagerModal.tsx';
+import { TransactionFormModal } from '../forms/TransactionFormModal.tsx';
 import { Icon, resolveIcon } from '../../lib/icons.tsx';
 import { AI_ASSISTANT_ENABLED } from '../../lib/featureFlags.ts';
 import { THEME_OPTIONS } from '../../lib/themeOptions.ts';
@@ -61,6 +62,10 @@ export const MainLayout: React.FC = () => {
   const [currentPage, setCurrentPage] = useState('dashboard');
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  /*
+   * Botao "+" do menu inferior: abre a JANELA de nova transacao de qualquer tela (nao a secao).
+   */
+  const [novaTransacao, setNovaTransacao] = useState(false);
   const [wsModal, setWsModal] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [showSearch, setShowSearch] = useState(false);
@@ -188,7 +193,7 @@ export const MainLayout: React.FC = () => {
       >
         {active && <span className="absolute left-0 top-1/2 -translate-y-1/2 h-6 w-1 rounded-r-full bg-indigo-500" />}
         <span className="text-lg flex-shrink-0">{<Icon name={resolveIcon(item.icon)} size={18} />}</span>
-        {sidebarOpen && <span>{item.label}</span>}
+        <span className={`whitespace-nowrap transition-opacity duration-200 ${sidebarOpen ? 'opacity-100' : 'opacity-0'}`}>{item.label}</span> 
       </button>
     );
   };
@@ -234,7 +239,7 @@ export const MainLayout: React.FC = () => {
   return (
     <div className="flex h-screen bg-app overflow-hidden">
       {/* Sidebar - Desktop */}
-      <aside className={`relative hidden lg:flex flex-col ${sidebarOpen ? 'w-64' : 'w-20'} surface-glass border-r border-gray-200/70 dark:border-gray-700/60 transition-all duration-300`}>
+      <aside className={`relative hidden lg:flex flex-col ${sidebarOpen ? 'w-64' : 'w-20'} surface-glass border-r border-gray-200/70 dark:border-gray-700/60 transition-[width] duration-300 ease-in-out overflow-hidden`}>
         {/* Botão de colapso (flutuante na borda superior direita) */}
         <button
           onClick={() => setSidebarOpen(!sidebarOpen)}
@@ -249,45 +254,48 @@ export const MainLayout: React.FC = () => {
         <div className="p-4 border-b border-gray-200 dark:border-gray-700">
           <div className="flex items-center gap-3">
             <BrandMark className="w-10 h-10" />
-            {sidebarOpen && <span className="text-lg font-bold text-gray-900 dark:text-white">FINCONTROL</span>}
+            <span className={`text-lg font-bold text-gray-900 dark:text-white whitespace-nowrap transition-opacity duration-200 ${sidebarOpen ? 'opacity-100' : 'opacity-0'}`}>FINCONTROL</span> 
           </div>
         </div>
 
         {/* Workspace Selector */}
-        {sidebarOpen && (
-          <div className="p-3 border-b border-gray-200 dark:border-gray-700">
-            <div className="flex items-center gap-2">
-              <select
-                value={currentWorkspace.id}
-                onChange={(e) => {
-                  const ws = workspaces.find(w => w.id === e.target.value);
-                  if (ws) setCurrentWorkspace(ws);
-                }}
-                className="flex-1 min-w-0 px-3 py-2 rounded-xl border border-gray-200 dark:border-gray-600 bg-gray-50 dark:bg-gray-700 text-gray-900 dark:text-white text-sm font-medium"
-              >
-                {workspaces.map(ws => (
-                  <option key={ws.id} value={ws.id}>{ws.name}</option>
-                ))}
-              </select>
-              <button
-                onClick={() => setWsModal(true)}
-                title="Gerenciar empresas"
-                aria-label="Gerenciar empresas"
-                className="p-2 rounded-xl border border-gray-200 dark:border-gray-600 text-gray-500 hover:text-indigo-600 hover:bg-indigo-50 dark:hover:bg-indigo-900/20 transition-colors flex-shrink-0"
-              >
-                <Icon name="settings" size={16} />
-              </button>
-            </div>
-          </div>
-        )}
+        {/*
+          O BLOCO fica sempre montado (com o botao de gerenciar visivel): ao recolher, so o `select`
+          sai de cena. Antes o bloco inteiro aparecia/desaparecia e empurrava o menu de uma vez, o
+          que somava ao "pulo" ao abrir/fechar a barra.
+        */}
+        <div className={`p-3 border-b border-gray-200 dark:border-gray-700 flex items-center gap-2 ${sidebarOpen ? '' : 'justify-center'}`}>
+          {sidebarOpen && (
+            <select
+              value={currentWorkspace.id}
+              onChange={(e) => {
+                const ws = workspaces.find(w => w.id === e.target.value);
+                if (ws) setCurrentWorkspace(ws);
+              }}
+              className="flex-1 min-w-0 px-3 py-2 rounded-xl border border-gray-200 dark:border-gray-600 bg-gray-50 dark:bg-gray-700 text-gray-900 dark:text-white text-sm font-medium"
+            >
+              {workspaces.map(ws => (
+                <option key={ws.id} value={ws.id}>{ws.name}</option>
+              ))}
+            </select>
+          )}
+          <button
+            onClick={() => setWsModal(true)}
+            title="Gerenciar empresas"
+            aria-label="Gerenciar empresas"
+            className="p-2 rounded-xl border border-gray-200 dark:border-gray-600 text-gray-500 hover:text-indigo-600 hover:bg-indigo-50 dark:hover:bg-indigo-900/20 transition-colors flex-shrink-0"
+          >
+            <Icon name="settings" size={16} />
+          </button>
+        </div>
 
         {/* Menu */}
-        <nav className="flex-1 p-3 space-y-1 overflow-y-auto">
+        <nav className="flex-1 p-3 space-y-1 overflow-y-auto overflow-x-hidden">
           {isBusiness ? (
             businessMenuGroups.map((group) => (
               <div key={group.label} className="pt-2 first:pt-0">
                 <div className="pb-1">
-                  {sidebarOpen && <p className="px-3 text-xs font-semibold text-gray-400 uppercase">{group.label}</p>}
+                  <p className={`px-3 text-xs font-semibold text-gray-400 uppercase whitespace-nowrap transition-opacity duration-200 ${sidebarOpen ? 'opacity-100' : 'opacity-0'}`}>{group.label}</p> 
                 </div>
                 {group.items.map((item) => renderMenuButton(item, () => setCurrentPage(item.id)))}
               </div>
@@ -306,7 +314,7 @@ export const MainLayout: React.FC = () => {
             }`}
           >
             <Icon name="settings" size={18} />
-            {sidebarOpen && <span>Configurações</span>}
+            <span className={`whitespace-nowrap transition-opacity duration-200 ${sidebarOpen ? 'opacity-100' : 'opacity-0'}`}>Configurações</span> 
           </button>
         </div>
       </aside>
@@ -534,7 +542,7 @@ export const MainLayout: React.FC = () => {
           ].map(item => (
             <button
               key={item.id}
-              onClick={() => item.id === 'add' ? setCurrentPage('transactions') : setCurrentPage(item.id)}
+              onClick={() => item.id === 'add' ? setNovaTransacao(true) : setCurrentPage(item.id)}
               aria-label={item.label}
               /*
                 `flex-1 min-w-0` + rotulo truncado: com `px-3` e 5 itens os rotulos
@@ -552,6 +560,16 @@ export const MainLayout: React.FC = () => {
           ))}
         </div>
       </nav>
+
+      {/*
+       * O "+" do menu inferior abre ESTA janela (nao a secao): ao salvar, `onSaved` leva para a
+       * secao de Transacoes; ao cancelar, nada muda.
+       */}
+      <TransactionFormModal
+        isOpen={novaTransacao}
+        onClose={() => setNovaTransacao(false)}
+        onSaved={() => setCurrentPage('transactions')}
+      />
 
       <WorkspaceManagerModal isOpen={wsModal} onClose={() => setWsModal(false)} />
     </div>

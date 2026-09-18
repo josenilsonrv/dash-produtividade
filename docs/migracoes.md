@@ -70,6 +70,8 @@ Isso aplica, **em ordem**, as revisões abaixo (as já aplicadas são puladas):
 | 12 | `a2c4e6b8d0f1` | tabela `categoryKeywords` (+ RLS de leitura para `authenticated` + **backfill**) — o dicionário de palavras-chave vira DADO (§P12) |
 | 13 | `b3c5d7e9f1a2` | `transactions.occurredAt` — a **hora** da transação (ISO do provedor), para o Histórico de Importações mostrar nome de origem, data e hora |
 | 14 | `c4e6f8a0b2d3` | **Fila de importação**: `importJobs` ganha `status`/`storagePath`/`error`/`startedAt`/`finishedAt`/`attempts` e nasce `importQueue` (com RLS por workspace) — o lote grande sai da requisição e vira um job consumido pelo worker (F1) |
+| 15 | `d5f7a9b1c3e5` | **Log de auditoria**: cria `auditLog` (com RLS por workspace) — quem alterou o quê, com que ação e resultado, só metadados (F3) |
+
 
 
 > As revisões 1 e 2 declaram `if_not_exists=True` de propósito: se o `create_all` de um boot
@@ -79,8 +81,8 @@ Isso aplica, **em ordem**, as revisões abaixo (as já aplicadas são puladas):
 ## 3. Conferir
 
 ```powershell
-.venv\Scripts\python.exe -m alembic current   # deve mostrar c4e6f8a0b2d3 (head)
-.venv\Scripts\python.exe -m alembic heads     # deve mostrar UMA linha: c4e6f8a0b2d3 (head)
+.venv\Scripts\python.exe -m alembic current   # deve mostrar d5f7a9b1c3e5 (head)
+.venv\Scripts\python.exe -m alembic heads     # deve mostrar UMA linha: d5f7a9b1c3e5 (head)
 .venv\Scripts\python.exe -m alembic check     # deve dizer "No new upgrade operations detected."
 ```
 

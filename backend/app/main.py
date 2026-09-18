@@ -24,6 +24,7 @@ from .logs import instalar_filtro_de_segredos
 from .domain.seed import seed_database
 from .routers import (
     admin,
+    audit as audit_router,
     categories,
     category_rules,
     generic,
@@ -40,7 +41,7 @@ from .routers import (
     transactions,
     workspaces,
 )
-from .services import import_worker
+from .services import audit, import_worker
 from .services.realtime import gerenciador, recursos_do_caminho
 
 
@@ -85,6 +86,9 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
     validate_runtime_settings()
     init_db()
     _avisar_schema_atrasado()
+    # Retencao da auditoria (11b): a trilha nao cresce para sempre. Roda no boot e NUNCA impede
+    # o servico de subir (`services/audit.py::podar_auditoria`).
+    audit.podar_auditoria()
     # O canal de tempo real precisa do loop do servidor para publicar a partir de rotas
     # SINCRONAS (webhook e syncs rodam na threadpool do FastAPI).
     gerenciador.definir_loop(asyncio.get_running_loop())
@@ -164,17 +168,30 @@ async def avisar_tempo_real(request: Request, call_next):
 
     O canal NAO carrega dado financeiro: o frontend recebe "isto mudou" e recarrega pela API,
     que continua sendo o unico lugar que autoriza (dono/workspace).
+
+    Este MESMO ponto coleta a AUDITORIA (F3): quem escreveu, em qual recurso, com que acao, qual
+    registro e com que resultado (`services/audit.py`). Duas responsabilidades no mesmo middleware
+    de proposito — um segundo middleware faria a mesma leitura de caminho duas vezes e poderia
+    divergir.
     """
     resposta = await call_next(request)
 
-    if request.method in METODOS_DE_ESCRITA and resposta.status_code < 300:
-        recursos = recursos_do_caminho(request.url.path)
-        if recursos:
-            gerenciador.publicar(
-                getattr(request.state, "user_id", None),
-                recursos,
-                source=f"{request.method} {request.url.path}",
-            )
+    if request.method in METODOS_DE_ESCRITA:
+        corpo: bytes | None = None
+        if resposta.status_code < 300:
+            recursos = recursos_do_caminho(request.url.path)
+            if recursos:
+                gerenciador.publicar(
+                    getattr(request.state, "user_id", None),
+                    recursos,
+                    source=f"{request.method} {request.url.path}",
+                )
+            # A auditoria precisa do corpo da RESPOSTA para achar o id do registro CRIADO (um POST
+            # de colecao nao tem id no caminho). Bufferiza apenas escrita bem-sucedida.
+            resposta, corpo = await audit.capturar_corpo(resposta)
+        # AUDITORIA (F3): o MESMO ponto cobre o sistema inteiro. Ela decide O QUE entra (leitura
+        # nunca; falha de usuario anonimo nunca) e NUNCA derruba a requisicao (`services/audit.py`).
+        audit.registrar_escrita(request, resposta, corpo)
 
     return resposta
 
@@ -216,6 +233,9 @@ for _module in (
     maintenance,
 ):
     app.include_router(_module.router)
+
+# 1b) Auditoria (F3) — apenas LEITURA da trilha: quem escreve nela e o middleware, nao o cliente.
+app.include_router(audit_router.router)
 
 # 2) Administracao (health, seed, import-all, dashboard)
 app.include_router(admin.router)

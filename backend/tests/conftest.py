@@ -40,7 +40,7 @@ os.environ["MERCADOPAGO_WEBHOOK_SECRET"] = ""
 os.environ["MERCADOPAGO_OWNER_USER_IDS"] = ""
 os.environ["MERCADOPAGO_OWNER_EMAILS"] = ""
 
-from collections.abc import Iterator  # noqa: E402
+from collections.abc import Callable, Iterator  # noqa: E402
 
 import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
@@ -88,3 +88,14 @@ def client(db_session: Session) -> Iterator[TestClient]:
     with TestClient(fastapi_app) as test_client:
         yield test_client
     fastapi_app.dependency_overrides.clear()
+
+
+@pytest.fixture
+def session_factory() -> Callable[[], Session]:
+    """Fabrica de sessoes do MESMO banco de teste.
+
+    Existe para o codigo que abre a PROPRIA sessao — o worker da fila e a auditoria (que roda no
+    middleware): o teste aponta o `SessionLocal` do modulo para esta fabrica e o que foi gravado
+    fica visivel para o `db_session` do proprio teste.
+    """
+    return TestingSession

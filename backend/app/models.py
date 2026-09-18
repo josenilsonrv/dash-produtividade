@@ -557,6 +557,43 @@ class ImportQueue(Base):
     createdAt: Mapped[str] = mapped_column("createdAt", String(32), nullable=False, default="")
 
 
+class AuditLog(Base):
+    """Trilha de AUDITORIA de alteracoes em dados financeiros (F3, decisao 11B).
+
+    Guarda SO METADADOS — quem, quando, em qual recurso, qual acao, qual registro e com que
+    resultado. NAO guarda valor, descricao nem qualquer outro campo do lancamento: uma copia
+    paralela dos dados seria um passivo (LGPD) e um alvo a mais, sem ganho para suporte.
+
+    Quem ESCREVE e o servidor (`services/audit.py`, chamado pelo middleware), nunca o cliente —
+    por isso a tabela fica FORA de `registry.RESOURCES` (sem CRUD generico): a trilha nao pode
+    ser forjada pela API.
+
+    Nota de indice: o projeto usa `index=True` por coluna (nao `__table_args__`), entao
+    `workspaceId` e `at` tem indices proprios — o primeiro serve ao filtro/RLS e o segundo a
+    poda por faixa (`at < corte`), que a retencao de 11b roda.
+    """
+
+    __tablename__ = "auditLog"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    # Quem fez. Nulo apenas em escrita anonima (so acontece fora de producao).
+    userId: Mapped[str | None] = mapped_column("userId", String(64), nullable=True, index=True)
+    # Workspace afetado, QUANDO deriva do pedido (ver `services/audit.py`).
+    workspaceId: Mapped[str | None] = mapped_column("workspaceId", String(64), nullable=True, index=True)
+    # Recurso escrito: primeiro segmento depois de `/api/` (`transactions`, `categories`, ...).
+    resource: Mapped[str] = mapped_column(String(64), nullable=False, default="")
+    # `create` | `update` | `replace` | `delete` — derivado do metodo HTTP.
+    action: Mapped[str] = mapped_column(String(16), nullable=False, default="")
+    # Id do registro afetado, vindo do parametro de caminho (ex.: `{item_id}`).
+    targetId: Mapped[str | None] = mapped_column("targetId", String(64), nullable=True)
+    # ISO-8601 COM hora (UTC): a auditoria precisa de ordem fina.
+    at: Mapped[str] = mapped_column(String(32), nullable=False, default="", index=True)
+    # Origem legivel: `POST /api/transactions`, `DELETE /api/categories/cat1`...
+    source: Mapped[str] = mapped_column(String(255), nullable=False, default="")
+    # `ok` = escrita bem-sucedida; `error` = tentativa de usuario AUTENTICADO que falhou.
+    result: Mapped[str] = mapped_column(String(16), nullable=False, default="ok")
+
+
 class OpenFinanceConnection(Base):
     __tablename__ = "openFinanceConnections"
 

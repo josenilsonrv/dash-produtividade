@@ -136,3 +136,31 @@ describe('auditoria de botoes - intencao declarada', () => {
     expect(botoes.length, 'esperado um conjunto grande de botoes').toBeGreaterThan(100);
   });
 });
+describe('auditoria de botoes - padrao do botao de "novo" das secoes', () => {
+  /**
+   * Todo botao que ADICIONA registro numa secao usa a MESMA string de atributos:
+   *
+   *     size="sm" className="w-full sm:w-auto"
+   *
+   * `size="sm"` deixa compacto como os demais botoes de cabecalho; `w-full sm:w-auto` ocupa a
+   * largura toda no celular e volta ao tamanho do conteudo a partir de `sm` — o mesmo comportamento
+   * do botao que fica ABAIXO do titulo (`OperationalPageLayout` -> `mobileEntryLabel`).
+   *
+   * A guarda compara a string LITERAL (ordem dos atributos inclusive): se alguem ajustar um so
+   * lugar, os botoes deixam de ser identicos e o teste acusa.
+   */
+  const PADRAO = 'size="sm" className="w-full sm:w-auto"';
+  const BOTOES_DE_SECAO = [
+    '../components/layout/OperationalPageLayout.tsx',
+    '../pages/TransactionsPage.tsx',
+    '../pages/InvestmentsPage.tsx',
+    '../pages/CreditCardsPage.tsx',
+  ];
+
+  it('o botao abaixo do titulo e os botoes de "novo" das secoes usam a mesma classe', () => {
+    const infratores = BOTOES_DE_SECAO.filter(
+      (arquivo) => !(ARQUIVOS()[arquivo] ?? '').includes(PADRAO),
+    );
+    expect(infratores, `Fora do padrao ${PADRAO}: ${infratores.join(', ')}`).toEqual([]);
+  });
+});

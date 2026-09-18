@@ -71,7 +71,7 @@ export const OperationalPageLayout: React.FC<OperationalPageLayoutProps> = ({
       {/* CELULAR: o cadastro vive numa janela, aberta por um botão sob o título. */}
       {temJanelaNoMobile && (
         <div className="lg:hidden">
-          <Button onClick={() => definirAberto(true)} className="w-full sm:w-auto">
+          <Button size="sm" className="w-full sm:w-auto" onClick={() => definirAberto(true)}>
             <Icon name="add" size={16} /> {mobileEntryLabel}
           </Button>
         </div>

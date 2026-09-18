@@ -175,7 +175,7 @@ export const TransactionsPage: React.FC = () => {
           <h1 className="text-2xl font-bold text-gray-900 dark:text-white">Transações</h1>
           <p className="text-gray-500 dark:text-gray-400">{filteredTransactions.length} transações encontradas</p>
         </div>
-        <Button onClick={openNew}>
+        <Button size="sm" className="w-full sm:w-auto" onClick={openNew}>
           <Icon name="add" size={16} /> Nova Transação
         </Button>
       </div>

@@ -54,12 +54,16 @@ export const CreditCardsPage: React.FC = () => {
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
+      {/*
+       * Cabecalho responsivo (como nas demais secoes): no celular o titulo fica sozinho e o botao
+       * de "Novo" desce para a propria linha, com a MESMA classe dos outros botoes de secao.
+       */}
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold text-gray-900 dark:text-white">Cartões de Crédito</h1>
           <p className="text-gray-500 dark:text-gray-400">{cards.length} cartões cadastrados</p>
         </div>
-        <Button onClick={() => { setEditing(null); setModalOpen(true); }}>
+        <Button size="sm" className="w-full sm:w-auto" onClick={() => { setEditing(null); setModalOpen(true); }}>
           <Icon name="add" size={16} /> Novo Cartão
         </Button>
       </div>

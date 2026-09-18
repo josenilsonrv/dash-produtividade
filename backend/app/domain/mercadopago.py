@@ -342,13 +342,17 @@ def mapear_conta(user_id: str, workspace_id: str) -> dict[str, Any]:
     O saldo NAO vem da API: os endpoints de conta (`/users/{id}/mercadopago_account/...`)
     sao recusados para a maioria das aplicacoes. Quem define o saldo e a sincronizacao, a
     partir das movimentacoes importadas.
+
+    `balance` fica FORA de proposito: estes campos sao aplicados em TODA sincronizacao
+    (`setattr` na conta existente), e um `balance: 0` aqui ZERAVA o saldo a cada sync — o
+    recalculo vinha depois e, se aquela etapa falhasse, o zero ficava gravado. Na criacao, o
+    default da coluna (`Account.balance`) cuida disso.
     """
     return {
         "workspaceId": workspace_id,
         "name": "Mercado Pago",
         "institution": "Mercado Pago",
         "type": "checking",
-        "balance": 0.0,
         "color": COR_MERCADO_PAGO,
         "icon": "wallet",
         "currency": "BRL",

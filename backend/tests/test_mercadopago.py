@@ -205,10 +205,16 @@ def test_categoria_desconhecida_cai_na_primeira_do_tipo() -> None:
 
 
 def test_mapear_conta_comeca_sem_saldo() -> None:
-    """A API nao devolve o saldo: quem calcula e a sincronizacao, pelas movimentacoes."""
+    """A API nao devolve o saldo: quem calcula e a sincronizacao, pelas movimentacoes.
+
+    `balance` NAO entra nos campos da conta de proposito: eles sao aplicados em TODA
+    sincronizacao (`setattr` na conta existente), entao um `balance: 0` aqui zerava o saldo a
+    cada sync — e, se o recalculo seguinte falhasse, o zero ficava gravado. Na criacao, o default
+    da coluna `Account.balance` cuida disso.
+    """
     campos = mercadopago.mapear_conta("123", "w1")
     assert campos["externalId"] == "mp:123"
-    assert campos["balance"] == 0.0
+    assert "balance" not in campos
     assert campos["institution"] == "Mercado Pago"
     assert campos["type"] == "checking"
     assert "id" not in campos  # o id local e da sincronizacao
@@ -2007,3 +2013,26 @@ def test_sync_isola_uma_linha_que_falha_na_gravacao(
     ids = {t["externalId"] for t in client.get("/api/transactions").json()}
     assert "mp-96" in ids
     assert "mp-95" not in ids
+
+
+def test_sync_nao_zera_o_saldo_da_conta_existente(
+    client: TestClient,
+    mercadopago_ligado: None,
+    mercadopago_falsa: MercadoPagoFalsa,
+) -> None:
+    """Sincronizar de novo NAO pode zerar o saldo da conta ja sincronizada.
+
+    Regressao real: `mapear_conta` devolvia `balance=0` e esses campos sao aplicados em TODA
+    sincronizacao. Se o recalculo do saldo (a etapa seguinte) falhasse, o zero ficava gravado — e
+    a carteira aparecia com R$ 0,00 sem nenhuma movimentacao que justificasse.
+    """
+    _base(client)
+    primeiro = client.post("/api/mercadopago/sync", json={"workspaceId": "wMP"}).json()
+    assert primeiro["transactionsCreated"] == 3
+    saldo = _conta_mp(client)["balance"]
+    assert saldo != 0  # ha lancamentos pagos, entao o saldo nao pode ser zero
+
+    # Segunda passada: nada novo. O saldo tem de continuar o MESMO (nao pode ser zerado).
+    segundo = client.post("/api/mercadopago/sync", json={"workspaceId": "wMP"}).json()
+    assert segundo["transactionsCreated"] == 0
+    assert _conta_mp(client)["balance"] == saldo

@@ -706,8 +706,7 @@ def importar_do_provedor(
         ) from erro
     criados = resultado.criados
 
-    # Etapas ACESSORIAS (hora, status, saldo): blindadas com savepoint — uma falha aqui nao desfaz
-    # o lote que ja entrou nem derruba a requisicao com 500.
+    # ETAPAS ACESSORIAS (hora e status): blindadas — uma falha aqui nao desfaz o lote ja gravado.
     status_atualizados = 0
     try:
         with db.begin_nested():
@@ -720,15 +719,19 @@ def importar_do_provedor(
             # cartao de debito vira `approved`; um estorno vira `refunded`). Sem esta linha o
             # lancamento ficava pendente para sempre — fora do Total e fora do saldo.
             status_atualizados = _sincronizar_status(db, pagamentos, workspace_id)
-
-            # O saldo da conta e a soma das movimentacoes importadas (a API nao devolve o saldo da
-            # carteira). Recalcular do zero a cada sync evita acumular diferenca ao repetir.
-            db.flush()
-            conta.balance = saldo_das_movimentacoes(db, conta.id)
     except Exception:  # noqa: BLE001 - acessorio: o lote gravado permanece
         logger.exception(
-            "Mercado Pago: falha nas etapas finais (hora/status/saldo); o lote ja gravado permanece."
+            "Mercado Pago: falha ao atualizar hora/status; o lote ja gravado permanece."
         )
+
+    # SALDO: recalculo PROPRIO, FORA do savepoint acima. E o valor que a tela mostra, entao nao
+    # pode depender de hora/status — uma falha aqui mantem o saldo ANTERIOR (melhor um saldo
+    # defasado do que zerado).
+    try:
+        db.flush()
+        conta.balance = saldo_das_movimentacoes(db, conta.id)
+    except Exception:  # noqa: BLE001
+        logger.exception("Mercado Pago: falha ao recalcular o saldo; mantido o valor anterior.")
 
     db.commit()
     return {

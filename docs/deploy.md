@@ -155,8 +155,16 @@ VERIFICACAO: FALHOU em frontend - unitarios
 > (`cors_origin_list`), mas vale salvar já correto no painel.
 
 > **Guarda automática:** com `APP_ENV=production`, a API **se recusa a subir** se
-> `AUTH_ENABLED=false` ou se `ADMIN_API_KEY` estiver vazia. Se o deploy falhar no startup,
-> o log dirá exatamente qual variável falta — é de propósito.
+> `AUTH_ENABLED=false` ou se `ADMIN_API_KEY` estiver vazia (é dado financeiro real: melhor não
+> subir do que subir aberta). Se o deploy falhar no startup, o log dirá exatamente qual variável
+> falta — é de propósito.
+>
+> **A fila de importação (Storage) NÃO bloqueia mais o boot.** Faltando
+> `SUPABASE_SERVICE_ROLE_KEY`/`SUPABASE_STORAGE_BUCKET`, a API **sobe** com a fila **desligada** e
+> um aviso no log (`Fila de importacao DESLIGADA...`): os lotes grandes usam o caminho síncrono e
+> o `POST /api/imports/upload` responde **503** enquanto isso. Antes, a ausência dessas chaves
+> derrubava o deploy inteiro (`Application startup failed. Exiting.`) — o serviço ficava preso numa
+> versão antiga sem receber correções.
 
 > **Variável criada sem valor não derruba o deploy.** Um campo em branco no painel equivale a
 > "não definida": o backend usa o default em vez de falhar na validação de tipo. Sem isso, um

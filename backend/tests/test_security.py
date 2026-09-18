@@ -48,6 +48,47 @@ def test_producao_aceita_configuracao_segura(monkeypatch: pytest.MonkeyPatch) ->
     validate_runtime_settings()  # nao levanta
 
 
+def test_producao_sem_storage_nao_derruba_o_boot(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Storage e OPCIONAL: sem ele a API **sobe** e a fila fica DESLIGADA.
+
+    Regressao do deploy preso: antes, faltar `SUPABASE_SERVICE_ROLE_KEY` fazia
+    `validate_runtime_settings` levantar e o Render terminava em
+    "Application startup failed. Exiting." — o backend ficou semanas servindo uma versao
+    antiga e nenhuma correcao chegava ao ar.
+    """
+    monkeypatch.setattr(settings, "app_env", "production")
+    monkeypatch.setattr(settings, "auth_enabled", True)
+    monkeypatch.setattr(settings, "admin_api_key", "chave-de-operador")
+    monkeypatch.setattr(settings, "import_worker_enabled", True)
+    monkeypatch.setattr(settings, "supabase_url", "https://projeto.supabase.co")
+    monkeypatch.setattr(settings, "supabase_service_role_key", "")
+    monkeypatch.setattr(settings, "supabase_storage_bucket", "")
+
+    validate_runtime_settings()  # NAO levanta
+
+    assert settings.storage_configured is False
+    assert settings.fila_de_importacao_ativa is False
+
+
+def test_com_storage_a_fila_fica_ativa(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(settings, "import_worker_enabled", True)
+    monkeypatch.setattr(settings, "supabase_url", "https://projeto.supabase.co")
+    monkeypatch.setattr(settings, "supabase_service_role_key", "segredo")
+    monkeypatch.setattr(settings, "supabase_storage_bucket", "imports")
+
+    assert settings.fila_de_importacao_ativa is True
+
+
+def test_desligar_a_fila_no_ambiente_desativa_o_worker(monkeypatch: pytest.MonkeyPatch) -> None:
+    """`IMPORT_WORKER_ENABLED=false` continua vencendo, mesmo com o Storage configurado."""
+    monkeypatch.setattr(settings, "import_worker_enabled", False)
+    monkeypatch.setattr(settings, "supabase_url", "https://projeto.supabase.co")
+    monkeypatch.setattr(settings, "supabase_service_role_key", "segredo")
+    monkeypatch.setattr(settings, "supabase_storage_bucket", "imports")
+
+    assert settings.fila_de_importacao_ativa is False
+
+
 def test_desenvolvimento_libera_configuracao_de_conveniencia(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

@@ -1,6 +1,7 @@
 """Configuracao do backend, lida de `backend/.env` (veja `.env.example`)."""
 from __future__ import annotations
 
+import logging
 import os
 from pathlib import Path
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
@@ -9,6 +10,8 @@ from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 BASE_DIR = Path(__file__).resolve().parent.parent
+
+logger = logging.getLogger(__name__)
 
 # Parametros que so valem para drivers libpq/psycopg2. O painel do Supabase entrega a
 # string do pooler com `?pgbouncer=true`, mas o psycopg3 NAO conhece essa opcao e a
@@ -270,6 +273,20 @@ class Settings(BaseSettings):
             and self.supabase_storage_bucket.strip()
         )
 
+    @property
+    def fila_de_importacao_ativa(self) -> bool:
+        """O worker da fila deve RODAR neste processo?
+
+        Precisa das DUAS coisas: a feature ligada (`IMPORT_WORKER_ENABLED`) **e** o Storage
+        configurado — o worker guarda o arquivo original do lote no bucket.
+
+        Sem Storage a fila fica **desligada com aviso**, em vez de derrubar a API inteira: a fila
+        e uma OTIMIZACAO para lotes grandes, e um app sem ela continua importando (pelo caminho
+        sincrono, com teto maior). Antes, faltar `SUPABASE_SERVICE_ROLE_KEY` fazia o deploy
+        inteiro falhar no startup — o backend ficou servindo uma versao antiga por isso.
+        """
+        return self.import_worker_enabled and self.storage_configured
+
     # ============ Mercado Pago (integracao pessoal) ============
 
     @property
@@ -420,13 +437,19 @@ def validate_runtime_settings() -> None:
         )
     if not settings.admin_api_key.strip():
         problems.append("ADMIN_API_KEY precisa estar definida em producao.")
-    # A fila de importacao guarda o arquivo no Storage; sem URL/service_role/bucket o upload
-    # assincrono nao teria onde gravar. Exigir isto ANTES de subir evita um 502 por chamada.
-    if settings.import_worker_enabled and not settings.storage_configured:
-        problems.append(
-            "SUPABASE_URL/SUPABASE_SERVICE_ROLE_KEY/SUPABASE_STORAGE_BUCKET precisam estar "
-            "definidas em producao com a fila de importacao ligada (IMPORT_WORKER_ENABLED=true)."
-        )
 
     if problems:
         raise RuntimeError("Configuracao insegura para producao: " + " ".join(problems))
+
+    # A fila de importacao precisa do Storage (o worker guarda o arquivo do lote no bucket). Ela
+    # NAO derruba mais o boot: sem Storage o worker fica DESLIGADO (`fila_de_importacao_ativa`) com
+    # este aviso, e os lotes grandes usam o caminho SINCRONO (teto maior em `api.ts`).
+    #
+    # Por que nao bloquear: e uma integracao OPCIONAL. Recusar subir por causa dela deixou o
+    # backend preso numa versao antiga — todo deploy terminava em "Application startup failed.
+    # Exiting." e as correcoes nunca chegavam ao ar.
+    if settings.import_worker_enabled and not settings.storage_configured:
+        logger.warning(
+            "Fila de importacao DESLIGADA: SUPABASE_URL/SUPABASE_SERVICE_ROLE_KEY/"
+            "SUPABASE_STORAGE_BUCKET nao configurados. Lotes grandes vao pelo caminho sincrono."
+        )

@@ -115,7 +115,10 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
     # (`asyncio.to_thread`), para o trabalho pesado (dedup + pareamento) nao bloquear o loop.
     # `IMPORT_WORKER_ENABLED=false` desliga o consumidor (e o que a suite de testes faz).
     tarefa_do_worker: asyncio.Task[None] | None = None
-    if settings.import_worker_enabled:
+    # `fila_de_importacao_ativa` = feature ligada (`IMPORT_WORKER_ENABLED`) **e** Storage
+    # configurado. Sem Storage o worker so falharia no primeiro download; o boot ja registrou o
+    # aviso ("Fila de importacao DESLIGADA...") e o `/api/imports/upload` responde 503.
+    if settings.fila_de_importacao_ativa:
         tarefa_do_worker = asyncio.create_task(import_worker.executar_worker())
     if SessionLocal is not None and settings.seed_demo_data:
         session = SessionLocal()

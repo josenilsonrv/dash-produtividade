@@ -203,7 +203,13 @@ export interface Category {
   name: string;
   icon: IconName;
   color: string;
-  type: 'income' | 'expense' | 'both';
+  /**
+   * Tipo da categoria: saída (`expense`), entrada (`income`), **transferência entre contas**
+   * (`transfer`) ou ambas (`both`). A transferência NÃO é receita nem despesa — dinheiro que só
+   * mudou de lugar —, por isso tem tipo próprio: só ela aparece no seletor de categoria dos
+   * lançamentos com tipo `transfer` (ver `TransactionFields`).
+   */
+  type: 'income' | 'expense' | 'transfer' | 'both';
   /**
    * Chave ESTÁVEL das categorias padrão (§48) — o de/para de palavras-chave resolve por ela,
    * então renomear a categoria não quebra o heurístico embutido. Vazia nas criadas pelo usuário.

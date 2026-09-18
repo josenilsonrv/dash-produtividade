@@ -13,6 +13,12 @@ export interface CategoryFormModalProps {
   editing?: Category | null;
   /** Quando informado, trava o tipo (usado ao gerenciar despesas/custos). */
   fixedType?: Category['type'];
+  /**
+   * Tipo já selecionado ao CRIAR (o seletor continua visível). Existe para a tela de Receitas
+   * não abrir o formulário com "Despesa" marcada — o seletor segue ali para escolher
+   * Transferência ou Ambos quando fizer sentido.
+   */
+  defaultType?: Category['type'];
   /** Rótulo usado no título (ex.: "custo" na Empresa, "despesa" no Pessoal). */
   noun?: string;
 }
@@ -38,7 +44,7 @@ const emptyForm = (): FormState => ({
   subcategories: '',
 });
 
-export const CategoryFormModal: React.FC<CategoryFormModalProps> = ({ isOpen, onClose, editing, fixedType, noun }) => {
+export const CategoryFormModal: React.FC<CategoryFormModalProps> = ({ isOpen, onClose, editing, fixedType, defaultType, noun }) => {
   const { addCategory, updateCategory } = useApp();
   const { type: workspaceType } = useWorkspaceConfig();
   const [form, setForm] = useState<FormState>(emptyForm);
@@ -61,9 +67,9 @@ export const CategoryFormModal: React.FC<CategoryFormModalProps> = ({ isOpen, on
         subcategories: editing.subcategories.map((s) => s.name).join(', '),
       });
     } else {
-      setForm({ ...emptyForm(), type: fixedType ?? 'expense' });
+      setForm({ ...emptyForm(), type: fixedType ?? defaultType ?? 'expense' });
     }
-  }, [isOpen, editing, fixedType]);
+  }, [isOpen, editing, fixedType, defaultType]);
 
   function set<K extends keyof FormState>(key: K, value: FormState[K]) {
     setForm((prev) => ({ ...prev, [key]: value }));
@@ -110,6 +116,7 @@ export const CategoryFormModal: React.FC<CategoryFormModalProps> = ({ isOpen, on
             <Select value={form.type} onChange={(e) => set('type', e.target.value as Category['type'])}>
               <option value="expense">{expenseLabel}</option>
               <option value="income">Receita</option>
+              <option value="transfer">Transferência</option>
               <option value="both">Ambos</option>
             </Select>
           </Field>

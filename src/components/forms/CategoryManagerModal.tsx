@@ -37,7 +37,10 @@ export const CategoryManagerModal: React.FC<CategoryManagerModalProps> = ({ isOp
   const [creating, setCreating] = useState(false);
   const [toDelete, setToDelete] = useState<Category | null>(null);
 
-  const noun = type === 'expense' ? (workspaceType === 'business' ? 'custo' : 'despesa') : 'receita';
+  const noun =
+    type === 'expense'
+      ? workspaceType === 'business' ? 'custo' : 'despesa'
+      : type === 'transfer' ? 'transferência' : 'receita';
   const list = categories.filter((c) => c.type === type || c.type === 'both');
   const regras = categoryRules.filter((regra) => list.some((c) => c.id === regra.categoryId));
 

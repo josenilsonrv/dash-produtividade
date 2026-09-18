@@ -254,7 +254,7 @@ export const RevenuesPage: React.FC = () => {
         )}
       </Card>
 
-      <CategoryFormModal isOpen={categoryModalOpen} onClose={() => setCategoryModalOpen(false)} />
+      <CategoryFormModal isOpen={categoryModalOpen} onClose={() => setCategoryModalOpen(false)} defaultType="income" />
     </OperationalPageLayout>
   );
 };

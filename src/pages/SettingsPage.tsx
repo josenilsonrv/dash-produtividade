@@ -45,14 +45,25 @@ export const SettingsPage: React.FC = () => {
   // Prévia do reprocessamento: o mesmo feedback no botão que abre o diálogo.
   const [carregandoPrevia, setCarregandoPrevia] = useState(false);
   /**
-   * Filtro do gerenciador de categorias: Receitas × Despesas. Uma categoria do tipo `both`
-   * (ambos) aparece nas DUAS abas — é isso que ela significa.
+   * Filtro do gerenciador de categorias: Receitas × Despesas × Transferências. Uma categoria do
+   * tipo `both` (ambos) aparece nas abas de Receitas E de Despesas — é isso que ela significa.
+   * A de `transfer` (transferência entre contas) tem aba própria: não é receita nem despesa.
    */
-  const [tipoCategoria, setTipoCategoria] = useState<'expense' | 'income'>('expense');
-  const categoriasDespesa = categories.filter((cat) => cat.type !== 'income').length;
-  const categoriasReceita = categories.filter((cat) => cat.type !== 'expense').length;
+  const [tipoCategoria, setTipoCategoria] = useState<'expense' | 'income' | 'transfer'>('expense');
+  const categoriasDespesa = categories.filter((cat) => cat.type === 'expense' || cat.type === 'both').length;
+  const categoriasReceita = categories.filter((cat) => cat.type === 'income' || cat.type === 'both').length;
+  const categoriasTransferencia = categories.filter((cat) => cat.type === 'transfer').length;
+  const tipoLabel = (tipo: Category['type']): string =>
+    tipo === 'expense' ? 'Despesa'
+      : tipo === 'income' ? 'Receita'
+      : tipo === 'transfer' ? 'Transferência'
+      : 'Ambos';
   const categoriasVisiveis = categories.filter((cat) =>
-    tipoCategoria === 'expense' ? cat.type !== 'income' : cat.type !== 'expense',
+    tipoCategoria === 'expense'
+      ? cat.type === 'expense' || cat.type === 'both'
+      : tipoCategoria === 'income'
+        ? cat.type === 'income' || cat.type === 'both'
+        : cat.type === 'transfer',
   );
   const importInputRef = useRef<HTMLInputElement>(null);
 
@@ -486,6 +497,7 @@ export const SettingsPage: React.FC = () => {
             options={[
               { value: 'expense', label: 'Despesas', count: categoriasDespesa },
               { value: 'income', label: 'Receitas', count: categoriasReceita },
+              { value: 'transfer', label: 'Transferências', count: categoriasTransferencia },
             ]}
           />
         </div>
@@ -498,7 +510,7 @@ export const SettingsPage: React.FC = () => {
                 </div>
                 <div className="min-w-0">
                   <p className="text-sm font-medium text-gray-900 dark:text-white truncate">{cat.name}</p>
-                  <p className="text-xs text-gray-500">{cat.type === 'expense' ? 'Despesa' : cat.type === 'income' ? 'Receita' : 'Ambos'}</p>
+                  <p className="text-xs text-gray-500">{tipoLabel(cat.type)}</p>
                 </div>
               </div>
               <ItemActionsMenu
@@ -511,7 +523,8 @@ export const SettingsPage: React.FC = () => {
         </div>
         {categoriasVisiveis.length === 0 && (
           <p className="text-sm text-gray-500 dark:text-gray-400 mt-3">
-            Nenhuma categoria de {tipoCategoria === 'expense' ? 'despesa' : 'receita'} — use
+            Nenhuma categoria de{' '}
+            {tipoCategoria === 'expense' ? 'despesa' : tipoCategoria === 'income' ? 'receita' : 'transferência'} — use
             "Nova Categoria" para criar.
           </p>
         )}

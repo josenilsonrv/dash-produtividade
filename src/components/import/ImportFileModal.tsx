@@ -19,7 +19,7 @@ import {
   mostrarEditorDeColunas,
   rotuloDoBotaoDaImportacao,
 } from '../../lib/importWindow.ts';
-import { rotuloDoStatus } from '../../lib/importStatus.ts';
+import { StatusDoLote } from './StatusDoLote.tsx';
 import {
   configDoModelo,
   modeloCompativel,
@@ -844,16 +844,11 @@ export const ImportFileModal: React.FC<ImportFileModalProps> = ({ isOpen, onClos
                   </div>
                 )}
 
-                {enviando && vaiParaAFila && (
-                  <div className="flex items-center gap-2 p-3 rounded-xl bg-indigo-50 dark:bg-indigo-900/20 text-indigo-700 dark:text-indigo-300 text-sm">
-                    <Spinner size={16} />
-                    <span>
-                      {processando
-                        ? `${rotuloDoStatus(processando.status) ?? ''}: ${processando.imported} importada(s) até agora…`
-                        : 'Enviando o arquivo…'}
-                    </span>
-                  </div>
-                )}
+                <StatusDoLote
+                  enviando={enviando}
+                  vaiParaAFila={vaiParaAFila}
+                  processando={processando}
+                />
 
                 {avisoVolume && (
                   <div className="flex items-start gap-2 p-3 rounded-xl bg-amber-50 dark:bg-amber-900/20 text-amber-700 dark:text-amber-300 text-sm">

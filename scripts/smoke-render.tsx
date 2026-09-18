@@ -35,6 +35,7 @@ import { LoginPage } from '../src/pages/LoginPage.tsx';
 import { Dashboard } from '../src/pages/DashboardPage.tsx';
 import { SettingsPage } from '../src/pages/SettingsPage.tsx';
 import { supabaseConfigured } from '../src/services/supabase.ts';
+import { StatusDoLote } from '../src/components/import/StatusDoLote.tsx';
 
 /**
  * Smoke test de RENDER: monta cada tela em Node (SSR) para garantir que
@@ -209,6 +210,41 @@ exigidas.forEach(({ nome, html, esperado }) => {
     console.error(`FAIL  ${nome} -> não encontrou "${esperado}" na tela`);
   }
 });
+
+/*
+ * GUARDA DO ESTADO "PROCESSANDO" (F2)
+ *
+ * O caminho assíncrono (lote na fila) só aparece com um `jobId` vindo do servidor — impossível
+ * no smoke, que roda sem backend. Por isso o estado vive num componente APRESENTACIONAL
+ * (`StatusDoLote`) e aqui ele é renderizado com um `jobId` MOCKADO. Sem esta guarda, uma mudança
+ * no rótulo ou na condição de exibição passaria sem nenhum teste.
+ */
+const statusDoLoteHtml = renderToString(
+  <StatusDoLote
+    enviando
+    vaiParaAFila
+    processando={{
+      jobId: 'job-teste',
+      status: 'processing',
+      found: 10,
+      imported: 7,
+      duplicates: 1,
+      ignored: 0,
+      possible: 0,
+      errors: 0,
+    }}
+  />,
+);
+
+if (
+  statusDoLoteHtml.includes('Processando') &&
+  statusDoLoteHtml.includes('7 importada(s) até agora')
+) {
+  console.log('OK    Estado "Processando" renderiza com jobId mockado');
+} else {
+  failures += 1;
+  console.error('FAIL  Estado "Processando" não renderizou o acompanhamento esperado');
+}
 
 console.log(failures === 0 ? '\nALL PAGES OK' : `\n${failures} TELA(S) COM ERRO`);
 process.exitCode = failures === 0 ? 0 : 1;

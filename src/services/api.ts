@@ -38,6 +38,12 @@ const TIMEOUT_MS = 60_000;
  * teto de 60 s, uma base grande abortava a importação no meio: o servidor seguia trabalhando e o
  * usuário via só "não foi possível importar o lote". O teto continua existindo, apenas maior para
  * estas chamadas — nunca infinito.
+ *
+ * POR QUE CONTINUA 300 s (P3/F2): este teto serve SÓ ao caminho SÍNCRONO. Acima do orçamento de
+ * ingestão (`ORCAMENTO_DE_INGESTAO` = 6 milhões, em `src/lib/importWindow.ts`) o lote vai para a
+ * FILA (`POST /api/imports/upload`) e não passa por aqui. E o orçamento de 6 milhões é,
+ * justamente, o que corresponde aos 300 s medidos: baixar o teto SEM baixar o limiar criaria uma
+ * faixa de lotes que ainda decide síncrono e estouraria o tempo. Os dois só mudam juntos.
  */
 const TIMEOUT_LOTE_MS = 300_000;
 

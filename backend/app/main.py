@@ -42,7 +42,12 @@ from .routers import (
     workspaces,
 )
 from .services import audit, import_worker
-from .services.realtime import gerenciador, recursos_do_caminho
+from .services.realtime import (
+    METODOS_DE_ESCRITA,
+    evento_do_caminho,
+    gerenciador,
+    recursos_do_caminho,
+)
 
 
 logger = logging.getLogger(__name__)
@@ -153,8 +158,8 @@ async def cabecalhos_de_seguranca(request: Request, call_next):
     return resposta
 
 
-# Metodos que mudam dados (os que valem um aviso de tempo real).
-METODOS_DE_ESCRITA = {"POST", "PUT", "PATCH", "DELETE"}
+# Metodos que mudam dados (os que valem um aviso de tempo real e um registro de auditoria).
+# O vocabulario vive em `services/realtime.py` — um lugar so, compartilhado com a auditoria.
 
 
 @app.middleware("http")
@@ -185,6 +190,9 @@ async def avisar_tempo_real(request: Request, call_next):
                     getattr(request.state, "user_id", None),
                     recursos,
                     source=f"{request.method} {request.url.path}",
+                    # F4: o aviso passa a NOMEAR o evento de dominio (campos aditivos).
+                    evento=evento_do_caminho(request.method, request.url.path),
+                    acao=audit.acao_do_metodo(request.method),
                 )
             # A auditoria precisa do corpo da RESPOSTA para achar o id do registro CRIADO (um POST
             # de colecao nao tem id no caminho). Bufferiza apenas escrita bem-sucedida.

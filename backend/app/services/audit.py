@@ -31,16 +31,13 @@ from sqlalchemy.orm import Session
 
 from ..db import SessionLocal
 from ..models import AuditLog
+from .realtime import ACOES_POR_METODO
 
 logger = logging.getLogger(__name__)
 
 # Metodo HTTP -> acao auditada. Ausente = nao e escrita (GET/HEAD/OPTIONS ficam de fora).
-ACOES_POR_METODO = {
-    "POST": "create",
-    "PUT": "replace",
-    "PATCH": "update",
-    "DELETE": "delete",
-}
+# O vocabulario e o MESMO do envelope de evento (F4) e vive UMA vez em `services/realtime.py`:
+# evento de dominio e trilha de auditoria nomeiam a acao igual.
 
 # Retencao (11b): a trilha nao cresce para sempre.
 RETENCAO_DIAS = 180

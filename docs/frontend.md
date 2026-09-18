@@ -156,7 +156,7 @@ Onde cada coisa é persistida hoje — é aqui que se vê o que ainda **não** p
 | `src/services/mercadoPago.ts` | **Mercado Pago** (integração pessoal do dono): estado e sincronização da conta | `/api` (`mercadopago/*`) |
 | `src/services/categoryRules.ts` | **Categorização persistente** (§45): criar regra por estabelecimento/pessoa (pode reclassificar o histórico), pausar e excluir | `/api` (`categoryRules`) |
 | `src/lib/categorizer.ts` | **Palavras-chave** (§P12): casa a descrição pelo dicionário `categoryKeywords` — DADO semeado no servidor, lido no boot (prioridade + `categoryKey` + tipo). O antigo `RULES` embutido **não existe mais** | `/api` (`categoryKeywords`) |
-| `src/services/realtime.ts` | Canal de **tempo real** (WebSocket): recebe quais recursos mudaram; cada coleção se inscreve pelo próprio nome e recarrega pela API | `/api/ws` |
+| `src/services/realtime.ts` | Canal de **tempo real** (WebSocket): recebe quais recursos mudaram; cada coleção se inscreve pelo próprio nome e recarrega pela API. Desde o **F4** o envelope também traz o **nome do evento** (`event`/`action`, ex.: `transaction.created`) — campos **aditivos**: `ehMudancaDeDados` só olha `type` e a recarga continua sendo por `resources` | `/api/ws` |
 | `src/services/importPdf.ts` | Leitura de extrato em **PDF**: `analisarPdf` traz a ESTRUTURA (colunas/elementos + papel sugerido) e `previewPdf` traz os lançamentos já interpretados pelo servidor — automático ou orientado pelo `config` (o modelo do usuário) | `/api` (`imports/pdf`, `imports/pdf/analisar`) |
 | `src/services/pdfExtractModels.ts` | **Modelos de extração salvos** (§18/§19) no `localStorage`: salvar/remover/reconhecer pela assinatura do documento e lembrar qual modelo cada lote usou (para o detalhe exibir a mesma estrutura) | `localStorage` (`src/services/storage.ts`) |
 | `src/lib/pdfEstrutura.ts` | **Regra pura** do modelo de extração: papéis (DATA/DESCRIÇÃO/VALOR/IGNORAR), validação do contrato, formato enviado ao servidor, compatibilidade de modelo salvo e a estrutura de visualização do lote | `src/lib/pdfEstrutura.ts` |
@@ -345,6 +345,8 @@ backend com **os mesmos vetores**:
 | Arquivo | Cobre |
 | `src/lib/importStatus.test.ts` | estado do lote **assíncrono** (F2): rótulos por estado, o que conta como "em andamento" e quando o selo do Histórico aparece (nunca no lote concluído/síncrono) |
 | `src/services/imports.test.ts` | envio do lote: `POST /imports` (síncrono, com o teto de 300 s) e a **fila** (F2) — multipart com arquivo + itens, e o acompanhamento que repete a consulta até sair de `pending`/`processing` |
+| `src/services/realtime.test.ts` | canal de tempo real (F4): o envelope com `event`/`action` continua sendo `data.changed` (o cliente antigo não quebra), `auth.error` não é aviso de dados, e a entrega por assinatura (`["*"]` avisa todos, cancelar para de avisar) |
+
 
 |---|---|
 | `src/lib/importDedup.test.ts` | hash djb2 (os vetores do Python), normalização, similaridade Jaccard, prioridade externalId→FITID→hash→similaridade, classificação do lote e o **portador conta-ou-cartão** (§P2) |

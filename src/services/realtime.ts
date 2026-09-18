@@ -22,6 +22,16 @@ export interface EventoTempoReal {
    * como "tudo" (um evento antigo que ficou em cache não pode virar "nada mudou").
    */
   resources?: string[];
+  /**
+   * Nome do EVENTO de domínio (F4): `transaction.created`, `statement.paid`...
+   *
+   * ADITIVO: o canal continua sendo só um aviso e o frontend **não** depende deste campo para
+   * recarregar as coleções (é `type` + `resources`). Serve para telemetria e para quem quiser
+   * reagir a um evento específico no futuro.
+   */
+  event?: string;
+  /** Ação do evento (`create` | `replace` | `update` | `delete`). Mesmo vocabulário da auditoria. */
+  action?: string;
 }
 
 /** Espera entre tentativas, em ms (crescente, com teto). */
@@ -49,6 +59,17 @@ export function assinarMudanca(recurso: string, ouvinte: Ouvinte): () => void {
     conjunto.delete(ouvinte);
     if (conjunto.size === 0) ouvintes.delete(recurso);
   };
+}
+
+/**
+ * O evento é um aviso de mudança de dados (`data.changed`)?
+ *
+ * Campos EXTRAS do envelope (F4: `event`/`action`) são ignorados de propósito: o canal continua
+ * sendo só um aviso, e o contrato do frontend é `type` + `resources`. Um cliente antigo segue
+ * funcionando com um servidor novo — é isso que este teste guarda.
+ */
+export function ehMudancaDeDados(evento: EventoTempoReal | null | undefined): boolean {
+  return evento?.type === 'data.changed';
 }
 
 /** Entrega o aviso aos inscritos dos recursos afetados (`["*"]` = todos). */
@@ -127,7 +148,7 @@ export function conectarTempoReal(): () => void {
           console.warn('[FinControl] canal de tempo real recusado:', evento.detail);
           return;
         }
-        if (evento?.type === 'data.changed') notificar(evento.resources);
+        if (ehMudancaDeDados(evento)) notificar(evento.resources);
       } catch {
         /* mensagem inesperada: ignora, o canal é só um aviso */
       }

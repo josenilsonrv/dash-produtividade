@@ -4,6 +4,9 @@ O canal **nao carrega dado financeiro**: manda apenas um aviso curto ("isto mudo
 frontend recarrega pela API. Assim a autorizacao continua num unico lugar — as rotas HTTP,
 com as regras de dono/workspace — e o WebSocket nao vira uma segunda superficie de dados.
 
+Desde o F4 o aviso tambem NOMEIA o evento de dominio (`event`/`action`, ex.:
+`transaction.created`), em campos aditivos: continua sendo um aviso, nunca o dado em si.
+
 As conexoes ficam em memoria, o que basta para um servico unico (Render). Com mais de uma
 instancia, o mesmo `publicar` passaria a ir para um Redis pub/sub, sem mudar os chamadores.
 """
@@ -63,6 +66,88 @@ def recursos_do_caminho(caminho: str) -> tuple[str, ...]:
 
 
 
+# ============ F4: eventos de dominio (nome do que mudou) ============
+#
+# O aviso continua sendo "isto mudou" (`type` + `resources`) — o que entra agora e o NOME do evento
+# (`event`) e a acao (`action`), em campos ADITIVOS: o frontend atual so olha `type` e recarrega as
+# colecoes de `resources`, entao nada quebra (decisao 12A).
+#
+# O nome e derivado do CAMINHO + METODO pelo middleware (item 4.2 do P3): assim nenhum router novo
+# precisa lembrar de publicar, e o vocabulario fica num unico lugar.
+
+# Metodo de escrita -> acao. MESMO vocabulario da auditoria (`services/audit.py` importa daqui).
+ACOES_POR_METODO: dict[str, str] = {
+    "POST": "create",
+    "PUT": "replace",
+    "PATCH": "update",
+    "DELETE": "delete",
+}
+METODOS_DE_ESCRITA = frozenset(ACOES_POR_METODO)
+
+# Sufixo do nome do evento por metodo (POST cria, PUT/PATCH altera, DELETE apaga).
+SUFIXOS_POR_METODO: dict[str, str] = {
+    "POST": "created",
+    "PUT": "updated",
+    "PATCH": "updated",
+    "DELETE": "deleted",
+}
+
+# Endpoints cujo SIGNIFICADO nao e "criou/alterou/apagou o proprio recurso": o nome do evento e
+# especifico. Chave: (metodo, recurso, ULTIMO segmento do caminho) — o ultimo segmento e estavel
+# para sub-recursos (`/api/transactions/{id}/reconciliation` -> "reconciliation").
+EVENTOS_ESPECIAIS: dict[tuple[str, str, str], str] = {
+    # Pagar a fatura NAO cria um "statement": registra o PAGAMENTO de um ciclo.
+    ("POST", "statements", "pay"): "statement.paid",
+    # Conciliacao de um lancamento e uma alteracao com nome proprio (§44).
+    ("PATCH", "transactions", "reconciliation"): "transaction.reconciled",
+}
+
+# Rotas de PREVIA/analise: respondem 2xx mas NAO gravam nada, entao nao tem evento de dominio.
+ROTAS_SEM_EVENTO: frozenset[str] = frozenset(
+    {
+        "/api/imports/pdf",
+        "/api/imports/pdf/analisar",
+    }
+)
+
+
+def _singular(recurso: str) -> str:
+    """`transactions` -> `transaction`; `categories` -> `category`.
+
+    Heuristica simples (suficiente para os recursos do app) — o nome do evento e um CONTRATO de
+    leitura, entao os recursos reais ficam cobertos por teste.
+    """
+    if recurso.endswith("ies") and len(recurso) > 3:
+        return recurso[:-3] + "y"
+    if recurso.endswith("s") and not recurso.endswith("ss"):
+        return recurso[:-1]
+    return recurso
+
+
+def evento_do_caminho(metodo: str, caminho: str) -> str | None:
+    """Nome do EVENTO de dominio de uma escrita, ou `None` quando nao ha evento.
+
+    Especificos primeiro (`EVENTOS_ESPECIAIS`), generico depois (`<recurso>.<created|updated|deleted>`).
+    """
+    if caminho in ROTAS_SEM_EVENTO:
+        return None
+
+    partes = [parte for parte in caminho.split("/") if parte]
+    if len(partes) < 2 or partes[0] != "api":
+        return None
+
+    recurso = partes[1]
+    sufixo = partes[-1] if len(partes) > 2 else ""
+    especifico = EVENTOS_ESPECIAIS.get((metodo.upper(), recurso, sufixo))
+    if especifico:
+        return especifico
+
+    acao = SUFIXOS_POR_METODO.get(metodo.upper())
+    if acao is None:
+        return None
+    return f"{_singular(recurso)}.{acao}"
+
+
 class GerenciadorDeConexoes:
     """Guarda as conexoes por usuario e entrega os avisos."""
 
@@ -119,11 +204,16 @@ class GerenciadorDeConexoes:
         recursos: Sequence[str] | None = None,
         *,
         source: str = "",
+        evento: str | None = None,
+        acao: str | None = None,
     ) -> None:
         """Avisa as telas daquele usuario que os RECURSOS mudaram. Seguro de rota SINCRONA.
 
-        `recursos=None` (ou uma lista com `"*"`) significa "recarregue tudo". O evento NAO leva
+        `recursos=None` (ou uma lista com `"*"`) significa "recarregue tudo". O aviso NAO leva
         dado financeiro: o frontend reage buscando pela API.
+
+        `evento`/`acao` (F4) nomeiam o EVENTO de dominio (`transaction.created` + `create`) em
+        campos ADITIVOS ao envelope antigo — quem so conhece `type`/`resources` continua igual.
 
         `call_soon_threadsafe` e proposital: os routers de importacao/webhook sao `def` e o
         FastAPI os executa numa threadpool, fora do loop — mexer no loop de outra thread sem
@@ -133,15 +223,19 @@ class GerenciadorDeConexoes:
         if loop is None or loop.is_closed():
             return
 
-        evento: dict[str, Any] = {
+        aviso: dict[str, Any] = {
             "type": "data.changed",
             "resources": list(recursos) if recursos else ["*"],
         }
+        if evento:
+            aviso["event"] = evento
+        if acao:
+            aviso["action"] = acao
         if source:
-            evento["source"] = source
+            aviso["source"] = source
 
         loop.call_soon_threadsafe(
-            lambda: loop.create_task(self._enviar(self.chave(user_id), evento))
+            lambda: loop.create_task(self._enviar(self.chave(user_id), aviso))
         )
 
 

@@ -1,0 +1,72 @@
+/**
+ * Canal de tempo real (F4): o envelope ganhou `event`/`action` — e o cliente ANTIGO continua
+ * funcionando, porque só `type` e `resources` importam para ele.
+ *
+ * Ambiente dos testes é `node` (sem DOM): `conectarTempoReal` depende de `window`, então o que se
+ * testa aqui é a REGRA do envelope e a entrega por assinatura (`avisarMudancaLocal` usa o mesmo
+ * caminho de notificação do WebSocket). O smoke cobre a renderização das telas.
+ */
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { assinarMudanca, avisarMudancaLocal, ehMudancaDeDados } from './realtime.ts';
+
+describe('ehMudancaDeDados (compatibilidade do envelope)', () => {
+  it('aceita o envelope ANTIGO (type + resources)', () => {
+    expect(ehMudancaDeDados({ type: 'data.changed', resources: ['transactions'] })).toBe(true);
+  });
+
+  it('aceita o envelope NOVO, com event/action e sem mudar type/resources', () => {
+    expect(
+      ehMudancaDeDados({
+        type: 'data.changed',
+        event: 'transaction.created',
+        action: 'create',
+        resources: ['transactions', 'accounts'],
+      }),
+    ).toBe(true);
+  });
+
+  it('recusa o que não é aviso de dados (ex.: auth.error)', () => {
+    expect(ehMudancaDeDados({ type: 'auth.error', detail: 'sessão recusada' })).toBe(false);
+    expect(ehMudancaDeDados(null)).toBe(false);
+    expect(ehMudancaDeDados(undefined)).toBe(false);
+  });
+});
+
+describe('assinatura por recurso', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('avisa só quem assinou o recurso afetado', () => {
+    const deTransacoes = vi.fn();
+    const deCategorias = vi.fn();
+    const cancelarA = assinarMudanca('transactions', deTransacoes);
+    const cancelarB = assinarMudanca('categories', deCategorias);
+
+    avisarMudancaLocal(['transactions']);
+
+    expect(deTransacoes).toHaveBeenCalledTimes(1);
+    expect(deCategorias).not.toHaveBeenCalled();
+    cancelarA();
+    cancelarB();
+  });
+
+  it('`["*"]` avisa todo mundo (reset, restauração, remoção de workspace)', () => {
+    const deTransacoes = vi.fn();
+    const cancelar = assinarMudanca('transactions', deTransacoes);
+
+    avisarMudancaLocal(['*']);
+
+    expect(deTransacoes).toHaveBeenCalledTimes(1);
+    cancelar();
+  });
+
+  it('cancelar a assinatura para de avisar', () => {
+    const ouvinte = vi.fn();
+    assinarMudanca('transactions', ouvinte)();
+
+    avisarMudancaLocal(['transactions']);
+
+    expect(ouvinte).not.toHaveBeenCalled();
+  });
+});

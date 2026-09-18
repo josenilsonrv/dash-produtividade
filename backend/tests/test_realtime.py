@@ -13,6 +13,7 @@ from backend.app.config import settings
 from backend.app.security import user_from_token
 from backend.app.services.realtime import (
     GerenciadorDeConexoes,
+    evento_do_caminho,
     gerenciador,
     recursos_do_caminho,
 )
@@ -113,3 +114,86 @@ def test_ws_com_auth_avisa_antes_de_fechar(
         evento = websocket.receive_json()
 
     assert evento["type"] == "auth.error"
+
+
+# ============ F4 — eventos de dominio ============
+
+
+def test_aviso_nomeia_o_evento_SEM_quebrar_o_envelope(client: TestClient) -> None:
+    """O envelope ganha `event`/`action` e mantem `type`/`resources` — o cliente antigo nao muda."""
+    with client.websocket_connect("/api/ws") as websocket:
+        gerenciador.publicar(
+            None,
+            ["transactions", "accounts"],
+            source="POST /api/transactions",
+            evento="transaction.created",
+            acao="create",
+        )
+        evento = websocket.receive_json()
+
+    assert evento == {
+        "type": "data.changed",
+        "resources": ["transactions", "accounts"],
+        "event": "transaction.created",
+        "action": "create",
+        "source": "POST /api/transactions",
+    }
+
+
+def test_sem_evento_o_envelope_continua_igual(client: TestClient) -> None:
+    """Quem publica sem nomear evento (ou um canal que nao seja HTTP) nao ganha campo nenhum."""
+    with client.websocket_connect("/api/ws") as websocket:
+        gerenciador.publicar(None, ["goals"], source="teste")
+        evento = websocket.receive_json()
+
+    assert evento == {"type": "data.changed", "resources": ["goals"], "source": "teste"}
+    assert "event" not in evento
+    assert "action" not in evento
+
+
+def test_escrita_avisa_com_o_evento_de_dominio(client: TestClient) -> None:
+    """A derivacao acontece no middleware: uma escrita real chega com o nome do evento pronto."""
+    with client.websocket_connect("/api/ws") as websocket:
+        criada = client.post(
+            "/api/categories", json={"id": "catEvento", "name": "Teste", "type": "expense"}
+        )
+        assert criada.status_code < 300, criada.text
+        evento = websocket.receive_json()
+
+    assert evento["type"] == "data.changed"
+    assert evento["resources"] == ["categories"]
+    assert evento["event"] == "category.created"
+    assert evento["action"] == "create"
+
+
+def test_evento_do_caminho_deriva_o_nome_do_recurso_e_do_metodo() -> None:
+    """O nome do evento e um CONTRATO de leitura: os recursos reais ficam cobertos aqui."""
+    assert evento_do_caminho("POST", "/api/transactions") == "transaction.created"
+    assert evento_do_caminho("PUT", "/api/transactions/t1") == "transaction.updated"
+    assert evento_do_caminho("PATCH", "/api/transactions/t1") == "transaction.updated"
+    assert evento_do_caminho("DELETE", "/api/transactions/t1") == "transaction.deleted"
+
+    assert evento_do_caminho("POST", "/api/categories") == "category.created"
+    assert evento_do_caminho("PUT", "/api/accounts/acc1") == "account.updated"
+    assert evento_do_caminho("DELETE", "/api/goals/g1") == "goal.deleted"
+    assert (
+        evento_do_caminho("POST", "/api/cardStatementPayments")
+        == "cardStatementPayment.created"
+    )
+
+
+def test_evento_do_caminho_tem_nomes_especificos_para_acoes_com_significado_proprio() -> None:
+    """Pagar a fatura nao e "criar statement"; conciliar nao e um "update" qualquer."""
+    assert evento_do_caminho("POST", "/api/statements/pay") == "statement.paid"
+    assert (
+        evento_do_caminho("PATCH", "/api/transactions/t1/reconciliation")
+        == "transaction.reconciled"
+    )
+
+
+def test_rotas_de_previa_e_leitura_nao_tem_evento() -> None:
+    """Previa de PDF responde 2xx mas NAO grava; leitura nao gera evento nenhum."""
+    assert evento_do_caminho("POST", "/api/imports/pdf") is None
+    assert evento_do_caminho("POST", "/api/imports/pdf/analisar") is None
+    assert evento_do_caminho("GET", "/api/transactions") is None
+    assert evento_do_caminho("POST", "/health") is None

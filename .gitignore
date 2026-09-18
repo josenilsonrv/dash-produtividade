@@ -10,6 +10,11 @@ lerna-debug.log*
 # Saídas de terminal do dev server (ex.: `vite > vite_stdout.txt`)
 vite_*.txt
 
+# Saídas de terminal das verificações/testes (ex.: `pytest ... > bsuite.out 2> bsuite.err`):
+# são descartáveis e não fazem parte do projeto.
+*.out
+*.err
+
 node_modules
 dist
 dist-ssr

@@ -142,7 +142,12 @@ export const CategoryManagerModal: React.FC<CategoryManagerModalProps> = ({ isOp
         isOpen={creating || !!editing}
         onClose={() => { setCreating(false); setEditing(null); }}
         editing={editing}
-        fixedType={type}
+        /*
+         * `defaultType` (e NAO `fixedType`): o seletor de Tipo continua visivel e a ESCOLHA e salva.
+         * Com o tipo travado no da tela, reclassificar uma categoria (ex.: uma "Transferencia" que
+         * o banco marcou assim mas nao era) ficava impossivel - o botao "nao fazia nada".
+         */
+        defaultType={type}
         noun={noun}
       />
 

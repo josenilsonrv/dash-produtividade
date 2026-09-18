@@ -490,6 +490,19 @@ def test_reset_escopado_por_usuario_preserva_os_demais(client: TestClient) -> No
     assert client.get("/api/institutions").json()[0]["id"] == "inst1"
 
 
+def test_criar_movimentacao_de_meta_pelo_crud_generico_e_405(client: TestClient) -> None:
+    """O "Depositar" da meta falhava por escrever AQUI.
+
+    `goalMovements` e recurso de DOMINIO: o CRUD generico so oferece leitura. A escrita tem de ir
+    por `POST /api/goals/movements` (que ajusta a meta e o saldo da conta juntas). Este teste trava
+    o caminho generico para o bug nao voltar pelo frontend.
+    """
+    resposta = client.post(
+        "/api/goalMovements", json={"goalId": "g1", "type": "deposit", "amount": 10}
+    )
+    assert resposta.status_code == 405, resposta.text
+
+
 def test_replace_em_massa_e_405_para_recursos_de_dominio(client: TestClient) -> None:
     """`PUT /api/<recurso>` responde 405 onde ha regra de negocio (comportamento do README)."""
     for resource in (

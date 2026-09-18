@@ -144,6 +144,7 @@ export const ReceivablesPage: React.FC = () => {
     <OperationalPageLayout
       title="Contas a Receber"
       description={`${receivables.length} recebíveis • ${clients.length} clientes`}
+      mobileEntryLabel="Novo recebível"
       aside={
         <QuickEntryPanel title="Novo Recebível" onSubmit={handleCreate} submitLabel="Registrar">
           <Field label="Cliente" error={errors.clientId}>

@@ -226,6 +226,9 @@ export const InventoryPage: React.FC = () => {
           <Icon name="dollar" size={14} /> Lançar pendentes{pendentes.length > 0 ? ` (${pendentes.length})` : ''}
         </Button>
       }
+      mobileEntryLabel={editing ? 'Editar produto' : 'Novo produto'}
+      mobileEntryOpen={editing ? true : undefined}
+      onMobileEntryOpenChange={(aberto) => { if (!aberto) resetForm(); }}
       aside={
         <QuickEntryPanel
           title={editing ? 'Editar Produto' : 'Novo Produto'}

@@ -116,6 +116,7 @@ export const CostCentersPage: React.FC = () => {
     <OperationalPageLayout
       title="Centros de Custo"
       description="Custos fixos e variáveis por centro de custo do workspace ativo"
+      mobileEntryLabel="Novo centro de custo"
       aside={
         <QuickEntryPanel title="Novo Centro de Custo" onSubmit={handleCreate} submitLabel="Adicionar">
           <Field label="Nome" error={nameError}>

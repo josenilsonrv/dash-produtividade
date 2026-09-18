@@ -168,6 +168,7 @@ export const TaxPlanningPage: React.FC = () => {
     <OperationalPageLayout
       title="Planejamento Tributário"
       description="Estimativa gerencial sobre a sua DRE e a sua folha — não substitui a apuração do contador"
+      mobileEntryLabel="Perfil tributário"
       aside={
         <QuickEntryPanel
           title="Perfil Tributário"

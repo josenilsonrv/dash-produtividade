@@ -43,11 +43,12 @@ import {
 import { chaveDaFolha, detalheDoCusto, lancamentoDaFolha } from '../lib/payrollFlow.ts';
 import { contaPadrao } from '../services/settings.ts';
 import { reprocessarRequest } from '../services/maintenance.ts';
+import { criarMovimentacaoDeMeta, excluirMovimentacaoDeMeta } from '../services/goalMovements.ts';
 import { assinarMudanca, conectarTempoReal } from '../services/realtime.ts';
 import { Toast } from '../components/ui/Toast.tsx';
 import { Spinner } from '../components/ui/Spinner.tsx';
 import type {
-  Account, AppContextType, Budget, Category, Client, CostCenter, CreditCard, Employee, Goal, GoalMovement, GoalMovementInput, ImportJob,
+  Account, AppContextType, Budget, Category, Client, CostCenter, CreditCard, Employee, Goal, GoalMovementInput, ImportJob,
   InventoryMovement, InventoryProduct, Investment, LancamentoDeEstoqueResult, GerarFolhaInput, GerarFolhaResult, ReprocessarInput, ReprocessarResult,
   Notification, PatrimonyItem, ProLabore, ProfitDistribution, Receivable, RecurrenceRule, TaxProfile, ThemeMode, ToastType, Transaction, Workspace,
 } from '../types/index.ts';
@@ -463,59 +464,46 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
 
   /**
    * Movimentação de meta/cofrinho (§18): NÃO cria receita nem despesa.
-   * Apenas move o valor entre a conta e a reserva e atualiza o acumulado da meta.
+   *
+   * A gravação é do SERVIDOR (`POST /api/goals/movements`): ele atualiza o acumulado da meta e o
+   * saldo da conta na MESMA transação. Antes o app escrevia pelo CRUD genérico de `goalMovements`,
+   * que o backend bloqueia de propósito (regra de domínio) — e o depósito respondia com erro.
+   * Depois de gravar, as três coleções são recarregadas: a verdade é a do servidor.
    */
   const addGoalMovement = useCallback((input: GoalMovementInput) => {
-    const goal = db.goals.find(input.goalId);
-    if (!goal || input.amount <= 0) return;
+    if (input.amount <= 0) return;
+    void (async () => {
+      try {
+        await criarMovimentacaoDeMeta(input);
+        await Promise.all([goals.refresh(), goalMovements.refresh(), accounts.refresh()]);
+        pushToast(
+          input.type === 'deposit' ? 'Depósito registrado na meta!' : 'Retirada registrada na meta!',
+          'success',
+        );
+      } catch (erro) {
+        pushToast(
+          erro instanceof Error ? erro.message : 'Não foi possível registrar a movimentação.',
+          'error',
+        );
+      }
+    })();
+  }, [goals, goalMovements, accounts, pushToast]);
 
-    const movement: GoalMovement = {
-      id: generateId(),
-      workspaceId: currentWorkspace.id,
-      goalId: input.goalId,
-      type: input.type,
-      amount: input.amount,
-      date: input.date ?? todayISO(),
-      accountId: input.accountId,
-    };
-    db.goalMovements.create(movement);
-
-    const delta = input.type === 'deposit' ? input.amount : -input.amount;
-    db.goals.update(goal.id, { currentAmount: Math.max(goal.currentAmount + delta, 0) });
-
-    if (input.accountId) {
-      adjustAccount(input.accountId, input.type === 'deposit' ? -input.amount : input.amount);
-    }
-
-    goals.refresh();
-    goalMovements.refresh();
-    accounts.refresh();
-    pushToast(
-      input.type === 'deposit' ? 'Depósito registrado na meta!' : 'Retirada registrada na meta!',
-      'success',
-    );
-  }, [goals, goalMovements, accounts, adjustAccount, currentWorkspace, pushToast]);
-
-  /** Desfaz uma movimentação (correção) revertendo meta e conta. */
+  /** Desfaz uma movimentação (correção): o servidor reverte a meta e a conta juntas. */
   const deleteGoalMovement = useCallback((id: string) => {
-    const movement = db.goalMovements.find(id);
-    if (!movement) return;
-
-    const goal = db.goals.find(movement.goalId);
-    if (goal) {
-      const delta = movement.type === 'deposit' ? -movement.amount : movement.amount;
-      db.goals.update(goal.id, { currentAmount: Math.max(goal.currentAmount + delta, 0) });
-    }
-    if (movement.accountId) {
-      adjustAccount(movement.accountId, movement.type === 'deposit' ? movement.amount : -movement.amount);
-    }
-
-    db.goalMovements.remove(id);
-    goals.refresh();
-    goalMovements.refresh();
-    accounts.refresh();
-    pushToast('Movimentação excluída.', 'info');
-  }, [goals, goalMovements, accounts, adjustAccount, pushToast]);
+    void (async () => {
+      try {
+        await excluirMovimentacaoDeMeta(id);
+        await Promise.all([goals.refresh(), goalMovements.refresh(), accounts.refresh()]);
+        pushToast('Movimentação excluída.', 'info');
+      } catch (erro) {
+        pushToast(
+          erro instanceof Error ? erro.message : 'Não foi possível excluir a movimentação.',
+          'error',
+        );
+      }
+    })();
+  }, [goals, goalMovements, accounts, pushToast]);
 
   /** Registra movimento de estoque e recalcula o saldo do produto (§35). */
   const addInventoryMovement = useCallback((input: Omit<InventoryMovement, 'id'>) => {

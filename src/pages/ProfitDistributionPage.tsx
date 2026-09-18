@@ -129,6 +129,7 @@ export const ProfitDistributionPage: React.FC = () => {
     <OperationalPageLayout
       title="Distribuição de Lucros"
       description="Rateio do resultado entre os sócios — fora da DRE operacional"
+      mobileEntryLabel="Nova distribuição"
       aside={
         <QuickEntryPanel title="Nova Distribuição" onSubmit={handleSubmit} submitLabel="Registrar">
           <Field label="Sócio" error={errors.partner}>

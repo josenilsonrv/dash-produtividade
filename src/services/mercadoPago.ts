@@ -48,6 +48,11 @@ export interface MercadoPagoSyncSummary {
   /** Movimentos que VOCÊ desfez: continuam fora, mesmo que o provedor mande de novo. */
   transactionsIgnored: number;
   /**
+   * Movimentos que o provedor mandou mas NÃO puderam ser lidos (registro estranho): aparecem aqui
+   * em vez de derrubar a sincronização inteira com "Erro interno no servidor".
+   */
+  transactionsErrored?: number;
+  /**
    * Quantos lançamentos que você havia **desfeito** voltaram nesta importação.
    * Sempre 0 quando `trazerDeVolta` não foi pedido (e o cron nunca pede).
    */

@@ -126,6 +126,7 @@ export const RecurringPage: React.FC = () => {
     <OperationalPageLayout
       title="Recorrências"
       description="Lançamentos que se repetem automaticamente (geração idempotente)"
+      mobileEntryLabel="Nova recorrência"
       aside={
         <QuickEntryPanel title="Nova Recorrência" onSubmit={handleSubmit} submitLabel="Criar">
           <SegmentedControl

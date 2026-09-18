@@ -55,6 +55,7 @@ export const ClientsPage: React.FC = () => {
     <OperationalPageLayout
       title="Clientes"
       description={`${clients.length} clientes cadastrados`}
+      mobileEntryLabel="Novo cliente"
       aside={
         <QuickEntryPanel title="Novo Cliente" onSubmit={handleCreate} submitLabel="Cadastrar">
           <Field label="Nome" error={errors.name}>

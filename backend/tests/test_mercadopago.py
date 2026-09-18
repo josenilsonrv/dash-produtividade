@@ -1931,3 +1931,39 @@ def test_transferencia_interna_tem_rastro_proprio(
     )
     assert lancamento["categorySource"] == "detected"
 
+
+def test_sync_isola_um_pagamento_que_falha_na_preparacao(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+    mercadopago_ligado: None,
+    mercadopago_falsa: MercadoPagoFalsa,
+) -> None:
+    """Um pagamento que estoura na preparacao NAO derruba o lote com 500.
+
+    Era o "Erro interno no servidor" que aparecia ao sincronizar certos periodos: um registro
+    estranho do provedor estourava a preparacao do LOTE inteiro. Agora o servidor tenta o lote e,
+    se falhar, ISOLA pagamento por pagamento: os bons entram, o ruim vira `transactionsErrored`
+    no resumo (e o traceback fica no log). Este teste trava esse comportamento.
+    """
+    _base(client)
+    mercadopago_falsa.pagamentos = [
+        _pagamento_detalhado(93, hora="2026-07-12T09:15:00.000-03:00"),
+        _pagamento_detalhado(94, hora="2026-07-12T10:15:00.000-03:00"),
+    ]
+
+    original = mercadopago_router.transacoes_do_pagamento
+
+    def falha_no_93(pagamento: dict[str, object], *args: object, **kwargs: object) -> object:
+        if str(pagamento.get("id")) == "93":
+            raise ValueError("registro estranho do provedor")
+        return original(pagamento, *args, **kwargs)
+
+    monkeypatch.setattr(mercadopago_router, "transacoes_do_pagamento", falha_no_93)
+
+    resposta = client.post("/api/mercadopago/sync", json={"workspaceId": "wMP"})
+
+    assert resposta.status_code == 200, resposta.text
+    assert resposta.json()["transactionsErrored"] == 1
+    ids = {t["externalId"] for t in client.get("/api/transactions").json()}
+    assert "mp-94" in ids
+    assert "mp-93" not in ids

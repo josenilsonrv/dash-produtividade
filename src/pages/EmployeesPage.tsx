@@ -159,6 +159,9 @@ export const EmployeesPage: React.FC = () => {
           <Icon name="dollar" size={14} /> Gerar folha do mês
         </Button>
       }
+      mobileEntryLabel={editing ? 'Editar colaborador' : 'Novo colaborador'}
+      mobileEntryOpen={editing ? true : undefined}
+      onMobileEntryOpenChange={(aberto) => { if (!aberto) { setEditing(null); setForm(emptyForm()); setErrors({}); } }}
       aside={
         <QuickEntryPanel
           title={editing ? 'Editar Colaborador' : 'Novo Colaborador'}

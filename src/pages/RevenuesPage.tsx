@@ -104,6 +104,7 @@ export const RevenuesPage: React.FC = () => {
     <OperationalPageLayout
       title={labels.title}
       description={labels.description}
+      mobileEntryLabel="Nova receita"
       aside={
         <QuickEntryPanel
           title={labels.quickEntryTitle}

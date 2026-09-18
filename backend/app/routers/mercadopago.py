@@ -575,20 +575,6 @@ def importar_do_provedor(
     `trazer_de_volta` e ligado SO pela acao manual ("Importar do Mercado Pago" com a opcao de
     refazer): sem ele, mantemos o comportamento seguro de nao ressuscitar o que o usuario apagou.
     """
-    """Traz as movimentacoes da conta do Mercado Pago para o workspace.
-
-    A fonte e `/v1/payments/search`. Idempotente: a conta e casada por `externalId`
-    (`mp:<user_id>`) e cada pagamento vira um lancamento com `externalId` `mp-<id>`, entao
-    rodar de novo nao duplica o extrato. O saldo da conta e recalculado a partir dos
-    lancamentos importados (a API nao expoe o saldo).
-
-    `days` (opcional) e a janela de busca em dias: sem ele vale `MERCADOPAGO_BEGIN_DAYS`.
-    Existe porque a API so devolve um intervalo por vez — quem quer o historico mais antigo
-    pede uma janela maior em vez de achar que "faltam lancamentos".
-
-    `hours` (opcional) tem **prioridade** e usa o instante exato: e a busca CURTA ("ultima hora"
-    / "ultimo dia"), para conferir algo que acabou de cair sem varrer 90 dias.
-    """
     # `dono_id` e o usuario do app (dono): decide categorias, regras e a posse da conta.
     user_id = dono_id
     cliente = _cliente()
@@ -636,18 +622,55 @@ def importar_do_provedor(
     # para a Conciliacao — o MESMO caminho do arquivo e do Open Finance. O saldo NAO e ajustado
     # lancamento a lancamento: ele e recalculado logo abaixo (a API nao expoe o saldo da carteira).
     data_hoje = hoje.isoformat()
-    candidatos, pulados, ignorados, remover = _preparar_pagamentos(
-        db,
-        pagamentos,
-        workspace_id=workspace_id,
-        account_id=conta.id,
-        user_id=provedor_user_id,
-        categorias=_categorias(db, user_id),
-        regras=regras_do_usuario(db, user_id),
-        palavras=palavras_chave(db),
-        dono_id=user_id,
-        hoje=data_hoje,
-    )
+    # A COLETA e resiliente de proposito: um registro estranho vindo do provedor NAO pode derrubar
+    # o lote inteiro com 500 (era o "Erro interno no servidor" que aparecia na sincronizacao de
+    # alguns periodos). Primeiro tentamos o lote inteiro (rapido); se algo estourar, ISOLAMOS
+    # pagamento por pagamento: o que e bom entra e o que falha vira `transactionsErrored` no
+    # resumo, com o traceback no log do servidor.
+    erros = 0
+    try:
+        candidatos, pulados, ignorados, remover = _preparar_pagamentos(
+            db,
+            pagamentos,
+            workspace_id=workspace_id,
+            account_id=conta.id,
+            user_id=provedor_user_id,
+            categorias=_categorias(db, user_id),
+            regras=regras_do_usuario(db, user_id),
+            palavras=palavras_chave(db),
+            dono_id=user_id,
+            hoje=data_hoje,
+        )
+    except Exception:  # noqa: BLE001 - isola o pagamento problematico
+        logger.exception(
+            "Mercado Pago: a preparacao do lote falhou; isolando pagamento por pagamento."
+        )
+        candidatos, pulados, ignorados, remover = [], 0, 0, []
+        for pagamento in pagamentos:
+            try:
+                um_candidato, um_pulado, um_ignorado, um_remover = _preparar_pagamentos(
+                    db,
+                    [pagamento],
+                    workspace_id=workspace_id,
+                    account_id=conta.id,
+                    user_id=provedor_user_id,
+                    categorias=_categorias(db, user_id),
+                    regras=regras_do_usuario(db, user_id),
+                    palavras=palavras_chave(db),
+                    dono_id=user_id,
+                    hoje=data_hoje,
+                )
+            except Exception:  # noqa: BLE001 - conta como erro e segue
+                logger.exception(
+                    "Mercado Pago: pagamento ignorado por falha de preparacao (id=%s).",
+                    pagamento.get("id"),
+                )
+                erros += 1
+                continue
+            candidatos.extend(um_candidato)
+            pulados += um_pulado
+            ignorados += um_ignorado
+            remover.extend(um_remover)
     resultado = ingerir_candidatos(
         db,
         candidatos,
@@ -690,6 +713,9 @@ def importar_do_provedor(
         "transactionsCreated": len(criados),
         "transactionsSkipped": resultado.pulados,
         "transactionsIgnored": resultado.ignorados,
+        # Pagamentos que FALHARAM na preparacao (registro estranho do provedor). O lote segue; o
+        # que nao deu para ler vira um numero no resumo em vez de derrubar o sync com 500.
+        "transactionsErrored": erros,
         # Quantos lancamentos que o usuario havia DESFEITO voltaram nesta importacao (0 quando
         # `trazerDeVolta` nao foi pedido).
         "transactionsRestored": restaurados,

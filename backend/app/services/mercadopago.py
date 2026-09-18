@@ -243,6 +243,10 @@ class MercadoPagoClient:
                 )
                 or {}
             )
+            if not isinstance(dados, dict):
+                # Corpo inesperado (lista/string): nao e paginacao de pagamentos. Sem esta guarda,
+                # `dados.get` estourava com AttributeError e o sync respondia 500.
+                break
 
             resultados = list(dados.get("results") or [])
             todos.extend(resultados)

@@ -97,3 +97,35 @@ describe('layout mobile - shell (menu inferior e area segura)', () => {
     expect(shell(), 'o rotulo do item deve ter truncate').toMatch(/text-\[11px\][^`]*truncate/);
   });
 });
+
+describe('layout mobile - cadastro no celular', () => {
+  it('toda tela com cadastro lateral oferece o botao que abre a janela no celular', () => {
+    const infratores: string[] = [];
+    for (const [arquivo, texto] of Object.entries(ARQUIVOS())) {
+      if (!/(^|\n)\s*aside=\{/.test(texto)) continue;
+      if (!texto.includes('mobileEntryLabel')) infratores.push(arquivo);
+    }
+    expect(
+      infratores,
+      `Cadastro sem botao no celular (mobileEntryLabel): ${infratores.join(', ')}`,
+    ).toEqual([]);
+  });
+
+  it('o layout so mostra a janela no celular e mantem o cadastro ao lado no desktop', () => {
+    const layout = ARQUIVOS()['../components/layout/OperationalPageLayout.tsx'] ?? '';
+    expect(layout).toContain('mobileEntryLabel');
+    expect(layout).toContain('lg:hidden');
+    expect(layout).toContain('hidden lg:block');
+  });
+});
+
+describe('layout mobile - leitura dos nomes de conta', () => {
+  it('o nome da conta NAO e truncado e os valores do mes saem da linha no celular', () => {
+    const contas = ARQUIVOS()['../pages/AccountsPage.tsx'] ?? '';
+    // `truncate` + valores `nowrap` ao lado espremiam o nome a poucos caracteres em 360px
+    // (a "carteira principal" nem aparecia): o nome quebra linha e os valores vao para o `sm`.
+    expect(contas).not.toMatch(/truncate">\{account\.name\}/);
+    expect(contas).toContain('break-words">{account.name}');
+    expect(contas).toContain('whitespace-nowrap hidden sm:block');
+  });
+});

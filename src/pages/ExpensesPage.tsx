@@ -136,6 +136,7 @@ export const ExpensesPage: React.FC<{ initialTab?: ExpenseTab }> = ({ initialTab
     <OperationalPageLayout
       title={labels.title}
       description={labels.description}
+      mobileEntryLabel="Nova despesa"
       aside={
         <QuickEntryPanel
           title={labels.quickEntryTitle}

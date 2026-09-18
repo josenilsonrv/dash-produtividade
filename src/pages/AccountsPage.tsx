@@ -82,6 +82,7 @@ export const AccountsPage: React.FC = () => {
     <OperationalPageLayout
       title="Contas"
       description={`${accounts.length} contas • saldo total ${formatCurrency(totalBalance)}`}
+      mobileEntryLabel="Nova conta"
       aside={
         <QuickEntryPanel
           title="Nova Conta"
@@ -165,7 +166,7 @@ export const AccountsPage: React.FC = () => {
                     <Icon name={resolveIcon(account.icon)} size={18} />
                   </div>
                   <div className="min-w-0">
-                    <p className="font-medium text-gray-900 dark:text-white truncate">{account.name}</p>
+                    <p className="font-medium text-gray-900 dark:text-white break-words">{account.name}</p>
                     <p className="text-xs text-gray-500 dark:text-gray-400 truncate">
                       {account.institution} • {ACCOUNT_TYPE_LABEL[account.type]}
                       {account.balanceSource === 'institution' && (
@@ -194,7 +195,7 @@ export const AccountsPage: React.FC = () => {
                   <p className="font-semibold text-gray-900 dark:text-white whitespace-nowrap">
                     {formatCurrency(account.balance)}
                   </p>
-                  <p className="text-xs whitespace-nowrap">
+                  {/* No celular a linha de entradas/saidas some: ao lado do nome, com `whitespace-nowrap`, ela espremia o nome a poucos caracteres (a "carteira principal" nem aparecia). */}`n                  <p className="text-xs whitespace-nowrap hidden sm:block">
                     <span className="text-green-600 dark:text-green-400">+{formatCurrency(account.income)}</span>
                     <span className="text-gray-400"> · </span>
                     <span className="text-red-500">-{formatCurrency(account.expenses)}</span>

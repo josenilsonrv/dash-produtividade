@@ -5,6 +5,7 @@ import { IconPicker } from '../ui/IconPicker.tsx';
 import type { IconName } from '../../lib/icons.tsx';
 import { useApp } from '../../context/AppContext.tsx';
 import { useWorkspaceConfig } from '../../hooks/useWorkspaceConfig.ts';
+import { tipoEscolhido } from '../../lib/categoryForm.ts';
 import type { Category } from '../../types/index.ts';
 
 export interface CategoryFormModalProps {
@@ -91,7 +92,7 @@ export const CategoryFormModal: React.FC<CategoryFormModalProps> = ({ isOpen, on
       name: form.name.trim(),
       icon: form.icon,
       color: form.color,
-      type: fixedType ?? form.type,
+      type: tipoEscolhido(form.type, fixedType),
       subcategories,
     };
     if (editing) updateCategory({ ...payload, id: editing.id });

@@ -74,6 +74,7 @@ export const GoalsPage: React.FC = () => {
     <OperationalPageLayout
       title="Metas e Cofrinhos"
       description={`${goals.length} metas • reservas que não são despesas`}
+      mobileEntryLabel="Nova meta"
       aside={
         <QuickEntryPanel
           title="Nova Meta"

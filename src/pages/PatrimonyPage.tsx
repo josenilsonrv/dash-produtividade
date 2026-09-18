@@ -73,6 +73,7 @@ export const PatrimonyPage: React.FC = () => {
     <OperationalPageLayout
       title="Patrimônio"
       description="Ativos − Passivos = Patrimônio Líquido do workspace ativo"
+      mobileEntryLabel="Novo item"
       aside={
         <QuickEntryPanel title="Novo Item" onSubmit={handleSubmit} submitLabel="Adicionar">
           <SegmentedControl

@@ -188,6 +188,13 @@ export const MercadoPagoModal: React.FC<MercadoPagoModalProps> = ({ isOpen, onCl
                   extrato (o Mercado Pago ainda os envia, mas a sua escolha prevalece).
                 </li>
               )}
+              {(resumo.transactionsErrored ?? 0) > 0 && (
+                <li>
+                  <strong>{resumo.transactionsErrored}</strong> movimento(s) vieram do Mercado Pago
+                  mas não puderam ser lidos e ficaram de fora desta vez. A sincronização
+                  continuou — tente de novo mais tarde.
+                </li>
+              )}
               {(resumo.transactionsRestored ?? 0) > 0 && (
                 <li>
                   {resumo.transactionsRestored} lançamento(s) que você havia desfeito{' '}

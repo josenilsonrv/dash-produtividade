@@ -132,6 +132,9 @@ export const ProLaborePage: React.FC = () => {
     <OperationalPageLayout
       title="Pró-labore"
       description={`${activeItems.length} sócio(s) ativo(s)`}
+      mobileEntryLabel={editing ? 'Editar pró-labore' : 'Novo pró-labore'}
+      mobileEntryOpen={editing ? true : undefined}
+      onMobileEntryOpenChange={(aberto) => { if (!aberto) resetForm(); }}
       aside={
         <QuickEntryPanel
           title={editing ? 'Editar Pró-labore' : 'Novo Pró-labore'}

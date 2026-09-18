@@ -15,6 +15,12 @@
 
 ## §0 — Como usar
 
+> **⚠️ Já em execução.** **F1–F4 estão feitas** (commits `cfa648b`, `c7eec9e`, `1e036fe`, `f75aed3`) e
+> as duas migrações **já foram aplicadas no banco real**. Antes de qualquer fase, leia o
+> **§11 — Registro de execução**: ele tem as **adaptações que mudam o texto das fases** (§11.4), as
+> **decisões já fechadas** para F5/F6/F7 (§11.5), o **aceite de cada item que falta** (§11.6) e as
+> **armadilhas do ambiente** (§11.7).
+
 1. Leia **§3 (decisões)** e **§4 (invariantes)**. Há **duas decisões que mudam todo o desenho**
    (9 = tecnologia da fila; 14 = analytics) — confirme-as **antes** de começar.
 2. **Cada fase é independente e entregável**: F1≠F2 (F1 é pré-requisito de F2), F3…F7 soltas.
@@ -385,17 +391,17 @@ backend\.venv\Scripts\python.exe -m alembic -c backend/alembic.ini check    # se
 
 ## §8 — Checklist
 
-- [ ] F1 Storage (`services/storage.py`) + `ImportJob.status` + `importQueue` + worker no `lifespan`
-- [ ] F1 endpoint `POST /api/imports/upload` + `GET /api/imports/{jobId}/status`
-- [ ] F1 worker reusa `ingerir_lote`/`lancamentos` (nenhuma regra nova) e é idempotente
-- [ ] F2 frontend: caminho síncrono (pequeno) + caminho assíncrono com status/polling
-- [ ] F3 `auditLog` + coleta pelo middleware existente + `GET /api/audit` + retenção
-- [ ] F4 envelope de evento com `event`/`action` (compatível)
-- [ ] F5 Sentry condicional (ou logs estruturados) + redação de segredos
-- [ ] F6 rate limit + `Retry-After` + limite de payload
-- [ ] F7 `/api/analytics/*` aditivo + testes de paridade
-- [ ] Migrações aplicadas com RLS nas tabelas novas; `alembic check` sem drift
-- [ ] Suítes verdes a cada fase
+- [x] F1 Storage (`services/storage.py`) + `ImportJob.status` + `importQueue` + worker no `lifespan` — commit `cfa648b`
+- [x] F1 endpoint `POST /api/imports/upload` + `GET /api/imports/{jobId}/status` — commit `cfa648b`
+- [x] F1 worker reusa `ingerir_lote`/`lancamentos` (nenhuma regra nova) e é idempotente — commit `cfa648b`
+- [x] F2 frontend: caminho síncrono (pequeno) + caminho assíncrono com status/polling — commit `c7eec9e` (**2 itens de aceite abertos**: teto do síncrono e smoke do estado "Processando" — §11.5)
+- [x] F3 `auditLog` + coleta pelo middleware existente + `GET /api/audit` + retenção — commit `1e036fe`
+- [x] F4 envelope de evento com `event`/`action` (compatível) — commit `f75aed3`
+- [ ] F5 Sentry condicional (ou logs estruturados) + redação de segredos — **decisão fechada em §11.5**
+- [ ] F6 rate limit + `Retry-After` — o **limite de payload** (§6.2) já entrou no F1; decisão fechada em §11.5
+- [ ] F7 `/api/analytics/*` aditivo + testes de paridade — decisão fechada em §11.5
+- [x] Migrações aplicadas com RLS nas tabelas novas; `alembic check` sem drift — `c4e6f8a0b2d3` e `d5f7a9b1c3e5`
+- [x] Suítes verdes a cada fase (backend, frontend e o hook de pre-push)
 
 ---
 
@@ -430,7 +436,105 @@ backend\.venv\Scripts\python.exe -m alembic -c backend/alembic.ini check    # se
 frontend (F5.2). **Não pular:** a **RLS** das tabelas novas (§4.6) — pular isso já causou exposição
 de dados neste projeto.
 
+---
+
+## §11 — Registro de execução (o que foi feito e o que falta)
+
+> **Executado em 17/09/2026.** **F1–F4** estão em `main`, com as **duas migrações já aplicadas no
+> banco real**. **F5, F6 e F7 continuam abertos.**
+>
+> ⚠️ **Antes de escrever código, leia §11.4** (adaptações feitas em relação ao texto das fases) e
+> **§11.5** (decisões já fechadas). Elas mudam o que as fases pedem.
+
+### 11.1 Commits em `main`
+
+| Commit | Fase | O que entregou |
+|---|---|---|
+| `cfa648b` | F1 | `services/storage.py` (httpx, sem SDK novo) · `services/import_worker.py` (loop no `lifespan`, `FOR UPDATE SKIP LOCKED` degradando para `LIMIT 1` no SQLite, backoff, retomada de lock órfão) · `POST /api/imports/upload` (202) · `GET /api/imports/{jobId}/status` · `importQueue` + campos executáveis em `importJobs` · `MAX_IMPORT_BYTES`/`IMPORT_WORKER_*` · `ingerir_lote(job_id=…)` |
+| `c7eec9e` | F2 | `lib/importWindow.deveUsarFilaAssincrona` · `lib/importStatus.ts` · `services/imports.uploadImportRequest`/`aguardarImportacao` · `AppContext.importarLoteAssincrono` · estado "Processando" no `ImportFileModal` · selo de estado no Histórico |
+| `1e036fe` | F3 | `services/audit.py` (coleta no middleware, só metadados, retenção de 180 dias com poda no boot) · `routers/audit.py` (`GET /api/audit`) · modelo `auditLog` |
+| `f75aed3` | F4 | `realtime.evento_do_caminho` + `event`/`action` no envelope · `ehMudancaDeDados` no frontend |
+
+### 11.2 Migrações (aplicadas e conferidas no banco real)
+
+| Revisão | O que criou | Conferência |
+|---|---|---|
+| `c4e6f8a0b2d3` | colunas executáveis em `importJobs` + `importQueue` (RLS por workspace) | `alembic current` = head · `alembic check` = *No new upgrade operations detected* · 5 testes de RLS de integração verdes |
+| `d5f7a9b1c3e5` | `auditLog` (RLS por workspace) | idem |
+
+As duas são **aditivas** (nenhum `drop`). Em banco novo: `alembic upgrade head` (ver `docs/migracoes.md`).
+
+### 11.3 Testes acrescentados
+
+| Arquivo | Testes | Cobre |
+|---|---|---|
+| `backend/tests/test_import_queue.py` | 9 | Storage, upload (202 sem processar), limite de payload, destino, 503, worker fechando o recibo, não-duplicação e falha com backoff |
+| `src/lib/importStatus.test.ts` + `importWindow.test.ts` + `services/imports.test.ts` | 15 | rótulos do estado, decisão fila × síncrono, multipart do upload e o acompanhamento por polling |
+| `backend/tests/test_audit.py` | 11 | autor/recurso/ação/id, GET não audita, só metadados, falha da trilha não afeta a resposta, `error`, retenção, consulta/filtro |
+| `backend/tests/test_realtime.py` + `src/services/realtime.test.ts` | 12 | envelope com/sem evento, escrita real com evento, derivação e rotas sem evento; compatibilidade do envelope e assinatura por recurso |
+
+Estado: **backend 100%** (5 skips = integração com Postgres) · **frontend 46 arquivos / 369 testes** · build e smoke verdes.
+
+### 11.4 Adaptações feitas (divergências do texto original — LEIA antes de codar)
+
+1. **F1.5 — NÃO existe parser server-side de OFX/CSV/Excel.** O item pedia "roda o pipeline existente (`parsers` → `ingest.ingerir_lote`)", mas a COLETA desses formatos é do **cliente** (`src/lib/ofx.ts`, `src/lib/csv.ts`, `read-excel-file`) e o parsing server-side é pendência declarada no `backend/README.md` ("Fase 5"). Portanto: `POST /api/imports/upload` recebe o **arquivo ORIGINAL** (guardado no bucket, para reprocessar/auditar) **+ os itens já coletados**; o worker baixa o payload e roda `ingest.ingerir_lote` — o FLUXO único, sem regra nova.
+2. **`importQueue` tem duas colunas a mais que o desenho**: `userId` (invariante §4.5 — o worker propaga o DONO ao criar lançamento) e `attempts` (o backoff precisa do número de tentativas antes de o recibo existir). O caminho do arquivo original viaja DENTRO do payload, em vez de virar coluna.
+3. **O recibo (`ImportJob`) só nasce no FIM**, criado pelo próprio FLUXO com o **id reservado** no upload; `GET /{jobId}/status` cai na linha da **fila** enquanto ele não existe. Isso evitou mexer em `ingerir_candidatos`.
+4. **F3 — a trilha lê `id`/`workspaceId` da RESPOSTA.** O middleware roda depois da rota, então o corpo do PEDIDO não está disponível (e não se lê payload por decisão, §4.5). O corpo da resposta é bufferizado **só em escrita bem-sucedida** (teto de 64 KB) e nada dele é guardado além de `id`/`jobId`/`workspaceId`.
+5. **F3 — falha ANÔNIMA não entra na trilha** (só falha de usuário autenticado vira `result=error`): evita crescimento da tabela por tentativa anônima em massa.
+6. **F4 — o nome do evento é derivado do CAMINHO + MÉTODO** (`realtime.evento_do_caminho`): genérico `<recursoSingular>.<created|updated|deleted>`, com tabela de exceções (`statement.paid`, `transaction.reconciled`) e rotas de prévia (`/api/imports/pdf*`) sem evento.
+7. **Vocabulário de ação em um lugar só**: `METODOS_DE_ESCRITA` e `ACOES_POR_METODO` vivem em `services/realtime.py`; `services/audit.py` importa de lá.
+8. **`auditLog` NÃO está em `registry.RESOURCES`** (sem CRUD genérico): a trilha não pode ser forjada pela API, e o `/api/health` continua respondendo `resources: 30`.
+9. **`services/audit.py` importa de `services/realtime.py`** (o vocabulário de escrita). Não há ciclo: `realtime` não importa `audit`.
+
+### 11.5 Decisões fechadas (critério: **padrão de mercado**)
+
+| Fase | Decisão |
+|---|---|
+| **F6** | Rate limit **em memória** (uma instância; a decisão 9B fica para quando houver mais de uma), chave = `user_id` autenticado ou IP, janela deslizante. **Limites: `/api/imports*` 10/min · escritas (POST/PUT/PATCH/DELETE) 120/min · leituras 600/min.** Resposta `429` com `Retry-After`; **isentos** `/api/health` e `/api/ws`; em `APP_ENV=test`/`test` o limite é alto (a suíte dispara muitas requisições). O **limite de payload** (`MAX_IMPORT_BYTES`, 25 MB → 413) **já está feito** no F1 |
+| **F5** | **Os dois**: (a) **logs estruturados em JSON** sempre ligados no `logs.py` (com `request_id`, `user_id` pseudônimo, rota, status, `duration_ms`) — base sem dependência nova; (b) **Sentry condicional ao `SENTRY_DSN`** — `before_send` passando por `logs.sem_segredo`, `traces_sample_rate` baixo, e **sem DSN fica desligado sem derrubar o boot**. O **frontend** (F5.2) fica de fora |
+| **F7** | **Aditivo (14B)**: `GET /api/analytics/monthly`, `/by-category`, `/previsto`, reusando `finance_rules.totais`/`e_previsto`, **cada um com teste de paridade** no padrão de `test_calculos_parity.py`. O frontend **não** muda e `admin.dashboard_summary` **não** é tocado |
+| **F2 (2 itens abertos)** | `TIMEOUT_LOTE_MS` **continua 300 s**: ele serve só ao caminho SÍNCRONO, e o orçamento de 6 milhões (que decide síncrono × fila) é o que corresponde aos 300 s medidos — reduzir sem baixar o limiar criaria uma faixa de lotes que estoura o teto. Fechar o item **registrando esse porquê em comentário** no `src/services/api.ts`. Além disso, **cobrir o estado "Processando" no smoke** com `jobId` mockado (§2.3) |
+
+### 11.6 Ordem recomendada e o aceite de cada item que falta
+
+Seguir a ordem do §10 (**F6 → F5 → F7**), um commit por fase, validando com §7 + o hook de pre-push.
+
+**F6 — 6.1** · novo `backend/app/services/rate_limit.py` + registro em `main.py`; chave `user_id`/IP; janela deslizante; `429` + `Retry-After`; isentar `/api/health` e `/api/ws`; limite alto em teste.
+**Aceite:** estourar devolve `429` com `Retry-After`; a suíte **não** sofre `429`.
+
+**F5 — 5.1 + 5.3** · `SENTRY_DSN` em `config.py`/`.env.example` (a chave **não** é versionada); init condicional em `main.py`; integração com `@app.exception_handler(Exception)` enviando **antes** de responder, com `before_send` → `logs.sem_segredo` (nunca conninfo/JWT); `traces_sample_rate` baixo; logs estruturados em `logs.py`.
+**Aceite:** sem DSN o boot é normal (teste); um 500 de teste chega ao Sentry **sem** vazar credencial.
+
+**F7 — 7.1 + 7.2** · novo `backend/app/routers/analytics.py` (prefixo `/api/analytics`), autorização idêntica às demais rotas, reusando `finance_rules`.
+**Aceite:** os 3 endpoints devolvem os mesmos números de `monthTotals`/`totalByCategory`/`expectedTotals` (paridade); nenhum código do frontend é removido; `admin.dashboard_summary` não muda.
+
+**F2 (2 itens)** · comentário do teto em `src/services/api.ts`; caso do smoke renderizando "Processando" com `jobId` mockado.
+
+### 11.7 Como validar (o mesmo do §7)
+
+```powershell
+npm run test:backend
+npm run test:frontend
+npm run verify
+backend\.venv\Scripts\python.exe -m alembic -c backend/alembic.ini check   # sem drift
+$env:RUN_DB_TESTS='1'; npm run test:backend    # RLS contra o Postgres real
+```
+
+**Armadilhas do ambiente (já custaram tempo nesta execução):**
+- No Windows, redirecione a saída de `npm`/`pytest` com `cmd /c "… > arquivo 2>&1"`: o PowerShell transforma o `stderr` de processo nativo em `NativeCommandError` e **falseia** o código de saída (um `exit 1` que não é falha).
+- A suíte completa passa de 30 s: inicie em segundo plano (`Start-Process`) e acompanhe o log.
+- `alembic current`/`check` **conectam no banco real** (a URL vem do `backend/.env`) e `check` só compara: aplicar migração **exige backup** (§6 e `docs/migracoes.md`).
+
+### 11.8 Lacunas de teste conhecidas (buracos, não falhas)
+
+1. **O loop do worker** (`executar_worker`) não é exercitado — os testes chamam `processar_item` direto (de propósito: o worker do `lifespan` fica desligado na suíte).
+2. **O estado "Processando"** existe no bundle mas não é exercitado no smoke (item do §11.5).
+3. **A retomada de lock órfão** (`lockedAt` vencido) não tem teste dedicado.
+4. **O rate limit** ainda não existe (F6) — é a única superfície declarada sem proteção no `backend/README.md`.
+
 <!-- FIM -->
+
 
 
 

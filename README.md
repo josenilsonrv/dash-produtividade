@@ -79,6 +79,7 @@ scripts/                 # smoke-render.tsx (teste de render) e generate-icons.p
 | [`docs/operacao.md`](docs/operacao.md) | **Como ligar o login** (Google/Apple/e-mail), **recuperação de acesso** e backup — leia antes de publicar |
 | [`docs/deploy.md`](docs/deploy.md) | **Como publicar**: Render (backend) + Cloudflare Pages (frontend) + Supabase, com checklist de verificação |
 | [`docs/migracoes.md`](docs/migracoes.md) | **Como aplicar as migrações no banco real**: as revisões em ordem, backup, conferência e rollback |
+| [`docs/prompt-p3-arquitetura-lacunas.md`](docs/prompt-p3-arquitetura-lacunas.md) | **Arquitetura em curso (P3)**: o que já está entregue (F1–F4), as decisões fechadas e o que falta (F5–F7) — ver **§11 (Registro de execução)** |
 
 ## Estado atual
 

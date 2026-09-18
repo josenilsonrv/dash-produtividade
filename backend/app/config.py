@@ -98,6 +98,10 @@ class Settings(BaseSettings):
     supabase_url: str = ""
     supabase_anon_key: str = ""
     supabase_service_role_key: str = ""
+    # Object Storage (F1): bucket PRIVADO onde o arquivo ORIGINAL do lote fica guardado — e de
+    # onde o worker o recupera depois. Acesso SO pelo servidor, com a `service_role` (nunca no
+    # frontend). Default `imports`; crie o bucket no painel do Supabase se usar outro nome.
+    supabase_storage_bucket: str = "imports"
 
     # Pluggy (Open Finance). A documentacao chama estas chaves de "extremely sensitive":
     # ficam SOMENTE no servidor. O navegador recebe apenas o connect token, que tem escopo
@@ -147,6 +151,18 @@ class Settings(BaseSettings):
     # padrao), para a versao comercializada nunca expor a funcao por esquecimento.
     mercadopago_owner_user_ids: str = ""
     mercadopago_owner_emails: str = ""
+
+    # ============ Fila de importacao (F1) ============
+    # O lote grande sai de dentro da requisicao: vira um job com estado, consumido por um worker
+    # no MESMO processo (decisao 9A — cabe no plano gratuito, sem infra extra). Desligar o
+    # consumidor e o que os testes fazem para o loop nao competir com o `TestClient`.
+    import_worker_enabled: bool = True
+    # Espera entre ciclos do worker, em ms. Processar UM job por ciclo e proposital: o objetivo
+    # nao e escoar fila, e tirar o trabalho pesado de dentro da requisicao sem derrubar a API.
+    import_worker_interval_ms: int = 2000
+    # Teto do arquivo aceito no upload ASSINCRONO, validado ANTES de ler o arquivo inteiro (F6.2):
+    # o excedente nunca e materializado em memoria.
+    max_import_bytes: int = 25 * 1024 * 1024
 
     # App
     cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
@@ -217,6 +233,21 @@ class Settings(BaseSettings):
     def pluggy_configured(self) -> bool:
         """`True` quando as duas chaves da Pluggy estao preenchidas."""
         return bool(self.pluggy_client_id.strip() and self.pluggy_client_secret.strip())
+
+    # ============ Object Storage + fila de importacao (F1) ============
+
+    @property
+    def storage_configured(self) -> bool:
+        """`True` quando ha como falar com o Storage (URL + service_role + bucket).
+
+        O bucket e PRIVADO e a credencial e a `service_role`: por isso o servidor exige as tres
+        coisas antes de aceitar um upload ou de subir o worker em producao.
+        """
+        return bool(
+            self.supabase_url.strip()
+            and self.supabase_service_role_key.strip()
+            and self.supabase_storage_bucket.strip()
+        )
 
     # ============ Mercado Pago (integracao pessoal) ============
 
@@ -324,6 +355,8 @@ class Settings(BaseSettings):
             faltando.append("PLUGGY_CLIENT_ID/PLUGGY_CLIENT_SECRET")
         if self.mercadopago_enabled and not self.mercadopago_configured:
             faltando.append("MERCADOPAGO_CLIENT_ID/MERCADOPAGO_CLIENT_SECRET")
+        if self.is_production and self.import_worker_enabled and not self.storage_configured:
+            faltando.append("SUPABASE_STORAGE_BUCKET/SUPABASE_SERVICE_ROLE_KEY")
         return faltando
 
     @property
@@ -366,6 +399,13 @@ def validate_runtime_settings() -> None:
         )
     if not settings.admin_api_key.strip():
         problems.append("ADMIN_API_KEY precisa estar definida em producao.")
+    # A fila de importacao guarda o arquivo no Storage; sem URL/service_role/bucket o upload
+    # assincrono nao teria onde gravar. Exigir isto ANTES de subir evita um 502 por chamada.
+    if settings.import_worker_enabled and not settings.storage_configured:
+        problems.append(
+            "SUPABASE_URL/SUPABASE_SERVICE_ROLE_KEY/SUPABASE_STORAGE_BUCKET precisam estar "
+            "definidas em producao com a fila de importacao ligada (IMPORT_WORKER_ENABLED=true)."
+        )
 
     if problems:
         raise RuntimeError("Configuracao insegura para producao: " + " ".join(problems))

@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 from typing import AsyncIterator
 
 from fastapi import FastAPI, Request
@@ -40,6 +40,7 @@ from .routers import (
     transactions,
     workspaces,
 )
+from .services import import_worker
 from .services.realtime import gerenciador, recursos_do_caminho
 
 
@@ -87,6 +88,12 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
     # O canal de tempo real precisa do loop do servidor para publicar a partir de rotas
     # SINCRONAS (webhook e syncs rodam na threadpool do FastAPI).
     gerenciador.definir_loop(asyncio.get_running_loop())
+    # Fila de importacao (F1): o worker processa UM job por ciclo, em thread propria
+    # (`asyncio.to_thread`), para o trabalho pesado (dedup + pareamento) nao bloquear o loop.
+    # `IMPORT_WORKER_ENABLED=false` desliga o consumidor (e o que a suite de testes faz).
+    tarefa_do_worker: asyncio.Task[None] | None = None
+    if settings.import_worker_enabled:
+        tarefa_do_worker = asyncio.create_task(import_worker.executar_worker())
     if SessionLocal is not None and settings.seed_demo_data:
         session = SessionLocal()
         try:
@@ -94,6 +101,10 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
         finally:
             session.close()
     yield
+    if tarefa_do_worker is not None:
+        tarefa_do_worker.cancel()
+        with suppress(asyncio.CancelledError):
+            await tarefa_do_worker
 
 
 app = FastAPI(

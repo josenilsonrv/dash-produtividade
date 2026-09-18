@@ -508,6 +508,53 @@ class ImportJob(Base):
     levels: Mapped[dict[str, Any] | None] = mapped_column(JsonType, nullable=True)
     transactionIds: Mapped[list[str] | None] = mapped_column("transactionIds", JsonType, nullable=True)
     possibleItems: Mapped[list[dict[str, Any]] | None] = mapped_column("possibleItems", JsonType, nullable=True)
+    # ============ F1: o job EXECUTAVEL (nao so o recibo) ============
+    # `pending` -> `processing` -> `completed`|`failed`|`partial`. O caminho SINCRONO
+    # (`ingerir_lote`) nasce `completed`: ele ja terminou quando a resposta sai. O assincrono
+    # (upload + fila) nasce `pending` e o worker fecha com o resultado real.
+    status: Mapped[str] = mapped_column(String(16), nullable=False, default="completed")
+    # Caminho do arquivo ORIGINAL no bucket privado (`services/storage.py`) — permite reprocessar.
+    storagePath: Mapped[str | None] = mapped_column("storagePath", String(500), nullable=True)
+    # Motivo da falha (mensagem para a tela). NUNCA leva dado financeiro nem credencial.
+    error: Mapped[str | None] = mapped_column(String(1000), nullable=True)
+    startedAt: Mapped[str | None] = mapped_column("startedAt", String(32), nullable=True)
+    finishedAt: Mapped[str | None] = mapped_column("finishedAt", String(32), nullable=True)
+    # Tentativas do worker (falha reagenda com backoff; a tela mostra o estado real).
+    attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+
+
+class ImportQueue(Base):
+    """Fila de importacao (F1): a UNIDADE DE TRABALHO, separada do recibo (`ImportJob`).
+
+    Por que uma tabela propria: o `ImportJob` e o que o usuario VE (Historico) e o que o `undo`
+    usa; esta tabela e o que o WORKER consome. Um lote sincrono (resolvido na propria requisicao)
+    nunca entra na fila, e um job pendente nao aparece como recibo pela metade.
+
+    Diferencas deliberadas do desenho original (documentadas): alem de `jobId`/`workspaceId`/
+    `priority`/`status`/`availableAt`/`lockedBy`/`lockedAt`/`createdAt`, a linha guarda `userId`
+    (invariante 4.5: o worker propaga o DONO ao criar lancamento, nunca o payload) e `attempts`
+    (o backoff precisa do numero de tentativas antes de o recibo existir).
+    """
+
+    __tablename__ = "importQueue"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    jobId: Mapped[str] = mapped_column("jobId", String(64), nullable=False, index=True)
+    workspaceId: Mapped[str | None] = mapped_column("workspaceId", String(64), index=True)
+    # Dono do lote: propagado ao FLUXO na hora de criar os lancamentos.
+    userId: Mapped[str | None] = mapped_column("userId", String(64), nullable=True, index=True)
+    # Menor numero processa antes (hoje todos nascem 0; existe para priorizar sem migracao).
+    priority: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    status: Mapped[str] = mapped_column(String(16), nullable=False, default="pending")
+    # ISO-8601 (UTC), comparavel por string: so entra na fila quando `availableAt <= agora`.
+    availableAt: Mapped[str] = mapped_column("availableAt", String(32), nullable=False, default="")
+    lockedBy: Mapped[str | None] = mapped_column("lockedBy", String(64), nullable=True)
+    lockedAt: Mapped[str | None] = mapped_column("lockedAt", String(32), nullable=True)
+    attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    # O lote JA COLETADO (JSON) no Storage. O arquivo ORIGINAL vai dentro do proprio payload
+    # (`storagePath`), para nao duplicar coluna aqui.
+    payloadPath: Mapped[str | None] = mapped_column("payloadPath", String(500), nullable=True)
+    createdAt: Mapped[str] = mapped_column("createdAt", String(32), nullable=False, default="")
 
 
 class OpenFinanceConnection(Base):

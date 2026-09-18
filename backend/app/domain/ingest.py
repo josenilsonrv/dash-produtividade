@@ -373,6 +373,7 @@ def ingerir_lote(
     lote: dict[str, Any],
     *,
     user_id: str | None = None,
+    job_id: str | None = None,
 ) -> ResultadoIngestao:
     """FLUXO unico para o lote de ARQUIVO (§4.2): molde -> tratamento.
 
@@ -406,6 +407,9 @@ def ingerir_lote(
         formato=formato,
         source=source,
         user_id=user_id,
+        # id RESERVADO pelo upload assincrono: o recibo nasce com o mesmo id que a tela ja
+        # conhece (F1). `None` no caminho sincrono -> o FLUXO gera um id novo.
+        job_id=job_id,
         # ARQUIVO: dedup completo (todos os niveis), sem "desfeitos" (nao ha ressincronizacao) e
         # o efeito no saldo e do proprio app.
         deduplicar=True,

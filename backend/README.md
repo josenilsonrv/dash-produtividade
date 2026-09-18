@@ -460,6 +460,8 @@ O schema é versionado por **Alembic** e as migrações são a fonte da verdade.
 | `8b170702408b` | **Ids externos**: `externalId` em contas/cartões e `itemId`/`provider` no Open Finance |
 | `b7f4c1d92e08` | **Movimentos desfeitos**: cria `ignoredMovements` (com RLS por workspace) — a memória do que o usuário desfez, para a sincronização do provedor não recriar |
 | `a2c4e6b8d0f1` | **Dicionário como dado**: cria `categoryKeywords` (RLS de leitura para `authenticated` + backfill da semente) — o de/para palavra → categoria sai do código (§P12) |
+| `c4e6f8a0b2d3` | **Fila de importação**: campos executáveis em `importJobs` (`status`/`storagePath`/`error`/`startedAt`/`finishedAt`/`attempts`) + a tabela `importQueue` (com RLS por workspace) — o lote grande sai da requisição (F1) |
+
 
 ```powershell
 # aplicar as migrações (usa SUPABASE_MIGRATION_DB_URL, conexão direta 5432)
@@ -500,8 +502,8 @@ Verificação funcional (comprovada no banco real): com uma linha existente, o d
 
 ## Pendências conhecidas
 
-- **RLS e migrações ✅ resolvidos**: o banco real está com as 28 tabelas + `alembic_version`,
-  RLS ligado em 29/29 e 28 policies (ver a seção *Migrações de schema*). O que falta é
+- **RLS e migrações ✅ resolvidos**: o banco real está com as 29 tabelas + `alembic_version`,
+  RLS ligado em 30/30 e 29 policies (ver a seção *Migrações de schema*). O que falta é
   **ligar o frontend no Auth** (Fase F) para as policies passarem a ser exercitadas de ponta a ponta.
 - **Autenticação**: o login está integrado (frontend + backend) e o `POST /api/bootstrap`
   resolve o "app vazio" no primeiro acesso. Para ativar de verdade falta **configurar os
@@ -511,6 +513,10 @@ Verificação funcional (comprovada no banco real): com uma linha existente, o d
   navegador; a **gravação** vai para `POST /api/imports`, onde o fluxo único (`domain/ingest.py`)
   faz deduplicação, categorização final, saldo, `ImportJob` e pareamento — o mesmo caminho do
   Mercado Pago e do Open Finance.
+- **Import assíncrono (F1)**: lotes grandes podem ir por `POST /api/imports/upload` (grava o
+  arquivo no Storage e enfileira em `importQueue`) e o worker do próprio processo roda o fluxo
+  único depois — a requisição não espera a deduplicação. Exige `SUPABASE_STORAGE_BUCKET` +
+  `SUPABASE_SERVICE_ROLE_KEY` e a migração `c4e6f8a0b2d3` aplicada.
 - **Open Finance** segue em modo sandbox (Pluggy real é o próximo passo).
 - **Sem paginação**: as listagens devolvem o conjunto inteiro.
 - **Produção**: CORS restrito a localhost, sem rate limiting nem limite de tamanho de payload.

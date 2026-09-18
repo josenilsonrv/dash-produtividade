@@ -4,11 +4,15 @@ from __future__ import annotations
 import json
 import logging
 import uuid
+from datetime import datetime, timezone
 from typing import Any
 
 from fastapi import APIRouter, Body, Depends, File, Form, HTTPException, UploadFile
+from sqlalchemy import select
 from sqlalchemy.orm import Session
+from starlette.concurrency import run_in_threadpool
 
+from ..config import settings
 from ..db import get_db
 from ..domain.balances import apply_effect
 from ..domain.ignored import (
@@ -33,8 +37,9 @@ from ..domain.pdf_estrutura import (
     parse_com_configuracao,
     parse_extrato_automatico,
 )
-from ..models import ImportJob, Transaction
+from ..models import ImportJob, ImportQueue, Transaction
 from ..security import get_current_user_id, owned_workspace_ids
+from ..services import storage
 from .generic import validate_payload
 
 router = APIRouter(prefix="/api/imports", tags=["importacoes"])
@@ -340,6 +345,187 @@ async def preview_pdf(
         "confidence": confianca,
         "avisos": avisos,
         "diagnostics": diagnostico,
+    }
+
+
+# ============ F1: importacao ASSINCRONA (Storage + fila) ============
+#
+# O caminho SINCRONO (`POST /api/imports`) continua para lotes pequenos. O ASSINCRONO tira o
+# trabalho PESADO (dedup sobre o historico + pareamento) de dentro da requisicao (decisao 10A):
+# a requisicao so grava o arquivo no Storage e enfileira — nenhum parse/gravacao acontece aqui.
+#
+# ADAPTACAO DOCUMENTADA: o servidor NAO tem parser de OFX/CSV/Excel (a COLETA e do cliente:
+# `src/lib/ofx.ts`, `src/lib/csv.ts`, `read-excel-file`; o PDF tem parser proprio em
+# `/api/imports/pdf/*`). Por isso o upload recebe o arquivo ORIGINAL (guardado no bucket privado
+# para reprocessar/auditar) JUNTO com os lancamentos JA COLETADOS. O worker baixa o payload e roda
+# `ingest.ingerir_lote` — mesmo FLUXO unico, nenhuma regra nova (§4.1).
+
+_FORMATOS_ASSINCRONOS = ("OFX", "CSV", "Excel", "PDF")
+
+
+def _itens_do_formulario(bruto: str) -> list[dict[str, Any]]:
+    """`items` do multipart (JSON) -> lista de candidatos. Falha = 422 legivel."""
+    try:
+        dados = json.loads(bruto or "[]")
+    except json.JSONDecodeError as erro:
+        raise HTTPException(422, "Campo `items` nao e um JSON valido.") from erro
+    if not isinstance(dados, list) or not dados:
+        raise HTTPException(422, "Envie `items` com os lancamentos do extrato.")
+    return [item for item in dados if isinstance(item, dict)]
+
+
+def _mensagem_arquivo_grande() -> str:
+    limite_mb = settings.max_import_bytes / (1024 * 1024)
+    return f"Arquivo maior que o limite de {limite_mb:.0f} MB para a importacao assincrona."
+
+
+async def _ler_upload(file: UploadFile) -> bytes:
+    """Le o upload RESPEITANDO o teto de tamanho — o excedente nunca e materializado (F6.2).
+
+    `UploadFile.size` ja vem preenchido quando o corpo foi recebido; quando nao vier, a leitura e
+    feita em blocos de 1 MB e o limite e checado a cada passo.
+    """
+    limite = settings.max_import_bytes
+    if limite > 0 and file.size is not None and file.size > limite:
+        raise HTTPException(413, _mensagem_arquivo_grande())
+
+    blocos: list[bytes] = []
+    total = 0
+    while True:
+        bloco = await file.read(1024 * 1024)
+        if not bloco:
+            break
+        total += len(bloco)
+        if limite > 0 and total > limite:
+            raise HTTPException(413, _mensagem_arquivo_grande())
+        blocos.append(bloco)
+
+    conteudo = b"".join(blocos)
+    if not conteudo:
+        raise HTTPException(422, "Arquivo vazio.")
+    return conteudo
+
+
+@router.post("/upload", status_code=202)
+async def upload_import(
+    file: UploadFile = File(...),
+    items: str = Form(...),
+    workspaceId: str = Form(default=""),
+    cardId: str = Form(default=""),
+    format: str = Form(default="OFX"),
+    fileName: str = Form(default=""),
+    db: Session = Depends(get_db),
+    user_id: str | None = Depends(get_current_user_id),
+) -> dict[str, Any]:
+    """Enfileira um lote GRANDE: responde imediatamente e o worker processa (F1).
+
+    Devolve `{jobId, status: "pending"}` sem esperar dedup/pareamento — por isso o tempo de
+    resposta NAO cresce com o tamanho do lote (`docs/plano-escala-importacao.md` §3.1).
+    """
+    workspace_id = _workspace_of({"workspaceId": workspaceId}, user_id, db)
+    formato = (format or "OFX").strip() or "OFX"
+    if formato not in _FORMATOS_ASSINCRONOS:
+        raise HTTPException(422, f"Formato nao suportado no envio assincrono: {formato}.")
+
+    candidatos = _itens_do_formulario(items)
+    card_id = (cardId or "").strip()
+    tem_conta = any(str(item.get("accountId") or "").strip() for item in candidatos)
+    if not card_id and not tem_conta:
+        raise HTTPException(422, "Informe a conta (`accountId` do item) ou o cartao (`cardId`).")
+    if card_id:
+        # Compra de CARTAO nao tem conta (§I1): mesma regra do caminho sincrono.
+        candidatos = [{**item, "accountId": ""} for item in candidatos]
+
+    conteudo = await _ler_upload(file)
+    nome = ((fileName or file.filename or "importacao").strip()) or "importacao"
+    job_id = str(uuid.uuid4())
+
+    lote: dict[str, Any] = {
+        "workspaceId": workspace_id,
+        "cardId": card_id or None,
+        "format": formato,
+        "meta": {"file": nome, "format": formato},
+        "items": candidatos,
+    }
+
+    try:
+        storage_path = await run_in_threadpool(
+            storage.salvar_arquivo,
+            conteudo,
+            workspace_id=workspace_id,
+            job_id=job_id,
+            filename=nome,
+        )
+        # O caminho do ORIGINAL viaja DENTRO do payload: a fila nao duplica a coluna.
+        lote["storagePath"] = storage_path
+        payload_path = await run_in_threadpool(
+            storage.salvar_payload, lote, workspace_id=workspace_id, job_id=job_id
+        )
+    except storage.StorageIndisponivel as erro:
+        raise HTTPException(503, str(erro)) from erro
+    except storage.StorageErro as erro:
+        raise HTTPException(502, str(erro)) from erro
+
+    agora = datetime.now(timezone.utc).isoformat()
+    db.add(
+        ImportQueue(
+            id=str(uuid.uuid4()),
+            jobId=job_id,
+            workspaceId=workspace_id,
+            userId=user_id,
+            status="pending",
+            availableAt=agora,
+            payloadPath=payload_path,
+            createdAt=agora,
+        )
+    )
+    db.commit()
+    return {"jobId": job_id, "status": "pending"}
+
+
+@router.get("/{job_id}/status")
+def import_status(
+    job_id: str,
+    db: Session = Depends(get_db),
+    user_id: str | None = Depends(get_current_user_id),
+) -> dict[str, Any]:
+    """Estado de um lote ASSINCRONO (F1): `pending|processing|completed|failed|partial`.
+
+    Enquanto o worker nao terminou, o recibo (`ImportJob`) ainda pode NAO existir — o lote esta
+    so na fila. Nesse caso o estado vem da propria linha da fila, para a tela ter o que mostrar
+    desde o primeiro instante. Mesma autorizacao das demais rotas (dono/workspace).
+    """
+    job = db.get(ImportJob, job_id)
+    if job is not None:
+        if user_id is not None and job.workspaceId not in owned_workspace_ids(db, user_id):
+            raise HTTPException(403, "Acesso negado.")
+        return {
+            "jobId": job.id,
+            "status": job.status or "completed",
+            "found": job.found,
+            "imported": job.imported,
+            "duplicates": job.duplicates,
+            "ignored": job.ignored,
+            "possible": job.possible or 0,
+            "errors": job.errors,
+            "error": job.error,
+        }
+
+    item = db.execute(select(ImportQueue).where(ImportQueue.jobId == job_id)).scalars().first()
+    if item is None:
+        raise HTTPException(404, "Importacao nao encontrada.")
+    if user_id is not None and item.workspaceId not in owned_workspace_ids(db, user_id):
+        raise HTTPException(403, "Acesso negado.")
+    return {
+        "jobId": job_id,
+        "status": item.status,
+        "found": 0,
+        "imported": 0,
+        "duplicates": 0,
+        "ignored": 0,
+        "possible": 0,
+        "errors": 0,
+        "error": None,
     }
 
 

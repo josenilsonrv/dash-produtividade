@@ -40,7 +40,7 @@ export const InvestmentsPage: React.FC = () => {
       title="Investimentos"
       description="Patrimônio investido"
       actions={
-        <Button onClick={() => { setEditing(null); setModalOpen(true); }}>
+        <Button size="sm" className="w-full sm:w-auto" onClick={() => { setEditing(null); setModalOpen(true); }}>
           <Icon name="add" size={16} /> Novo Investimento
         </Button>
       }

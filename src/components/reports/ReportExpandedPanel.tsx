@@ -33,7 +33,7 @@ import {
 } from '../../lib/reportSections.ts';
 import type { ReportKind, ReportSection } from '../../lib/reportSections.ts';
 import { totalByType } from '../../lib/totals.ts';
-import { Icon, resolveIcon } from '../../lib/icons.tsx';
+import { Icon } from '../../lib/icons.tsx';
 
 /**
  * Painel expansível de um relatório. Aberto INLINE abaixo da linha do card (mesmo
@@ -50,16 +50,14 @@ interface PanelProps {
   onCollapse: () => void;
 }
 
-/** Cabeçalho padrão: título + descrição + botão Recolher. */
-const PanelHeader: React.FC<PanelProps> = ({ section, onCollapse }) => (
-  <div className="flex flex-wrap items-start justify-between gap-3 mb-4">
-    <div>
-      <h3 className="font-semibold text-gray-900 dark:text-white inline-flex items-center gap-2">
-        <Icon name={resolveIcon(section.icon)} size={18} />
-        {section.title}
-      </h3>
-      <p className="text-xs text-gray-500 dark:text-gray-400">{section.desc}</p>
-    </div>
+/**
+ * Cabecalho do painel: SO o controle de recolher.
+ *
+ * O titulo/descricao ja estao no card clicado, logo ACIMA (o painel e a continuacao dele).
+ * Repetir aqui dava a sensacao de "card duplicado" — foi o que o usuario relatou.
+ */
+const PanelHeader: React.FC<PanelProps> = ({ onCollapse }) => (
+  <div className="flex justify-end -mt-1 mb-2">
     <button
       type="button"
       onClick={onCollapse}
@@ -592,7 +590,7 @@ export const ReportExpandedPanel: React.FC<ReportExpandedPanelProps> = ({ kind, 
       };
 
   return (
-    <motion.div id={`report-panel-${kind}`} {...animation} transition={{ duration: 0.28, ease: 'easeOut' }}>
+    <motion.div id={`report-panel-${kind}`} {...animation} transition={{ duration: 0.45, ease: 'easeOut' }}>
       {kind === 'income' && <IncomePanel {...props} />}
       {kind === 'expense' && <ExpensePanel {...props} />}
       {kind === 'categories' && <CategoriesPanel {...props} />}

@@ -185,7 +185,12 @@ export const MainLayout: React.FC = () => {
       <button
         key={item.id}
         onClick={onClick}
-        className={`relative w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-all duration-200 ${
+        /*
+         * `transition-colors` (e nao `transition-all`): durante a animacao de largura da barra, o
+         * item e `w-full`; animar a largura DELE junto (200ms) enquanto a barra anima (500ms)
+         * fazia os itens "escorregarem" e davam a sensacao de balancada.
+         */
+        className={`relative w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-colors duration-200 ${
           active
             ? 'bg-gradient-to-r from-indigo-50 to-transparent dark:from-indigo-900/50 dark:to-transparent text-indigo-700 dark:text-indigo-300 glow-brand'
             : 'text-gray-600 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-700'
@@ -239,7 +244,7 @@ export const MainLayout: React.FC = () => {
   return (
     <div className="flex h-screen bg-app overflow-hidden">
       {/* Sidebar - Desktop */}
-      <aside className={`relative hidden lg:flex flex-col ${sidebarOpen ? 'w-64' : 'w-20'} surface-glass border-r border-gray-200/70 dark:border-gray-700/60 transition-[width] duration-300 ease-in-out overflow-hidden`}>
+      <aside className={`relative hidden lg:flex flex-col shrink-0 ${sidebarOpen ? 'w-56' : 'w-20'} surface-glass border-r border-gray-200/70 dark:border-gray-700/60 transition-[width] duration-500 ease-in-out overflow-hidden`}>
         {/* Botão de colapso (flutuante na borda superior direita) */}
         <button
           onClick={() => setSidebarOpen(!sidebarOpen)}

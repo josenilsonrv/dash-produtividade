@@ -154,7 +154,8 @@ export const GoalsPage: React.FC = () => {
                     onDelete={() => setToDelete(goal)}
                   />
                   {expandedId === goal.id && (
-                    <div className="md:col-span-2 xl:col-span-3">
+                    /* `-mt-4` cancela o gap e `[&>div>div]` cola o topo do painel no card acima. */
+                    <div className="md:col-span-2 xl:col-span-3 -mt-4 [&>div>div]:rounded-t-none [&>div>div]:border-t-0">
                       <GoalExpandedPanel goal={goal} onCollapse={() => setExpandedId(null)} />
                     </div>
                   )}

@@ -114,7 +114,15 @@ export const ReportsPage: React.FC = () => {
                   </button>
                 </Card>
                 {isOpen && (
-                  <div id={`report-panel-${report.kind}`} className="col-span-full">
+                  /*
+                   * `-mt-4` cancela o gap da grade e `[&>div>div]` cola o TOPO do painel no card
+                   * (o painel renderiza um wrapper de animacao e, dentro, o Card). Assim os dois
+                   * leem como UM bloco, em vez de dois cards empilhados.
+                   */
+                  <div
+                    id={`report-panel-${report.kind}`}
+                    className="col-span-full -mt-4 [&>div>div]:rounded-t-none [&>div>div]:border-t-0"
+                  >
                     <ReportExpandedPanel kind={report.kind} onCollapse={() => setExpandedKind(null)} />
                   </div>
                 )}

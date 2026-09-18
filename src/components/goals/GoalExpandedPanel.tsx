@@ -47,7 +47,7 @@ export const GoalExpandedPanel: React.FC<GoalExpandedPanelProps> = ({ goal, onCo
   }, [movements]);
 
   const remaining = Math.max(goal.targetAmount - goal.currentAmount, 0);
-  const progress = goal.targetAmount > 0 ? (goal.currentAmount / goal.targetAmount) * 100 : 0;
+
   const daysLeft = Math.ceil((new Date(`${goal.deadline}T00:00:00`).getTime() - Date.now()) / 86400000);
   const monthsLeft = Math.max(Math.ceil(daysLeft / 30), 1);
   const monthlyNeeded = remaining > 0 ? remaining / monthsLeft : 0;
@@ -72,25 +72,17 @@ export const GoalExpandedPanel: React.FC<GoalExpandedPanelProps> = ({ goal, onCo
 
   return (
     <motion.div
-      initial={{ opacity: 0, y: -8 }}
+      initial={{ opacity: 0, y: -6 }}
       animate={{ opacity: 1, y: 0 }}
-      exit={{ opacity: 0, y: -8 }}
-      transition={{ duration: 0.2 }}
+      exit={{ opacity: 0, y: -6 }}
+      transition={{ duration: 0.4, ease: 'easeOut' }}
     >
       <Card className="p-5">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div>
-            <p className="font-semibold text-gray-900 dark:text-white inline-flex items-center gap-2">
-              <span className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: goal.color }} />
-              {goal.name}
-              <span className="text-xs font-normal text-gray-400">
-                ({goal.priority === 'high' ? 'alta' : goal.priority === 'medium' ? 'média' : 'baixa'})
-              </span>
-            </p>
-            <p className="text-xs text-gray-500 dark:text-gray-400">
-              Prazo {formatDate(goal.deadline)} • {progress.toFixed(0)}% concluído
-            </p>
-          </div>
+        {/*
+          Só o controle de RECOLHER. O nome, o prazo e o progresso já estão no card logo acima (o
+          painel é a continuação dele) — repetir o cabeçalho dava a sensação de card duplicado.
+        */}
+        <div className="flex items-center justify-end -mt-1">
           <button
             onClick={onCollapse}
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium text-gray-500 hover:text-indigo-600 hover:bg-indigo-50 dark:hover:bg-indigo-900/20 transition-colors"
@@ -99,7 +91,7 @@ export const GoalExpandedPanel: React.FC<GoalExpandedPanelProps> = ({ goal, onCo
           </button>
         </div>
 
-        <div className="mt-4 grid grid-cols-2 sm:grid-cols-4 gap-3">
+        <div className="mt-3 grid grid-cols-2 sm:grid-cols-4 gap-3">
           <MiniStat label="Acumulado" value={formatCurrency(goal.currentAmount)} />
           <MiniStat label="Objetivo" value={formatCurrency(goal.targetAmount)} />
           <MiniStat label="Falta" value={formatCurrency(remaining)} tone={remaining > 0 ? 'negative' : 'positive'} />

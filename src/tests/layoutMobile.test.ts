@@ -153,7 +153,7 @@ describe('layout mobile - padroes que nao podem regredir', () => {
 
   it('o painel expandido abre logo abaixo do PROPRIO card (nao da linha)', () => {
     const relatorios = fonte('../pages/ReportsPage.tsx');
-    expect(relatorios).toContain('className="col-span-full"');
+    expect(relatorios).toContain('col-span-full');
     expect(relatorios).not.toContain('reportRows');
 
     const metas = fonte('../pages/GoalsPage.tsx');
@@ -165,5 +165,42 @@ describe('layout mobile - padroes que nao podem regredir', () => {
     const investimentos = fonte('../pages/InvestmentsPage.tsx');
     expect(investimentos).toContain('OperationalPageLayout');
     expect(investimentos).toContain('actions={');
+  });
+});
+describe('layout mobile - ajustes finos de UX', () => {
+  const fonte = (caminho: string): string => ARQUIVOS()[caminho] ?? '';
+
+  it('a barra lateral nao "balanca": sem transition-all nos itens, largura menor e expansao mais lenta', () => {
+    const main = fonte('../components/layout/MainLayout.tsx');
+    // Item `w-full` com `transition-all` animava a PROPRIA largura enquanto a barra animava.
+    expect(main).not.toContain('transition-all duration-200');
+    expect(main).toContain('transition-colors duration-200');
+    expect(main).toContain("'w-56' : 'w-20'");
+    expect(main).toContain('transition-[width] duration-500');
+    // `shrink-0`: sem isto o flex podia comprimir a barra (o "encolher sozinho").
+    expect(main).toContain('flex-col shrink-0');
+  });
+
+  it('o painel expandido se le como UM bloco com o card (sem titulo repetido)', () => {
+    const relatorios = fonte('../components/reports/ReportExpandedPanel.tsx');
+    // O titulo/descricao repetidos eram o que fazia parecer "card duplicado".
+    expect(relatorios).not.toContain('{section.title}');
+    expect(relatorios).not.toContain('{section.desc}');
+
+    const metas = fonte('../components/goals/GoalExpandedPanel.tsx');
+    expect(metas).not.toContain('{goal.name}');
+
+    // Colado no card acima: cancela o gap e remove o topo arredondado/borda do painel.
+    for (const arquivo of ['../pages/ReportsPage.tsx', '../pages/GoalsPage.tsx']) {
+      const texto = fonte(arquivo);
+      expect(texto, `${arquivo} sem -mt-4`).toContain('-mt-4');
+      expect(texto, `${arquivo} sem colagem do painel`).toContain('[&>div>div]:rounded-t-none');
+    }
+  });
+
+  it('o botao "Novo Investimento" segue a largura/tamanho das outras secoes', () => {
+    const investimentos = fonte('../pages/InvestmentsPage.tsx');
+    expect(investimentos).toContain('size="sm"');
+    expect(investimentos).toContain('className="w-full sm:w-auto"');
   });
 });

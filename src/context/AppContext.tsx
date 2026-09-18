@@ -14,16 +14,18 @@ import {
   editarParcelas as editarParcelasApi,
 } from '../services/installments.ts';
 import {
+  aguardarImportacao,
   confirmPossibleItemRequest,
   dismissPossibleItemRequest,
   importTransactionsRequest,
+  uploadImportRequest,
   undoImportJob,
 } from '../services/imports.ts';
 import {
   detalheDaFalhaDeImportacao,
   mensagemDaFalhaDeImportacao,
 } from '../lib/importMessages.ts';
-import type { ImportBatchItem } from '../types/index.ts';
+import type { ImportBatchItem, ImportJobStatusResposta } from '../types/index.ts';
 import { createCategoryRule, removeCategoryRule, updateCategoryRule } from '../services/categoryRules.ts';
 import {
   PRECISA_CATEGORIA,
@@ -767,6 +769,72 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
   }, [transactions, accounts, importJobs, pushToast, currentWorkspace]);
 
   /**
+   * Importa um lote GRANDE pela FILA (F2, decisão 10A): envia o arquivo + os itens já coletados,
+   * acompanha o estado e devolve o recibo quando termina.
+   *
+   * Diferente do caminho síncrono, a requisição NÃO espera a deduplicação/pareamento — ela só
+   * enfileira. É o que permite importar lotes que passariam do teto de tempo do `postLote`.
+   * `aoProgredir` é chamado a cada leitura do estado, para a tela mostrar em que ponto está.
+   */
+  const importarLoteAssincrono = useCallback(async (
+    payload: {
+      file: File;
+      items: ImportBatchItem[];
+      meta: { file: string; format: ImportJob['format'] };
+      cardId?: string;
+    },
+    aoProgredir?: (estado: ImportJobStatusResposta) => void,
+  ): Promise<ImportJob> => {
+    try {
+      const { jobId } = await uploadImportRequest({
+        workspaceId: currentWorkspace.id,
+        cardId: payload.cardId,
+        format: payload.meta.format,
+        fileName: payload.meta.file,
+        file: payload.file,
+        items: payload.items,
+      });
+
+      const final = await aguardarImportacao(jobId, aoProgredir);
+      // O worker já gravou: recarrega as coleções para o Histórico/lançamentos refletirem o lote.
+      await Promise.all([transactions.refresh(), accounts.refresh(), importJobs.refresh()]);
+
+      if (final.status === 'failed') {
+        // O MOTIVO vem do servidor (`error` do recibo) — sem ele a tela só diria "falhou".
+        throw new Error(final.error || 'A importação do lote falhou no servidor.');
+      }
+
+      pushToast(
+        `Importação: ${final.imported} nova(s), ${final.duplicates} duplicada(s)` +
+          (final.possible > 0 ? ` e ${final.possible} para conciliar.` : '.'),
+        final.imported > 0 ? 'success' : 'info',
+      );
+
+      // Recibo no formato que a tela de conclusão já usa; o `ImportJob` real chega na próxima
+      // leitura do Histórico — aqui basta refletir o resultado que o worker reportou.
+      return {
+        id: jobId,
+        workspaceId: currentWorkspace.id,
+        file: payload.meta.file,
+        format: payload.meta.format,
+        date: new Date().toISOString().slice(0, 10),
+        found: final.found,
+        imported: final.imported,
+        duplicates: final.duplicates,
+        ignored: final.ignored,
+        errors: final.errors,
+        possible: final.possible,
+        status: final.status,
+      };
+    } catch (error) {
+      const detalhe = detalheDaFalhaDeImportacao(error);
+      console.error(`[FinControl] falha ao importar o lote pela fila: ${detalhe}`, error);
+      pushToast(mensagemDaFalhaDeImportacao(error), 'error');
+      throw error;
+    }
+  }, [transactions, accounts, importJobs, pushToast, currentWorkspace]);
+
+  /**
    * "NÃO é duplicata" (§R4): importa a linha separada e REGISTRA a decisão no servidor.
    *
    * Vai pelo backend porque a decisão precisa ser durável — sem isso a varredura seguinte voltaria
@@ -1052,6 +1120,7 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
     importJobs: importJobs.items.filter((job) => job.workspaceId === currentWorkspace.id),
     undoImport,
     importTransactions,
+    importarLoteAssincrono,
     confirmPossibleItem,
     dismissPossibleItem,
     setTransactionReconciliation,
@@ -1069,7 +1138,7 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
     employees.items, proLaboreList.items, inventoryProducts.items, inventoryMovements.items, profitDistributions.items, taxProfiles.items,
     notifications.items, clients.items, receivables.items,
     addTransaction, updateTransaction, deleteTransaction, pushToast,
-    importJobs, undoImport, importTransactions,
+    importJobs, undoImport, importTransactions, importarLoteAssincrono,
     confirmPossibleItem, dismissPossibleItem, setTransactionReconciliation, refreshAfterSync,
     adjustAccount, accounts, cards, cardStatementPayments, payCardStatement, categories, costCenters, budgets, goals, investments, clients, receivables, notifications,
     recurrenceRules, runRecurrences, patrimonyItems, goalMovements, addGoalMovement, deleteGoalMovement,

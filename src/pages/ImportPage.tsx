@@ -20,6 +20,7 @@ import {
 } from '../services/mercadoPago.ts';
 import type { MercadoPagoStatus } from '../services/mercadoPago.ts';
 import { tentarAteAcordar } from '../services/collection.ts';
+import { precisaMostrarStatus, rotuloDoStatus } from '../lib/importStatus.ts';
 import type { ImportJob } from '../types/index.ts';
 
 type FormatKind = 'file' | 'openfinance' | 'pdf' | 'fatura' | 'mercadopago';
@@ -217,7 +218,19 @@ export const ImportPage: React.FC = () => {
                   return (
                     <Fragment key={item.id}>
                       <tr className="hover:bg-gray-50 dark:hover:bg-gray-700/30">
-                        <td className="px-4 py-3 text-sm text-gray-900 dark:text-white font-medium">{item.file}</td>
+                        <td className="px-4 py-3 text-sm text-gray-900 dark:text-white font-medium">
+                          {item.file}
+                          {/* F2: o selo só aparece quando o lote NÃO está no estado normal — lotes
+                              síncronos já nascem concluídos e não precisam de rótulo. */}
+                          {precisaMostrarStatus(item.status) && (
+                            <span
+                              title={item.error ?? undefined}
+                              className="ml-2 align-middle text-[11px] px-1.5 py-0.5 rounded-full bg-indigo-100 text-indigo-700 dark:bg-indigo-900/40 dark:text-indigo-300"
+                            >
+                              {rotuloDoStatus(item.status)}
+                            </span>
+                          )}
+                        </td>
                         <td className="px-4 py-3 text-sm text-gray-600 dark:text-gray-300 hidden sm:table-cell">{item.format}</td>
                         <td className="px-4 py-3 text-sm text-gray-600 dark:text-gray-300 hidden md:table-cell">{formatDate(item.date)}</td>
                         <td className="px-4 py-3 text-sm text-gray-900 dark:text-white font-medium">{item.found}</td>

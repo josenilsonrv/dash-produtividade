@@ -3,6 +3,7 @@ import {
   ORCAMENTO_DE_INGESTAO,
   ajudaDoBotaoDaImportacao,
   avisoDeVolume,
+  deveUsarFilaAssincrona,
   mostrarEditorDeColunas,
   rotuloDoBotaoDaImportacao,
 } from './importWindow.ts';
@@ -99,6 +100,28 @@ describe('avisoDeVolume', () => {
     expect(avisoDeVolume(1_000, 6_001)).not.toBeNull();
   });
 });
+/**
+ * Decisão 10A (P3): lote pequeno continua no `POST` síncrono; lote grande vai para a fila. O
+ * limite é o MESMO orçamento do aviso de volume — assim as duas regras nunca discordam.
+ */
+describe('deveUsarFilaAssincrona (F2)', () => {
+  it('mantém o lote pequeno no caminho síncrono', () => {
+    expect(deveUsarFilaAssincrona(166, 5_000)).toBe(false); // 830 mil
+    expect(deveUsarFilaAssincrona(1_000, 6_000)).toBe(false); // exatamente o orçamento
+  });
+
+  it('manda para a fila quando o produto passa do orçamento', () => {
+    expect(deveUsarFilaAssincrona(1_000, 6_001)).toBe(true);
+    expect(deveUsarFilaAssincrona(2_000, 20_000)).toBe(true);
+  });
+
+  it('sem histórico (ou sem linhas) não há trabalho pesado: segue síncrono', () => {
+    expect(deveUsarFilaAssincrona(10_000, 0)).toBe(false);
+    expect(deveUsarFilaAssincrona(0, 20_000)).toBe(false);
+  });
+});
+
+
 
 /**
  * O fluxo pedido em uso: a escolha das colunas acontece na MESMA janela da importação — o botão

@@ -15,9 +15,11 @@ import { PreviaDoLote } from './PreviaDoLote.tsx';
 import {
   ajudaDoBotaoDaImportacao,
   avisoDeVolume,
+  deveUsarFilaAssincrona,
   mostrarEditorDeColunas,
   rotuloDoBotaoDaImportacao,
 } from '../../lib/importWindow.ts';
+import { rotuloDoStatus } from '../../lib/importStatus.ts';
 import {
   configDoModelo,
   modeloCompativel,
@@ -39,7 +41,7 @@ import type { DestinoDoLote } from '../../lib/importDestination.ts';
 import { Spinner } from '../ui/Spinner.tsx';
 import { getCurrentMonth, todayISO } from '../../lib/format.ts';
 import { anoDaReferencia } from '../../lib/faturaPeriodo.ts';
-import type { Account, CreditCard, ImportJob } from '../../types/index.ts';
+import type { Account, CreditCard, ImportJob, ImportJobStatusResposta } from '../../types/index.ts';
 
 export type ImportFormat = 'OFX' | 'CSV' | 'Excel' | 'PDF';
 
@@ -172,7 +174,10 @@ const SeletorDeDestino: React.FC<SeletorDeDestinoProps> = ({
 };
 
 export const ImportFileModal: React.FC<ImportFileModalProps> = ({ isOpen, onClose, format, destinoPadrao }) => {
-  const { accounts, cards, transactions, importTransactions, currentWorkspace, formatCurrency } =
+  const {
+    accounts, cards, transactions, importTransactions, importarLoteAssincrono,
+    currentWorkspace, formatCurrency,
+  } =
     useApp();
 
   const [step, setStep] = useState<Step>('file');
@@ -194,6 +199,11 @@ export const ImportFileModal: React.FC<ImportFileModalProps> = ({ isOpen, onClos
   // Mês/ano de referência da fatura (§6/M1) e o arquivo guardado para permitir a re-leitura.
   const [mesReferencia, setMesReferencia] = useState(getCurrentMonth());
   const [arquivoPdf, setArquivoPdf] = useState<File | null>(null);
+  // Arquivo ORIGINAL selecionado (qualquer formato). Guardado porque o caminho ASSÍNCRONO (F2)
+  // precisa reenviá-lo junto com o lote já coletado.
+  const [arquivo, setArquivo] = useState<File | null>(null);
+  // Estado do lote na FILA (F2): atualizado a cada leitura do `/status` enquanto processa.
+  const [processando, setProcessando] = useState<ImportJobStatusResposta | null>(null);
   // Linhas que o parser do PDF deixou de fora (cabeçalho/resumo/pagamento) — Melhoria 2 (M2).
   // A contagem vem SEPARADA por significado (§T5): "fora da tabela" (ruído do documento) e
   // "não reconhecidas" (sem data/valor). Antes eram um número só, exibido com uma frase que
@@ -262,6 +272,8 @@ export const ImportFileModal: React.FC<ImportFileModalProps> = ({ isOpen, onClos
     setEnviando(false);
     setMesReferencia(getCurrentMonth());
     setArquivoPdf(null);
+    setArquivo(null);
+    setProcessando(null);
     setForaDaTabela(0);
     setNaoReconhecidas(0);
     setMotivosIgnorados({});
@@ -524,6 +536,8 @@ export const ImportFileModal: React.FC<ImportFileModalProps> = ({ isOpen, onClos
 
   const handleFile = async (file: File) => {
     setFileName(file.name);
+    setArquivo(file);
+    setProcessando(null);
     setErroLeitura(null);
     // Cada arquivo tem a própria contagem de linhas ignoradas (só o PDF preenche).
     setForaDaTabela(0);
@@ -656,7 +670,15 @@ export const ImportFileModal: React.FC<ImportFileModalProps> = ({ isOpen, onClos
    * Aviso de VOLUME: a gravação do lote cresce com `linhas × histórico` (medido). Avisar antes é
    * melhor do que o usuário esperar o tempo máximo e receber "tempo esgotado" sem explicação.
    */
-  const avisoVolume = avisoDeVolume(parsedRows.length, transactions.length);
+  /**
+   * Vai pela FILA (F2)? Lote acima do orçamento de ingestão E com o arquivo em mãos (o upload
+   * precisa dele). Nesse caso o aviso de volume perde o sentido: o lote não fica preso no POST.
+   */
+  const vaiParaAFila =
+    deveUsarFilaAssincrona(parsedRows.length, transactions.length) && Boolean(arquivo);
+  const avisoVolume = vaiParaAFila
+    ? null
+    : avisoDeVolume(parsedRows.length, transactions.length);
   const pendenciaDaEstrutura =
     temEstrutura && modeloEstrutura ? pendenciasDoModelo(modeloEstrutura) : null;
   /** Enquanto a estrutura escolhida não foi lida, o botão principal é "Aplicar". */
@@ -672,16 +694,23 @@ export const ImportFileModal: React.FC<ImportFileModalProps> = ({ isOpen, onClos
   const handleImport = async () => {
     const items = montarItensDoLote(parsedRows, destino, accountId, cardId);
     setEnviando(true);
+    setProcessando(null);
     setErroLeitura(null);
     try {
-      const job = await importTransactions(
-        items,
-        {
-          file: fileName || `Importação ${format}`,
-          format,
-        },
-        destinoDoLote(destino, accountId, cardId).cardId,
-      );
+      const cardIdDoLote = destinoDoLote(destino, accountId, cardId).cardId;
+      const meta = {
+        file: fileName || `Importação ${format}`,
+        format,
+      };
+      // F2: lote acima do orçamento de ingestão vai pela FILA (o arquivo ORIGINAL + os itens já
+      // coletados). O caminho síncrono continua valendo para os lotes pequenos.
+      const job =
+        vaiParaAFila && arquivo
+          ? await importarLoteAssincrono(
+              { file: arquivo, items, meta, cardId: cardIdDoLote },
+              setProcessando,
+            )
+          : await importTransactions(items, meta, cardIdDoLote);
       if (configAplicada && modeloEstrutura) {
         registrarUsoDoLote(job.id, {
           nome: salvarModelo && nomeModelo ? nomeModelo : 'Estrutura configurada',
@@ -803,6 +832,28 @@ export const ImportFileModal: React.FC<ImportFileModalProps> = ({ isOpen, onClos
                   ignorados={candidatosIgnorados}
                   formatCurrency={formatCurrency}
                 />
+
+                {vaiParaAFila && !enviando && (
+                  <div className="flex items-start gap-2 p-3 rounded-xl bg-indigo-50 dark:bg-indigo-900/20 text-indigo-700 dark:text-indigo-300 text-sm">
+                    <Icon name="download" size={16} className="mt-0.5 shrink-0" />
+                    <span>
+                      Lote grande: a importação vai para a fila do servidor e o app continua livre.
+                      Acompanhe o estado em{' '}
+                      <span className="font-medium">Importações → Histórico</span>.
+                    </span>
+                  </div>
+                )}
+
+                {enviando && vaiParaAFila && (
+                  <div className="flex items-center gap-2 p-3 rounded-xl bg-indigo-50 dark:bg-indigo-900/20 text-indigo-700 dark:text-indigo-300 text-sm">
+                    <Spinner size={16} />
+                    <span>
+                      {processando
+                        ? `${rotuloDoStatus(processando.status) ?? ''}: ${processando.imported} importada(s) até agora…`
+                        : 'Enviando o arquivo…'}
+                    </span>
+                  </div>
+                )}
 
                 {avisoVolume && (
                   <div className="flex items-start gap-2 p-3 rounded-xl bg-amber-50 dark:bg-amber-900/20 text-amber-700 dark:text-amber-300 text-sm">

@@ -1,5 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { importTransactionsRequest } from './imports.ts';
+import {
+  aguardarImportacao,
+  importTransactionsRequest,
+  uploadImportRequest,
+} from './imports.ts';
 
 /**
  * O envio do lote (§H7): o `POST /api/imports` é a chamada mais pesada do app — a deduplicação
@@ -78,5 +82,145 @@ describe('importTransactionsRequest', () => {
 
     const erro = await erroCapturado;
     expect(erro?.message).toBe('Tempo esgotado: o servidor não respondeu em 300 s.');
+  });
+});
+
+/**
+ * A FILA (F2): lote grande vai por `POST /imports/upload` (multipart com o arquivo ORIGINAL + os
+ * itens já coletados) e a tela acompanha o estado até ele sair de `pending`/`processing`.
+ */
+describe('uploadImportRequest (F2)', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('envia o arquivo e os itens coletados como multipart', async () => {
+    const chamadas: { url: string; init: RequestInit }[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string, init: RequestInit) => {
+        chamadas.push({ url, init });
+        return new Response(JSON.stringify({ jobId: 'j9', status: 'pending' }), { status: 202 });
+      }),
+    );
+
+    const resumo = await uploadImportRequest({
+      workspaceId: 'w1',
+      format: 'OFX',
+      fileName: 'extrato.ofx',
+      file: new File(['OFXHEADER'], 'extrato.ofx', { type: 'text/plain' }),
+      items: [ITEM],
+    });
+
+    expect(resumo).toEqual({ jobId: 'j9', status: 'pending' });
+    expect(chamadas[0].url).toContain('/imports/upload');
+    expect(chamadas[0].init.method).toBe('POST');
+
+    const corpo = chamadas[0].init.body as FormData;
+    expect(corpo).toBeInstanceOf(FormData);
+    expect(corpo.get('file')).toBeInstanceOf(File);
+    expect(corpo.get('workspaceId')).toBe('w1');
+    expect(corpo.get('format')).toBe('OFX');
+    expect(corpo.get('fileName')).toBe('extrato.ofx');
+    expect(JSON.parse(String(corpo.get('items')))).toEqual([ITEM]);
+  });
+
+  it('sem cartão o destino é a conta: `cardId` e `workspaceId` não são inventados', async () => {
+    const corpos: FormData[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (_url: string, init: RequestInit) => {
+        corpos.push(init.body as FormData);
+        return new Response(JSON.stringify({ jobId: 'j9', status: 'pending' }), { status: 202 });
+      }),
+    );
+
+    await uploadImportRequest({
+      format: 'OFX',
+      fileName: 'extrato.ofx',
+      file: new File(['x'], 'extrato.ofx'),
+      items: [ITEM],
+    });
+
+    expect(corpos[0].get('cardId')).toBeNull();
+    expect(corpos[0].get('workspaceId')).toBeNull();
+  });
+});
+
+describe('aguardarImportacao (F2)', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.useRealTimers();
+  });
+
+  it('devolve na hora quando o lote JÁ terminou (nenhuma espera)', async () => {
+    let chamadas = 0;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => {
+        chamadas += 1;
+        return new Response(
+          JSON.stringify({
+            jobId: 'j1', status: 'completed', found: 10, imported: 9,
+            duplicates: 1, ignored: 0, possible: 0, errors: 0,
+          }),
+          { status: 200 },
+        );
+      }),
+    );
+
+    const final = await aguardarImportacao('j1');
+
+    expect(final.status).toBe('completed');
+    expect(final.imported).toBe(9);
+    expect(chamadas).toBe(1);
+  });
+
+  it('repete a consulta até sair de `pending`/`processing` e reporta cada leitura', async () => {
+    vi.useFakeTimers();
+    const estados = ['pending', 'processing', 'completed'];
+    let indice = 0;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        new Response(
+          JSON.stringify({
+            jobId: 'j1', status: estados[indice++], found: 0, imported: 0,
+            duplicates: 0, ignored: 0, possible: 0, errors: 0,
+          }),
+          { status: 200 },
+        ),
+      ),
+    );
+
+    const vistos: string[] = [];
+    const promessa = aguardarImportacao('j1', (estado) => vistos.push(estado.status));
+    // A primeira leitura é imediata; as seguintes dependem das esperas (2 s e, depois, 3 s).
+    await vi.advanceTimersByTimeAsync(2_000);
+    await vi.advanceTimersByTimeAsync(15_000);
+    const final = await promessa;
+
+    expect(final.status).toBe('completed');
+    expect(vistos).toEqual(['pending', 'processing', 'completed']);
+  });
+
+  it('devolve o estado de FALHA (quem chama decide o que mostrar na tela)', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        new Response(
+          JSON.stringify({
+            jobId: 'j2', status: 'failed', found: 1, imported: 0,
+            duplicates: 0, ignored: 0, possible: 0, errors: 1, error: 'Storage indisponivel',
+          }),
+          { status: 200 },
+        ),
+      ),
+    );
+
+    const final = await aguardarImportacao('j2');
+
+    expect(final.status).toBe('failed');
+    expect(final.error).toContain('indisponivel');
   });
 });

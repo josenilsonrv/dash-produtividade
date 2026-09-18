@@ -1,5 +1,11 @@
 import { api } from './api.ts';
-import type { ImportBatchItem, ImportJob } from '../types/index.ts';
+import { loteEmAndamento } from '../lib/importStatus.ts';
+import type {
+  ImportBatchItem,
+  ImportJob,
+  ImportJobStatus,
+  ImportJobStatusResposta,
+} from '../types/index.ts';
 
 /**
  * Importações no SERVIDOR.
@@ -58,4 +64,70 @@ export function confirmPossibleItemRequest(jobId: string, index: number): Promis
  */
 export function dismissPossibleItemRequest(jobId: string, index: number): Promise<unknown> {
   return api.post(`/imports/${encodeURIComponent(jobId)}/dismiss/${index}`);
+}
+
+/** Recibo devolvido pelo upload da fila: o `jobId` que a tela acompanha. */
+export interface ResumoDoUpload {
+  jobId: string;
+  status: ImportJobStatus;
+}
+
+/**
+ * Enfileira um lote GRANDE (F2): manda o arquivo ORIGINAL + os lançamentos já coletados e recebe
+ * na hora um `jobId`. O trabalho pesado (dedup + pareamento) fica no servidor (decisão 10A).
+ *
+ * O arquivo vai junto por dois motivos: ele fica guardado no Storage (reprocessar/auditar) e, no
+ * servidor, é o payload dos itens que o worker realmente processa — a leitura de OFX/CSV/Excel é
+ * do navegador (não existe parser server-side), então a coleta continua sendo do cliente.
+ */
+export function uploadImportRequest(payload: {
+  workspaceId?: string;
+  cardId?: string;
+  format: ImportJob['format'];
+  fileName: string;
+  file: File;
+  items: ImportBatchItem[];
+}): Promise<ResumoDoUpload> {
+  const form = new FormData();
+  // `fileName` explícito no terceiro argumento: o `File` pode ter um nome interno diferente do
+  // nome exibido no Histórico (ex.: arquivo renomeado pelo usuário).
+  form.append('file', payload.file, payload.fileName);
+  form.append('items', JSON.stringify(payload.items));
+  form.append('format', String(payload.format));
+  form.append('fileName', payload.fileName);
+  if (payload.workspaceId) form.append('workspaceId', payload.workspaceId);
+  if (payload.cardId) form.append('cardId', payload.cardId);
+  return api.postForm<ResumoDoUpload>('/imports/upload', form);
+}
+
+/** Estado de um lote assíncrono (`GET /api/imports/{jobId}/status`). */
+export function importStatusRequest(jobId: string): Promise<ImportJobStatusResposta> {
+  return api.get<ImportJobStatusResposta>(`/imports/${encodeURIComponent(jobId)}/status`);
+}
+
+/** Primeira espera entre consultas do acompanhamento e o teto (com crescimento). */
+export const ESPERA_DO_ACOMPANHAMENTO_MS = 2_000;
+export const ESPERA_MAXIMA_DO_ACOMPANHAMENTO_MS = 15_000;
+
+/**
+ * Acompanha o lote até ele SAIR de `pending`/`processing` (F2).
+ *
+ * Espera de 2 s com folga crescente (até 15 s): o lote grande pode levar minutos e martelar o
+ * servidor a cada segundo não acelera nada. `aoProgredir` recebe cada leitura — é o que a tela usa
+ * para mostrar em que ponto está. Devolve o estado FINAL (`completed`/`partial`/`failed`).
+ */
+export async function aguardarImportacao(
+  jobId: string,
+  aoProgredir?: (estado: ImportJobStatusResposta) => void,
+): Promise<ImportJobStatusResposta> {
+  let espera = ESPERA_DO_ACOMPANHAMENTO_MS;
+
+  for (;;) {
+    const estado = await importStatusRequest(jobId);
+    aoProgredir?.(estado);
+    if (!loteEmAndamento(estado.status)) return estado;
+
+    await new Promise((resolver) => setTimeout(resolver, espera));
+    espera = Math.min(Math.round(espera * 1.5), ESPERA_MAXIMA_DO_ACOMPANHAMENTO_MS);
+  }
 }

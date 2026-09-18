@@ -7,6 +7,15 @@ volume está **fora do envelope atual**, e não por falta de ajuste fino: há qu
 **estruturais** (§3). Este documento guarda as **medições** (§1/§2), os bloqueios e o caminho em
 etapas (§4) para quando (ou se) o volume virar requisito.
 
+### Atualização (P3 — F1/F2)
+
+O **§3.1** (o lote inteiro num único `POST`) saiu da frente para os lotes grandes: acima do
+orçamento de ingestão a tela usa `POST /api/imports/upload` (arquivo + itens já coletados) e o
+servidor processa numa **fila com worker**, com o estado em `GET /api/imports/{jobId}/status`.
+O aviso de volume segue valendo para o caminho síncrono dos lotes pequenos. **§3.2** (dedup em
+Python), **§3.3** (`parear_workspace` sobre o workspace inteiro) e **§3.4** (hidratação total das
+coleções) continuam abertos.
+
 Nada aqui está implementado, exceto o **aviso de volume** na prévia (§5), que existe justamente
 para o usuário não esperar o tempo máximo e falhar sem explicação.
 

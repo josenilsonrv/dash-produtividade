@@ -640,6 +640,23 @@ export interface UserProfile {
 
 // ============ IMPORT HISTORY ============
 
+/** Estado de um lote de importação ASSÍNCRONO (F1/F2). */
+export type ImportJobStatus = 'pending' | 'processing' | 'completed' | 'failed' | 'partial';
+
+/** Resposta de `GET /api/imports/{jobId}/status` (F1/F2). */
+export interface ImportJobStatusResposta {
+  jobId: string;
+  status: ImportJobStatus;
+  found: number;
+  imported: number;
+  duplicates: number;
+  ignored: number;
+  possible: number;
+  errors: number;
+  /** Motivo da falha, quando `status` é `failed`. */
+  error?: string | null;
+}
+
 export interface ImportJob {
   id: string;
   workspaceId?: string;
@@ -659,6 +676,15 @@ export interface ImportJob {
   levels?: Record<DuplicateLevel, number>;
   /** Linhas separadas para conciliação (§44): não entram sozinhas na base. */
   possibleItems?: Omit<Transaction, 'id'>[];
+  /**
+   * Estado do lote ASSÍNCRONO (F2). Ausente = lote síncrono (já concluído quando a resposta sai)
+   * ou histórico anterior a esta entrega.
+   */
+  status?: ImportJobStatus;
+  /** Motivo da falha do lote assíncrono (só metadados — nunca dado financeiro). */
+  error?: string | null;
+  /** Caminho do arquivo original no Storage (permite reprocessar o lote). */
+  storagePath?: string | null;
 }
 
 /**
@@ -894,6 +920,19 @@ export interface AppContextType {
     meta: { file: string; format: ImportJob['format'] },
     /** Cartão de destino (§I1): quando informado, o lote vai para a fatura, não para a conta. */
     cardId?: string,
+  ) => Promise<ImportJob>;
+  /**
+   * Importa um lote GRANDE pela FILA (F2): envia o arquivo + os itens JÁ coletados, acompanha o
+   * estado até o fim e devolve o recibo. `aoProgredir` recebe cada leitura do estado.
+   */
+  importarLoteAssincrono: (
+    payload: {
+      file: File;
+      items: ImportBatchItem[];
+      meta: { file: string; format: ImportJob['format'] };
+      cardId?: string;
+    },
+    aoProgredir?: (estado: ImportJobStatusResposta) => void,
   ) => Promise<ImportJob>;
   /**
    * "NÃO é duplicata" (§R4): importa a linha separada e registra a decisão no SERVIDOR, para a

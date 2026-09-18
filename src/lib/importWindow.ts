@@ -42,6 +42,19 @@ export function rotuloDoBotaoDaImportacao(estado: EstadoDoBotaoDaImportacao): st
 export const ORCAMENTO_DE_INGESTAO = 6_000_000;
 
 /**
+ * O lote deve ir pela FILA (assíncrono) em vez do `POST` síncrono? (decisão 10A do P3)
+ *
+ * Mesma conta do aviso de volume — `linhas do arquivo × lançamentos do histórico` —, porque é ela
+ * que manda no tempo da gravação. ABAIXO do orçamento o caminho síncrono continua sendo o melhor
+ * (o resultado aparece na hora, sem tela de acompanhamento); ACIMA, o lote vai para
+ * `POST /api/imports/upload` e a tela passa a mostrar o estado (`src/lib/importStatus.ts`).
+ */
+export function deveUsarFilaAssincrona(linhas: number, historico: number): boolean {
+  if (linhas <= 0 || historico <= 0) return false;
+  return linhas * historico > ORCAMENTO_DE_INGESTAO;
+}
+
+/**
  * Aviso de volume: quando o lote é grande demais para o histórico, avisar ANTES de tentar.
  *
  * Melhor do que deixar o usuário esperar os 300 s e receber um "tempo esgotado" no fim: o aviso

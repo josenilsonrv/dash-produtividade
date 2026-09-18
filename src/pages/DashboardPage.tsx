@@ -10,7 +10,8 @@ import { installmentsRemaining } from '../lib/installments.ts';
 import { currentStatementForCard, openCardAmount } from '../lib/creditCardStatements.ts';
 import { buildPatrimony } from '../lib/patrimony.ts';
 import { receivableTotals } from '../lib/receivables.ts';
-import { formatDateShort, formatMonthLabel, formatPercent, getCurrentMonth, lastMonths, monthsFromDates, todayISO } from '../lib/format.ts';
+import { formatDateShort, formatMonthLabel, formatPercent, getCurrentMonth, lastMonths, monthsFromDates, percentual, todayISO } from '../lib/format.ts';
+import { navegarPara } from '../lib/navigation.ts';
 import { fixedExpensesTotal, monthTotals, totalByType } from '../lib/totals.ts';
 import { categoryBreakdownWithColor } from '../lib/reportSections.ts';
 import { Icon, resolveIcon } from '../lib/icons.tsx';
@@ -426,7 +427,7 @@ export const Dashboard: React.FC = () => {
           <h3 className="text-xl font-semibold text-gray-900 dark:text-white mb-4">Metas</h3>
           <div className="space-y-4">
             {goals.map(goal => {
-              const progress = (goal.currentAmount / goal.targetAmount) * 100;
+              const progress = percentual(goal.currentAmount, goal.targetAmount);
               return (
                 <div key={goal.id} className="space-y-2">
                   <div className="flex items-center justify-between gap-2">
@@ -456,7 +457,12 @@ export const Dashboard: React.FC = () => {
         <Card className="p-5 lg:p-6">
           <div className="flex items-center justify-between mb-4">
             <h3 className="text-lg font-semibold text-gray-900 dark:text-white">Transações Recentes</h3>
-            <button className="text-sm text-indigo-600 hover:text-indigo-700 font-medium inline-flex items-center gap-1">Ver todas <Icon name="arrowRight" size={14} /></button>
+            <button
+              onClick={() => navegarPara('transactions')}
+              className="text-sm text-indigo-600 hover:text-indigo-700 font-medium inline-flex items-center gap-1"
+            >
+              Ver todas <Icon name="arrowRight" size={14} />
+            </button>
           </div>
           <div className="space-y-3">
             {recentTransactions.map(t => {
@@ -486,7 +492,7 @@ export const Dashboard: React.FC = () => {
           <h3 className="text-xl font-semibold text-gray-900 dark:text-white mb-4">Cartões de Crédito</h3>
           <div className="space-y-4">
             {cardSpending.map(card => {
-              const usagePercent = (card.spent / card.limit) * 100;
+              const usagePercent = percentual(card.spent, card.limit);
               return (
                 <div key={card.id} className="p-4 rounded-inner border border-gray-200 dark:border-gray-700">
                   <div className="flex items-center justify-between mb-2">

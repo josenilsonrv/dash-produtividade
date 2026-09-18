@@ -304,6 +304,7 @@ export const OpenFinanceModal: React.FC<OpenFinanceModalProps> = ({ isOpen, onCl
                         variant="ghost"
                         onClick={() => setARevogar(conexao)}
                         disabled={ocupado !== null}
+                        ariaLabel="Revogar conexão"
                       >
                         <Icon name="trash" size={14} />
                       </Button>

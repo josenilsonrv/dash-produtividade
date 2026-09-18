@@ -9,6 +9,7 @@ import { WorkspaceManagerModal } from '../workspaces/WorkspaceManagerModal.tsx';
 import { Icon, resolveIcon } from '../../lib/icons.tsx';
 import { AI_ASSISTANT_ENABLED } from '../../lib/featureFlags.ts';
 import { THEME_OPTIONS } from '../../lib/themeOptions.ts';
+import { assinarNavegacao } from '../../lib/navigation.ts';
 import { Dashboard } from '../../pages/DashboardPage.tsx';
 import { SettingsPage } from '../../pages/SettingsPage.tsx';
 import { TransactionsPage } from '../../pages/TransactionsPage.tsx';
@@ -74,6 +75,13 @@ export const MainLayout: React.FC = () => {
     document.addEventListener('mousedown', handler);
     return () => document.removeEventListener('mousedown', handler);
   }, [themeMenuOpen]);
+
+  /*
+   * Navegacao pedida por uma TELA (ex.: "Ver todas" no Dashboard): a tela publica o id de destino e
+   * o shell - dono do `currentPage` - muda a pagina. Sem isto, aquele botao so existia, sem fazer
+   * nada (a auditoria de botoes reprovava o botao inerte).
+   */
+  useEffect(() => assinarNavegacao((pagina) => setCurrentPage(pagina)), []);
 
   const searchResults = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -314,7 +322,7 @@ export const MainLayout: React.FC = () => {
                   <BrandMark className="w-8 h-8" />
                   <span className="font-bold text-gray-900 dark:text-white">FINCONTROL</span>
                 </div>
-                <button onClick={() => setMobileMenuOpen(false)} className="p-2 hover:bg-gray-100 dark:hover:bg-gray-700 rounded-lg"><Icon name="close" size={18} /></button>
+                <button onClick={() => setMobileMenuOpen(false)} aria-label="Fechar menu" className="p-2 hover:bg-gray-100 dark:hover:bg-gray-700 rounded-lg"><Icon name="close" size={18} /></button>
               </div>
               <nav className="p-3 space-y-1">
                 {isBusiness ? (

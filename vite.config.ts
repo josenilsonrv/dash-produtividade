@@ -12,13 +12,13 @@ export default defineConfig(({ mode }) => {
    * O SMOKE TEM AMBIENTE PROPRIO.
    *
    * O `.env.smoke` ja declara isso (roda sem Supabase de proposito), mas no Vite variavel de
-   * ambiente do host vence arquivo `.env` — e o build do Cloudflare Pages traz
+   * ambiente do host vence arquivo `.env` - e o build do Cloudflare Pages traz
    * `VITE_SUPABASE_URL`/`VITE_SUPABASE_ANON_KEY` de producao. Resultado real: o smoke rodava com
    * login configurado, a tela de login saia como FORMULARIO (4912 bytes em vez de 1005) e a
    * guarda "Login sem configuracao avisa em vez de fingir" reprovava o deploy do site.
    *
    * Descartar as `VITE_*` do host SO neste modo e o que faz o smoke dar o MESMO resultado na
-   * maquina e no servidor — sem isso, "verde" depende de onde ele roda. O build de producao e o
+   * maquina e no servidor - sem isso, "verde" depende de onde ele roda. O build de producao e o
    * de desenvolvimento nao passam por aqui.
    */
   if (mode === 'smoke') {
@@ -39,7 +39,7 @@ export default defineConfig(({ mode }) => {
   /**
    * Guarda de build: em producao a API fica em OUTRO dominio (Render). Sem `VITE_API_URL` o
    * bundle sairia com a base relativa `/api`, todas as requisicoes iriam para o proprio site e
-   * o app mostraria "sem conexao" com o backend no ar — foi exatamente o que apareceu num
+   * o app mostraria "sem conexao" com o backend no ar - foi exatamente o que apareceu num
    * `dist/` local gerado com a variavel vazia. Falhar o build e melhor do que publicar isso.
    *
    * Para usar a mesma origem de proposito (proxy no mesmo dominio), defina `VITE_API_URL=/api`.
@@ -53,6 +53,15 @@ export default defineConfig(({ mode }) => {
   }
 
   return {
+    /*
+     * Vitest: ambiente minimo de navegador para os testes de TELA (src/tests/). Fica aqui (e nao
+     * num vitest.config.ts separado) porque o Vitest le esta mesma config; o build de producao
+     * ignora a chave test. O setup instala localStorage/document nos testes SSR - ver
+     * src/tests/setupAmbiente.ts.
+     */
+    test: {
+      setupFiles: ['./src/tests/setupAmbiente.ts'],
+    },
     server: {
       proxy: {
         '/api': {

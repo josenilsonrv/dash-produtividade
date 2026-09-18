@@ -148,6 +148,8 @@ export const CardFormModal: React.FC<CardFormModalProps> = ({ isOpen, onClose, e
               type="button"
               onClick={() => set('color', color)}
               style={{ backgroundColor: color }}
+              aria-label={`Selecionar a cor ${color}`}
+              title={color}
               className={`w-8 h-8 rounded-full border-2 transition-transform ${
                 form.color === color ? 'border-gray-900 dark:border-white scale-110' : 'border-transparent'
               }`}

@@ -8,10 +8,11 @@
 
 | Comando | O que roda | Duração típica |
 |---|---|---|
-| `npm run test:frontend` | Vitest (`src/`) | ~5 s |
+| `npm run test:frontend` | Vitest (`src/`): unitarios + auditorias de layout/botoes/mobile/calculos em `src/tests/` | ~10 s |
 | `npm run build` | `tsc` (tipos) + bundle | ~5-10 s |
 | `npm run smoke` | Build SSR de `scripts/smoke-render.tsx` + render das telas + guardas | ~30-45 s |
-| `npm run test:backend` | `pytest backend/tests` (SQLite em memória) | ~40-60 s |
+| `npm run test:backend` | `pytest backend/tests` (SQLite em memória), incluindo a inspeção do servidor | ~40-60 s |
+| `npm run inspect` | `test:frontend` + `build` + `test:backend` (inspeção completa) | ~60-80 s |
 | `npm run verify` | `test:frontend` + `smoke` + `build` | ~50-70 s |
 | hook `.githooks/pre-push` | `test:frontend` + `build` + `pytest` (via `scripts/antes-do-push.mjs`) | ~60-80 s |
 | `... -m pytest backend/tests` | o mesmo, direto no venv | ~40-60 s |

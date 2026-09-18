@@ -11,7 +11,7 @@ import { OperationalPageLayout } from '../components/layout/OperationalPageLayou
 import { DataListPanel } from '../components/layout/DataListPanel.tsx';
 import { ItemActionsMenu } from '../components/ui/ItemActionsMenu.tsx';
 import { BudgetFormModal } from '../components/forms/BudgetFormModal.tsx';
-import { formatMonthLabel, getCurrentMonth } from '../lib/format.ts';
+import { formatMonthLabel, getCurrentMonth, percentual } from '../lib/format.ts';
 import { totalByCategory } from '../lib/totals.ts';
 import { Icon, resolveIcon } from '../lib/icons.tsx';
 import type { Budget } from '../types/index.ts';
@@ -43,7 +43,7 @@ export const BudgetPage: React.FC = () => {
       // Orçamento = COMPETÊNCIA da categoria pelo CONTRATO (§3): a compra de cartão conta no mês
       // da compra (mesmo pendente) e o gasto cancelado não conta — igual ao Dashboard/DRE.
       const spent = totalByCategory(monthTx, budget.categoryId);
-      const percentage = (spent / budget.amount) * 100;
+      const percentage = percentual(spent, budget.amount);
       return { ...budget, category: cat, spent, percentage };
     });
   }, [budgets, categories, transactions]);

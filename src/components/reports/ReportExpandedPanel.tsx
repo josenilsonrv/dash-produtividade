@@ -540,7 +540,7 @@ const CustomPanel: React.FC<PanelProps> = ({ section, onCollapse }) => {
           <EmptyState icon="search" title="Nenhum lançamento no recorte" description="Ajuste o período ou o tipo." />
         </div>
       ) : (
-        <div className="mt-4 max-h-[60vh] overflow-y-auto pr-1">
+        <div className="mt-4 max-h-[60vh] overflow-auto pr-1">
           <table className="w-full">
             <thead className="sticky top-0 bg-gray-50 dark:bg-gray-700/50">
               <tr>

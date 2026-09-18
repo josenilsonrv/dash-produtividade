@@ -7,6 +7,7 @@ import { ConfirmDialog } from '../components/ui/ConfirmDialog.tsx';
 import { FinancialDonutChart } from '../components/charts/FinancialDonutChart.tsx';
 import { InvestmentFormModal } from '../components/forms/InvestmentFormModal.tsx';
 import { Icon } from '../lib/icons.tsx';
+import { formatPercent, percentual } from '../lib/format.ts';
 import type { Investment } from '../types/index.ts';
 
 /** Carteira de investimentos: totais, alocação por tipo e lista com edição/exclusão. */
@@ -19,7 +20,8 @@ export const InvestmentsPage: React.FC = () => {
   const totalInvested = investments.reduce((s, i) => s + i.amount, 0);
   const totalCurrent = investments.reduce((s, i) => s + i.currentValue, 0);
   const totalReturn = totalCurrent - totalInvested;
-  const totalReturnPercent = (totalReturn / totalInvested) * 100;
+  // `percentual` devolve 0 quando nao ha base: sem isto, a carteira VAZIA mostrava "NaN%".
+  const totalReturnPercent = percentual(totalReturn, totalInvested);
 
   const allocationData = investments.map(i => ({
     name: i.type,
@@ -43,7 +45,7 @@ export const InvestmentsPage: React.FC = () => {
         <MetricCard title="Total Investido" value={formatCurrency(totalInvested)} icon="wallet" color="#3b82f6" />
         <MetricCard title="Valor Atual" value={formatCurrency(totalCurrent)} icon="chartColumn" color="#22c55e" />
         <MetricCard title="Rentabilidade" value={formatCurrency(totalReturn)} icon="trendingUp" color="#0ea5e9" trend={{ value: totalReturnPercent, positive: totalReturn > 0 }} />
-        <MetricCard title="% Retorno" value={`${totalReturnPercent.toFixed(2)}%`} icon="target" color="#f59e0b" />
+        <MetricCard title="% Retorno" value={formatPercent(totalReturnPercent, 2)} icon="target" color="#f59e0b" />
       </div>
 
       {/* Gráfico em largura total: nada ao lado (conceito de amplitude) */}
@@ -54,7 +56,7 @@ export const InvestmentsPage: React.FC = () => {
           <h3 className="text-lg font-semibold text-gray-900 dark:text-white mb-4">Meus Investimentos</h3>
           <div className="space-y-3">
             {investments.map(inv => {
-              const returnPercent = ((inv.currentValue - inv.amount) / inv.amount) * 100;
+              const returnPercent = percentual(inv.currentValue - inv.amount, inv.amount);
               return (
                 <div key={inv.id} className="flex items-center justify-between p-3 rounded-xl bg-gray-50 dark:bg-gray-700/50">
                   <div>
@@ -64,7 +66,7 @@ export const InvestmentsPage: React.FC = () => {
                   <div className="text-right">
                     <p className="font-semibold text-gray-900 dark:text-white">{formatCurrency(inv.currentValue)}</p>
                     <p className={`text-xs font-medium ${returnPercent >= 0 ? 'text-green-600' : 'text-red-500'}`}>
-                      {returnPercent >= 0 ? '+' : ''}{returnPercent.toFixed(2)}%
+                      {returnPercent >= 0 ? '+' : ''}{formatPercent(returnPercent, 2)}%
                     </p>
                   </div>
                   <ItemActionsMenu

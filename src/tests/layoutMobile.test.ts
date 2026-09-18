@@ -1,0 +1,99 @@
+import { describe, expect, it } from 'vitest';
+
+/**
+ * AUDITORIA DE LAYOUT MOBILE - convencoes que impedem vazamento e aperto em telas pequenas.
+ *
+ * Sem navegador nao da para MEDIR a tela; o que da para travar (e e o que causa o problema na
+ * pratica) sao as escolhas que produzem rolagem horizontal / colunas apertadas. Cada regra abaixo
+ * nasceu de um defeito real ou de uma convencao que o projeto ja adotou.
+ */
+const ARQUIVOS = (): Record<string, string> => ({
+  ...import.meta.glob('../pages/**/*.tsx', { query: '?raw', import: 'default', eager: true }),
+  ...import.meta.glob('../components/**/*.tsx', { query: '?raw', import: 'default', eager: true }),
+});
+
+const linhaDe = (texto: string, indice: number): number => texto.slice(0, indice).split('\n').length;
+
+/** `true` quando o trecho esta dentro de um template literal (string de impressao, etc.). */
+const dentroDeTemplate = (texto: string, indice: number): boolean =>
+  (texto.slice(0, indice).match(/`/g)?.length ?? 0) % 2 === 1;
+
+const temOverflow = (trecho: string): boolean => /overflow-(x-)?auto/.test(trecho);
+
+describe('layout mobile - nada vaza para os lados', () => {
+  it('nenhuma tela usa largura de viewport em classe (w-screen/min-w-screen/100vw)', () => {
+    const infratores: string[] = [];
+    for (const [arquivo, texto] of Object.entries(ARQUIVOS())) {
+      texto.split(/\r?\n/).forEach((linha, indice) => {
+        if (/\bw-screen|min-w-screen|\b100vw\b/.test(linha)) infratores.push(`${arquivo}:${indice + 1}`);
+      });
+    }
+    expect(infratores, `Largura de viewport (vaza no celular): ${infratores.join(', ')}`).toEqual([]);
+  });
+
+  it('largura minima maior que a tela so dentro de um container que rola', () => {
+    // Largura minima em px e o padrao CERTO para tabela larga - desde que quem role seja o proprio
+    // container (`overflow-auto`). Fora dele, em 360px, o conteudo empurra a pagina para o lado.
+    const infratores: string[] = [];
+    for (const [arquivo, texto] of Object.entries(ARQUIVOS())) {
+      const linhas = texto.split(/\r?\n/);
+      linhas.forEach((linha, indice) => {
+        for (const achado of linha.matchAll(/min-w-\[\s*(\d+)px\s*\]/g)) {
+          if (Number(achado[1]) <= 320) continue;
+          const janela = linhas.slice(Math.max(0, indice - 3), indice + 1).join(' ');
+          if (!temOverflow(janela)) infratores.push(`${arquivo}:${indice + 1}`);
+        }
+      });
+    }
+    expect(infratores, `Largura minima fixa sem rolagem: ${infratores.join(', ')}`).toEqual([]);
+  });
+});
+
+describe('layout mobile - colunas', () => {
+  it('grade de 3 ou mais colunas so existe a partir de um breakpoint (mobile fica 1 ou 2)', () => {
+    const infratores: string[] = [];
+    for (const [arquivo, texto] of Object.entries(ARQUIVOS())) {
+      texto.split(/\r?\n/).forEach((linha, indice) => {
+        for (const achado of linha.matchAll(/(\S*?)grid-cols-([3-9])/g)) {
+          const prefixo = achado[1];
+          if (!/(^|:)$/.test(prefixo) && !/(sm|md|lg|xl):$/.test(prefixo)) {
+            infratores.push(`${arquivo}:${indice + 1} (grid-cols-${achado[2]})`);
+          }
+        }
+      });
+    }
+    expect(infratores, `Grade sem breakpoint: ${infratores.join(', ')}`).toEqual([]);
+  });
+});
+
+describe('layout mobile - conteudo largo rola dentro do proprio container', () => {
+  it('toda tabela RENDERIZADA esta dentro de um container que rola', () => {
+    const infratores: string[] = [];
+    for (const [arquivo, texto] of Object.entries(ARQUIVOS())) {
+      let indice = texto.indexOf('<table');
+      while (indice >= 0) {
+        // Tabela em template literal (relatorio de impressao) nao passa pela tela: ignora.
+        if (!dentroDeTemplate(texto, indice)) {
+          const antes = texto.slice(Math.max(0, indice - 220), indice);
+          if (!temOverflow(antes)) infratores.push(`${arquivo}:${linhaDe(texto, indice)}`);
+        }
+        indice = texto.indexOf('<table', indice + 1);
+      }
+    }
+    expect(infratores, `Tabela sem rolagem propria: ${infratores.join(', ')}`).toEqual([]);
+  });
+});
+
+describe('layout mobile - shell (menu inferior e area segura)', () => {
+  const shell = (): string => ARQUIVOS()['../components/layout/MainLayout.tsx'] ?? '';
+
+  it('mantem o espaco do menu inferior e da area segura do aparelho', () => {
+    const texto = shell();
+    expect(texto).toContain('pb-nav');
+    expect(texto).toContain('pb-safe');
+  });
+
+  it('rotulos do menu inferior sao truncados (5 itens em 360px nao estouram)', () => {
+    expect(shell(), 'o rotulo do item deve ter truncate').toMatch(/text-\[11px\][^`]*truncate/);
+  });
+});

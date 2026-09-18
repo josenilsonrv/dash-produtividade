@@ -11,7 +11,8 @@
     "verify": "npm run test:frontend && npm run smoke && npm run build",
     "test:frontend": "vitest run",
     "start:backend": "node scripts/python-do-venv.mjs -m uvicorn backend.app.main:app --reload --port 8000",
-    "test:backend": "node scripts/python-do-venv.mjs -m pytest backend/tests"
+    "test:backend": "node scripts/python-do-venv.mjs -m pytest backend/tests",
+    "inspect": "npm run test:frontend && npm run build && npm run test:backend"
   },
   "devDependencies": {
     "@tailwindcss/postcss": "^4.3.3",

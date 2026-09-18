@@ -55,6 +55,16 @@ export const lastMonths = (count: number): string[] => {
 /** Data de hoje no formato `YYYY-MM-DD` (para inputs date). */
 export const todayISO = (): string => new Date().toISOString().split('T')[0];
 
-/** Percentual no padrão pt-BR (ex.: `6,2%`). */
+/**
+ * Percentual SEGURO: `parte / total * 100`, com `0` quando não há base (total zero ou inválido).
+ *
+ * Existe porque dividir por zero devolve `NaN`, e `NaN` vaza para a tela como "NaN%" — foi o que
+ * acontecia na carteira de investimentos VAZIA (`totalReturn / totalInvested`). Toda porcentagem do
+ * app passa por aqui: um `0` é a resposta honesta ("nada a calcular"), não uma marca quebrada.
+ */
+export const percentual = (parte: number, total: number): number =>
+  Number.isFinite(parte) && Number.isFinite(total) && total !== 0 ? (parte / total) * 100 : 0;
+
+/** Percentual no padrão pt-BR (ex.: `6,2%`); valor não finito vira `0`. */
 export const formatPercent = (value: number, digits = 1): string =>
-  `${value.toFixed(digits).replace('.', ',')}%`;
+  `${(Number.isFinite(value) ? value : 0).toFixed(digits).replace('.', ',')}%`;

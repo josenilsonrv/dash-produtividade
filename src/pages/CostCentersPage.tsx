@@ -183,10 +183,10 @@ export const CostCentersPage: React.FC = () => {
                           className="!w-48"
                           autoFocus
                         />
-                        <Button size="sm" onClick={() => handleRename(g.id)}>
+                        <Button size="sm" onClick={() => handleRename(g.id)} ariaLabel="Confirmar renomeação">
                           <Icon name="check" size={14} />
                         </Button>
-                        <Button size="sm" variant="secondary" onClick={() => { setEditingId(null); setEditingName(''); }}>
+                        <Button size="sm" variant="secondary" onClick={() => { setEditingId(null); setEditingName(''); }} ariaLabel="Cancelar renomeação">
                           <Icon name="close" size={14} />
                         </Button>
                       </div>

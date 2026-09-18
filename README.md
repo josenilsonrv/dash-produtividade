@@ -45,9 +45,10 @@ Detalhes de configuração, arquitetura do backend e pendências: **[`backend/RE
 | `npm run dev` | Frontend em modo desenvolvimento (HMR) |
 | `npm run build` | Checagem de tipos (`tsc`) + build de produção |
 | `npm run smoke` | Renderiza as 32 telas em Node (SSR) + guardas de decisão de produto |
-| `npm run test:frontend` | Roda os 369 testes unitários de `src/lib/` e `src/services/` (Vitest, 46 arquivos) |
+| `npm run test:frontend` | Unitários de `src/lib/`, `src/services/` e as **auditorias automáticas** em `src/tests/` (layout das 33 telas, botões, convenções mobile, cálculos na tela) — Vitest |
 | `npm run start:backend` | Sobe a API FastAPI com `--reload` |
-| `npm run test:backend` | Roda os 602 testes do backend (só 5 exigem Supabase; os demais rodam sem) |
+| `npm run test:backend` | Roda os testes do backend, incluindo a **inspeção do servidor** (`backend/tests/test_inspecao_sistema.py`: saúde, avisos, tempo real e webhooks) — só os de RLS exigem Supabase |
+| `npm run inspect` | Inspeção automática completa: testes do frontend (com as auditorias) + build + testes do backend |
 
 ## Estrutura
 

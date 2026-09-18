@@ -12,6 +12,11 @@ export interface ButtonProps {
   className?: string;
   disabled?: boolean;
   type?: 'button' | 'submit';
+  /**
+   * Rótulo acessível de botão só com ícone (vira `aria-label` e `title`). Sem ele o botão fica
+   * "mudo" para leitor de tela — a auditoria `src/tests/botoesAudit.test.ts` reprova.
+   */
+  ariaLabel?: string;
 }
 
 const variants: Record<ButtonVariant, string> = {
@@ -28,12 +33,14 @@ const sizes: Record<ButtonSize, string> = {
 };
 
 export const Button: React.FC<ButtonProps> = ({
-  children, onClick, variant = 'primary', size = 'md', className = '', disabled, type = 'button',
+  children, onClick, variant = 'primary', size = 'md', className = '', disabled, type = 'button', ariaLabel,
 }) => (
   <button
     type={type}
     onClick={onClick}
     disabled={disabled}
+    aria-label={ariaLabel}
+    title={ariaLabel}
     className={`${variants[variant]} ${sizes[size]} rounded-lg font-medium transition-all duration-200 active:scale-[.98] disabled:opacity-50 disabled:cursor-not-allowed inline-flex items-center justify-center gap-2 ${className}`}
   >
     {children}

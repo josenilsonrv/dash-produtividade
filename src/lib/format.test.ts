@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatTime } from './format.ts';
+import { formatPercent, formatTime, percentual } from './format.ts';
 
 describe('Hora do lançamento (Histórico de Importações)', () => {
   it('mostra a hora no formato HH:MM', () => {
@@ -13,5 +13,28 @@ describe('Hora do lançamento (Histórico de Importações)', () => {
     expect(formatTime()).toBe('');
     expect(formatTime('')).toBe('');
     expect(formatTime('sem-hora')).toBe('');
+  });
+});
+
+/**
+ * `percentual` é a barreira contra "NaN%" na tela: o caso real foi a carteira de investimentos
+ * VAZIA (`totalReturn / totalInvested` com `totalInvested = 0`).
+ */
+describe('percentual seguro (nada de NaN na tela)', () => {
+  it('divide normalmente quando há base', () => {
+    expect(percentual(25, 100)).toBe(25);
+    expect(percentual(-50, 100)).toBe(-50);
+  });
+
+  it('devolve 0 quando a base é zero ou inválida', () => {
+    expect(percentual(0, 0)).toBe(0);
+    expect(percentual(10, 0)).toBe(0);
+    expect(percentual(Number.NaN, 100)).toBe(0);
+    expect(percentual(10, Number.POSITIVE_INFINITY)).toBe(0);
+  });
+
+  it('formatPercent nunca imprime NaN', () => {
+    expect(formatPercent(Number.NaN)).toBe('0,0%');
+    expect(formatPercent(6.25)).toBe('6,3%');
   });
 });

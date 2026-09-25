@@ -1,3 +1,4 @@
+// 🎨 [INÍCIO: PÁGINA - PATRIMONY]
 import { useMemo, useState } from 'react';
 import { useApp } from '../context/AppContext.tsx';
 import { EmptyState } from '../components/ui/EmptyState.tsx';
@@ -242,3 +243,4 @@ export const PatrimonyPage: React.FC = () => {
   );
 };
 
+// 🎨 [FIM: PÁGINA - PATRIMONY]

@@ -1,3 +1,4 @@
+# 🧪 [INÍCIO: TESTE - RLS_INTEGRATION]
 """Teste de integracao do RLS contra o Postgres real.
 
 Fica FORA da suite padrao (que roda em SQLite, onde RLS nem existe). Para rodar:
@@ -143,3 +144,4 @@ def test_sem_jwt_o_banco_nao_entrega_linhas_e_o_dono_entrega() -> None:
             assert contar("anon") == (0, 0), "anon viu linha com a chave publica"
         finally:
             conexao.rollback()
+# 🧪 [FIM: TESTE - RLS_INTEGRATION]

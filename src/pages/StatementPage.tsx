@@ -1,3 +1,4 @@
+// 🎨 [INÍCIO: PÁGINA - STATEMENT]
 import { useMemo, useState } from 'react';
 import { useApp } from '../context/AppContext.tsx';
 import { Button } from '../components/ui/Button.tsx';
@@ -168,3 +169,4 @@ export const StatementPage: React.FC = () => {
     </div>
   );
 };
+// 🎨 [FIM: PÁGINA - STATEMENT]

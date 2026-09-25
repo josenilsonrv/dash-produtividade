@@ -1,3 +1,4 @@
+// ⚙️ [INÍCIO: LIB - IMPORTMESSAGES]
 /**
  * Mensagens de falha das importações.
  *
@@ -44,3 +45,4 @@ export function detalheDaFalhaDeImportacao(erro: unknown): string {
       : Number.NaN;
   return Number.isFinite(status) ? `HTTP ${status}: ${mensagem}` : mensagem;
 }
+// ⚙️ [FIM: LIB - IMPORTMESSAGES]

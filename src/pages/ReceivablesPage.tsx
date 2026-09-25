@@ -1,3 +1,4 @@
+// 🎨 [INÍCIO: PÁGINA - RECEIVABLES]
 import { useMemo, useState } from 'react';
 import { useApp } from '../context/AppContext.tsx';
 import { EmptyState } from '../components/ui/EmptyState.tsx';
@@ -297,3 +298,4 @@ export const ReceivablesPage: React.FC = () => {
   );
 };
 
+// 🎨 [FIM: PÁGINA - RECEIVABLES]

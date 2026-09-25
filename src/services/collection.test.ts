@@ -1,3 +1,4 @@
+// 🧪 [INÍCIO: TESTE - COLLECTION]
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 /**
@@ -128,3 +129,4 @@ describe('collection — fila durável de escritas', () => {
     expect(contas.all().map((item) => item.id)).toEqual(['a']);
   });
 });
+// 🧪 [FIM: TESTE - COLLECTION]

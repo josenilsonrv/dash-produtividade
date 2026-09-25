@@ -1,3 +1,4 @@
+// ⚙️ [INÍCIO: LIB - DIVERGENCE]
 import { describe, expect, it } from 'vitest';
 import { divergenceInfo } from './divergence.ts';
 import type { Account } from '../types/index.ts';
@@ -58,3 +59,4 @@ describe('divergência de saldo (§51)', () => {
     expect(info?.title).toContain('a mais');
   });
 });
+// ⚙️ [FIM: LIB - DIVERGENCE]

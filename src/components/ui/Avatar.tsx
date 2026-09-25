@@ -1,3 +1,4 @@
+// 🎨 [INÍCIO: COMPONENTE - AVATAR]
 import React, { useState } from 'react';
 
 export interface AvatarProps {
@@ -44,3 +45,4 @@ export const Avatar: React.FC<AvatarProps> = ({ src, name, fallback, className =
     />
   );
 };
+// 🎨 [FIM: COMPONENTE - AVATAR]

@@ -1,3 +1,4 @@
+// 🔄 [INÍCIO: SERVIÇO - CATEGORYRULES]
 import { api } from './api.ts';
 import { db } from './db.ts';
 import type { CategoryRule, CategoryRuleInput } from '../types/index.ts';
@@ -44,3 +45,4 @@ export function updateCategoryRule(rule: CategoryRule): void {
 export function removeCategoryRule(id: string): void {
   db.categoryRules.remove(id);
 }
+// 🔄 [FIM: SERVIÇO - CATEGORYRULES]

@@ -1,3 +1,4 @@
+# 🔄 [INÍCIO: ROTA - STATEMENTS]
 """Faturas de cartao: pagamento do ciclo e consulta das faturas derivadas."""
 from __future__ import annotations
 
@@ -135,3 +136,4 @@ def statements_for_card(
         purchases,
         payment_row.to_dict() if payment_row is not None else None,
     )
+# 🔄 [FIM: ROTA - STATEMENTS]

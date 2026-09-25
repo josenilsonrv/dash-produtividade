@@ -1,3 +1,4 @@
+# 🧪 [INÍCIO: TESTE - REMOCAO_AGNOSTICA]
 """Fase 1 — remocao de lote AGNOSTICA a fonte (§11) e o `saldo_das_movimentacoes` extraido.
 
 O desfazer decide o saldo pelo `balanceSource` da conta — nunca pelo formato do lote — e remove
@@ -224,3 +225,4 @@ def test_saldo_das_movimentacoes_extraido(db_session: Session) -> None:
     assert saldo_das_movimentacoes(db_session, "accB") == 50.0
     assert saldo_das_movimentacoes(db_session, "inexistente") == 0.0
 
+# 🧪 [FIM: TESTE - REMOCAO_AGNOSTICA]

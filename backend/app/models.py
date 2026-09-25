@@ -1,3 +1,4 @@
+# 💾 [INÍCIO: BANCO DE DADOS - MODELS]
 """Modelos SQLAlchemy (Supabase/Postgres) espelhando `src/types/index.ts`.
 
 Convencoes:
@@ -671,3 +672,4 @@ class IgnoredMovement(Base):
 
 
 
+# 💾 [FIM: BANCO DE DADOS - MODELS]

@@ -1,3 +1,4 @@
+// 🎨 [INÍCIO: PÁGINA - EMPLOYEES]
 import { useState } from 'react';
 import { useApp } from '../context/AppContext.tsx';
 import { Button } from '../components/ui/Button.tsx';
@@ -353,3 +354,4 @@ export const EmployeesPage: React.FC = () => {
   );
 };
 
+// 🎨 [FIM: PÁGINA - EMPLOYEES]

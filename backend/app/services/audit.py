@@ -1,3 +1,4 @@
+# 🔄 [INÍCIO: SERVIÇO - AUDIT]
 """Auditoria das alteracoes em dados financeiros (F3, decisao 11B).
 
 Por que existe: `domain/provenance.py` guarda a ORIGEM do lancamento (de onde ele veio), mas nao
@@ -258,3 +259,4 @@ def podar_auditoria(dias: int = RETENCAO_DIAS) -> int:
     if removidas:
         logger.info("Auditoria: %s linha(s) mais antigas que %s dias foram removidas.", removidas, dias)
     return removidas
+# 🔄 [FIM: SERVIÇO - AUDIT]

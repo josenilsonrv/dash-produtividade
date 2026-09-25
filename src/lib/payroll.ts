@@ -1,3 +1,4 @@
+// ⚙️ [INÍCIO: LIB - PAYROLL]
 import type { Employee, ProLabore, RecurrenceFrequency } from '../types/index.ts';
 
 /**
@@ -36,3 +37,4 @@ export const monthlySalaries = (employees: Employee[]): number =>
 /** Folha mensal somada (pró-labore + salários) — base dos encargos. */
 export const monthlyPayroll = (list: ProLabore[], employees: Employee[]): number =>
   monthlyProLabore(list) + monthlySalaries(employees);
+// ⚙️ [FIM: LIB - PAYROLL]

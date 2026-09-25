@@ -1,3 +1,4 @@
+// 🎨 [INÍCIO: COMPONENTE - GOALFORMMODAL]
 import { useEffect, useState } from 'react';
 import { FormModal } from '../ui/FormModal.tsx';
 import { Field, Input, MoneyInput, Select } from '../ui/Field.tsx';
@@ -148,3 +149,4 @@ export const GoalFormModal: React.FC<GoalFormModalProps> = ({ isOpen, onClose, e
     </FormModal>
   );
 };
+// 🎨 [FIM: COMPONENTE - GOALFORMMODAL]

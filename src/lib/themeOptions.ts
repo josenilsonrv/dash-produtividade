@@ -1,3 +1,4 @@
+// ⚙️ [INÍCIO: LIB - THEMEOPTIONS]
 import type { ThemeMode } from '../types/index.ts';
 import type { IconName } from './icons.tsx';
 
@@ -7,3 +8,4 @@ export const THEME_OPTIONS: { value: ThemeMode; label: string; icon: IconName }[
   { value: 'dark', label: 'Escuro', icon: 'moon' },
   { value: 'violet', label: 'Violeta', icon: 'sparkles' },
 ];
+// ⚙️ [FIM: LIB - THEMEOPTIONS]

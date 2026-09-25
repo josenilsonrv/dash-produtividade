@@ -1,3 +1,4 @@
+// ⚙️ [INÍCIO: LIB - PROFILE]
 import { describe, expect, it } from 'vitest';
 import { partesDoNome } from './profile.ts';
 
@@ -44,3 +45,4 @@ describe('partesDoNome', () => {
     expect(partesDoNome(null, '   ')).toEqual({ name: '', surname: '', email: '' });
   });
 });
+// ⚙️ [FIM: LIB - PROFILE]

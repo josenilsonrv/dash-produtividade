@@ -1,3 +1,4 @@
+# ⚙️ [INÍCIO: DOMÍNIO - BALANCES]
 """Efeito dos lancamentos pagos nos saldos das contas (port de `AppContext.applyEffect`).
 
 Regras (identicas as do frontend):
@@ -105,3 +106,4 @@ def saldo_das_movimentacoes(db: Session, account_id: str) -> float:
         elif linha.type == "transfer":
             total += valor if linha.toAccountId == account_id else -valor
     return round(total, 2)
+# ⚙️ [FIM: DOMÍNIO - BALANCES]

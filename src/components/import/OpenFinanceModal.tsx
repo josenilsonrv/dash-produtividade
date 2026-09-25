@@ -1,3 +1,4 @@
+// 🎨 [INÍCIO: COMPONENTE - OPENFINANCEMODAL]
 import { useEffect, useRef, useState } from 'react';
 import type { ComponentType } from 'react';
 import { Modal } from '../ui/Modal.tsx';
@@ -396,3 +397,4 @@ export const OpenFinanceModal: React.FC<OpenFinanceModalProps> = ({ isOpen, onCl
     </>
   );
 };
+// 🎨 [FIM: COMPONENTE - OPENFINANCEMODAL]

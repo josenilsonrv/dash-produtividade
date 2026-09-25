@@ -1,3 +1,4 @@
+// 🧪 [INÍCIO: TESTE - FINANCIALDONUTCHART]
 import { createElement } from 'react';
 import { renderToString } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
@@ -95,3 +96,4 @@ describe('FinancialDonutChart — legenda com a cor da categoria (§5A)', () => 
     expect(html).toContain('background-color:#6366f1');
   });
 });
+// 🧪 [FIM: TESTE - FINANCIALDONUTCHART]

@@ -1,3 +1,4 @@
+// 🧪 [INÍCIO: TESTE - LAYOUTMOBILE]
 import { describe, expect, it } from 'vitest';
 
 /**
@@ -204,3 +205,4 @@ describe('layout mobile - ajustes finos de UX', () => {
     expect(investimentos).toContain('className="w-full sm:w-auto"');
   });
 });
+// 🧪 [FIM: TESTE - LAYOUTMOBILE]

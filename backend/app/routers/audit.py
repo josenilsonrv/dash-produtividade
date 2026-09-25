@@ -1,3 +1,4 @@
+# 🔄 [INÍCIO: ROTA - AUDIT]
 """Consulta da trilha de auditoria (F3).
 
 **Leitura apenas**: quem ESCREVE e o servidor (`services/audit.py`, chamado pelo middleware), nunca
@@ -58,3 +59,4 @@ def list_audit(
         consulta = consulta.where(AuditLog.at <= to)
 
     return [linha.to_dict() for linha in db.execute(consulta).scalars().all()]
+# 🔄 [FIM: ROTA - AUDIT]

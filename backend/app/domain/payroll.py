@@ -1,3 +1,4 @@
+# ⚙️ [INÍCIO: DOMÍNIO - PAYROLL]
 """Folha de pagamento sob demanda (§55).
 
 Salário é um ato deliberado: o usuário **gera a folha do mês** quando fecha a competência — não
@@ -104,3 +105,4 @@ def lancamento_da_folha(
         "externalId": chave,
         "reconciled": True,
     }
+# ⚙️ [FIM: DOMÍNIO - PAYROLL]

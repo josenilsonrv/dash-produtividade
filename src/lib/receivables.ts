@@ -1,3 +1,4 @@
+// ⚙️ [INÍCIO: LIB - RECEIVABLES]
 import type { Receivable } from '../types/index.ts';
 
 /**
@@ -22,3 +23,4 @@ export function receivableTotals(receivables: Receivable[], today: string): Rece
     overdue: pending.filter((r) => r.dueDate < today).reduce((sum, r) => sum + r.amount, 0),
   };
 }
+// ⚙️ [FIM: LIB - RECEIVABLES]

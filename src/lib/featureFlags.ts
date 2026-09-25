@@ -1,3 +1,4 @@
+// ⚙️ [INÍCIO: LIB - FEATUREFLAGS]
 /**
  * Funcionalidades mantidas no código porém DESATIVADAS para o usuário.
  *
@@ -26,3 +27,4 @@ export const AI_ASSISTANT_ENABLED = false;
  * manual está documentada (painel do Supabase).
  */
 export const ACCOUNT_SECURITY_ENABLED = false;
+// ⚙️ [FIM: LIB - FEATUREFLAGS]

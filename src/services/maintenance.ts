@@ -1,3 +1,4 @@
+// 🔄 [INÍCIO: SERVIÇO - MAINTENANCE]
 import { api } from './api.ts';
 import type { ReprocessarResult } from '../types/index.ts';
 
@@ -11,3 +12,4 @@ import type { ReprocessarResult } from '../types/index.ts';
 export function reprocessarRequest(workspaceId: string, preview: boolean): Promise<ReprocessarResult> {
   return api.post<ReprocessarResult>('/maintenance/reprocess', { workspaceId, preview });
 }
+// 🔄 [FIM: SERVIÇO - MAINTENANCE]

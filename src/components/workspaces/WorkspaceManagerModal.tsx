@@ -1,3 +1,4 @@
+// 🎨 [INÍCIO: COMPONENTE - WORKSPACEMANAGERMODAL]
 import { useState } from 'react';
 import { Modal } from '../ui/Modal.tsx';
 import { Button } from '../ui/Button.tsx';
@@ -117,3 +118,4 @@ export const WorkspaceManagerModal: React.FC<WorkspaceManagerModalProps> = ({ is
     </Modal>
   );
 };
+// 🎨 [FIM: COMPONENTE - WORKSPACEMANAGERMODAL]

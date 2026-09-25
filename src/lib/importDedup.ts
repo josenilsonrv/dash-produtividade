@@ -1,3 +1,4 @@
+// ⚙️ [INÍCIO: LIB - IMPORTDEDUP]
 import type { Transaction } from '../types/index.ts';
 
 /**
@@ -319,3 +320,4 @@ export function classifyCandidatesCruzado<T extends DedupSource & DedupCandidate
 
   return { unique: novos, duplicates };
 }
+// ⚙️ [FIM: LIB - IMPORTDEDUP]

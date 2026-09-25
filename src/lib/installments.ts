@@ -1,3 +1,4 @@
+// ⚙️ [INÍCIO: LIB - INSTALLMENTS]
 import type { CardStatementPayment, CreditCard, Transaction } from '../types/index.ts';
 import { parcelaQuitada } from './financeRules.ts';
 import { referenceMonthForDate } from './creditCardStatements.ts';
@@ -122,3 +123,4 @@ export function installmentsMonthlyCommitted(
     .filter((grupo) => grupo.remaining > 0)
     .reduce((soma, grupo) => soma + grupo.monthly, 0);
 }
+// ⚙️ [FIM: LIB - INSTALLMENTS]

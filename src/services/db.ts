@@ -1,3 +1,4 @@
+// 🔄 [INÍCIO: SERVIÇO - DB]
 import { createRemoteCollection as createCollection } from './collection.ts';
 import { descartarEscritasPendentes, enviarEscritasPendentes } from './collection.ts';
 import { api } from './api.ts';
@@ -236,3 +237,4 @@ async function migrateLocalDataOnce(): Promise<void> {
   }
 }
 
+// 🔄 [FIM: SERVIÇO - DB]

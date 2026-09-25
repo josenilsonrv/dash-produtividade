@@ -1,3 +1,4 @@
+# 🔄 [INÍCIO: ROTA - REALTIME]
 """Endpoint de WebSocket: avisos de tempo real para as telas abertas.
 
 O token vai na **query string** porque o navegador nao consegue definir o header
@@ -51,3 +52,4 @@ async def tempo_real(websocket: WebSocket, token: str = Query(default="")) -> No
         pass
     finally:
         gerenciador.desconectar(chave, websocket)
+# 🔄 [FIM: ROTA - REALTIME]

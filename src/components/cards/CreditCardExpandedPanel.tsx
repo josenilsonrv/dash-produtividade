@@ -1,3 +1,4 @@
+// 🎨 [INÍCIO: COMPONENTE - CREDITCARDEXPANDEDPANEL]
 import { useMemo, useState } from 'react';
 import { motion } from 'framer-motion';
 import { useApp } from '../../context/AppContext.tsx';
@@ -112,3 +113,4 @@ export const CreditCardExpandedPanel: React.FC<CreditCardExpandedPanelProps> = (
     </motion.div>
   );
 };
+// 🎨 [FIM: COMPONENTE - CREDITCARDEXPANDEDPANEL]

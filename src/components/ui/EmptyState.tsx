@@ -1,3 +1,4 @@
+// 🎨 [INÍCIO: COMPONENTE - EMPTYSTATE]
 import type { ReactNode } from 'react';
 import { Icon } from '../../lib/icons.tsx';
 import type { IconName } from '../../lib/icons.tsx';
@@ -19,3 +20,4 @@ export const EmptyState: React.FC<EmptyStateProps> = ({ icon = 'folder', title, 
     {action && <div className="mt-4">{action}</div>}
   </div>
 );
+// 🎨 [FIM: COMPONENTE - EMPTYSTATE]

@@ -1,3 +1,4 @@
+// 🎨 [INÍCIO: COMPONENTE - GOALEXPANDEDPANEL]
 import { useMemo, useState } from 'react';
 import { motion } from 'framer-motion';
 import { useApp } from '../../context/AppContext.tsx';
@@ -246,3 +247,4 @@ export const GoalExpandedPanel: React.FC<GoalExpandedPanelProps> = ({ goal, onCo
   );
 };
 
+// 🎨 [FIM: COMPONENTE - GOALEXPANDEDPANEL]

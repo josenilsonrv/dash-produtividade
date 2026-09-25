@@ -1,3 +1,4 @@
+# 🔄 [INÍCIO: SERVIÇO - STORAGE]
 """Object Storage do Supabase (bucket PRIVADO) para os arquivos de importacao (F1).
 
 Por que existe: hoje o arquivo do lote vive SO na memoria da requisicao (`imports._ler_pdf`).
@@ -163,3 +164,4 @@ def _detalhe(resposta: httpx.Response) -> str:
         return str(resposta.json().get("message") or resposta.text)[:200]
     except Exception:  # noqa: BLE001 - corpo que nao e JSON cai no texto cru
         return resposta.text[:200]
+# 🔄 [FIM: SERVIÇO - STORAGE]

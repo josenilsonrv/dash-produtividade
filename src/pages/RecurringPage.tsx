@@ -1,3 +1,4 @@
+// 🎨 [INÍCIO: PÁGINA - RECURRING]
 import { useMemo, useState } from 'react';
 import { useApp } from '../context/AppContext.tsx';
 import { contaPadrao } from '../services/settings.ts';
@@ -317,3 +318,4 @@ export const RecurringPage: React.FC = () => {
   );
 };
 
+// 🎨 [FIM: PÁGINA - RECURRING]

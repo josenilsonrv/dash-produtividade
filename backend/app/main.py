@@ -1,3 +1,4 @@
+# 🚀 [INÍCIO: BACKEND - MAIN]
 """Aplicacao FastAPI do FinControl (backend Python + Supabase).
 
 Executar em desenvolvimento:
@@ -342,3 +343,4 @@ def root() -> dict[str, str]:
         "docs": "/docs",
         "health": "/api/health",
     }
+# 🚀 [FIM: BACKEND - MAIN]

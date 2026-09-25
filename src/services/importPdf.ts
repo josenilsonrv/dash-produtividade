@@ -1,3 +1,4 @@
+// 🔄 [INÍCIO: SERVIÇO - IMPORTPDF]
 /**
  * Leitura de extrato em PDF (feita no SERVIDOR).
  *
@@ -160,3 +161,4 @@ export function previewPdf(
   return api.postForm<PdfPreview>('/imports/pdf', form);
 }
 
+// 🔄 [FIM: SERVIÇO - IMPORTPDF]

@@ -1,3 +1,4 @@
+// ⚙️ [INÍCIO: LIB - IMPORTSTATUS]
 /**
  * Estado de um lote ASSÍNCRONO (F2). Módulo puro: nada de DOM.
  *
@@ -66,3 +67,4 @@ describe('precisaMostrarStatus', () => {
     expect(precisaMostrarStatus('partial')).toBe(true);
   });
 });
+// ⚙️ [FIM: LIB - IMPORTSTATUS]

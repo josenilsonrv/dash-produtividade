@@ -1,3 +1,4 @@
+# ⚙️ [INÍCIO: DOMÍNIO - IGNORED]
 """Memoria dos movimentos externos que o usuario DESFEU (Mercado Pago / Open Finance).
 
 Sem isto, desfazer uma importacao nao "pegava": o extrato continua no provedor, e a
@@ -140,3 +141,4 @@ def registrar_desfeitos(
             )
         )
     return len(novos)
+# ⚙️ [FIM: DOMÍNIO - IGNORED]

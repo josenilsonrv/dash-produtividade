@@ -1,3 +1,4 @@
+// ⚙️ [INÍCIO: LIB - DRE]
 import { describe, expect, it } from 'vitest';
 import { buildDre } from './dre.ts';
 import type { Category, CostCenter, Transaction } from '../types/index.ts';
@@ -98,3 +99,4 @@ describe('DRE — classificação da categoria (§48)', () => {
     expect(dre.totals.deductions).toBe(0);
   });
 });
+// ⚙️ [FIM: LIB - DRE]

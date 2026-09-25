@@ -1,3 +1,4 @@
+# 🧪 [INÍCIO: TESTE - REALTIME]
 """Testes do canal de tempo real (WebSocket).
 
 O canal **nao** carrega dado financeiro: so avisa "isto mudou". Por isso os testes verificam
@@ -197,3 +198,4 @@ def test_rotas_de_previa_e_leitura_nao_tem_evento() -> None:
     assert evento_do_caminho("POST", "/api/imports/pdf/analisar") is None
     assert evento_do_caminho("GET", "/api/transactions") is None
     assert evento_do_caminho("POST", "/health") is None
+# 🧪 [FIM: TESTE - REALTIME]

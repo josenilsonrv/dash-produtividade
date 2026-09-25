@@ -1,3 +1,4 @@
+// 🎨 [INÍCIO: COMPONENTE - CARDFORMMODAL]
 import { useEffect, useState } from 'react';
 import { FormModal } from '../ui/FormModal.tsx';
 import { Field, Input, MoneyInput, Select } from '../ui/Field.tsx';
@@ -160,3 +161,4 @@ export const CardFormModal: React.FC<CardFormModalProps> = ({ isOpen, onClose, e
     </FormModal>
   );
 };
+// 🎨 [FIM: COMPONENTE - CARDFORMMODAL]

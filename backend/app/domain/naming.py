@@ -1,3 +1,4 @@
+# ⚙️ [INÍCIO: DOMÍNIO - NAMING]
 """Tratamento de NOMES compartilhado entre Mercado Pago e Open Finance (§45).
 
 O que existia so no Mercado Pago (limpeza de texto, rotulo do meio de pagamento e o
@@ -301,3 +302,4 @@ def categoria_de_fallback(
 
 
 
+# ⚙️ [FIM: DOMÍNIO - NAMING]

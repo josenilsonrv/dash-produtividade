@@ -1,3 +1,4 @@
+// 🎨 [INÍCIO: PÁGINA - INVENTORY]
 import { useMemo, useState } from 'react';
 import { useApp } from '../context/AppContext.tsx';
 import { Button } from '../components/ui/Button.tsx';
@@ -522,3 +523,4 @@ export const InventoryPage: React.FC = () => {
   );
 };
 
+// 🎨 [FIM: PÁGINA - INVENTORY]

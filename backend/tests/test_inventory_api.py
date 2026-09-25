@@ -1,3 +1,4 @@
+# 🧪 [INÍCIO: TESTE - INVENTORY_API]
 """§54: a acao que grava o lancamento de uma movimentacao de estoque.
 
 Compra = custo, venda = receita, perda/ajuste = nada. E idempotente pela chave da movimentacao.
@@ -276,3 +277,4 @@ def test_lote_sem_conta_padrao_responde_422(client: TestClient, db_session: Sess
 
     assert resposta.status_code == 422
     assert client.get("/api/transactions").json() == []
+# 🧪 [FIM: TESTE - INVENTORY_API]

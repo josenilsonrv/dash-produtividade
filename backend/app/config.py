@@ -1,3 +1,4 @@
+# 🚀 [INÍCIO: BACKEND - CONFIG]
 """Configuracao do backend, lida de `backend/.env` (veja `.env.example`)."""
 from __future__ import annotations
 
@@ -453,3 +454,4 @@ def validate_runtime_settings() -> None:
             "Fila de importacao DESLIGADA: SUPABASE_URL/SUPABASE_SERVICE_ROLE_KEY/"
             "SUPABASE_STORAGE_BUCKET nao configurados. Lotes grandes vao pelo caminho sincrono."
         )
+# 🚀 [FIM: BACKEND - CONFIG]

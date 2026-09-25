@@ -1,3 +1,4 @@
+// 🎨 [INÍCIO: COMPONENTE - QUICKENTRYPANEL]
 import type { ReactNode } from 'react';
 import { Card } from '../ui/Card.tsx';
 import { Button } from '../ui/Button.tsx';
@@ -54,3 +55,4 @@ export const QuickEntryPanel: React.FC<QuickEntryPanelProps> = ({
     {footer && <div className="mt-3 pt-3 border-t border-gray-200/80 dark:border-gray-700/70">{footer}</div>}
   </Card>
 );
+// 🎨 [FIM: COMPONENTE - QUICKENTRYPANEL]

@@ -1,3 +1,4 @@
+# 🧪 [INÍCIO: TESTE - PAYROLL_API]
 """§55/R3: a acao que gera a folha da competencia.
 
 Previa nao grava; gerar duas vezes nao paga em dobro; o encargo vem do vinculo (CLT paga,
@@ -179,3 +180,4 @@ def test_aceita_conta_e_categoria_informadas(client: TestClient, db_session: Ses
     assert corpo["itens"][0]["categoryId"] == "catFolha"
     assert db_session.get(Transaction, corpo["itens"][0]["id"]).categoryId == "catFolha"
 
+# 🧪 [FIM: TESTE - PAYROLL_API]

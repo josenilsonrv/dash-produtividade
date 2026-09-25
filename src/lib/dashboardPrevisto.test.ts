@@ -1,3 +1,4 @@
+// ⚙️ [INÍCIO: LIB - DASHBOARDPREVISTO]
 import { describe, expect, it } from 'vitest';
 import { expectedTotals } from './financialSeries.ts';
 import type { Transaction } from '../types/index.ts';
@@ -55,3 +56,4 @@ describe('Dashboard — "Contas a pagar" (previsto de caixa, sem cartão)', () =
     expect(resumo.expense).toBe(150);
   });
 });
+// ⚙️ [FIM: LIB - DASHBOARDPREVISTO]

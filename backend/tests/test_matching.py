@@ -1,3 +1,4 @@
+# 🧪 [INÍCIO: TESTE - MATCHING]
 """§52: pareamento das duas pontas.
 
 Duas pernas soltas (saida numa conta, entrada em outra) viram UMA transferencia — sem mexer no
@@ -172,3 +173,4 @@ def test_parear_workspace_conta_os_pares(db_session: Session) -> None:
     assert parear_workspace(db_session, "w1") == 1
     # Rodar de novo nao faz nada: o par ja virou transferencia.
     assert parear_workspace(db_session, "w1") == 0
+# 🧪 [FIM: TESTE - MATCHING]

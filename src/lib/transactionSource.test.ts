@@ -1,3 +1,4 @@
+// ⚙️ [INÍCIO: LIB - TRANSACTIONSOURCE]
 import { describe, expect, it } from 'vitest';
 import {
   categoriaDeSistema,
@@ -182,3 +183,4 @@ describe('situação do lançamento: corrigir o status é do USUÁRIO (§50)', (
 });
 
 });
+// ⚙️ [FIM: LIB - TRANSACTIONSOURCE]

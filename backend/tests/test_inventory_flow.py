@@ -1,3 +1,4 @@
+# 🧪 [INÍCIO: TESTE - INVENTORY_FLOW]
 """§54: estoque entra no fluxo pela regra de rastreio.
 
 Compra = o dinheiro saiu para fora do sistema -> custo. Venda = entrou -> receita. Perda, quebra e
@@ -104,3 +105,4 @@ def test_sem_conta_ou_sem_categoria_nao_inventa_lancamento() -> None:
 def test_quantidade_zerada_nao_gera_lancamento() -> None:
     """Movimentacao sem quantidade nao vale dinheiro nenhum."""
     assert _lancar(_movimento(quantity=0)) is None
+# 🧪 [FIM: TESTE - INVENTORY_FLOW]

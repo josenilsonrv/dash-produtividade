@@ -1,3 +1,4 @@
+// 🎨 [INÍCIO: COMPONENTE - TRANSACTIONFORMMODAL]
 import { useEffect, useMemo, useState } from 'react';
 import { FormModal } from '../ui/FormModal.tsx';
 import { TransactionFields } from './TransactionFields.tsx';
@@ -500,3 +501,4 @@ export const TransactionFormModal: React.FC<TransactionFormModalProps> = ({ isOp
   );
 };
 
+// 🎨 [FIM: COMPONENTE - TRANSACTIONFORMMODAL]

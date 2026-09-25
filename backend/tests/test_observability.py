@@ -1,3 +1,4 @@
+# 🧪 [INÍCIO: TESTE - OBSERVABILITY]
 """F5 — observabilidade: logs estruturados em JSON + Sentry condicional.
 
 O que `docs/prompt-p3-arquitetura-lacunas.md` exige nesta fase:
@@ -227,3 +228,4 @@ def test_sem_segredo_segue_valendo_nos_logs() -> None:
     """Guarda de coerencia com o modulo de redacao (F5 nao afrouxa nada)."""
     assert sem_segredo(URL) != URL
 
+# 🧪 [FIM: TESTE - OBSERVABILITY]

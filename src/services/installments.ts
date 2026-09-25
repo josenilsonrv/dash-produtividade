@@ -1,3 +1,4 @@
+// 🔄 [INÍCIO: SERVIÇO - INSTALLMENTS]
 import { api } from './api.ts';
 
 /**
@@ -81,3 +82,4 @@ export interface EditarParcelasResult {
 export function editarParcelas(input: EditarParcelasInput): Promise<EditarParcelasResult> {
   return api.post<EditarParcelasResult>('/transactions/installments/edit', input);
 }
+// 🔄 [FIM: SERVIÇO - INSTALLMENTS]

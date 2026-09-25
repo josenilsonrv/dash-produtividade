@@ -1,3 +1,4 @@
+# 🧪 [INÍCIO: TESTE - CATEGORIZATION]
 """Categorizacao persistente (§45): matching puro e contrato canonico MP <-> Open Finance.
 
 Sem banco e sem rede: testa o que decide a categorizacao (fatores de contraparte e a
@@ -236,3 +237,4 @@ def test_mp_nao_aprende_pessoa_em_transferencia_interna() -> None:
     assert "person" not in kinds
     assert any(fator["name"] == "Nubank" for fator in fatores)
 
+# 🧪 [FIM: TESTE - CATEGORIZATION]

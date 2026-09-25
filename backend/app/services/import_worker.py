@@ -1,3 +1,4 @@
+# 🔄 [INÍCIO: SERVIÇO - IMPORT WORKER]
 """Worker da fila de importacao (F1) — consome `importQueue` no MESMO processo da API (decisao 9A).
 
 Por que no mesmo processo: o plano gratuito do Render roda uma instancia; um worker separado
@@ -231,3 +232,4 @@ async def executar_worker() -> None:
         except Exception:  # noqa: BLE001 - um ciclo que falha nao pode matar o loop
             logger.exception("Fila de importacao: falha inesperada no ciclo do worker.")
         await asyncio.sleep(intervalo)
+# 🔄 [FIM: SERVIÇO - IMPORT WORKER]

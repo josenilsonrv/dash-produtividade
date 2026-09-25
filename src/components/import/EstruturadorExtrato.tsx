@@ -1,3 +1,4 @@
+// 🎨 [INÍCIO: COMPONENTE - ESTRUTURADOREXTRATO]
 import { Icon } from '../../lib/icons.tsx';
 import { Input, Select } from '../ui/Field.tsx';
 import {
@@ -300,3 +301,4 @@ export const EstruturadorExtrato: React.FC<EstruturadorExtratoProps> = ({
 };
 
 
+// 🎨 [FIM: COMPONENTE - ESTRUTURADOREXTRATO]

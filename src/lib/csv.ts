@@ -1,3 +1,4 @@
+// ⚙️ [INÍCIO: LIB - CSV]
 export interface CsvTable {
   headers: string[];
   rows: string[][];
@@ -90,3 +91,4 @@ export function parseDate(raw: string): string {
   }
   return '';
 }
+// ⚙️ [FIM: LIB - CSV]

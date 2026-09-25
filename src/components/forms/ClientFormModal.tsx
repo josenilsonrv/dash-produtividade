@@ -1,3 +1,4 @@
+// 🎨 [INÍCIO: COMPONENTE - CLIENTFORMMODAL]
 import { useEffect, useState } from 'react';
 import { FormModal } from '../ui/FormModal.tsx';
 import { Field, Input, Select } from '../ui/Field.tsx';
@@ -95,3 +96,4 @@ export const ClientFormModal: React.FC<ClientFormModalProps> = ({ isOpen, onClos
     </FormModal>
   );
 };
+// 🎨 [FIM: COMPONENTE - CLIENTFORMMODAL]

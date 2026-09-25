@@ -1,3 +1,4 @@
+// 🔄 [INÍCIO: SERVIÇO - PDFEXTRACTMODELS]
 /**
  * Modelos de extração do PDF SALVOS (§18/§19) e o registro de qual modelo cada lote usou (§D10).
  *
@@ -113,3 +114,4 @@ export function usosDosLotes(): Record<string, UsoDoModelo> {
 export function papeisDasColunas(uso: UsoDoModelo): Record<number, PapelDoElemento> {
   return Object.fromEntries(uso.columns.map((coluna) => [coluna.index, coluna.role]));
 }
+// 🔄 [FIM: SERVIÇO - PDFEXTRACTMODELS]

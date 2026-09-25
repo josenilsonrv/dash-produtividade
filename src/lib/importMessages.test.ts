@@ -1,3 +1,4 @@
+// ⚙️ [INÍCIO: LIB - IMPORTMESSAGES]
 import { describe, expect, it } from 'vitest';
 import { ApiError } from '../services/api.ts';
 import {
@@ -50,3 +51,4 @@ describe('detalheDaFalhaDeImportacao (§T1)', () => {
     expect(detalheDaFalhaDeImportacao(new Error('Falha de rede'))).toBe('Falha de rede');
   });
 });
+// ⚙️ [FIM: LIB - IMPORTMESSAGES]

@@ -1,3 +1,4 @@
+# 🔄 [INÍCIO: ROTA - CATEGORY RULES]
 """Regras de categorizacao persistente por contraparte (§45).
 
 A leitura (`GET /api/categoryRules`) fica no CRUD generico; a ESCRITA vem para ca porque
@@ -224,3 +225,4 @@ def delete_rule(
     db.delete(regra)
     db.commit()
     return {"ok": True}
+# 🔄 [FIM: ROTA - CATEGORY RULES]

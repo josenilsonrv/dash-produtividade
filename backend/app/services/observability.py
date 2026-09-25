@@ -1,3 +1,4 @@
+# 🔄 [INÍCIO: SERVIÇO - OBSERVABILITY]
 """Sentry condicional (F5 — decisao 13A).
 
 Por que condicional: o projeto tem um plano gratuito e nem toda implantacao quer um servico
@@ -121,3 +122,4 @@ __all__ = [
     "iniciar_sentry",
     "sem_segredos_no_evento",
 ]
+# 🔄 [FIM: SERVIÇO - OBSERVABILITY]

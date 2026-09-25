@@ -1,3 +1,4 @@
+// ⚙️ [INÍCIO: LIB - IMPORTDESTINATION]
 import type { ImportBatchItem } from '../types/index.ts';
 
 /**
@@ -66,3 +67,4 @@ export const montarItensDoLote = (
     else item.accountId = accountId || undefined;
     return item;
   });
+// ⚙️ [FIM: LIB - IMPORTDESTINATION]

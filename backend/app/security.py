@@ -1,3 +1,4 @@
+# 🚀 [INÍCIO: BACKEND - SECURITY]
 """Autenticacao via Supabase Auth (JWT) e escopo por usuario.
 
 - Quando `AUTH_ENABLED=true`, o FastAPI valida o `Authorization: Bearer <jwt>` usando
@@ -212,3 +213,4 @@ def owned_workspace_ids(db: Session, user_id: str) -> list[str]:
     """Ids dos workspaces pertencentes ao usuario autenticado."""
     rows = db.execute(select(Workspace.id).where(Workspace.userId == user_id)).scalars().all()
     return list(rows)
+# 🚀 [FIM: BACKEND - SECURITY]

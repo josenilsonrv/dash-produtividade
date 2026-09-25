@@ -1,3 +1,4 @@
+# 🧪 [INÍCIO: TESTE - ORIGEM_CONTRATO]
 """CONTRATO POR ORIGEM (§5 do plano `historico-importacoes`).
 
 A consulta do lote no Histórico de Importações DERIVA dos campos que TODA origem grava no
@@ -132,3 +133,4 @@ def test_mercadopago_grava_o_rastro_do_lote(client: TestClient, db_session: Sess
 
     assert resultado.job is not None
     _verifica_rastro(db_session, resultado.job.id, source="mercadopago")
+# 🧪 [FIM: TESTE - ORIGEM_CONTRATO]

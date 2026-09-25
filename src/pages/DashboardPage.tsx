@@ -1,3 +1,4 @@
+// 🎨 [INÍCIO: PÁGINA - DASHBOARD]
 import { useMemo, useState } from 'react';
 import { useApp } from '../context/AppContext.tsx';
 import { Card, MetricCard } from '../components/ui/Card.tsx';
@@ -546,3 +547,4 @@ export const Dashboard: React.FC = () => {
     </div>
   );
 };
+// 🎨 [FIM: PÁGINA - DASHBOARD]

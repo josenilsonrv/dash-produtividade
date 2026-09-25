@@ -1,3 +1,4 @@
+// ⚙️ [INÍCIO: LIB - SYNCMESSAGES]
 import { describe, expect, it } from 'vitest';
 import { describeSyncError } from './syncMessages.ts';
 
@@ -33,3 +34,4 @@ describe('describeSyncError', () => {
     expect(info.detalhe).toContain('Valor inválido.');
   });
 });
+// ⚙️ [FIM: LIB - SYNCMESSAGES]

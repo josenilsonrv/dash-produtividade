@@ -1,3 +1,4 @@
+# 🔄 [INÍCIO: ROTA - CATEGORIES]
 """Categorias: criar, renomear e excluir com CASCATA (§45).
 
 Duas decisoes que valem registro:
@@ -148,3 +149,4 @@ def delete_category(
             "recurrenceRules": recorrencias,
         },
     }
+# 🔄 [FIM: ROTA - CATEGORIES]

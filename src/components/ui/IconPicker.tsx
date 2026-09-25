@@ -1,3 +1,4 @@
+// 🎨 [INÍCIO: COMPONENTE - ICONPICKER]
 import React, { useMemo, useState } from 'react';
 import { Icon, iconOptions } from '../../lib/icons.tsx';
 import type { IconName } from '../../lib/icons.tsx';
@@ -65,3 +66,4 @@ export const IconPicker: React.FC<IconPickerProps> = ({ value, onChange }) => {
     </div>
   );
 };
+// 🎨 [FIM: COMPONENTE - ICONPICKER]

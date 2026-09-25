@@ -1,3 +1,4 @@
+# 🔄 [INÍCIO: ROTA - ANALYTICS]
 """Analytics server-side ADITIVO (F7 — decisao 14B).
 
 O servidor passa a RESPONDER agregacoes; o frontend continua calculando como sempre. Nada foi
@@ -201,3 +202,4 @@ def previsto(
     )
     return {"income": income, "expense": expense, "net": income - expense}
 
+# 🔄 [FIM: ROTA - ANALYTICS]

@@ -1,3 +1,4 @@
+// 🎨 [INÍCIO: PÁGINA - IMPORT]
 import { Fragment, useEffect, useMemo, useState } from 'react';
 import { useApp } from '../context/AppContext.tsx';
 import { Card } from '../components/ui/Card.tsx';
@@ -309,3 +310,4 @@ export const ImportPage: React.FC = () => {
     </div>
   );
 };
+// 🎨 [FIM: PÁGINA - IMPORT]

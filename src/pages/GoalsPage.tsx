@@ -1,3 +1,4 @@
+// 🎨 [INÍCIO: PÁGINA - GOALS]
 import { Fragment, useState } from 'react';
 import { AnimatePresence } from 'framer-motion';
 import { useApp } from '../context/AppContext.tsx';
@@ -180,3 +181,4 @@ export const GoalsPage: React.FC = () => {
   );
 };
 
+// 🎨 [FIM: PÁGINA - GOALS]

@@ -1,3 +1,4 @@
+// 🎨 [INÍCIO: COMPONENTE - CONFIRMDIALOG]
 import { Modal } from './Modal.tsx';
 import { Button } from './Button.tsx';
 import { Icon } from '../../lib/icons.tsx';
@@ -44,3 +45,4 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
     </div>
   </Modal>
 );
+// 🎨 [FIM: COMPONENTE - CONFIRMDIALOG]

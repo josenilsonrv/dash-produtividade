@@ -1,3 +1,4 @@
+// ⚙️ [INÍCIO: LIB - TAX]
 import type { DreResult } from './dre.ts';
 import type { TaxProfile, TaxRegime } from '../types/index.ts';
 
@@ -318,3 +319,4 @@ export function buildTaxCalendar(regime: TaxRegime, months = 12, from: Date = ne
 }
 
 
+// ⚙️ [FIM: LIB - TAX]

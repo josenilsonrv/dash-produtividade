@@ -1,3 +1,4 @@
+// 🎨 [INÍCIO: PÁGINA - AIASSISTANT]
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useApp } from '../context/AppContext.tsx';
 import { Button } from '../components/ui/Button.tsx';
@@ -147,3 +148,4 @@ export const AIAssistantPage: React.FC = () => {
     </div>
   );
 };
+// 🎨 [FIM: PÁGINA - AIASSISTANT]

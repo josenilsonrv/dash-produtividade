@@ -1,3 +1,4 @@
+// 🎨 [INÍCIO: COMPONENTE - OPERATIONALPAGELAYOUT]
 import { useState } from 'react';
 import type { ReactNode } from 'react';
 import { Button } from '../ui/Button.tsx';
@@ -104,3 +105,4 @@ export const OperationalPageLayout: React.FC<OperationalPageLayoutProps> = ({
     </div>
   );
 };
+// 🎨 [FIM: COMPONENTE - OPERATIONALPAGELAYOUT]

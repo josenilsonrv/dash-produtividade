@@ -1,3 +1,4 @@
+# 🧪 [INÍCIO: TESTE - CATEGORIZACAO_FLUXO]
 """Decisão de categoria NA ORIGEM (§M9/D1-D6) — coleta → fluxo → categorização.
 
 Cobre as duas quebras da auditoria de ponta a ponta:
@@ -192,3 +193,4 @@ def test_reprocessar_pula_o_assumido_e_reclassifica_o_resto(client: TestClient) 
     assert _por_id(client, editado["id"])["categoryId"] == "cat2"
     # `userEdited` é NOT NULL com default False (migração) → o "antigo" é elegível, como o usuário quer.
     assert _por_id(client, antigo["id"])["categoryId"] == "cat1"
+# 🧪 [FIM: TESTE - CATEGORIZACAO_FLUXO]

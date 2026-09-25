@@ -1,3 +1,4 @@
+// ⚙️ [INÍCIO: LIB - CHUNKLOAD]
 /**
  * Detecção de "o navegador está com um bundle antigo".
  *
@@ -12,3 +13,4 @@ export function pareceChunkDesatualizado(falha: unknown): boolean {
     texto,
   );
 }
+// ⚙️ [FIM: LIB - CHUNKLOAD]

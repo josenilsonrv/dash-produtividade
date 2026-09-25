@@ -1,3 +1,4 @@
+// ⚙️ [INÍCIO: LIB - CHARTCONFIG]
 import type { Workspace } from '../types/index.ts';
 
 /**
@@ -62,3 +63,4 @@ export const BALANCE_LABEL: Record<ChartContext, string> = {
 
 export const chartTitle = (context: ChartContext): string =>
   context === 'business' ? 'Fluxo Financeiro' : 'Evolução Financeira';
+// ⚙️ [FIM: LIB - CHARTCONFIG]

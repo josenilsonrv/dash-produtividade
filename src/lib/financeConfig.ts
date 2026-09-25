@@ -1,3 +1,4 @@
+// ⚙️ [INÍCIO: LIB - FINANCECONFIG]
 import type { Workspace } from '../types/index.ts';
 
 /**
@@ -93,3 +94,4 @@ const BUSINESS: WorkspaceConfig = {
 /** Configuração do ambiente a partir do tipo de workspace. */
 export const getWorkspaceConfig = (type: Workspace['type']): WorkspaceConfig =>
   type === 'business' ? BUSINESS : PERSONAL;
+// ⚙️ [FIM: LIB - FINANCECONFIG]

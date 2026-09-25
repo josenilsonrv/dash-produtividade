@@ -1,3 +1,4 @@
+# ⚙️ [INÍCIO: DOMÍNIO - PDF CONFIG]
 """Configuracao da ESTRUTURA do extrato em PDF — o "MODELO" de extracao.
 
 Duas coisas com nomes parecidos e papeis diferentes (plano `unificacao-importacao` §12):
@@ -221,3 +222,4 @@ def resumo_da_config(config: dict[str, Any]) -> str:
     else:
         papeis = ", ".join(f"{item['index']}:{item['role']}" for item in config.get("columns") or [])
     return f"{config.get('organization')} ({config.get('mode')}) [{papeis}]"
+# ⚙️ [FIM: DOMÍNIO - PDF CONFIG]

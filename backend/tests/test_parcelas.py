@@ -1,3 +1,4 @@
+# 🧪 [INÍCIO: TESTE - PARCELAS]
 """CANCELAR e EDITAR parcelas como AÇÃO DE DOMÍNIO (§9/A + Modelo 1 + §50).
 
 `status` e `amount` de lançamento importado são FATOS: o `PUT /api/transactions` recusa com 409.
@@ -199,3 +200,4 @@ def test_acoes_de_parcela_validam_payload(client: TestClient) -> None:
     )
     assert valor_invalido.status_code == 422
     assert _por_id(client, "p1")["amount"] == 300
+# 🧪 [FIM: TESTE - PARCELAS]

@@ -1,3 +1,4 @@
+// 🎨 [INÍCIO: COMPONENTE - IMPORTBATCHDETAILS]
 import { useMemo } from 'react';
 import { formatCurrency, formatDate, formatTime } from '../../lib/format.ts';
 import { categorySourceLabel } from '../../lib/transactionSource.ts';
@@ -150,3 +151,4 @@ export const ImportBatchDetails: React.FC<ImportBatchDetailsProps> = ({
     </div>
   );
 };
+// 🎨 [FIM: COMPONENTE - IMPORTBATCHDETAILS]

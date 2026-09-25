@@ -1,3 +1,4 @@
+// 🧪 [INÍCIO: TESTE - ESTRUTURADOREXTRATO]
 import { renderToString } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 import { EstruturadorExtrato } from './EstruturadorExtrato.tsx';
@@ -202,3 +203,4 @@ describe('EstruturadorExtrato — colunas de dinheiro ambíguas (§T7)', () => {
     expect(html).toContain('compare os valores de cada coluna');
   });
 });
+// 🧪 [FIM: TESTE - ESTRUTURADOREXTRATO]

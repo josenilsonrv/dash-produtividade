@@ -1,3 +1,4 @@
+# 🔄 [INÍCIO: ROTA - IMPORTS]
 """Importacao de extratos: deduplicacao, conciliacao e desfazer (port de `AppContext`)."""
 from __future__ import annotations
 
@@ -667,3 +668,4 @@ def undo_import(
     db.delete(job)
     db.commit()
     return {"removed": removed}
+# 🔄 [FIM: ROTA - IMPORTS]

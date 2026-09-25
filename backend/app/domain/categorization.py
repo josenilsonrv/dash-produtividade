@@ -1,3 +1,4 @@
+# ⚙️ [INÍCIO: DOMÍNIO - CATEGORIZATION]
 """Categorizacao persistente por CONTRAPARTE (§45).
 
 A legenda do provedor muda ("UBER *TRIP 123" hoje, "Uber do Brasil" amanha), entao a regra
@@ -378,3 +379,4 @@ def categorizar(db: Session, candidate: dict[str, Any], *, contexto: CategoriaCo
         candidate["categoryId"] = primeira_do_tipo(tipo, contexto.categorias)
         candidate["categorySource"] = "fallback"
     _lembrar(contexto.historico, candidate)
+# ⚙️ [FIM: DOMÍNIO - CATEGORIZATION]

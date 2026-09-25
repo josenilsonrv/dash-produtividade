@@ -1,3 +1,4 @@
+// ⚙️ [INÍCIO: LIB - FORMAT]
 /** Formatação de valores e datas no padrão pt-BR. */
 
 export const formatCurrency = (value: number): string =>
@@ -68,3 +69,4 @@ export const percentual = (parte: number, total: number): number =>
 /** Percentual no padrão pt-BR (ex.: `6,2%`); valor não finito vira `0`. */
 export const formatPercent = (value: number, digits = 1): string =>
   `${(Number.isFinite(value) ? value : 0).toFixed(digits).replace('.', ',')}%`;
+// ⚙️ [FIM: LIB - FORMAT]

@@ -1,3 +1,4 @@
+// ⚙️ [INÍCIO: LIB - CREDITCARDSTATEMENTS]
 import { describe, expect, it } from 'vitest';
 import {
   cardPurchases,
@@ -143,3 +144,4 @@ describe('creditCardStatements — compras e valor em aberto', () => {
     expect(pago.openAmount).toBe(0);
   });
 });
+// ⚙️ [FIM: LIB - CREDITCARDSTATEMENTS]

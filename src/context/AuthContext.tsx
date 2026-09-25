@@ -1,3 +1,4 @@
+// 🔄 [INÍCIO: CONTEXTO - AUTHCONTEXT]
 /**
  * Sessão do usuário (Supabase Auth).
  *
@@ -190,3 +191,4 @@ export function useAuth(): AuthContextValue {
   if (!contexto) throw new Error('useAuth precisa estar dentro de <AuthProvider>.');
   return contexto;
 }
+// 🔄 [FIM: CONTEXTO - AUTHCONTEXT]

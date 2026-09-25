@@ -1,3 +1,4 @@
+# 🔄 [INÍCIO: ROTA - MERCADOPAGO]
 """Mercado Pago: sincronizacao da conta do DONO via API (recurso pessoal).
 
 Diferente do Open Finance (widget + consentimento da Pluggy), aqui nao ha OAuth: o dono
@@ -981,3 +982,4 @@ def atualizar_historico(
     )
     return {"documented": len(pendentes), "jobId": job.id}
 
+# 🔄 [FIM: ROTA - MERCADOPAGO]

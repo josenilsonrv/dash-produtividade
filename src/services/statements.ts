@@ -1,3 +1,4 @@
+// 🔄 [INÍCIO: SERVIÇO - STATEMENTS]
 import { api } from './api.ts';
 import type { CardStatementPayment } from '../types/index.ts';
 
@@ -32,3 +33,4 @@ export interface PayStatementResult {
 export function payStatement(input: PayStatementInput): Promise<PayStatementResult> {
   return api.post<PayStatementResult>('/statements/pay', input);
 }
+// 🔄 [FIM: SERVIÇO - STATEMENTS]

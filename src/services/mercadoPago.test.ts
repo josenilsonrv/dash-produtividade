@@ -1,3 +1,4 @@
+// 🧪 [INÍCIO: TESTE - MERCADOPAGO]
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { atualizarHistorico, importarDoMercadoPago, syncMudouAlgo } from './mercadoPago.ts';
 import type { MercadoPagoSyncSummary } from './mercadoPago.ts';
@@ -76,3 +77,4 @@ describe('recarregamento das telas', () => {
     expect(urls[0]).toContain('/mercadopago/sync');
   });
 });
+// 🧪 [FIM: TESTE - MERCADOPAGO]

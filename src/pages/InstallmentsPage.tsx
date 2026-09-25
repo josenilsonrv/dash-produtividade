@@ -1,3 +1,4 @@
+// 🎨 [INÍCIO: PÁGINA - INSTALLMENTS]
 import { useMemo, useState } from 'react';
 import { useApp } from '../context/AppContext.tsx';
 import { Button } from '../components/ui/Button.tsx';
@@ -269,3 +270,4 @@ export const InstallmentsPage: React.FC = () => {
     </div>
   );
 };
+// 🎨 [FIM: PÁGINA - INSTALLMENTS]

@@ -1,3 +1,4 @@
+// ⚙️ [INÍCIO: LIB - RECURRENCE]
 import type { RecurrenceFrequency, RecurrenceRule } from '../types/index.ts';
 import { todayISO } from './format.ts';
 
@@ -104,3 +105,4 @@ export function monthlyEquivalent(rule: RecurrenceRule): number {
  * O que permanece neste módulo é o que a UI ainda usa: rótulos, próxima data e
  * equivalente mensal de uma regra.
  */
+// ⚙️ [FIM: LIB - RECURRENCE]

@@ -1,3 +1,4 @@
+// 🎨 [INÍCIO: COMPONENTE - ACCOUNTFORMMODAL]
 import { useEffect, useState } from 'react';
 import { FormModal } from '../ui/FormModal.tsx';
 import { Field, Input, MoneyInput, Select } from '../ui/Field.tsx';
@@ -145,3 +146,4 @@ export const AccountFormModal: React.FC<AccountFormModalProps> = ({ isOpen, onCl
     </FormModal>
   );
 };
+// 🎨 [FIM: COMPONENTE - ACCOUNTFORMMODAL]

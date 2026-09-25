@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+// 🧪 [INÍCIO: SCRIPT - PYTHON DO VENV]
 /**
  * Executa o Python do venv do backend, repassando os argumentos.
  *
@@ -34,3 +35,4 @@ filho.on('exit', (codigo, sinal) => {
   if (sinal) process.kill(process.pid, sinal);
   else process.exit(codigo ?? 1);
 });
+// 🧪 [FIM: SCRIPT - PYTHON DO VENV]

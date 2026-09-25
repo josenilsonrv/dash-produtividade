@@ -1,3 +1,4 @@
+// 🎨 [INÍCIO: COMPONENTE - FINANCIALCHARTTOOLTIP]
 import type { ChartModel, ChartPoint } from '../../lib/financialSeries.ts';
 
 interface TooltipPayloadItem {
@@ -92,3 +93,4 @@ export const FinancialChartTooltip: React.FC<FinancialChartTooltipProps> = ({
     </div>
   );
 };
+// 🎨 [FIM: COMPONENTE - FINANCIALCHARTTOOLTIP]

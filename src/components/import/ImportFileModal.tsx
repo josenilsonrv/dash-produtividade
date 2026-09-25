@@ -1,3 +1,4 @@
+// 🎨 [INÍCIO: COMPONENTE - IMPORTFILEMODAL]
 import { useEffect, useMemo, useRef, useState } from 'react';
 import readXlsxFile from 'read-excel-file/browser';
 import { Modal } from '../ui/Modal.tsx';
@@ -1015,3 +1016,4 @@ export const ImportFileModal: React.FC<ImportFileModalProps> = ({ isOpen, onClos
   );
 };
 
+// 🎨 [FIM: COMPONENTE - IMPORTFILEMODAL]

@@ -1,3 +1,4 @@
+# 🔄 [INÍCIO: SERVIÇO - PLUGGY]
 """Cliente HTTP da Pluggy (Open Finance).
 
 Fluxo de autenticacao (https://docs.pluggy.ai/docs/authentication):
@@ -219,3 +220,4 @@ def pluggy_client() -> PluggyClient:
         settings.pluggy_client_secret.strip(),
         settings.pluggy_api_url,
     )
+# 🔄 [FIM: SERVIÇO - PLUGGY]

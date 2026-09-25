@@ -1,3 +1,4 @@
+// ⚙️ [INÍCIO: LIB - RECURRENCE]
 import { describe, expect, it } from 'vitest';
 import {
   RECURRENCE_LABEL,
@@ -86,3 +87,4 @@ describe('recurrence — próxima data e equivalente mensal', () => {
     });
   });
 });
+// ⚙️ [FIM: LIB - RECURRENCE]

@@ -1,3 +1,4 @@
+// ⚙️ [INÍCIO: LIB - PDFESTRUTURA]
 import { describe, expect, it } from 'vitest';
 import {
   configDoModelo,
@@ -178,3 +179,4 @@ describe('estruturaDoLote (§D10)', () => {
     expect(estruturaDoLote({ id: 'job3', format: 'OFX' }, { job3: {} })).toBe('completa');
   });
 });
+// ⚙️ [FIM: LIB - PDFESTRUTURA]

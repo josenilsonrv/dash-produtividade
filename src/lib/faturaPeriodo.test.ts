@@ -1,3 +1,4 @@
+// ⚙️ [INÍCIO: LIB - FATURAPERIODO]
 import { describe, expect, it } from 'vitest';
 import { anoDaReferencia } from './faturaPeriodo.ts';
 
@@ -22,3 +23,4 @@ describe('Ano de referência da fatura', () => {
     expect(anoDaReferencia('2023-07')).toBe(2023);
   });
 });
+// ⚙️ [FIM: LIB - FATURAPERIODO]

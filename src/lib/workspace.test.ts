@@ -1,3 +1,4 @@
+// ⚙️ [INÍCIO: LIB - WORKSPACE]
 import { describe, expect, it } from 'vitest';
 import { escolherWorkspace } from './workspace.ts';
 import type { Workspace } from '../types/index.ts';
@@ -20,3 +21,4 @@ describe('escolherWorkspace', () => {
     expect(escolherWorkspace([], '')).toBeNull();
   });
 });
+// ⚙️ [FIM: LIB - WORKSPACE]

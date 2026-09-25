@@ -1,3 +1,4 @@
+// 🎨 [INÍCIO: COMPONENTE - BUTTON]
 import React from 'react';
 import type { ReactNode } from 'react';
 
@@ -46,3 +47,4 @@ export const Button: React.FC<ButtonProps> = ({
     {children}
   </button>
 );
+// 🎨 [FIM: COMPONENTE - BUTTON]

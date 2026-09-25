@@ -1,3 +1,4 @@
+// 🎨 [INÍCIO: COMPONENTE - CATEGORYMANAGERMODAL]
 import { useState } from 'react';
 import { useApp } from '../../context/AppContext.tsx';
 import { useWorkspaceConfig } from '../../hooks/useWorkspaceConfig.ts';
@@ -162,3 +163,4 @@ export const CategoryManagerModal: React.FC<CategoryManagerModalProps> = ({ isOp
     </>
   );
 };
+// 🎨 [FIM: COMPONENTE - CATEGORYMANAGERMODAL]

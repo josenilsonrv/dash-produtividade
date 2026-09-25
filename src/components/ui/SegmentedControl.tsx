@@ -1,3 +1,4 @@
+// 🎨 [INÍCIO: COMPONENTE - SEGMENTEDCONTROL]
 import { Icon } from '../../lib/icons.tsx';
 import type { IconName } from '../../lib/icons.tsx';
 
@@ -71,3 +72,4 @@ export function SegmentedControl<T extends string>({
     </div>
   );
 }
+// 🎨 [FIM: COMPONENTE - SEGMENTEDCONTROL]

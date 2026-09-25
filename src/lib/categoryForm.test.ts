@@ -1,3 +1,4 @@
+// ⚙️ [INÍCIO: LIB - CATEGORYFORM]
 import { describe, expect, it } from 'vitest';
 import { tipoEscolhido } from './categoryForm.ts';
 
@@ -18,3 +19,4 @@ describe('tipo da categoria salvo', () => {
     expect(tipoEscolhido('income', 'expense')).toBe('expense');
   });
 });
+// ⚙️ [FIM: LIB - CATEGORYFORM]

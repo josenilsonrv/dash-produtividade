@@ -1,3 +1,4 @@
+# ⚙️ [INÍCIO: DOMÍNIO - PDF]
 """Leitura de extrato em PDF (texto) para a importacao.
 
 `pypdf` extrai o texto; aqui transformamos as LINHAS em lancamentos. O formato aceito e o
@@ -555,3 +556,4 @@ def parse_linhas_fatura(
         parcelas=True,
         card_id=card_id,
     )
+# ⚙️ [FIM: DOMÍNIO - PDF]

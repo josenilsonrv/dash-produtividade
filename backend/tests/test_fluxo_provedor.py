@@ -1,3 +1,4 @@
+# 🧪 [INÍCIO: TESTE - FLUXO_PROVEDOR]
 """Fase 2 — o TRATAMENTO compartilhado (`ingerir_candidatos`) para as tres origens.
 
 O arquivo entra pelo molde (`normalizar`); o provedor (Open Finance / Mercado Pago) entrega os
@@ -295,3 +296,4 @@ def test_molde_e_fluxo_compartilhados_entre_arquivo_e_provedor(
     assert por_provedor.description == por_arquivo["description"] == "Uber do Brasil"
     assert por_provedor.status == por_arquivo["status"] == "paid"
 
+# 🧪 [FIM: TESTE - FLUXO_PROVEDOR]

@@ -1,3 +1,4 @@
+# 🧪 [INÍCIO: TESTE - SYSTEM_CATEGORIES]
 """§R1: categorias de SISTEMA (Estoque e Folha de pagamento).
 
 Nao se confundem com as do usuario (mesmo nome nao basta) e nao se duplicam: a identidade e a
@@ -86,3 +87,4 @@ def test_chave_customizada_respeita_tipo_e_nome(db_session: Session) -> None:
     assert categoria.name == "Minha categoria"
     assert categoria.type == "income"
     assert categoria.userId == "u1"
+# 🧪 [FIM: TESTE - SYSTEM_CATEGORIES]

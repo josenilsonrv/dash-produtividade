@@ -1,3 +1,4 @@
+# 🧪 [INÍCIO: TESTE - INSPECAO_SISTEMA]
 """Inspecao automatica do SERVIDOR: saude, avisos, tempo real e webhooks.
 
 Reune num lugar so o que precisa continuar de pe depois de QUALQUER alteracao. Os arquivos
@@ -165,3 +166,4 @@ def test_webhook_mercadopago_recusa_segredo_errado(client: TestClient, monkeypat
     monkeypatch.setattr(settings, "mercadopago_webhook_secret", "segredo")
     resposta = client.post("/api/mercadopago/webhook", json={"data": {"id": 1}})
     assert resposta.status_code == 401
+# 🧪 [FIM: TESTE - INSPECAO_SISTEMA]

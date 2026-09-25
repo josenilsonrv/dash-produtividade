@@ -1,3 +1,4 @@
+# ⚙️ [INÍCIO: DOMÍNIO - PROVENANCE]
 """Quem pode alterar um lancamento (§50).
 
 Regra do produto: dado IMPORTADO e **fato** — aconteceu, e fato nao se reescreve. Salvo o
@@ -188,3 +189,4 @@ def mark_user_edited(transaction: Any, payload: dict[str, Any]) -> bool:
         transaction.userEdited = True
         return True
     return False
+# ⚙️ [FIM: DOMÍNIO - PROVENANCE]

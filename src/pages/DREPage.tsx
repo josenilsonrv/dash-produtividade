@@ -1,3 +1,4 @@
+// 🎨 [INÍCIO: PÁGINA - DRE]
 import { useMemo, useState } from 'react';
 import { useApp } from '../context/AppContext.tsx';
 import { Button } from '../components/ui/Button.tsx';
@@ -95,3 +96,4 @@ export const DREPage: React.FC = () => {
     </div>
   );
 };
+// 🎨 [FIM: PÁGINA - DRE]

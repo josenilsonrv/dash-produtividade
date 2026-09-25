@@ -1,3 +1,4 @@
+// 🎨 [INÍCIO: PÁGINA - PROFITDISTRIBUTION]
 import { useState } from 'react';
 import { useApp } from '../context/AppContext.tsx';
 import { ConfirmDialog } from '../components/ui/ConfirmDialog.tsx';
@@ -241,3 +242,4 @@ export const ProfitDistributionPage: React.FC = () => {
   );
 };
 
+// 🎨 [FIM: PÁGINA - PROFITDISTRIBUTION]

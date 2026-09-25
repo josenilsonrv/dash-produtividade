@@ -1,3 +1,4 @@
+// 🎨 [INÍCIO: COMPONENTE - RECEIVABLEFORMMODAL]
 import { useEffect, useState } from 'react';
 import { FormModal } from '../ui/FormModal.tsx';
 import { Field, Input, MoneyInput, Select } from '../ui/Field.tsx';
@@ -111,3 +112,4 @@ export const ReceivableFormModal: React.FC<ReceivableFormModalProps> = ({ isOpen
     </FormModal>
   );
 };
+// 🎨 [FIM: COMPONENTE - RECEIVABLEFORMMODAL]

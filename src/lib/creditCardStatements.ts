@@ -1,3 +1,4 @@
+// ⚙️ [INÍCIO: LIB - CREDITCARDSTATEMENTS]
 import type { CardStatementPayment, CreditCard, Transaction } from '../types/index.ts';
 import { todayISO } from './format.ts';
 
@@ -255,3 +256,4 @@ export function futureStatementsForCard(
   return statementsForCard(card, transactions, payments).filter((s) => s.referenceMonth > currentRef);
 }
 
+// ⚙️ [FIM: LIB - CREDITCARDSTATEMENTS]

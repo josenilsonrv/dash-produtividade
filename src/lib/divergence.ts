@@ -1,3 +1,4 @@
+// ⚙️ [INÍCIO: LIB - DIVERGENCE]
 import type { Account } from '../types/index.ts';
 
 /**
@@ -68,3 +69,4 @@ export function divergenceInfo(account: Account): DivergenceInfo | null {
     className: COR.warn,
   };
 }
+// ⚙️ [FIM: LIB - DIVERGENCE]

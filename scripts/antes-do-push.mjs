@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+// 🧪 [INÍCIO: SCRIPT - ANTES DO PUSH]
 /**
  * Roda a verificacao ANTES do push (chamado por `.githooks/pre-push`).
  *
@@ -108,3 +109,4 @@ for (const etapa of ETAPAS) {
 
 console.log(`\nOK - ${ETAPAS.length} etapas verdes. Pode empurrar.`);
 console.log(`VERIFICACAO: OK (${ETAPAS.length} etapas verdes)\n`);
+// 🧪 [FIM: SCRIPT - ANTES DO PUSH]

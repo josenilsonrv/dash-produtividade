@@ -1,3 +1,4 @@
+// ⚙️ [INÍCIO: TIPOS - INDEX]
 import type { IconName } from '../lib/icons.tsx';
 import type { DuplicateLevel } from '../lib/importDedup.ts';
 // ============ DOMAIN TYPES ============
@@ -963,3 +964,4 @@ export interface AppContextType {
   formatDate: (date: string) => string;
 }
 
+// ⚙️ [FIM: TIPOS - INDEX]

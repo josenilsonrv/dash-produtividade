@@ -1,3 +1,4 @@
+// 🎨 [INÍCIO: COMPONENTE - CREDITCARDSTATEMENTVIEWS]
 import { useApp } from '../../context/AppContext.tsx';
 import { Card } from '../ui/Card.tsx';
 import { EmptyState } from '../ui/EmptyState.tsx';
@@ -152,3 +153,4 @@ export const StatementHistoryView: React.FC<{ statements: CardStatement[] }> = (
     emptyMessage="Sem faturas anteriores neste cartão."
   />
 );
+// 🎨 [FIM: COMPONENTE - CREDITCARDSTATEMENTVIEWS]

@@ -1,3 +1,4 @@
+// ⚙️ [INÍCIO: LIB - FINANCIALSERIES]
 import type { Account, Transaction } from '../types/index.ts';
 import {
   BALANCE_LABEL, CHART_COLORS, EXPENSE_LABEL, INCOME_LABEL,
@@ -452,3 +453,4 @@ export function buildChartModel(
 }
 
 
+// ⚙️ [FIM: LIB - FINANCIALSERIES]

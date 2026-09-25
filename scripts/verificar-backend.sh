@@ -1,4 +1,5 @@
 #!/bin/sh
+# 🧪 [INÍCIO: SCRIPT - VERIFICAR BACKEND]
 # Suite do backend rodada DENTRO do build do Render (ver docs/deploy.md).
 #
 # Por que um script e nao um one-liner no painel:
@@ -54,3 +55,4 @@ echo "  Para liberar: corrija o teste e empurre de novo (o log completo esta aci
 echo "  O mesmo resumo vai para o terminal de quem empurrou (hook .githooks/pre-push)."
 echo "========================================================================"
 exit 1
+# 🧪 [FIM: SCRIPT - VERIFICAR BACKEND]

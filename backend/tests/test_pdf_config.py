@@ -1,3 +1,4 @@
+# 🧪 [INÍCIO: TESTE - PDF_CONFIG]
 """Testes do MODELO de extracao do PDF (configuracao da estrutura).
 
 O modelo e a RECEITA DE LEITURA (coleta); o MOLDE (`ingest.normalizar`) nao e tocado por ele
@@ -187,3 +188,4 @@ def test_modelo_incompativel_nao_inventa_papeis() -> None:
 
     assert mapa["amount"] == []
     assert mapa["date"] == []
+# 🧪 [FIM: TESTE - PDF_CONFIG]

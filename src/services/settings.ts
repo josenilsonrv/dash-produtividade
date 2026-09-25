@@ -1,3 +1,4 @@
+// 🔄 [INÍCIO: SERVIÇO - SETTINGS]
 import { db } from './db.ts';
 import { partesDoNome } from '../lib/profile.ts';
 import type { UserProfile } from '../types/index.ts';
@@ -68,3 +69,4 @@ export function contaPadrao(accounts: { id: string }[]): string {
  * Este módulo cuida apenas do PERFIL do usuário: um registro único (`id: 'profile'`) no
  * recurso `userProfile` da API, cuja identidade inicial vem da sessão do Supabase Auth.
  */
+// 🔄 [FIM: SERVIÇO - SETTINGS]

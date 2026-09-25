@@ -1,3 +1,4 @@
+# 🔄 [INÍCIO: ROTA - GENERIC]
 """CRUD generico espelhando a interface `Collection` de `src/services/collection.ts`.
 
 Rotas geradas para todos os recursos de `registry.RESOURCES`:
@@ -228,3 +229,4 @@ for _name, _model in RESOURCES.items():
     _register(_name, _model)
 
 
+# 🔄 [FIM: ROTA - GENERIC]

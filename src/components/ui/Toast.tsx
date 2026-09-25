@@ -1,3 +1,4 @@
+// 🎨 [INÍCIO: COMPONENTE - TOAST]
 import { useEffect } from 'react';
 import { motion } from 'framer-motion';
 import { Icon } from '../../lib/icons.tsx';
@@ -40,3 +41,4 @@ export const Toast: React.FC<ToastProps> = ({ message, type, onClose }) => {
     </motion.div>
   );
 };
+// 🎨 [FIM: COMPONENTE - TOAST]

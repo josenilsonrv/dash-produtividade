@@ -1,3 +1,4 @@
+// 🧪 [INÍCIO: TESTE - TELAS]
 import type { ComponentType } from 'react';
 import { MainLayout } from '../components/layout/MainLayout.tsx';
 import { AIAssistantPage } from '../pages/AIAssistantPage.tsx';
@@ -74,3 +75,4 @@ export const TELAS: Record<string, ComponentType> = {
   TaxPlanningPage,
   ImportPage,
 };
+// 🧪 [FIM: TESTE - TELAS]

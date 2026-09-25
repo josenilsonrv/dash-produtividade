@@ -1,3 +1,4 @@
+// ⚙️ [INÍCIO: LIB - CATEGORIZER]
 import { describe, expect, it } from 'vitest';
 import {
   alcanceDaRegra,
@@ -221,3 +222,4 @@ describe('palavra da regra: literal, com teto (§45)', () => {
     expect(ehRotuloEstrutural('Deepseerwea')).toBe(false);
   });
 });
+// ⚙️ [FIM: LIB - CATEGORIZER]

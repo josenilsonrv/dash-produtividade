@@ -1,3 +1,4 @@
+// ⚙️ [INÍCIO: LIB - RETRY]
 /**
  * Quando vale tentar de novo uma requisição.
  *
@@ -41,3 +42,4 @@ export function pareceColdStart(erro: unknown): boolean {
  * mostrar erro e tela vazia na primeira visita do dia.
  */
 export const ESPERAS_DE_RETENTATIVA = [2000, 5000, 10000, 15000, 20000];
+// ⚙️ [FIM: LIB - RETRY]

@@ -1,3 +1,4 @@
+// ⚙️ [INÍCIO: LIB - TRANSACTIONSOURCE]
 import type { Category, ImportJob, Transaction, TransactionSource } from '../types/index.ts';
 
 /**
@@ -199,3 +200,4 @@ export function mudancaEmLote(
 ): Transaction[] {
   return alvos.map((alvo) => keepFacts(alvo, { ...alvo, ...mudanca }, options));
 }
+// ⚙️ [FIM: LIB - TRANSACTIONSOURCE]

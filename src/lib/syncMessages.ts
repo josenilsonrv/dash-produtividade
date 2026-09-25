@@ -1,3 +1,4 @@
+// ⚙️ [INÍCIO: LIB - SYNCMESSAGES]
 /**
  * Como traduzir o erro de sincronização para o usuário.
  *
@@ -71,3 +72,4 @@ export function describeSyncError(
     detalhe: `${mensagem}${onde}`,
   };
 }
+// ⚙️ [FIM: LIB - SYNCMESSAGES]

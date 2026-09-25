@@ -1,3 +1,4 @@
+// 🎨 [INÍCIO: COMPONENTE - STATEMENTPARTS]
 import { useMemo } from 'react';
 import { useApp } from '../../context/AppContext.tsx';
 import { EmptyState } from '../ui/EmptyState.tsx';
@@ -131,3 +132,4 @@ export const useInstallmentGroups = (purchases: Transaction[]) =>
       })
       .sort((a, b) => b.remaining - a.remaining);
   }, [purchases]);
+// 🎨 [FIM: COMPONENTE - STATEMENTPARTS]

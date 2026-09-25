@@ -1,3 +1,4 @@
+# ⚙️ [INÍCIO: DOMÍNIO - INVENTORY]
 """Estoque entra no fluxo pela regra de RASTREIO (§54).
 
 A natureza de um lançamento não vem da tela de origem — vem de **para onde o dinheiro foi**:
@@ -102,3 +103,4 @@ def lancamento_do_movimento(
         "externalId": chave_do_lancamento(movimentacao),
         "reconciled": True,
     }
+# ⚙️ [FIM: DOMÍNIO - INVENTORY]

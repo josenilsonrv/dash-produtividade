@@ -1,3 +1,4 @@
+// ⚙️ [INÍCIO: LIB - PDFESTRUTURA]
 /**
  * MODELO de extração do PDF — regra PURA (sem React/DOM), testável.
  *
@@ -209,3 +210,4 @@ export function estruturaDoLote(
   return job.format === 'PDF' && id && modelosPorLote[id] ? 'contrato' : 'completa';
 }
 
+// ⚙️ [FIM: LIB - PDFESTRUTURA]

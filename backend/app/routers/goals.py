@@ -1,3 +1,4 @@
+# 🔄 [INÍCIO: ROTA - GOALS]
 """Metas/cofrinhos: movimentacoes NAO geram receita nem despesa (port de §18)."""
 from __future__ import annotations
 
@@ -92,3 +93,4 @@ def delete_movement(
     db.delete(movement)
     db.commit()
     return {"ok": True, "goal": goal.to_dict() if goal else None}
+# 🔄 [FIM: ROTA - GOALS]

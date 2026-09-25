@@ -1,3 +1,4 @@
+# 🔄 [INÍCIO: ROTA - PAYROLL]
 """Folha de pagamento sob demanda (§55, R3).
 
 Salario e um ato deliberado: o usuario GERA a folha quando fecha a competencia. Aqui mora a acao
@@ -173,3 +174,4 @@ def gerar_folha(
         "itens": criados,
         "preview": False,
     }
+# 🔄 [FIM: ROTA - PAYROLL]

@@ -1,3 +1,4 @@
+# 🧪 [INÍCIO: TESTE - ANALYTICS]
 """F7 — analytics aditivo: paridade com a regra unica (`finance_rules` / `financeRules.ts`).
 
 O que `docs/prompt-p3-arquitetura-lacunas.md` exige nesta fase:
@@ -193,3 +194,4 @@ def test_mes_ancora_prioriza_o_ultimo_mes_realizado() -> None:
     assert analytics.mes_ancora([realizado, previsto]) == "2026-05"
     assert analytics.mes_ancora([]) == analytics.mes_atual()
 
+# 🧪 [FIM: TESTE - ANALYTICS]

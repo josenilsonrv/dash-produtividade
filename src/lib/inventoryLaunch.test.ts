@@ -1,3 +1,4 @@
+// ⚙️ [INÍCIO: LIB - INVENTORYLAUNCH]
 import { describe, expect, it } from 'vitest';
 import {
   PRECISA_CATEGORIA,
@@ -79,3 +80,4 @@ describe('decisão de lançar estoque no financeiro (§54/R2)', () => {
     expect(decidir(movimento({ quantity: 0 })).reason).toBe('movimento_sem_dinheiro');
   });
 });
+// ⚙️ [FIM: LIB - INVENTORYLAUNCH]

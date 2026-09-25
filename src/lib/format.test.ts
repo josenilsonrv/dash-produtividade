@@ -1,3 +1,4 @@
+// ⚙️ [INÍCIO: LIB - FORMAT]
 import { describe, expect, it } from 'vitest';
 import { formatPercent, formatTime, percentual } from './format.ts';
 
@@ -38,3 +39,4 @@ describe('percentual seguro (nada de NaN na tela)', () => {
     expect(formatPercent(6.25)).toBe('6,3%');
   });
 });
+// ⚙️ [FIM: LIB - FORMAT]

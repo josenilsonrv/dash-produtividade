@@ -1,3 +1,4 @@
+# 🧪 [INÍCIO: TESTE - STATEMENTS_PARITY]
 """Paridade do motor de faturas com `src/lib/creditCardStatements.ts`."""
 from __future__ import annotations
 
@@ -138,3 +139,4 @@ def test_build_statement_futura_esta_aberta() -> None:
 def test_hoje_do_servidor_e_iso() -> None:
     assert len(today_iso()) == 10
     assert today_iso()[4] == "-" and today_iso()[7] == "-"
+# 🧪 [FIM: TESTE - STATEMENTS_PARITY]

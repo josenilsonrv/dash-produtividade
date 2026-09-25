@@ -1,3 +1,4 @@
+// ⚙️ [INÍCIO: LIB - IMPORTBATCH]
 import { describe, expect, it } from 'vitest';
 import { nomeDeOrigem, resumoDoLote, transacoesDoLote } from './importBatch.ts';
 import type { Transaction } from '../types/index.ts';
@@ -93,3 +94,4 @@ describe('Consulta do lote (Histórico de Importações)', () => {
     expect(linhas.map((linha) => linha.transaction.id)).toEqual(['t1', 't2']);
   });
 });
+// ⚙️ [FIM: LIB - IMPORTBATCH]

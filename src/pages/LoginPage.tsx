@@ -1,3 +1,4 @@
+// 🎨 [INÍCIO: PÁGINA - LOGIN]
 import { useState } from 'react';
 import { motion } from 'framer-motion';
 import { useAuth } from '../context/AuthContext.tsx';
@@ -186,3 +187,4 @@ export const LoginPage: React.FC = () => {
     </div>
   );
 };
+// 🎨 [FIM: PÁGINA - LOGIN]

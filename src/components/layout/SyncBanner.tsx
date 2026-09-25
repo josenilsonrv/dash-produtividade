@@ -1,3 +1,4 @@
+// 🎨 [INÍCIO: COMPONENTE - SYNCBANNER]
 import React, { useCallback, useEffect, useState } from 'react';
 import { Icon } from '../../lib/icons.tsx';
 import { Spinner } from '../ui/Spinner.tsx';
@@ -101,3 +102,4 @@ export const SyncBanner: React.FC = () => {
 
   return null;
 };
+// 🎨 [FIM: COMPONENTE - SYNCBANNER]

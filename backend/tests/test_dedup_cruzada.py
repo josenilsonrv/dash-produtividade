@@ -1,3 +1,4 @@
+# 🧪 [INÍCIO: TESTE - DEDUP_CRUZADA]
 """§R4: deduplicacao CRUZADA entre contas.
 
 O comparador normal exige a mesma conta — e por isso Mercado Pago x banco x arquivo nunca se
@@ -175,3 +176,4 @@ def test_nao_duplicata_registrada_nao_e_reportada_de_novo(
 
     assert job["possible"] == 0
     assert job["imported"] == 1
+# 🧪 [FIM: TESTE - DEDUP_CRUZADA]

@@ -1,3 +1,4 @@
+// 🎨 [INÍCIO: PÁGINA - SETTINGS]
 import { useEffect, useRef, useState } from 'react';
 import { useApp } from '../context/AppContext.tsx';
 import { useAuth } from '../context/AuthContext.tsx';
@@ -543,3 +544,4 @@ export const SettingsPage: React.FC = () => {
     </div>
   );
 };
+// 🎨 [FIM: PÁGINA - SETTINGS]

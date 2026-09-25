@@ -1,3 +1,4 @@
+// 🎨 [INÍCIO: COMPONENTE - CARD]
 import type { ReactNode } from 'react';
 import { Icon, resolveIcon } from '../../lib/icons.tsx';
 
@@ -59,3 +60,4 @@ export const MetricCard: React.FC<MetricCardProps> = ({ title, value, subtitle, 
     </div>
   </Card>
 );
+// 🎨 [FIM: COMPONENTE - CARD]

@@ -1,3 +1,4 @@
+# 🧪 [INÍCIO: TESTE - MERCADOPAGO]
 """Testes do Mercado Pago: mapeamento puro, cliente (token/paginacao), gate do dono e sync.
 
 O gate e o ponto mais sensivel: a funcao e PESSOAL e as credenciais sao globais no
@@ -2036,3 +2037,4 @@ def test_sync_nao_zera_o_saldo_da_conta_existente(
     segundo = client.post("/api/mercadopago/sync", json={"workspaceId": "wMP"}).json()
     assert segundo["transactionsCreated"] == 0
     assert _conta_mp(client)["balance"] == saldo
+# 🧪 [FIM: TESTE - MERCADOPAGO]

@@ -1,3 +1,4 @@
+// ⚙️ [INÍCIO: LIB - CALCULOSCONSISTENTES]
 import { describe, expect, it } from 'vitest';
 import { monthTotals, fixedExpensesTotal, totalByCategory, totalByType } from './totals.ts';
 import { buildDre } from './dre.ts';
@@ -213,3 +214,4 @@ describe('invariantes da fatura (§6)', () => {
     expect(openCardAmount(cartao, compras, [pagamento(ciclo, 150)])).toBe(0);
   });
 });
+// ⚙️ [FIM: LIB - CALCULOSCONSISTENTES]

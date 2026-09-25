@@ -1,3 +1,4 @@
+// ⚙️ [INÍCIO: LIB - INVENTORYFLOW]
 import type { Transaction, TransactionSource } from '../types/index.ts';
 
 /**
@@ -108,3 +109,4 @@ export function lancamentoDoMovimento(
     reconciled: true,
   };
 }
+// ⚙️ [FIM: LIB - INVENTORYFLOW]

@@ -1,3 +1,4 @@
+// 🎨 [INÍCIO: COMPONENTE - STATUSDOLOTE]
 import { Spinner } from '../ui/Spinner.tsx';
 import { rotuloDoStatus } from '../../lib/importStatus.ts';
 import type { ImportJobStatusResposta } from '../../types/index.ts';
@@ -34,3 +35,4 @@ export function StatusDoLote({ enviando, vaiParaAFila, processando }: StatusDoLo
     </div>
   );
 }
+// 🎨 [FIM: COMPONENTE - STATUSDOLOTE]

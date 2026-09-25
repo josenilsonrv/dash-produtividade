@@ -1,3 +1,4 @@
+// ⚙️ [INÍCIO: LIB - IMPORTSTATUS]
 /**
  * Estado de um lote de importação ASSÍNCRONO (F1/F2 do P3).
  *
@@ -43,3 +44,4 @@ export function loteFalhou(status: string | null | undefined): boolean {
 export function precisaMostrarStatus(status: string | null | undefined): boolean {
   return Boolean(status) && status !== 'completed';
 }
+// ⚙️ [FIM: LIB - IMPORTSTATUS]

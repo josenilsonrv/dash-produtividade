@@ -1,3 +1,4 @@
+// ⚙️ [INÍCIO: LIB - TOTALS]
 /**
  * Totais de receitas/despesas — CONSUMIDOR da classificação única (`financeRules`, §3).
  *
@@ -68,3 +69,4 @@ export function totalByCategory(
     .filter((t) => (type === 'income' ? contaComoReceita(t) : contaComoDespesa(t)))
     .reduce((sum, t) => sum + t.amount, 0);
 }
+// ⚙️ [FIM: LIB - TOTALS]

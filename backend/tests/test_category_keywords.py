@@ -1,3 +1,4 @@
+# 🧪 [INÍCIO: TESTE - CATEGORY_KEYWORDS]
 """Dicionario de palavras-chave como DADO (§P12).
 
 Prova que a semente e a UNIAO das duas listas que existiam no codigo, que ela e ordenada
@@ -129,3 +130,4 @@ def test_bootstrap_recria_o_dicionario_quando_vazio(
 
     assert resposta["categoryKeywords"] == len(SEED_CATEGORY_KEYWORDS)
     assert len(client.get("/api/categoryKeywords").json()) == len(SEED_CATEGORY_KEYWORDS)
+# 🧪 [FIM: TESTE - CATEGORY_KEYWORDS]

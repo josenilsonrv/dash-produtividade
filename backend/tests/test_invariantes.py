@@ -1,3 +1,4 @@
+# 🧪 [INÍCIO: TESTE - INVARIANTES]
 """Invariantes de fechamento (§6).
 
 O saldo das contas tem de ser SEMPRE a soma dos efeitos no caixa (contrato §3) menos os
@@ -132,3 +133,4 @@ def test_pagamento_de_fatura_nao_cria_lancamento(client: TestClient) -> None:
     do_ciclo = [p for p in pagamentos if p["referenceMonth"] == ciclo]
     assert len(do_ciclo) == 1
     assert float(do_ciclo[0]["amount"]) == 300
+# 🧪 [FIM: TESTE - INVARIANTES]

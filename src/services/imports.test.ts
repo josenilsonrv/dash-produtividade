@@ -1,3 +1,4 @@
+// 🧪 [INÍCIO: TESTE - IMPORTS]
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   aguardarImportacao,
@@ -224,3 +225,4 @@ describe('aguardarImportacao (F2)', () => {
     expect(final.error).toContain('indisponivel');
   });
 });
+// 🧪 [FIM: TESTE - IMPORTS]

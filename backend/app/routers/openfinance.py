@@ -1,3 +1,4 @@
+# 🔄 [INÍCIO: ROTA - OPENFINANCE]
 """Open Finance (Pluggy): conexao, sincronizacao e webhook.
 
 O navegador **nunca** fala com a Pluggy e nunca ve as credenciais: ele recebe apenas o
@@ -658,3 +659,4 @@ def webhook(
 
     db.commit()
     return {"ok": True, "queued": agendada}
+# 🔄 [FIM: ROTA - OPENFINANCE]

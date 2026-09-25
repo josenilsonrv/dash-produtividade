@@ -1,3 +1,4 @@
+// ⚙️ [INÍCIO: LIB - CATEGORYFORM]
 import type { Category } from '../types/index.ts';
 
 /**
@@ -12,3 +13,4 @@ export const tipoEscolhido = (
   tipoDoFormulario: Category['type'],
   tipoTravado?: Category['type'],
 ): Category['type'] => tipoTravado ?? tipoDoFormulario;
+// ⚙️ [FIM: LIB - CATEGORYFORM]

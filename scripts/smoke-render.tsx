@@ -1,3 +1,4 @@
+// 🧪 [INÍCIO: SCRIPT - SMOKE RENDER]
 import { renderToString } from 'react-dom/server';
 import App from '../src/App.tsx';
 import { AppProvider } from '../src/context/AppContext.tsx';
@@ -248,3 +249,4 @@ if (
 
 console.log(failures === 0 ? '\nALL PAGES OK' : `\n${failures} TELA(S) COM ERRO`);
 process.exitCode = failures === 0 ? 0 : 1;
+// 🧪 [FIM: SCRIPT - SMOKE RENDER]

@@ -1,3 +1,4 @@
+# ⚙️ [INÍCIO: DOMÍNIO - RECURRENCE]
 """Motor de RECORRENCIA (port de `src/lib/recurrence.ts`, §15).
 
 A geracao e IDEMPOTENTE: cada ocorrencia tem uma chave deterministica (`ruleId:data`)
@@ -143,3 +144,4 @@ def occurrence_to_transaction(rule: Mapping[str, Any], date: str) -> dict[str, A
         "recurrenceId": rule.get("id"),
         "occurrenceDate": date,
     }
+# ⚙️ [FIM: DOMÍNIO - RECURRENCE]

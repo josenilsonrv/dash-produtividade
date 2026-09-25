@@ -1,3 +1,4 @@
+// 🎨 [INÍCIO: COMPONENTE - MINISTAT]
 /**
  * Estatística compacta (rótulo + valor) usada em painéis de cartão e de meta.
  *
@@ -25,3 +26,4 @@ export const MiniStat: React.FC<{ label: string; value: string; tone?: 'default'
     </p>
   </div>
 );
+// 🎨 [FIM: COMPONENTE - MINISTAT]

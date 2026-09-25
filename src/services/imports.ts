@@ -1,3 +1,4 @@
+// 🔄 [INÍCIO: SERVIÇO - IMPORTS]
 import { api } from './api.ts';
 import { loteEmAndamento } from '../lib/importStatus.ts';
 import type {
@@ -131,3 +132,4 @@ export async function aguardarImportacao(
     espera = Math.min(Math.round(espera * 1.5), ESPERA_MAXIMA_DO_ACOMPANHAMENTO_MS);
   }
 }
+// 🔄 [FIM: SERVIÇO - IMPORTS]

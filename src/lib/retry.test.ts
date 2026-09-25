@@ -1,3 +1,4 @@
+// ⚙️ [INÍCIO: LIB - RETRY]
 import { describe, expect, it } from 'vitest';
 import { ESPERAS_DE_RETENTATIVA, pareceColdStart, valeTentarDeNovo } from './retry.ts';
 
@@ -56,3 +57,4 @@ describe('pareceColdStart', () => {
     expect(pareceColdStart({ status: 403 })).toBe(false);
   });
 });
+// ⚙️ [FIM: LIB - RETRY]

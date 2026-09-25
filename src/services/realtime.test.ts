@@ -1,3 +1,4 @@
+// 🧪 [INÍCIO: TESTE - REALTIME]
 /**
  * Canal de tempo real (F4): o envelope ganhou `event`/`action` — e o cliente ANTIGO continua
  * funcionando, porque só `type` e `resources` importam para ele.
@@ -70,3 +71,4 @@ describe('assinatura por recurso', () => {
     expect(ouvinte).not.toHaveBeenCalled();
   });
 });
+// 🧪 [FIM: TESTE - REALTIME]

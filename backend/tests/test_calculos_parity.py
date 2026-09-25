@@ -1,3 +1,4 @@
+# 🧪 [INÍCIO: TESTE - CALCULOS_PARITY]
 """Paridade de CÁLCULOS com `src/lib/financeRules.ts` (§M7).
 
 Os vetores foram GERADOS NO NODE (script rodando a mesma regra do TypeScript) e são conferidos
@@ -77,3 +78,4 @@ def test_totais_espelham_o_totals_ts() -> None:
         {"type": "transfer", "status": "paid", "amount": 50},  # neutra
     ]
     assert fr.totais(lancamentos) == {"receitas": 1000, "despesas": 300, "saldo": 700}
+# 🧪 [FIM: TESTE - CALCULOS_PARITY]

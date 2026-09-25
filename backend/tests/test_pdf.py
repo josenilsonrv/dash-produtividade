@@ -1,3 +1,4 @@
+# 🧪 [INÍCIO: TESTE - PDF]
 """Testes da leitura de extrato em PDF: parser puro + endpoint de previa.
 
 O endpoint NAO grava nada (quem grava e o `POST /api/imports`, com a deduplicacao): aqui
@@ -490,3 +491,4 @@ def test_endpoint_pdf_configuracao_invalida_responde_422(
     ]
     assert corpo["rows"][1]["installmentNumber"] == 3
     assert corpo["ignored"] >= 5
+# 🧪 [FIM: TESTE - PDF]

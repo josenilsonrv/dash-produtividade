@@ -1,3 +1,4 @@
+// 🎨 [INÍCIO: COMPONENTE - CATEGORYFORMMODAL]
 import { useEffect, useState } from 'react';
 import { FormModal } from '../ui/FormModal.tsx';
 import { Field, Input, Select } from '../ui/Field.tsx';
@@ -151,3 +152,4 @@ export const CategoryFormModal: React.FC<CategoryFormModalProps> = ({ isOpen, on
     </FormModal>
   );
 };
+// 🎨 [FIM: COMPONENTE - CATEGORYFORMMODAL]

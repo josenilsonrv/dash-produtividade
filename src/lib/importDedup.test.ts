@@ -1,3 +1,4 @@
+// ⚙️ [INÍCIO: LIB - IMPORTDEDUP]
 import { describe, expect, it } from 'vitest';
 import {
   classifyCandidates,
@@ -404,3 +405,4 @@ describe('importDedup — portador conta ou cartão (§P2)', () => {
   });
 });
 
+// ⚙️ [FIM: LIB - IMPORTDEDUP]

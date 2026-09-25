@@ -1,3 +1,4 @@
+// ⚙️ [INÍCIO: LIB - FINANCIALSERIES]
 import { describe, expect, it } from 'vitest';
 import { buildChartModel, expectedTotals, monthlyTotals } from './financialSeries.ts';
 import { getCurrentMonth } from './format.ts';
@@ -146,3 +147,4 @@ describe('financialSeries — monthlyTotals (janela do Dashboard ancorada nos DA
     expect(meses.every((m) => m.receitas === 0 && m.despesas === 0 && m.saldo === 0)).toBe(true);
   });
 });
+// ⚙️ [FIM: LIB - FINANCIALSERIES]

@@ -1,3 +1,4 @@
+// 🎨 [INÍCIO: COMPONENTE - ITEMACTIONSMENU]
 import { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import { Icon } from '../../lib/icons.tsx';
@@ -165,3 +166,4 @@ export const ItemActionsMenu: React.FC<ItemActionsMenuProps> = ({
     </div>
   );
 };
+// 🎨 [FIM: COMPONENTE - ITEMACTIONSMENU]

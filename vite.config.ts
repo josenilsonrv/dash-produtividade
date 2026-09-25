@@ -1,3 +1,4 @@
+// 🚀 [INÍCIO: BUILD - VITE.CONFIG]
 import { defineConfig, loadEnv } from 'vite';
 
 /**
@@ -72,3 +73,4 @@ export default defineConfig(({ mode }) => {
     },
   };
 });
+// 🚀 [FIM: BUILD - VITE.CONFIG]

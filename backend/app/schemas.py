@@ -1,3 +1,4 @@
+# 🚀 [INÍCIO: BACKEND - SCHEMAS]
 """Schemas Pydantic gerados a partir das colunas dos modelos.
 
 Isso garante paridade 1:1 com `src/types/index.ts`: o nome de cada campo e exatamente
@@ -66,3 +67,4 @@ SCHEMAS: dict[str, type[BaseModel]] = {
 SCHEMAS_BY_TABLE: dict[str, type[BaseModel]] = {
     model.__tablename__: SCHEMAS[model.__name__] for model in _MODEL_CLASSES
 }
+# 🚀 [FIM: BACKEND - SCHEMAS]

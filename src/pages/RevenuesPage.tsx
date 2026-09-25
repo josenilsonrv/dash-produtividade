@@ -1,3 +1,4 @@
+// 🎨 [INÍCIO: PÁGINA - REVENUES]
 import { useMemo, useState } from 'react';
 import { useApp } from '../context/AppContext.tsx';
 import { useWorkspaceConfig } from '../hooks/useWorkspaceConfig.ts';
@@ -260,3 +261,4 @@ export const RevenuesPage: React.FC = () => {
   );
 };
 
+// 🎨 [FIM: PÁGINA - REVENUES]

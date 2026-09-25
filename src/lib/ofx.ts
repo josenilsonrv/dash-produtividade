@@ -1,3 +1,4 @@
+// ⚙️ [INÍCIO: LIB - OFX]
 export interface OfxEntry {
   date: string;
   amount: number;
@@ -46,3 +47,4 @@ export function parseOfx(text: string): OfxEntry[] {
 
   return entries;
 }
+// ⚙️ [FIM: LIB - OFX]

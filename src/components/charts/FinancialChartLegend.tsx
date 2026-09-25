@@ -1,3 +1,4 @@
+// 🎨 [INÍCIO: COMPONENTE - FINANCIALCHARTLEGEND]
 import type { ChartModel } from '../../lib/financialSeries.ts';
 
 export interface FinancialChartLegendProps {
@@ -48,3 +49,4 @@ export const FinancialChartLegend: React.FC<FinancialChartLegendProps> = ({ mode
     </div>
   );
 };
+// 🎨 [FIM: COMPONENTE - FINANCIALCHARTLEGEND]

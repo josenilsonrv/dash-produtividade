@@ -1,3 +1,4 @@
+// ⚙️ [INÍCIO: LIB - INSTALLMENTS]
 import { describe, expect, it } from 'vitest';
 import {
   buildInstallmentGroups,
@@ -182,3 +183,4 @@ describe('installments — quitação pelo CICLO da fatura (§9/A)', () => {
     expect(grupos[0].remaining).toBe(300);
   });
 });
+// ⚙️ [FIM: LIB - INSTALLMENTS]

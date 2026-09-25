@@ -1,3 +1,4 @@
+// 🧪 [INÍCIO: TESTE - PDFEXTRACTMODELS]
 import { beforeEach, describe, expect, it } from 'vitest';
 import {
   listarModelos,
@@ -115,3 +116,4 @@ describe('modelos de extração salvos (§18/§19)', () => {
     expect(usosDosLotes()).toEqual({});
   });
 });
+// 🧪 [FIM: TESTE - PDFEXTRACTMODELS]

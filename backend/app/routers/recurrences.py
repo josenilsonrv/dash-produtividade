@@ -1,3 +1,4 @@
+# 🔄 [INÍCIO: ROTA - RECURRENCES]
 """Recorrencias: geracao IDEMPOTENTE das ocorrencias vencidas (port de `lib/recurrence.ts`)."""
 from __future__ import annotations
 
@@ -117,3 +118,4 @@ def list_pending(
         {"ruleId": rule.get("id"), "date": date, "template": rule.get("template")}
         for rule, date in pending_occurrences(rules, existing, limit)
     ]
+# 🔄 [FIM: ROTA - RECURRENCES]

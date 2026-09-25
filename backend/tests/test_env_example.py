@@ -1,3 +1,4 @@
+# 🧪 [INÍCIO: TESTE - ENV_EXAMPLE]
 """Guarda mecânica: os arquivos `.env.example` NÃO podem conter credencial de verdade.
 
 Motivo real: as chaves da Pluggy foram coladas no `backend/.env.example` (que é versionado)
@@ -54,3 +55,4 @@ def test_env_example_nao_tem_credencial_preenchida(arquivo: Path) -> None:
         "Segredo em arquivo VERSIONADO (deve ir para o .env, que é ignorado):\n  "
         + "\n  ".join(problemas)
     )
+# 🧪 [FIM: TESTE - ENV_EXAMPLE]

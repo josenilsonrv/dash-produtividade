@@ -1,3 +1,4 @@
+# 🧪 [INÍCIO: TESTE - CONFIG]
 """Testes da normalizacao da URL do banco (`config._normalize_db_url`).
 
 Cobrem as duas armadilhas reais ao colar a string do painel do Supabase:
@@ -196,3 +197,4 @@ def test_sandbox_pode_ser_ligado_em_producao_explicitamente(
     monkeypatch.setattr(settings, "pluggy_include_sandbox", True)
 
     assert settings.include_sandbox is True
+# 🧪 [FIM: TESTE - CONFIG]

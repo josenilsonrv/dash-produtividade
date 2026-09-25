@@ -1,3 +1,4 @@
+// ⚙️ [INÍCIO: LIB - INVENTORYLAUNCH]
 import type { Transaction } from '../types/index.ts';
 import {
   chaveDoLancamento,
@@ -57,3 +58,4 @@ export function decidirLancamentoDeEstoque(
   if (!transaction) return { created: false, reason: 'movimento_sem_dinheiro' };
   return { created: true, reason: '', transaction };
 }
+// ⚙️ [FIM: LIB - INVENTORYLAUNCH]

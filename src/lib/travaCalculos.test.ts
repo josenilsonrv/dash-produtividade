@@ -1,3 +1,4 @@
+// ⚙️ [INÍCIO: LIB - TRAVACALCULOS]
 import { describe, expect, it } from 'vitest';
 
 /**
@@ -47,3 +48,4 @@ describe('trava anti-regressão — cálculo inline nas telas (§M4)', () => {
     expect(infratores).toEqual([]);
   });
 });
+// ⚙️ [FIM: LIB - TRAVACALCULOS]

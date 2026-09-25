@@ -1,3 +1,4 @@
+// ⚙️ [INÍCIO: LIB - IMPORTDESTINATION]
 import { describe, expect, it } from 'vitest';
 import { destinoDoLote, montarItensDoLote } from './importDestination.ts';
 import type { LinhaDaPrevia } from './importDestination.ts';
@@ -66,3 +67,4 @@ describe('importDestination — destino do lote (§I1)', () => {
     expect(itens[1].categorySource).toBe('manual');
   });
 });
+// ⚙️ [FIM: LIB - IMPORTDESTINATION]

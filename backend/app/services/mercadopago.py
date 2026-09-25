@@ -1,3 +1,4 @@
+# 🔄 [INÍCIO: SERVIÇO - MERCADOPAGO]
 """Cliente HTTP do Mercado Pago (integracao pessoal do dono do servidor).
 
 Fluxo de autenticacao (https://www.mercadopago.com.br/developers/pt/docs/security/oauth/creation):
@@ -336,3 +337,4 @@ def mercadopago_client() -> MercadoPagoClient:
         client_secret=settings.mercadopago_client_secret,
         access_token=settings.mercadopago_access_token,
     )
+# 🔄 [FIM: SERVIÇO - MERCADOPAGO]

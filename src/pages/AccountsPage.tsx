@@ -1,3 +1,4 @@
+// 🎨 [INÍCIO: PÁGINA - ACCOUNTS]
 import { useMemo, useState } from 'react';
 import { useApp } from '../context/AppContext.tsx';
 import { Field, Input, MoneyInput, Select } from '../components/ui/Field.tsx';
@@ -240,3 +241,4 @@ export const AccountsPage: React.FC = () => {
     </OperationalPageLayout>
   );
 };
+// 🎨 [FIM: PÁGINA - ACCOUNTS]

@@ -1,3 +1,4 @@
+// ⚙️ [INÍCIO: LIB - DOWNLOAD]
 /** Utilitários de exportação de arquivos (download no navegador). */
 
 export function downloadText(filename: string, text: string, mime = 'text/plain;charset=utf-8'): void {
@@ -47,3 +48,4 @@ export function openPrintableHtml(title: string, bodyHtml: string): void {
   win.focus();
   win.print();
 }
+// ⚙️ [FIM: LIB - DOWNLOAD]

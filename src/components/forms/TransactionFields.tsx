@@ -1,3 +1,4 @@
+// 🎨 [INÍCIO: COMPONENTE - TRANSACTIONFIELDS]
 import { useMemo } from 'react';
 import { Field, Input, MoneyInput, Select, Textarea } from '../ui/Field.tsx';
 import { Icon } from '../../lib/icons.tsx';
@@ -282,3 +283,4 @@ export const TransactionFields: React.FC<TransactionFieldsProps> = ({
     </>
   );
 };
+// 🎨 [FIM: COMPONENTE - TRANSACTIONFIELDS]

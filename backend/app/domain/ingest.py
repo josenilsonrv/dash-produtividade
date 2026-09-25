@@ -1,3 +1,4 @@
+# ⚙️ [INÍCIO: DOMÍNIO - INGEST]
 """Molde (forma canonica) + fluxo unico de importacao (§4).
 
 `normalizar` e o MOLDE: funcao pura que recebe o que a fonte coletou (cada uma num formato) e
@@ -435,3 +436,4 @@ def ingerir_lote(
         deduplicar=True,
     )
 
+# ⚙️ [FIM: DOMÍNIO - INGEST]

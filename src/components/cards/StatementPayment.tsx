@@ -1,3 +1,4 @@
+// 🎨 [INÍCIO: COMPONENTE - STATEMENTPAYMENT]
 import { useState } from 'react';
 import { useApp } from '../../context/AppContext.tsx';
 import { Button } from '../ui/Button.tsx';
@@ -96,3 +97,4 @@ export const StatementPayment: React.FC<StatementPaymentProps> = ({ card, statem
     </>
   );
 };
+// 🎨 [FIM: COMPONENTE - STATEMENTPAYMENT]

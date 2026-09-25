@@ -1,3 +1,4 @@
+// 🧪 [INÍCIO: TESTE - LAYOUTAUDIT]
 import { renderToString } from 'react-dom/server';
 import type { ComponentType } from 'react';
 import { describe, expect, it, vi } from 'vitest';
@@ -97,3 +98,4 @@ describe('auditoria de layout - invariantes de HTML (todas as telas)', () => {
     });
   }
 });
+// 🧪 [FIM: TESTE - LAYOUTAUDIT]

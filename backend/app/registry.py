@@ -1,3 +1,4 @@
+# 🚀 [INÍCIO: BACKEND - REGISTRY]
 """Registro unico dos recursos expostos pela API.
 
 Cada entrada liga o NOME da rota (`/api/<recurso>`) ao modelo SQLAlchemy, ao mesmo
@@ -65,3 +66,4 @@ DEMO_RESOURCES: tuple[str, ...] = (
 
 def resource_for(name: str) -> type[DeclarativeBase] | None:
     return RESOURCES.get(name)
+# 🚀 [FIM: BACKEND - REGISTRY]

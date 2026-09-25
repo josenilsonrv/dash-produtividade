@@ -1,3 +1,4 @@
+// ⚙️ [INÍCIO: LIB - CHUNKLOAD]
 import { describe, expect, it } from 'vitest';
 import { pareceChunkDesatualizado } from './chunkLoad.ts';
 
@@ -25,3 +26,4 @@ describe('pareceChunkDesatualizado', () => {
     expect(pareceChunkDesatualizado(undefined)).toBe(false);
   });
 });
+// ⚙️ [FIM: LIB - CHUNKLOAD]

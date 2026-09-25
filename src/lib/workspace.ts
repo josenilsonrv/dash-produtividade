@@ -1,3 +1,4 @@
+// ⚙️ [INÍCIO: LIB - WORKSPACE]
 /**
  * Escolha do workspace atual.
  *
@@ -18,3 +19,4 @@ export function escolherWorkspace(lista: Workspace[], idSalvo: string): Workspac
   if (lista.length === 0) return null;
   return lista.find((workspace) => workspace.id === idSalvo) ?? lista[0];
 }
+// ⚙️ [FIM: LIB - WORKSPACE]

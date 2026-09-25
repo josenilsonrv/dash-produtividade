@@ -1,3 +1,4 @@
+// 🎨 [INÍCIO: COMPONENTE - GOALSUMMARY]
 import { Card } from '../ui/Card.tsx';
 import { ItemActionsMenu } from '../ui/ItemActionsMenu.tsx';
 import { Icon, resolveIcon } from '../../lib/icons.tsx';
@@ -85,3 +86,4 @@ export const GoalSummary: React.FC<GoalSummaryProps> = ({
     </Card>
   );
 };
+// 🎨 [FIM: COMPONENTE - GOALSUMMARY]

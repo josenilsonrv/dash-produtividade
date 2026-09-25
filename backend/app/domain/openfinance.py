@@ -1,3 +1,4 @@
+# ⚙️ [INÍCIO: DOMÍNIO - OPENFINANCE]
 """Mapeamento dos dados da Pluggy para o nosso contrato (puro e testavel).
 
 A Pluggy devolve valor COM sinal (debito negativo) e data em ISO com hora; o nosso contrato
@@ -404,3 +405,4 @@ def categoria_do_banco(
         return id_da_categoria(alvo, categorias)
     return ""
 
+# ⚙️ [FIM: DOMÍNIO - OPENFINANCE]

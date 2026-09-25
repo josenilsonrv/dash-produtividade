@@ -1,3 +1,4 @@
+# ⚙️ [INÍCIO: DOMÍNIO - DEDUP]
 """Deduplicacao de importacoes (port de `src/lib/importDedup.ts`, §43).
 
 Prioridade: External ID -> FITID (OFX) -> Hash -> Similaridade.
@@ -295,3 +296,4 @@ def item_de_conciliacao(transaction: Mapping[str, Any]) -> dict[str, Any]:
         for chave, valor in transaction.items()
         if chave not in ("id", "workspaceId", "importJobId")
     }
+# ⚙️ [FIM: DOMÍNIO - DEDUP]

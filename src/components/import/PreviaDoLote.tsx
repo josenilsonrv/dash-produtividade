@@ -1,3 +1,4 @@
+// 🎨 [INÍCIO: COMPONENTE - PREVIADOLOTE]
 import { useState } from 'react';
 import { Icon } from '../../lib/icons.tsx';
 import type { CandidatoIgnorado } from '../../services/importPdf.ts';
@@ -240,3 +241,4 @@ export const PreviaDoLote: React.FC<PreviaDoLoteProps> = ({
     </div>
   );
 };
+// 🎨 [FIM: COMPONENTE - PREVIADOLOTE]

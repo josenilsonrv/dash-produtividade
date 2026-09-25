@@ -1,3 +1,4 @@
+# ⚙️ [INÍCIO: DOMÍNIO - STATEMENTS]
 """Motor de FATURAS de cartao (port de `src/lib/creditCardStatements.ts`).
 
 A fatura e um CICLO de fechamento (dia de fechamento -> dia de vencimento), e nao o
@@ -158,3 +159,4 @@ __all__ = [
     "current_reference_month",
     "shift_month",
 ]
+# ⚙️ [FIM: DOMÍNIO - STATEMENTS]

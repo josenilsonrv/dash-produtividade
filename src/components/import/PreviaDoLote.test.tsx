@@ -1,3 +1,4 @@
+// 🧪 [INÍCIO: TESTE - PREVIADOLOTE]
 import { renderToString } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { PreviaDoLote, rotuloDoMotivo } from './PreviaDoLote.tsx';
@@ -96,3 +97,4 @@ describe('PreviaDoLote (§T2/§T5)', () => {
     expect(rotuloDoMotivo('')).toBe('Motivo não informado');
   });
 });
+// 🧪 [FIM: TESTE - PREVIADOLOTE]

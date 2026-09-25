@@ -1,3 +1,4 @@
+// 🎨 [INÍCIO: COMPONENTE - INVESTMENTFORMMODAL]
 import { useEffect, useState } from 'react';
 import { FormModal } from '../ui/FormModal.tsx';
 import { Field, Input, MoneyInput, Select } from '../ui/Field.tsx';
@@ -113,3 +114,4 @@ export const InvestmentFormModal: React.FC<InvestmentFormModalProps> = ({ isOpen
     </FormModal>
   );
 };
+// 🎨 [FIM: COMPONENTE - INVESTMENTFORMMODAL]

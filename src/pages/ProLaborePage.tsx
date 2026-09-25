@@ -1,3 +1,4 @@
+// 🎨 [INÍCIO: PÁGINA - PROLABORE]
 import { useState } from 'react';
 import { useApp } from '../context/AppContext.tsx';
 import { ConfirmDialog } from '../components/ui/ConfirmDialog.tsx';
@@ -285,3 +286,4 @@ export const ProLaborePage: React.FC = () => {
   );
 };
 
+// 🎨 [FIM: PÁGINA - PROLABORE]

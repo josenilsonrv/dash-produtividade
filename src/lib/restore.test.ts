@@ -1,3 +1,4 @@
+// ⚙️ [INÍCIO: LIB - RESTORE]
 import { describe, expect, it } from 'vitest';
 import { restoredTransaction } from './restore.ts';
 import type { Category, CategoryKeyword, Transaction } from '../types/index.ts';
@@ -135,3 +136,4 @@ describe('Restaurar (§53)', () => {
     expect(resultado).toBeNull();
   });
 });
+// ⚙️ [FIM: LIB - RESTORE]

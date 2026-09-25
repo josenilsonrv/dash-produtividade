@@ -1,3 +1,4 @@
+// ⚙️ [INÍCIO: LIB - REPORTSECTIONS]
 import type { Category, CostCenter, Transaction, Workspace } from '../types/index.ts';
 import { contaComoDespesa, contaComoReceita } from './financeRules.ts';
 import { fixedExpensesTotal, totalByType } from './totals.ts';
@@ -285,3 +286,4 @@ export function usageShare(used: number, limit: number): number {
   return Math.min((used / limit) * 100, 100);
 }
 
+// ⚙️ [FIM: LIB - REPORTSECTIONS]

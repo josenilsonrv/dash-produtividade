@@ -1,3 +1,4 @@
+// ⚙️ [INÍCIO: LIB - INVENTORYFLOW]
 import { describe, expect, it } from 'vitest';
 import {
   chaveDoLancamento,
@@ -78,3 +79,4 @@ describe('estoque no modo local (§54)', () => {
     expect(lancar(movimento({ quantity: 0 }))).toBeNull();
   });
 });
+// ⚙️ [FIM: LIB - INVENTORYFLOW]

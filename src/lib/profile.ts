@@ -1,3 +1,4 @@
+// ⚙️ [INÍCIO: LIB - PROFILE]
 /**
  * Dados de perfil derivados da sessão de login.
  *
@@ -28,3 +29,4 @@ export function partesDoNome(
   const primeiro = partes.shift() ?? '';
   return { name: primeiro, surname: partes.join(' '), email: (email ?? '').trim() };
 }
+// ⚙️ [FIM: LIB - PROFILE]

@@ -1,3 +1,4 @@
+// ⚙️ [INÍCIO: LIB - TRANSACTIONFORM]
 import { describe, expect, it } from 'vitest';
 import { emptyTransactionForm, validateTransactionForm } from './transactionForm.ts';
 
@@ -52,3 +53,4 @@ describe('validação do lançamento', () => {
     expect(erros.toAccountId).toBeTruthy();
   });
 });
+// ⚙️ [FIM: LIB - TRANSACTIONFORM]

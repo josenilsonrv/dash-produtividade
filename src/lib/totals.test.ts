@@ -1,3 +1,4 @@
+// ⚙️ [INÍCIO: LIB - TOTALS]
 import { describe, expect, it } from 'vitest';
 import { contaComoDespesa, isPaid, monthTotals, totalByType } from './totals.ts';
 import type { Transaction } from '../types/index.ts';
@@ -72,3 +73,4 @@ describe('totals — fonte única dos totais (§3.1)', () => {
     expect(monthTotals([compra])).toEqual({ receitas: 0, despesas: 80, saldo: -80 });
   });
 });
+// ⚙️ [FIM: LIB - TOTALS]

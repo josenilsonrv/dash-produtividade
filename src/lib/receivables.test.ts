@@ -1,3 +1,4 @@
+// ⚙️ [INÍCIO: LIB - RECEIVABLES]
 import { describe, expect, it } from 'vitest';
 import { receivableTotals } from './receivables.ts';
 import type { Receivable } from '../types/index.ts';
@@ -42,3 +43,4 @@ describe('receivableTotals — contas a receber (§M4)', () => {
     expect(totais.overdue).toBe(80);
   });
 });
+// ⚙️ [FIM: LIB - RECEIVABLES]

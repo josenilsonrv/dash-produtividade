@@ -1,3 +1,4 @@
+// 🎨 [INÍCIO: COMPONENTE - MODAL]
 import type { ReactNode } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Icon } from '../../lib/icons.tsx';
@@ -61,3 +62,4 @@ export const Modal: React.FC<ModalProps> = ({ isOpen, onClose, title, children, 
     </AnimatePresence>
   );
 };
+// 🎨 [FIM: COMPONENTE - MODAL]

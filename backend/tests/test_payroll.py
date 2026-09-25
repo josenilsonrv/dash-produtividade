@@ -1,3 +1,4 @@
+# 🧪 [INÍCIO: TESTE - PAYROLL]
 """§55: folha sob demanda.
 
 O encargo vem do perfil tributario (nao de aliquota inventada), o custo e do mes trabalhado e a
@@ -146,3 +147,4 @@ def test_clt_continua_usando_o_encargo_do_perfil() -> None:
     """O vinculo CLT e o que tem encargo patronal: usa a aliquota do perfil tributario."""
     assert encargo_do_perfil(PERFIL, _colaborador(type="clt")) == 0.28
     assert _lancar(_colaborador(type="CLT"))["amount"] == 2560.0  # type: ignore[index]
+# 🧪 [FIM: TESTE - PAYROLL]

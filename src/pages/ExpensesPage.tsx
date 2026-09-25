@@ -1,3 +1,4 @@
+// 🎨 [INÍCIO: PÁGINA - EXPENSES]
 import { useMemo, useState } from 'react';
 import { useApp } from '../context/AppContext.tsx';
 import { useWorkspaceConfig } from '../hooks/useWorkspaceConfig.ts';
@@ -327,3 +328,4 @@ export const FixedExpensesPage: React.FC = () => <ExpensesPage initialTab="fixed
 /** Gastos Variáveis (compatibilidade): abre a tela unificada já na aba de variáveis. */
 export const VariableExpensesPage: React.FC = () => <ExpensesPage initialTab="variable" />;
 
+// 🎨 [FIM: PÁGINA - EXPENSES]

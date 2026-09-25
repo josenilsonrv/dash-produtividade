@@ -1,3 +1,4 @@
+// 🎨 [INÍCIO: COMPONENTE - FIELD]
 import type { InputHTMLAttributes, ReactNode, SelectHTMLAttributes, TextareaHTMLAttributes } from 'react';
 import { formatarMoeda, mascararCentavos, soDigitos } from '../../lib/money.ts';
 
@@ -105,3 +106,4 @@ export const Textarea: React.FC<TextareaProps> = ({ invalid, className = '', ...
     className={`${baseInput} ${invalid ? 'border-red-400' : 'border-gray-200 dark:border-gray-600'} resize-none ${className}`}
   />
 );
+// 🎨 [FIM: COMPONENTE - FIELD]

@@ -1,3 +1,4 @@
+// ⚙️ [INÍCIO: LIB - FINANCERULES]
 /**
  * FONTE ÚNICA da CLASSIFICAÇÃO de um lançamento (contrato §3).
  *
@@ -100,3 +101,4 @@ export function parcelaQuitada(transaction: Transaction, cicloPago: boolean): bo
   if (transaction.cardId) return cicloPago;
   return isPaid(transaction);
 }
+// ⚙️ [FIM: LIB - FINANCERULES]

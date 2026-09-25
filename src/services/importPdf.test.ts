@@ -1,3 +1,4 @@
+// 🧪 [INÍCIO: TESTE - IMPORTPDF]
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { analisarPdf, previewPdf } from './importPdf.ts';
 
@@ -208,3 +209,4 @@ describe('analisarPdf', () => {
   });
 });
 
+// 🧪 [FIM: TESTE - IMPORTPDF]

@@ -1,3 +1,4 @@
+// 🎨 [INÍCIO: PÁGINA - BUDGET]
 import { useMemo, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import { useApp } from '../context/AppContext.tsx';
@@ -250,3 +251,4 @@ export const BudgetPage: React.FC = () => {
     </OperationalPageLayout>
   );
 };
+// 🎨 [FIM: PÁGINA - BUDGET]

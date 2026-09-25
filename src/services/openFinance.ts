@@ -1,3 +1,4 @@
+// 🔄 [INÍCIO: SERVIÇO - OPENFINANCE]
 /**
  * Camada de Open Finance (Pluggy).
  *
@@ -96,3 +97,4 @@ export async function revokeConnection(connectionId: string): Promise<void> {
 export function describeOpenFinanceError(falha: unknown): string {
   return falha instanceof Error ? falha.message : String(falha);
 }
+// 🔄 [FIM: SERVIÇO - OPENFINANCE]

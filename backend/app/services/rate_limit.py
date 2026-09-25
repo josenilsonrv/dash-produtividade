@@ -1,3 +1,4 @@
+# 🔄 [INÍCIO: SERVIÇO - RATE LIMIT]
 """Rate limiting em memoria (F6 — fecha a lacuna declarada em `backend/README.md`).
 
 Motivo: ate aqui qualquer cliente podia disparar requisicoes sem limite — inclusive
@@ -145,3 +146,4 @@ __all__ = [
     "janela",
     "verificar",
 ]
+# 🔄 [FIM: SERVIÇO - RATE LIMIT]

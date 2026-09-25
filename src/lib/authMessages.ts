@@ -1,3 +1,4 @@
+// ⚙️ [INÍCIO: LIB - AUTHMESSAGES]
 /**
  * Tradução dos erros de autenticação para pt-BR.
  *
@@ -37,3 +38,4 @@ export function describeAuthError(error: unknown): string {
 
   return message;
 }
+// ⚙️ [FIM: LIB - AUTHMESSAGES]

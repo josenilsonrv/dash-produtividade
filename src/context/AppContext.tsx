@@ -1,3 +1,4 @@
+// 🔄 [INÍCIO: CONTEXTO - APPCONTEXT]
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence } from 'framer-motion';
 import { db, hydrateDb } from '../services/db.ts';
@@ -1143,3 +1144,4 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
   );
 };
 
+// 🔄 [FIM: CONTEXTO - APPCONTEXT]

@@ -1,3 +1,4 @@
+// 🎨 [INÍCIO: COMPONENTE - CREDITCARDSUMMARY]
 import { Card } from '../ui/Card.tsx';
 import { ItemActionsMenu } from '../ui/ItemActionsMenu.tsx';
 import { Icon } from '../../lib/icons.tsx';
@@ -104,3 +105,4 @@ export const CreditCardSummary: React.FC<CreditCardSummaryProps> = ({
     </Card>
   );
 };
+// 🎨 [FIM: COMPONENTE - CREDITCARDSUMMARY]

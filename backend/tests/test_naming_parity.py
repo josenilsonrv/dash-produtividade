@@ -1,3 +1,4 @@
+# 🧪 [INÍCIO: TESTE - NAMING_PARITY]
 """Paridade do dicionario servidor (Python) x navegador (TypeScript).
 
 Mesmo padrao do `test_dedup_parity.py`: os VETORES abaixo sao a fonte dos dois lados — este
@@ -69,3 +70,4 @@ def test_teto_da_palavra_da_regra_igual_nos_dois_lados() -> None:
     texto = fonte.read_text(encoding="utf-8")
     assert f"export const LIMITE_DA_CHAVE = {LIMITE_DA_CHAVE}" in texto
 
+# 🧪 [FIM: TESTE - NAMING_PARITY]

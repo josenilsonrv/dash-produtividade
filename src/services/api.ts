@@ -1,3 +1,4 @@
+// 🔄 [INÍCIO: SERVIÇO - API]
 /**
  * Cliente HTTP do backend Python (FastAPI + Supabase).
  *
@@ -146,3 +147,4 @@ export const api = {
   patch: <T>(path: string, body?: unknown): Promise<T> => request<T>('PATCH', path, body),
   delete: <T>(path: string): Promise<T> => request<T>('DELETE', path),
 };
+// 🔄 [FIM: SERVIÇO - API]

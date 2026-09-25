@@ -1,3 +1,4 @@
+// ⚙️ [INÍCIO: LIB - AUTHMESSAGES]
 import { describe, expect, it } from 'vitest';
 import { describeAuthError } from './authMessages.ts';
 
@@ -49,3 +50,4 @@ describe('describeAuthError', () => {
     expect(describeAuthError({})).toBe('Não foi possível entrar. Tente novamente.');
   });
 });
+// ⚙️ [FIM: LIB - AUTHMESSAGES]

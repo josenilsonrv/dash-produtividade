@@ -1,3 +1,4 @@
+# 🧪 [INÍCIO: TESTE - OPENFINANCE]
 """Testes do Open Finance (Pluggy): mapeamento puro + endpoints com a Pluggy simulada.
 
 O mapeamento e testado sem rede (ele ficou isolado de proposito). Os endpoints rodam contra
@@ -791,3 +792,4 @@ def test_workspace_de_outro_usuario_e_recusado(
     assert resposta.status_code == 403, resposta.text
 
 
+# 🧪 [FIM: TESTE - OPENFINANCE]

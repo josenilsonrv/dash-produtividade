@@ -1,3 +1,4 @@
+// ⚙️ [INÍCIO: LIB - FINANCERULES]
 import { describe, expect, it } from 'vitest';
 import {
   contaComoDespesa,
@@ -132,3 +133,4 @@ describe('financeRules — parcela quitada (§9/A + antecipação Modelo 1)', ()
     expect(parcelaQuitada(tx({ type: 'expense', status: 'cancelled' }), false)).toBe(false);
   });
 });
+// ⚙️ [FIM: LIB - FINANCERULES]

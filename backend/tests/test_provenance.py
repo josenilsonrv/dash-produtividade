@@ -1,3 +1,4 @@
+# 🧪 [INÍCIO: TESTE - PROVENANCE]
 """§50: dado importado e FATO — so o titulo e a categorizacao se alteram.
 
 Vale no Pessoal e na Empresa: o extrato e o extrato. A trava e o que permite reprocessar
@@ -304,3 +305,4 @@ def test_transferencia_interna_ainda_recusa_valor_e_data(client: TestClient) -> 
     atual = next(item for item in client.get("/api/transactions").json() if item["id"] == "tx10")
     assert atual["amount"] == 100.0
     assert atual["date"] == "2026-07-01"
+# 🧪 [FIM: TESTE - PROVENANCE]

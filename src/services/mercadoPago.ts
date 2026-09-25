@@ -1,3 +1,4 @@
+// 🔄 [INÍCIO: SERVIÇO - MERCADOPAGO]
 /**
  * Camada do Mercado Pago (integração PESSOAL do dono do servidor).
  *
@@ -164,3 +165,4 @@ export async function atualizarHistorico(
 export function describeMercadoPagoError(falha: unknown): string {
   return falha instanceof Error ? falha.message : String(falha);
 }
+// 🔄 [FIM: SERVIÇO - MERCADOPAGO]

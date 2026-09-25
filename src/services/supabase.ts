@@ -1,3 +1,4 @@
+// 🔄 [INÍCIO: SERVIÇO - SUPABASE]
 /**
  * Cliente do Supabase usado **apenas** para autenticação (login, sessão, logout).
  *
@@ -28,3 +29,4 @@ export const supabase: SupabaseClient | null = supabaseConfigured
       },
     })
   : null;
+// 🔄 [FIM: SERVIÇO - SUPABASE]

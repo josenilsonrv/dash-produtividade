@@ -1,3 +1,4 @@
+// ⚙️ [INÍCIO: LIB - IMPORTBATCH]
 import type { ImportJob, Transaction } from '../types/index.ts';
 
 /**
@@ -78,3 +79,4 @@ export function resumoDoLote(linhas: LinhaDoLote[]): ResumoDoLote {
     renomeados: linhas.filter((linha) => linha.renomeada).length,
   };
 }
+// ⚙️ [FIM: LIB - IMPORTBATCH]

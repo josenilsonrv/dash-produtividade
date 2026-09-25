@@ -1,3 +1,4 @@
+# ⚙️ [INÍCIO: DOMÍNIO - SEED]
 """Dados de demonstracao (port de `src/data/seed.ts`).
 
 Sao inseridos apenas quando a tabela correspondente esta vazia — ou seja, o seed e
@@ -445,3 +446,4 @@ def insert_rows(db: Session, name: str, rows: list[dict[str, Any]]) -> int:
 
 
 
+# ⚙️ [FIM: DOMÍNIO - SEED]

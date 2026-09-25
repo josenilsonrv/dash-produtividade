@@ -1,3 +1,4 @@
+// 🧪 [INÍCIO: TESTE - CALCULOSNATELA]
 import { renderToString } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { MetricCard } from '../components/ui/Card.tsx';
@@ -99,3 +100,4 @@ describe('calculos na tela - estado vazio nao imprime lixo', () => {
     expect(html).not.toContain('NaN');
   });
 });
+// 🧪 [FIM: TESTE - CALCULOSNATELA]

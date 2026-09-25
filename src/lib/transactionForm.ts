@@ -1,3 +1,4 @@
+// ⚙️ [INÍCIO: LIB - TRANSACTIONFORM]
 import { generateId } from './id.ts';
 import { todayISO } from './format.ts';
 import type { Transaction } from '../types/index.ts';
@@ -119,3 +120,4 @@ export function formToTransaction(
     installmentTotal: existing?.installmentTotal,
   };
 }
+// ⚙️ [FIM: LIB - TRANSACTIONFORM]

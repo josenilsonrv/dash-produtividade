@@ -1,3 +1,4 @@
+# ⚙️ [INÍCIO: DOMÍNIO - INSTALLMENTS]
 """Ação de domínio: ANTECIPAR parcelas (§9/A + antecipação Modelo 1).
 
 Antecipar é QUITAÇÃO REAL: a parcela é trazida para o CICLO em que a quitação aconteceu e passa a
@@ -238,3 +239,4 @@ def editar(
 
     ignoradas = [row.id for row in linhas if row not in abertas]
     return {"edited": len(abertas), "transactionIds": [row.id for row in abertas], "ignored": ignoradas}
+# ⚙️ [FIM: DOMÍNIO - INSTALLMENTS]

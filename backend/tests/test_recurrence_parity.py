@@ -1,3 +1,4 @@
+# 🧪 [INÍCIO: TESTE - RECURRENCE_PARITY]
 """Paridade do motor de recorrencia com `src/lib/recurrence.ts` (§15)."""
 from __future__ import annotations
 
@@ -105,3 +106,4 @@ def test_monthly_equivalent() -> None:
 def test_next_due_date() -> None:
     assert next_due_date(rule(), "2025-03-01") == "2025-03-05"
     assert next_due_date(rule(endDate="2025-02-05"), "2025-03-01") is None
+# 🧪 [FIM: TESTE - RECURRENCE_PARITY]

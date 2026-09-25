@@ -1,3 +1,4 @@
+// 🎨 [INÍCIO: COMPONENTE - FINANCIALTIMESERIESCHART]
 import { useState } from 'react';
 import { Area, Bar, CartesianGrid, ComposedChart, Line, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { Card } from '../ui/Card.tsx';
@@ -168,3 +169,4 @@ export const FinancialTimeSeriesChart: React.FC<FinancialTimeSeriesChartProps> =
     </Card>
   );
 };
+// 🎨 [FIM: COMPONENTE - FINANCIALTIMESERIESCHART]

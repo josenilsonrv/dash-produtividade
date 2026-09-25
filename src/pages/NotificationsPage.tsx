@@ -1,3 +1,4 @@
+// 🎨 [INÍCIO: PÁGINA - NOTIFICATIONS]
 import { useApp } from '../context/AppContext.tsx';
 import { Button } from '../components/ui/Button.tsx';
 import { Card } from '../components/ui/Card.tsx';
@@ -52,3 +53,4 @@ export const NotificationsPage: React.FC = () => {
     </div>
   );
 };
+// 🎨 [FIM: PÁGINA - NOTIFICATIONS]

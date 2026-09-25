@@ -1,3 +1,4 @@
+// ⚙️ [INÍCIO: LIB - NAVIGATION]
 /**
  * Navegação entre telas por EVENTO.
  *
@@ -23,3 +24,4 @@ export function assinarNavegacao(handler: (pagina: string) => void): () => void 
   window.addEventListener(NAVEGACAO_EVENTO, ouvinte);
   return () => window.removeEventListener(NAVEGACAO_EVENTO, ouvinte);
 }
+// ⚙️ [FIM: LIB - NAVIGATION]

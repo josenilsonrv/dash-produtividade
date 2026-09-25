@@ -1,3 +1,4 @@
+// 🎨 [INÍCIO: PÁGINA - CREDITCARDS]
 import { Fragment, useMemo, useState } from 'react';
 import { AnimatePresence } from 'framer-motion';
 import { useApp } from '../context/AppContext.tsx';
@@ -130,3 +131,4 @@ export const CreditCardsPage: React.FC = () => {
     </div>
   );
 };
+// 🎨 [FIM: PÁGINA - CREDITCARDS]

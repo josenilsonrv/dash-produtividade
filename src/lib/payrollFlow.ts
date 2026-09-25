@@ -1,3 +1,4 @@
+// ⚙️ [INÍCIO: LIB - PAYROLLFLOW]
 import type { Transaction, TransactionSource } from '../types/index.ts';
 
 /**
@@ -133,3 +134,4 @@ export function lancamentoDaFolha(
     reconciled: true,
   };
 }
+// ⚙️ [FIM: LIB - PAYROLLFLOW]

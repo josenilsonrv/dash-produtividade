@@ -1,3 +1,4 @@
+# ⚙️ [INÍCIO: DOMÍNIO - FINANCE RULES]
 """ESPELHO de `src/lib/financeRules.ts` — a classificação única (§M1/M7).
 
 A regra é a MESMA dos dois lados: mudar aqui exige mudar lá na MESMA fase (paridade provada em
@@ -93,3 +94,4 @@ __all__ = [
     "parcela_quitada",
     "totais",
 ]
+# ⚙️ [FIM: DOMÍNIO - FINANCE RULES]

@@ -1,3 +1,4 @@
+// 🧪 [INÍCIO: TESTE - BOTOESAUDIT]
 import { describe, expect, it } from 'vitest';
 
 /**
@@ -164,3 +165,4 @@ describe('auditoria de botoes - padrao do botao de "novo" das secoes', () => {
     expect(infratores, `Fora do padrao ${PADRAO}: ${infratores.join(', ')}`).toEqual([]);
   });
 });
+// 🧪 [FIM: TESTE - BOTOESAUDIT]

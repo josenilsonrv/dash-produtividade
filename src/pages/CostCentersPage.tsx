@@ -1,3 +1,4 @@
+// 🎨 [INÍCIO: PÁGINA - COSTCENTERS]
 import { useMemo, useState } from 'react';
 import { useApp } from '../context/AppContext.tsx';
 import { Button } from '../components/ui/Button.tsx';
@@ -284,3 +285,4 @@ export const CostCentersPage: React.FC = () => {
   );
 };
 
+// 🎨 [FIM: PÁGINA - COSTCENTERS]

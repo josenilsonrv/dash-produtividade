@@ -1,3 +1,4 @@
+// 🔄 [INÍCIO: SERVIÇO - STORAGE]
 /**
  * Persistência local (localStorage) — usada como ESPELHO do cache e para flags locais
  * (tema, `apiMigrationDone`).
@@ -32,3 +33,4 @@ export function remove(key: string): void {
     /* ignora */
   }
 }
+// 🔄 [FIM: SERVIÇO - STORAGE]

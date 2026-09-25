@@ -1,3 +1,4 @@
+# 🧪 [INÍCIO: TESTE - AUDIT]
 """F3 — auditoria: quem alterou o que, com que acao e resultado (decisao 11B: so metadados).
 
 O que `docs/prompt-p3-arquitetura-lacunas.md` exige nesta fase:
@@ -271,3 +272,4 @@ def test_recurso_do_caminho() -> None:
     assert audit.recurso_do_caminho("/api/categories/cat1") == "categories"
     assert audit.recurso_do_caminho("/api/ws") == ""
     assert audit.recurso_do_caminho("/health") == ""
+# 🧪 [FIM: TESTE - AUDIT]

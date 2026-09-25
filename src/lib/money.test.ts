@@ -1,3 +1,4 @@
+// ⚙️ [INÍCIO: LIB - MONEY]
 import { describe, expect, it } from 'vitest';
 import { formatarMoeda, mascararCentavos, soDigitos, valorDaMoeda } from './money.ts';
 
@@ -53,3 +54,4 @@ describe('Máscara de dinheiro (pt-BR)', () => {
     expect(soDigitos('')).toBe('');
   });
 });
+// ⚙️ [FIM: LIB - MONEY]

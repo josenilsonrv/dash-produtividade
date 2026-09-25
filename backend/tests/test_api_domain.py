@@ -1,3 +1,4 @@
+# 🧪 [INÍCIO: TESTE - API_DOMAIN]
 """Testes de integracao dos fluxos de dominio (importacao, faturas, metas, estoque...)."""
 from __future__ import annotations
 
@@ -522,3 +523,4 @@ def test_replace_em_massa_e_405_para_recursos_de_dominio(client: TestClient) -> 
     assert [item["id"] for item in client.get("/api/accounts").json()] == ["acc1"]
 
 
+# 🧪 [FIM: TESTE - API_DOMAIN]

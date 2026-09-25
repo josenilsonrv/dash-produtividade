@@ -1,3 +1,4 @@
+// 🔄 [INÍCIO: HOOK - USEWORKSPACECONFIG]
 import { useMemo } from 'react';
 import { useApp } from '../context/AppContext.tsx';
 import { getWorkspaceConfig } from '../lib/financeConfig.ts';
@@ -11,3 +12,4 @@ export function useWorkspaceConfig(): WorkspaceConfig {
   const { currentWorkspace } = useApp();
   return useMemo(() => getWorkspaceConfig(currentWorkspace.type), [currentWorkspace.type]);
 }
+// 🔄 [FIM: HOOK - USEWORKSPACECONFIG]

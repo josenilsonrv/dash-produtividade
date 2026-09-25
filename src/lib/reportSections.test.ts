@@ -1,3 +1,4 @@
+// ⚙️ [INÍCIO: LIB - REPORTSECTIONS]
 import { describe, expect, it } from 'vitest';
 import {
   averageTicket,
@@ -249,3 +250,4 @@ describe('usageShare', () => {
     expect(usageShare(50, 0)).toBe(0);
   });
 });
+// ⚙️ [FIM: LIB - REPORTSECTIONS]

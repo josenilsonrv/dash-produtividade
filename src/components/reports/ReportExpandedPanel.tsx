@@ -1,3 +1,4 @@
+// 🎨 [INÍCIO: COMPONENTE - REPORTEXPANDEDPANEL]
 import { useMemo, useState } from 'react';
 import { motion, useReducedMotion } from 'framer-motion';
 import { useApp } from '../../context/AppContext.tsx';
@@ -603,3 +604,4 @@ export const ReportExpandedPanel: React.FC<ReportExpandedPanelProps> = ({ kind, 
   );
 };
 
+// 🎨 [FIM: COMPONENTE - REPORTEXPANDEDPANEL]

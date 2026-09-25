@@ -1,3 +1,4 @@
+// 🎨 [INÍCIO: COMPONENTE - BRANDMARK]
 import React, { useId } from 'react';
 
 export interface BrandMarkProps {
@@ -46,3 +47,4 @@ export const BrandMark: React.FC<BrandMarkProps> = ({ className = 'w-10 h-10', t
     </svg>
   );
 };
+// 🎨 [FIM: COMPONENTE - BRANDMARK]

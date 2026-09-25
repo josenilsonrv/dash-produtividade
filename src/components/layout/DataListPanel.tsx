@@ -1,3 +1,4 @@
+// 🎨 [INÍCIO: COMPONENTE - DATALISTPANEL]
 import type { ReactNode } from 'react';
 import { Card } from '../ui/Card.tsx';
 
@@ -22,3 +23,4 @@ export const DataListPanel: React.FC<DataListPanelProps> = ({ metrics, filters, 
     <div className="p-4">{children}</div>
   </Card>
 );
+// 🎨 [FIM: COMPONENTE - DATALISTPANEL]

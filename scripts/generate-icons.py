@@ -1,4 +1,5 @@
 #!/usr/bin/env python
+# 🧪 [INÍCIO: SCRIPT - GENERATE ICONS]
 """Gera os ícones do app (PWA) em `public/`.
 
 Uso, na raiz do projeto:
@@ -88,3 +89,4 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
+# 🧪 [FIM: SCRIPT - GENERATE ICONS]

@@ -1,3 +1,4 @@
+# 🧪 [INÍCIO: TESTE - MAINTENANCE]
 """§R5: reprocessar lancamentos antigos (pareamento + regras retroativas) com previa.
 
 A previa NAO grava; reprocessar duas vezes nao muda nada na segunda; o que o usuario assumiu
@@ -133,3 +134,4 @@ def test_categoria_manual_e_preservada(client: TestClient, db_session: Session) 
 def test_workspace_obrigatorio(client: TestClient) -> None:
     resposta = client.post("/api/maintenance/reprocess", json={"preview": True})
     assert resposta.status_code == 422
+# 🧪 [FIM: TESTE - MAINTENANCE]

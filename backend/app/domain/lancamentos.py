@@ -1,3 +1,4 @@
+# ⚙️ [INÍCIO: DOMÍNIO - LANCAMENTOS]
 """FLUXO ÚNICO de escrita de lançamentos (§M3).
 
 Toda origem — manual (modal/quick add), arquivo (OFX/CSV/Excel), PDF, Open Finance, Mercado Pago,
@@ -140,3 +141,4 @@ def remover(db: Session, row: Transaction) -> None:
     """REMOVE pelo caminho único: reverte o efeito no saldo antes de apagar (uma vez)."""
     apply_effect(db, row.to_dict(), -1)
     db.delete(row)
+# ⚙️ [FIM: DOMÍNIO - LANCAMENTOS]

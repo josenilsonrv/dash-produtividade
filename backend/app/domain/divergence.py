@@ -1,3 +1,4 @@
+# ⚙️ [INÍCIO: DOMÍNIO - DIVERGENCE]
 """Diagnostico de divergencia de saldo (§51).
 
 O saldo de uma conta do Open Finance vem do BANCO. O app guarda a ultima foto que ele mandou
@@ -89,3 +90,4 @@ def conciliar(db: Session, account: Account, novo_saldo: float, data: str) -> fl
     account.balanceDivergence = encontrada
     account.balance = float(novo_saldo)
     return encontrada
+# ⚙️ [FIM: DOMÍNIO - DIVERGENCE]

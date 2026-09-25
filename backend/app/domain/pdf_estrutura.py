@@ -1,3 +1,4 @@
+# ⚙️ [INÍCIO: DOMÍNIO - PDF ESTRUTURA]
 """Analise estrutural do extrato em PDF e extracao orientada pela configuracao do usuario.
 
 Evolucao do MESMO extrator de `pdf.py` (nao existe um segundo extrator): aqui vive a camada
@@ -1859,3 +1860,4 @@ def _resultado_por_dia_agrupado(
 
 
 
+# ⚙️ [FIM: DOMÍNIO - PDF ESTRUTURA]

@@ -1,3 +1,4 @@
+// 🧪 [INÍCIO: TESTE - NAVEGACAO]
 import { describe, expect, it } from 'vitest';
 import { assinarNavegacao, navegarPara, NAVEGACAO_EVENTO } from '../lib/navigation.ts';
 
@@ -22,3 +23,4 @@ describe('navegação por evento', () => {
     expect(NAVEGACAO_EVENTO).toBe('fincontrol:navegar');
   });
 });
+// 🧪 [FIM: TESTE - NAVEGACAO]

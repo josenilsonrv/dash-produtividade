@@ -1,3 +1,4 @@
+# ⚙️ [INÍCIO: DOMÍNIO - SYSTEM CATEGORIES]
 """Categorias de SISTEMA — as que o proprio app cria para si (§R1).
 
 Nem toda categoria nasce do usuario: o Estoque precisa de onde lancar a compra/venda, e a Folha
@@ -93,3 +94,4 @@ def garantir_categoria_folha(db: Session, *, user_id: str | None) -> Category:
         icon="users",
         color="#0ea5e9",
     )
+# ⚙️ [FIM: DOMÍNIO - SYSTEM CATEGORIES]

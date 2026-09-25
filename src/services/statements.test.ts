@@ -1,3 +1,4 @@
+// 🧪 [INÍCIO: TESTE - STATEMENTS]
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { payStatement } from './statements.ts';
 
@@ -70,3 +71,4 @@ describe('payStatement', () => {
     ).rejects.toThrow('A fatura deste ciclo ja foi paga.');
   });
 });
+// 🧪 [FIM: TESTE - STATEMENTS]

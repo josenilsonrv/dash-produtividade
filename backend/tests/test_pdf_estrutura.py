@@ -1,3 +1,4 @@
+# 🧪 [INÍCIO: TESTE - PDF_ESTRUTURA]
 """Testes da ANALISE ESTRUTURAL do PDF e da extracao orientada por configuracao.
 
 Cobre o contrato do usuario (§1/§33) e os casos de §30/§31 do plano: ordem das colunas nao
@@ -1046,3 +1047,4 @@ def test_rodape_e_resumo_contam_separado_do_que_nao_foi_reconhecido() -> None:
     assert diagnostico["naoReconhecidas"] == 0
     assert diagnostico["motivos"]["REPEATED_HEADER"] >= 1
     assert diagnostico["motivos"]["SUMMARY_OR_FOOTER"] >= 1
+# 🧪 [FIM: TESTE - PDF_ESTRUTURA]

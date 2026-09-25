@@ -1,3 +1,4 @@
+# 🧪 [INÍCIO: TESTE - CATEGORY_RULES]
 """Regras de categorizacao persistente (§45): criar/reaplicar, rename e cascata.
 
 Cobre o que a tela promete ao usuario: categorizar UMA vez e a regra valer para o
@@ -283,3 +284,4 @@ def test_editar_regra_tambem_valida_o_tamanho(client: TestClient, db_session: Se
     atual = client.get("/api/categoryRules").json()[0]
     assert atual["pattern"] == "Uber do Brasil"
 
+# 🧪 [FIM: TESTE - CATEGORY_RULES]

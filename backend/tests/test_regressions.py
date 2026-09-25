@@ -1,3 +1,4 @@
+# 🧪 [INÍCIO: TESTE - REGRESSIONS]
 """Testes de REGRESSAO dos bugs encontrados na auditoria.
 
 Cada caso aqui corresponde a um defeito real, encontrado escrevendo um teste que tentava
@@ -201,3 +202,4 @@ def test_dedup_de_importacao_nao_cruza_workspaces(client: TestClient) -> None:
     ).json()
     assert terceira["imported"] == 0
     assert terceira["duplicates"] == 1, "dentro do MESMO workspace continua duplicata"
+# 🧪 [FIM: TESTE - REGRESSIONS]

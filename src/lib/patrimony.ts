@@ -1,3 +1,4 @@
+// ⚙️ [INÍCIO: LIB - PATRIMONY]
 import type { Account, Investment, PatrimonyItem } from '../types/index.ts';
 
 /**
@@ -58,3 +59,4 @@ export const PATRIMONY_CATEGORY_LABEL: Record<PatrimonyItem['category'], string>
   financing: 'Financiamentos',
   debt: 'Dívidas',
 };
+// ⚙️ [FIM: LIB - PATRIMONY]

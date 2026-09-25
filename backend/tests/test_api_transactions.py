@@ -1,3 +1,4 @@
+# 🧪 [INÍCIO: TESTE - API_TRANSACTIONS]
 """Testes de integracao da API (SQLite em memoria, autenticacao desligada)."""
 from __future__ import annotations
 
@@ -206,3 +207,4 @@ def test_conciliacao_de_transacao(client: TestClient) -> None:
     assert response.json()["reconciled"] is True
 
     assert client.post("/api/transactions/reconcile/pending").json()["reconciled"] == 0
+# 🧪 [FIM: TESTE - API_TRANSACTIONS]

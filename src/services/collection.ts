@@ -1,3 +1,4 @@
+// 🔄 [INÍCIO: SERVIÇO - COLLECTION]
 import { load, remove, save } from './storage.ts';
 import { api, ApiError } from './api.ts';
 import { ESPERAS_DE_RETENTATIVA, pareceColdStart, valeTentarDeNovo } from '../lib/retry.ts';
@@ -473,3 +474,4 @@ export function createRemoteCollection<T extends Identifiable>(
   };
 }
 
+// 🔄 [FIM: SERVIÇO - COLLECTION]

@@ -1,3 +1,4 @@
+// 🔄 [INÍCIO: HOOK - USEFINANCIALCHARTMODEL]
 import { useMemo } from 'react';
 import { useApp } from '../context/AppContext.tsx';
 import { buildChartModel } from '../lib/financialSeries.ts';
@@ -28,3 +29,4 @@ export function useFinancialChartModel(
     [view, context, transactions, accounts, days, months],
   );
 }
+// 🔄 [FIM: HOOK - USEFINANCIALCHARTMODEL]

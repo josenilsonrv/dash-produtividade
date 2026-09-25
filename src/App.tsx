@@ -1,3 +1,4 @@
+// 🚀 [INÍCIO: APP - APP]
 import React from 'react';
 import { AppProvider } from './context/AppContext.tsx';
 import { AuthProvider, useAuth } from './context/AuthContext.tsx';
@@ -43,3 +44,4 @@ const App: React.FC = () => (
 );
 
 export default App;
+// 🚀 [FIM: APP - APP]

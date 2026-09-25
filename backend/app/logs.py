@@ -1,3 +1,4 @@
+# 🚀 [INÍCIO: BACKEND - LOGS]
 """Redacao de credenciais nos logs.
 
 Motivo concreto (incidente real): ao diagnosticar o schema atrasado, a URL de conexao foi
@@ -224,3 +225,4 @@ __all__ = [
     "sem_segredo",
 ]
 
+# 🚀 [FIM: BACKEND - LOGS]

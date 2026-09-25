@@ -1,3 +1,4 @@
+# ⚙️ [INÍCIO: DOMÍNIO - DATES]
 """Utilitarios de data do dominio (equivalentes a `src/lib/format.ts` / `recurrence.ts`)."""
 from __future__ import annotations
 
@@ -66,3 +67,4 @@ def month_label(reference_month: str) -> str:
     """`2025-01` -> `Janeiro 2025`."""
     year, month = (int(part) for part in reference_month.split("-"))
     return f"{MONTHS[month - 1]} {year}"
+# ⚙️ [FIM: DOMÍNIO - DATES]

@@ -1,3 +1,4 @@
+# 🧪 [INÍCIO: TESTE - DEDUP_PARITY]
 """Paridade do modulo de deduplicacao com `src/lib/importDedup.ts`.
 
 Os valores esperados foram gerados executando a MESMA funcao no Node, garantindo que
@@ -198,3 +199,4 @@ def test_compra_de_cartao_fica_fora_da_dedup_cruzada() -> None:
     }
 
     assert find_duplicate_entre_contas(candidato, existing) is None
+# 🧪 [FIM: TESTE - DEDUP_PARITY]

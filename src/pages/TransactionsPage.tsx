@@ -1,3 +1,4 @@
+// 🎨 [INÍCIO: PÁGINA - TRANSACTIONS]
 import { useEffect, useMemo, useState } from 'react';
 import { useApp } from '../context/AppContext.tsx';
 import { Button } from '../components/ui/Button.tsx';
@@ -401,3 +402,4 @@ export const TransactionsPage: React.FC = () => {
     </div>
   );
 };
+// 🎨 [FIM: PÁGINA - TRANSACTIONS]

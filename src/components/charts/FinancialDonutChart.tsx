@@ -1,3 +1,4 @@
+// 🎨 [INÍCIO: COMPONENTE - FINANCIALDONUTCHART]
 import { Cell, Pie, PieChart, ResponsiveContainer, Tooltip } from 'recharts';
 import { Card } from '../ui/Card.tsx';
 import { EmptyState } from '../ui/EmptyState.tsx';
@@ -121,3 +122,4 @@ export const FinancialDonutChart: React.FC<FinancialDonutChartProps> = ({
     </Card>
   );
 };
+// 🎨 [FIM: COMPONENTE - FINANCIALDONUTCHART]

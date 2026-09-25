@@ -1,3 +1,4 @@
+# 🔄 [INÍCIO: ROTA - INVENTORY]
 """Estoque: movimentos recalculam o saldo do produto (port de `AppContext`, §35)."""
 from __future__ import annotations
 
@@ -241,3 +242,4 @@ def delete_movement(
     db.delete(movement)
     db.commit()
     return {"ok": True, "product": product.to_dict() if product else None}
+# 🔄 [FIM: ROTA - INVENTORY]

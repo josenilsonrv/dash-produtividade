@@ -1,3 +1,4 @@
+// 🎨 [INÍCIO: COMPONENTE - MAINLAYOUT]
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { useApp } from '../../context/AppContext.tsx';
@@ -580,3 +581,4 @@ export const MainLayout: React.FC = () => {
     </div>
   );
 };
+// 🎨 [FIM: COMPONENTE - MAINLAYOUT]

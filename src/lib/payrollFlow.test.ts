@@ -1,3 +1,4 @@
+// ⚙️ [INÍCIO: LIB - PAYROLLFLOW]
 import { describe, expect, it } from 'vitest';
 import {
   chaveDaFolha,
@@ -98,3 +99,4 @@ describe('folha no modo local (§55/R3)', () => {
     expect(lancar(colaborador({ salary: 0 }))).toBeNull();
   });
 });
+// ⚙️ [FIM: LIB - PAYROLLFLOW]

@@ -1,3 +1,4 @@
+# 💾 [INÍCIO: MIGRAÇÃO - ENV]
 """Ambiente do Alembic.
 
 Os **modelos SQLAlchemy sao a fonte da verdade** (`backend/app/models.py`) e o Alembic
@@ -78,3 +79,4 @@ if context.is_offline_mode():
     run_migrations_offline()
 else:
     run_migrations_online()
+# 💾 [FIM: MIGRAÇÃO - ENV]

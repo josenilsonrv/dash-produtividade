@@ -1,3 +1,4 @@
+// 🎨 [INÍCIO: COMPONENTE - MERCADOPAGOMODAL]
 import { useEffect, useState } from 'react';
 import { ConfirmDialog } from '../ui/ConfirmDialog.tsx';
 import { Modal } from '../ui/Modal.tsx';
@@ -294,3 +295,4 @@ export const MercadoPagoModal: React.FC<MercadoPagoModalProps> = ({ isOpen, onCl
     </>
   );
 };
+// 🎨 [FIM: COMPONENTE - MERCADOPAGOMODAL]

@@ -1,3 +1,4 @@
+# 🧪 [INÍCIO: TESTE - ANTECIPACAO]
 """ANTECIPAÇÃO de parcelas (§9/A + Modelo 1) — ação de domínio.
 
 Antecipar é quitação REAL: a parcela é trazida para o ciclo em que a quitação aconteceu e conta
@@ -131,3 +132,4 @@ def test_antecipar_parcela_de_cartao_paga_o_ciclo_sem_mexer_no_status(client: Te
     assert segunda.status_code == 200, segunda.text
     assert segunda.json()["payments"] == []
     assert client.get("/api/accounts/acc1").json()["balance"] == 700
+# 🧪 [FIM: TESTE - ANTECIPACAO]

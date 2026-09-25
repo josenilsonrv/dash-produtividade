@@ -1,3 +1,4 @@
+# 🧪 [INÍCIO: TESTE - CONFTEST]
 """Fixtures dos testes: SQLite em memoria no lugar do Supabase.
 
 O `SUPABASE_DB_URL` fica vazio para que o app nao tente abrir conexao real, e a
@@ -102,3 +103,4 @@ def session_factory() -> Callable[[], Session]:
     fica visivel para o `db_session` do proprio teste.
     """
     return TestingSession
+# 🧪 [FIM: TESTE - CONFTEST]

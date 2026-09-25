@@ -1,3 +1,4 @@
+# 🔄 [INÍCIO: ROTA - ADMIN]
 """Administracao: saude, seed, migracao do localStorage e resumo do dashboard."""
 from __future__ import annotations
 
@@ -1016,3 +1017,4 @@ def dashboard_summary(
         "pendingItems": pending_items,
         "month": month or "",
     }
+# 🔄 [FIM: ROTA - ADMIN]

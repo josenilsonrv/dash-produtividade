@@ -1,3 +1,4 @@
+// 🎨 [INÍCIO: COMPONENTE - BUDGETFORMMODAL]
 import { useEffect, useState } from 'react';
 import { FormModal } from '../ui/FormModal.tsx';
 import { Field, MoneyInput, Select } from '../ui/Field.tsx';
@@ -65,3 +66,4 @@ export const BudgetFormModal: React.FC<BudgetFormModalProps> = ({ isOpen, onClos
     </FormModal>
   );
 };
+// 🎨 [FIM: COMPONENTE - BUDGETFORMMODAL]

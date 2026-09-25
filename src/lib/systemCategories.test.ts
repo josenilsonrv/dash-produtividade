@@ -1,3 +1,4 @@
+// ⚙️ [INÍCIO: LIB - SYSTEMCATEGORIES]
 import { describe, expect, it } from 'vitest';
 import {
   CHAVE_ESTOQUE,
@@ -53,3 +54,4 @@ describe('categorias de sistema no modo local (§R1)', () => {
     expect(novaCategoriaDeSistema(DEFINICAO_FOLHA).icon).toBe('users');
   });
 });
+// ⚙️ [FIM: LIB - SYSTEMCATEGORIES]

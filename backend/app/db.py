@@ -1,3 +1,4 @@
+# 💾 [INÍCIO: BANCO DE DADOS - DB]
 """Engine e sessao do Postgres (Supabase) via psycopg3.
 
 Usa o POOLER do Supabase: `NullPool` + prepared statements desabilitados, que e o
@@ -105,3 +106,4 @@ def get_db() -> Iterator[Session]:
         yield session
     finally:
         session.close()
+# 💾 [FIM: BANCO DE DADOS - DB]

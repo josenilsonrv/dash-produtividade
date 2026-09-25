@@ -1,3 +1,4 @@
+# 🔄 [INÍCIO: ROTA - TRANSACTIONS]
 """Transacoes: CRUD com EFEITO NO SALDO das contas (port de `AppContext`).
 
 - Criar/editar/excluir um lancamento pago ajusta o saldo da(s) conta(s).
@@ -403,3 +404,4 @@ def editar_parcelas(
     db.commit()
     return resultado
 
+# 🔄 [FIM: ROTA - TRANSACTIONS]

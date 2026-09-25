@@ -1,3 +1,4 @@
+// ⚙️ [INÍCIO: LIB - ICONS]
 import type { ComponentType } from 'react';
 import {
   Home, Utensils, Car, HeartPulse, GraduationCap, Gamepad2, Repeat, Wallet, Laptop,
@@ -380,3 +381,4 @@ export const Icon: ComponentType<IconProps & { name: IconName }> = ({
 export const resolveIcon = (value: string): IconName =>
   (value in iconRegistry ? (value as IconName) : 'folder');
 
+// ⚙️ [FIM: LIB - ICONS]

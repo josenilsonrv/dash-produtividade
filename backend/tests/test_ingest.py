@@ -1,3 +1,4 @@
+# 🧪 [INÍCIO: TESTE - INGEST]
 """Fase 2 — o MOLDE (`normalizar`) e o FLUXO (`ingerir_lote`): um caminho para toda origem.
 
 Prova que o mesmo fato entra pela mesma forma (data, valor positivo, sinal->tipo, status,
@@ -266,3 +267,4 @@ def test_aprendizado_reaproveita_a_categoria_corrigida(client: TestClient) -> No
     assert novo["categoryId"] == "c_trans"
     assert novo["categorySource"] == "learned"
 
+# 🧪 [FIM: TESTE - INGEST]

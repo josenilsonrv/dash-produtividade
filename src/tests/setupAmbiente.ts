@@ -1,3 +1,4 @@
+// 🧪 [INÍCIO: TESTE - SETUPAMBIENTE]
 /**
  * Ambiente minimo de navegador para os testes.
  *
@@ -47,3 +48,4 @@ if (ambiente.document === undefined) {
     configurable: true,
   });
 }
+// 🧪 [FIM: TESTE - SETUPAMBIENTE]

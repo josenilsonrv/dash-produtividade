@@ -1,3 +1,4 @@
+// ⚙️ [INÍCIO: LIB - MONEY]
 /**
  * MÁSCARA DE DINHEIRO (pt-BR) — a regra num só lugar.
  *
@@ -75,3 +76,4 @@ export function valorDaMoeda(texto: string): number {
   const valor = Number(normalizado);
   return Number.isFinite(valor) ? valor : 0;
 }
+// ⚙️ [FIM: LIB - MONEY]

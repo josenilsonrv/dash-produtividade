@@ -1,3 +1,4 @@
+# 🧪 [INÍCIO: TESTE - DIVERGENCE]
 """§51: diagnostico de divergencia de saldo.
 
 O saldo de uma conta sincronizada vem do banco. O app guarda a foto que o banco mandou (a
@@ -158,3 +159,4 @@ def test_centavo_de_arredondamento_nao_e_divergencia() -> None:
 
 if __name__ == "__main__":  # pragma: no cover
     raise SystemExit(pytest.main([__file__, "-q"]))
+# 🧪 [FIM: TESTE - DIVERGENCE]

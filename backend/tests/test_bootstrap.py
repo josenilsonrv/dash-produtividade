@@ -1,3 +1,4 @@
+# 🧪 [INÍCIO: TESTE - BOOTSTRAP]
 """Testes do bootstrap de primeiro acesso (`POST /api/bootstrap`).
 
 Contexto: enquanto o login não existia, os dados viviam sem `userId`. Com o filtro por
@@ -333,3 +334,4 @@ def test_caminho_antigo_continua_valendo(client: TestClient) -> None:
     resposta = client.post("/api/bootstrap/categories", headers={"X-User-Id": "user-b"}).json()
 
     assert resposta["categories"] == 13
+# 🧪 [FIM: TESTE - BOOTSTRAP]

@@ -1,3 +1,4 @@
+# 🧪 [INÍCIO: TESTE - LOGS_SEM_SEGREDO]
 """Guarda contra credencial em log.
 
 Nasceu de um vazamento real: uma URL `postgresql+psycopg://usuario:senha@host` foi entregue
@@ -149,3 +150,4 @@ def test_instalar_e_idempotente() -> None:
     filtros = [item for item in raiz.filters if isinstance(item, FiltroDeSegredos)]
 
     assert len(filtros) == 1, "o filtro nao pode ser empilhado a cada chamada"
+# 🧪 [FIM: TESTE - LOGS_SEM_SEGREDO]

@@ -1,3 +1,4 @@
+# ⚙️ [INÍCIO: DOMÍNIO - MERCADOPAGO]
 """Mapeamento dos dados do Mercado Pago para o nosso contrato (puro e testavel).
 
 O Mercado Pago devolve valor COM sinal (debito negativo) e data em ISO com hora; o nosso
@@ -517,3 +518,4 @@ def transacoes_do_pagamento(
         }
         for parcela in parcelas
     ]
+# ⚙️ [FIM: DOMÍNIO - MERCADOPAGO]

@@ -1,3 +1,4 @@
+// ⚙️ [INÍCIO: LIB - DRE]
 import type { Category, CostCenter, Transaction } from '../types/index.ts';
 import { contaComoDespesa, contaComoReceita } from './financeRules.ts';
 
@@ -161,3 +162,4 @@ export function buildDre(
 
   return { month, lines, netResult, hasData: monthTx.length > 0, totals, costCenters: costCenterLines };
 }
+// ⚙️ [FIM: LIB - DRE]

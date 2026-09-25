@@ -1,3 +1,4 @@
+// 🔄 [INÍCIO: SERVIÇO - GOALMOVEMENTS]
 import { api } from './api.ts';
 import type { Goal, GoalMovement, GoalMovementInput } from '../types/index.ts';
 
@@ -32,3 +33,4 @@ export function criarMovimentacaoDeMeta(
 export function excluirMovimentacaoDeMeta(id: string): Promise<{ ok: boolean }> {
   return api.delete<{ ok: boolean }>(`/goals/movements/${encodeURIComponent(id)}`);
 }
+// 🔄 [FIM: SERVIÇO - GOALMOVEMENTS]

@@ -1,3 +1,4 @@
+// ⚙️ [INÍCIO: LIB - RESTORE]
 import type { Category, CategoryKeyword, CategoryRule, Transaction } from '../types/index.ts';
 import { resolveCategory } from './categorizer.ts';
 import { categoriaDeSistema } from './transactionSource.ts';
@@ -82,3 +83,4 @@ export function restoredTransaction(
     ...(podeReclassificar ? categoriaAutomatica : {}),
   };
 }
+// ⚙️ [FIM: LIB - RESTORE]

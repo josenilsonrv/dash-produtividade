@@ -1,3 +1,4 @@
+# 🧪 [INÍCIO: TESTE - SECURITY]
 """Testes das travas de seguranca (S0).
 
 Cobre o que a auditoria apontou como brecha real:
@@ -557,3 +558,4 @@ def test_pluggy_check_exige_chave_e_nao_vaza_token(
     assert "hash" in corpo["clientSecret"]
     if settings.pluggy_client_secret:
         assert settings.pluggy_client_secret not in serializado
+# 🧪 [FIM: TESTE - SECURITY]

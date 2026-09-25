@@ -1,3 +1,4 @@
+// 🎨 [INÍCIO: COMPONENTE - FORMMODAL]
 import type { ReactNode } from 'react';
 import { Modal } from './Modal.tsx';
 import type { ModalSize } from './Modal.tsx';
@@ -67,3 +68,4 @@ export const FormModal: React.FC<FormModalProps> = ({
     </form>
   </Modal>
 );
+// 🎨 [FIM: COMPONENTE - FORMMODAL]

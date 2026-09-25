@@ -1,3 +1,4 @@
+// 🔄 [INÍCIO: SERVIÇO - REALTIME]
 /**
  * Canal de tempo real (WebSocket).
  *
@@ -174,3 +175,4 @@ export function conectarTempoReal(): () => void {
     socket?.close();
   };
 }
+// 🔄 [FIM: SERVIÇO - REALTIME]

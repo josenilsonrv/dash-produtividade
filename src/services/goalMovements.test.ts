@@ -1,3 +1,4 @@
+// 🧪 [INÍCIO: TESTE - GOALMOVEMENTS]
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { criarMovimentacaoDeMeta, excluirMovimentacaoDeMeta } from './goalMovements.ts';
 
@@ -58,3 +59,4 @@ describe('movimentação de meta', () => {
     expect(chamadas[0].init.method).toBe('DELETE');
   });
 });
+// 🧪 [FIM: TESTE - GOALMOVEMENTS]

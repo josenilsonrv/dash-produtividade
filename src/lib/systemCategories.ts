@@ -1,3 +1,4 @@
+// ⚙️ [INÍCIO: LIB - SYSTEMCATEGORIES]
 import type { Category } from '../types/index.ts';
 
 /**
@@ -57,3 +58,4 @@ export const novaCategoriaDeSistema = (
   categoryKey: definicao.chave,
   subcategories: [],
 });
+// ⚙️ [FIM: LIB - SYSTEMCATEGORIES]

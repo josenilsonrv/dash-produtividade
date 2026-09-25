@@ -1,3 +1,4 @@
+# 🔄 [INÍCIO: SERVIÇO - REALTIME]
 """Canal de tempo real (WebSocket) para as telas abertas.
 
 O canal **nao carrega dado financeiro**: manda apenas um aviso curto ("isto mudou") e o
@@ -241,3 +242,4 @@ class GerenciadorDeConexoes:
 
 # Instancia unica do processo (o FastAPI roda em um processo por worker).
 gerenciador = GerenciadorDeConexoes()
+# 🔄 [FIM: SERVIÇO - REALTIME]

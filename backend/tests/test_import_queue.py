@@ -1,3 +1,4 @@
+# 🧪 [INÍCIO: TESTE - IMPORT_QUEUE]
 """F1 — Storage + fila + worker: a importacao grande sai de dentro da requisicao.
 
 Cobre o que `docs/prompt-p3-arquitetura-lacunas.md` exige na fase F1:
@@ -311,3 +312,4 @@ def test_worker_reagenda_e_marca_falha_apos_esgotar(
     assert job.error and "indisponivel" in job.error
     # Um lote que falhou nao pode ter criado lancamento.
     assert db_session.execute(select(Transaction)).scalars().all() == []
+# 🧪 [FIM: TESTE - IMPORT_QUEUE]

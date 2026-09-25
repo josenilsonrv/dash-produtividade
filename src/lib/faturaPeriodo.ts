@@ -1,3 +1,4 @@
+// ⚙️ [INÍCIO: LIB - FATURAPERIODO]
 /**
  * Ano de referência da FATURA (§6 do plano `historico-importacoes`).
  *
@@ -24,3 +25,4 @@ export function anoDaReferencia(mesReferencia: string, hoje?: string): number {
   if (casou && mes >= 1 && mes <= 12) return Number(casou[1]);
   return anoDeHoje(hoje);
 }
+// ⚙️ [FIM: LIB - FATURAPERIODO]

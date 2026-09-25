@@ -1,3 +1,4 @@
+// ⚙️ [INÍCIO: LIB - IMPORTWINDOW]
 /**
  * Fluxo da JANELA de importação.
  *
@@ -108,3 +109,4 @@ export function ajudaDoBotaoDaImportacao(estado: {
   if (!estado.aguardandoAplicar) return null;
   return estado.pendencia ?? 'Confira as colunas e clique em Aplicar para reler o arquivo.';
 }
+// ⚙️ [FIM: LIB - IMPORTWINDOW]

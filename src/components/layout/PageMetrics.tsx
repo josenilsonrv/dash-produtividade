@@ -1,3 +1,4 @@
+// 🎨 [INÍCIO: COMPONENTE - PAGEMETRICS]
 import type { ReactNode } from 'react';
 
 export type MetricTone = 'default' | 'positive' | 'negative' | 'brand';
@@ -55,3 +56,4 @@ export const PageMetrics: React.FC<PageMetricsProps> = ({ items, className = '' 
     </div>
   );
 };
+// 🎨 [FIM: COMPONENTE - PAGEMETRICS]

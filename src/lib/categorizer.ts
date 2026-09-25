@@ -1,3 +1,4 @@
+// ⚙️ [INÍCIO: LIB - CATEGORIZER]
 import type { Category, CategoryKeyword, CategoryRule, Counterparty, Transaction } from '../types/index.ts';
 import { normalizeText } from './importDedup.ts';
 
@@ -373,3 +374,4 @@ export function ruleCategoryId(
   return undefined;
 }
 
+// ⚙️ [FIM: LIB - CATEGORIZER]

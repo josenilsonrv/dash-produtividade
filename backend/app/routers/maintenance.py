@@ -1,3 +1,4 @@
+# 🔄 [INÍCIO: ROTA - MAINTENANCE]
 """Manutencao: reprocessar lancamentos antigos (§R5, item 11).
 
 O que ja existe na base nem sempre passou pelas regras de hoje: as regras de categoria foram
@@ -134,3 +135,4 @@ def reprocess(
         "detalhes": detalhes,
         "preview": False,
     }
+# 🔄 [FIM: ROTA - MAINTENANCE]

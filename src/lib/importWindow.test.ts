@@ -1,3 +1,4 @@
+// ⚙️ [INÍCIO: LIB - IMPORTWINDOW]
 import { describe, expect, it } from 'vitest';
 import {
   ORCAMENTO_DE_INGESTAO,
@@ -188,3 +189,4 @@ describe('ajudaDoBotaoDaImportacao (§UX)', () => {
     expect(ajudaDoBotaoDaImportacao({ aguardandoAplicar: false, pendencia: null })).toBeNull();
   });
 });
+// ⚙️ [FIM: LIB - IMPORTWINDOW]

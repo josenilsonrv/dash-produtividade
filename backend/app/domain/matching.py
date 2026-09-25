@@ -1,3 +1,4 @@
+# ⚙️ [INÍCIO: DOMÍNIO - MATCHING]
 """Pareamento das duas pontas (§52).
 
 Uma transferencia entre DUAS contas conectadas chega do banco como duas linhas soltas: a saida
@@ -147,3 +148,4 @@ def parear_workspace(db: Session, workspace_id: str) -> int:
         if parear(db, leg) is not None:
             fundidos += 1
     return fundidos
+# ⚙️ [FIM: DOMÍNIO - MATCHING]

@@ -1,3 +1,4 @@
+# ⚙️ [INÍCIO: DOMÍNIO - DEFAULTS]
 """Padroes do usuario que valem para varias acoes (§48).
 
 A conta padrao e a escolhida na tela de Contas e fica no registro unico do perfil (`id='profile'`).
@@ -21,3 +22,4 @@ def conta_padrao(db: Session) -> str:
     """Id da conta padrao do perfil — ou `""` quando o usuario ainda nao escolheu."""
     perfil = db.get(UserProfile, PERFIL_ID)
     return str(getattr(perfil, "defaultAccountId", "") or "")
+# ⚙️ [FIM: DOMÍNIO - DEFAULTS]

@@ -1,3 +1,4 @@
+# 🔄 [INÍCIO: ROTA - WORKSPACES]
 """Workspaces (Pessoal/Empresa): criacao com dono e remocao em cascata."""
 from __future__ import annotations
 
@@ -97,3 +98,4 @@ def delete_workspace(
     db.delete(workspace)
     db.commit()
     return {"ok": True, "purged": purged}
+# 🔄 [FIM: ROTA - WORKSPACES]

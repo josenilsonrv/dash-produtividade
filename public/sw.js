@@ -1,3 +1,4 @@
+// 🚀 [INÍCIO: BUILD - SW]
 /* Service worker do FINCONTROL.
  *
  * Existe para o app ser INSTALÁVEL: o Chrome exige um service worker com handler de
@@ -17,3 +18,4 @@ self.addEventListener('activate', (event) => {
 self.addEventListener('fetch', () => {
   /* Sem `respondWith`: o navegador resolve a requisição normalmente. */
 });
+// 🚀 [FIM: BUILD - SW]

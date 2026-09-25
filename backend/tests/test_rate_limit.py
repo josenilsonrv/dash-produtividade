@@ -1,3 +1,4 @@
+# 🧪 [INÍCIO: TESTE - RATE_LIMIT]
 """F6 — rate limiting: teto por grupo de rota, `429` + `Retry-After` e isencoes.
 
 O que `docs/prompt-p3-arquitetura-lacunas.md` exige nesta fase:
@@ -142,3 +143,4 @@ def test_chave_da_requisicao_prioriza_usuario_e_pseudonimiza_o_token() -> None:
     assert "segredo" not in chave
 
     assert rate_limit.chave_da_requisicao(_Pedido({})) == "ip:10.0.0.1"
+# 🧪 [FIM: TESTE - RATE_LIMIT]

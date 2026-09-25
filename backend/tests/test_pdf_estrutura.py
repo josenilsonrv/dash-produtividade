@@ -16,6 +16,7 @@ from backend.app.domain import pdf_estrutura as estrutura
 from backend.app.domain.pdf_config import ConfiguracaoInvalida, normalizar_config
 
 
+# 🧪 [INÍCIO: TESTE - LAYOUT]
 def layout(cabecalhos: list[str], linhas: list[list[str]], folga: int = 4) -> str:
     """Monta um texto de LAYOUT alinhado em colunas (o que `extraction_mode="layout"` entrega)."""
     textos = [list(map(str, cabecalhos)), *[[str(valor) for valor in linha] for linha in linhas]]
@@ -26,14 +27,18 @@ def layout(cabecalhos: list[str], linhas: list[list[str]], folga: int = 4) -> st
         "".join(valor.ljust(largura) for valor, largura in zip(linha, larguras)).rstrip()
         for linha in textos
     )
+# 🧪 [FIM: TESTE - LAYOUT]
 
 
+# 🧪 [INÍCIO: TESTE - CONFIG COLUNAS]
 def config_colunas(*papeis: str) -> dict[str, object]:
     return normalizar_config(
         {"columns": [{"index": indice, "role": papel} for indice, papel in enumerate(papeis)]}
     )
+# 🧪 [FIM: TESTE - CONFIG COLUNAS]
 
 
+# 🧪 [INÍCIO: TESTE - CONFIG LINHAS]
 def config_linhas(*papeis: str, agrupada: bool = False) -> dict[str, object]:
     return normalizar_config(
         {
@@ -45,8 +50,10 @@ def config_linhas(*papeis: str, agrupada: bool = False) -> dict[str, object]:
 
 
 # ============ analise ============
+# 🧪 [FIM: TESTE - CONFIG LINHAS]
 
 
+# 🧪 [INÍCIO: TESTE - TEST ANALISE DETECTA TABELA E SALDO]
 def test_analise_detecta_tabela_e_saldo() -> None:
     texto = layout(
         ["Data", "Descrição", "Valor", "Saldo"],
@@ -66,8 +73,10 @@ def test_analise_detecta_tabela_e_saldo() -> None:
     assert analise["columns"][3]["classificacao"] == "BALANCE"
     assert any("SALDO" in aviso for aviso in analise["avisos"])
     assert analise["sample"][0][1] == "SUPERMERCADO ABC"
+# 🧪 [FIM: TESTE - TEST ANALISE DETECTA TABELA E SALDO]
 
 
+# 🧪 [INÍCIO: TESTE - TEST ANALISE MARCA AMBIGUIDADE QUANDO NAO HA]
 def test_analise_marca_ambiguidade_quando_nao_ha_evidencia() -> None:
     """§28: sem rotulo e sem continuidade, a analise NAO escolhe um valor arbitrariamente."""
     texto = layout(
@@ -87,8 +96,10 @@ def test_analise_marca_ambiguidade_quando_nao_ha_evidencia() -> None:
     papeis = [coluna["sugestao"] for coluna in analise["columns"]]
     assert papeis.count("amount") == 1
     assert papeis[4] == "ignore"
+# 🧪 [FIM: TESTE - TEST ANALISE MARCA AMBIGUIDADE QUANDO NAO HA]
 
 
+# 🧪 [INÍCIO: TESTE - TEST ANALISE DE DATA AGRUPADORA]
 def test_analise_de_data_agrupadora() -> None:
     texto = "\n".join(
         [
@@ -106,8 +117,10 @@ def test_analise_de_data_agrupadora() -> None:
 
     assert analise["organization"] == "GROUPED_DATE"
     assert analise["suggestedConfig"]["groupDate"] is True
+# 🧪 [FIM: TESTE - TEST ANALISE DE DATA AGRUPADORA]
 
 
+# 🧪 [INÍCIO: TESTE - TEST LAYOUT DESCONHECIDO NAO SUGERE CONFIGUR]
 def test_layout_desconhecido_nao_sugere_configuracao() -> None:
     analise = estrutura.analisar("apenas texto solto", "apenas texto solto", 2026)
 
@@ -116,8 +129,10 @@ def test_layout_desconhecido_nao_sugere_configuracao() -> None:
 
 
 # ============ teste critico §31 (A/B/C/D) ============
+# 🧪 [FIM: TESTE - TEST LAYOUT DESCONHECIDO NAO SUGERE CONFIGUR]
 
 
+# 🧪 [INÍCIO: TESTE - TEST CRITICO ORDEM DAS COLUNAS NAO MUDA O RE]
 def test_critico_ordem_das_colunas_nao_muda_o_resultado() -> None:
     """§31: as tres ordens de coluna, configuradas corretamente, dao a MESMA movimentacao."""
     casos: list[tuple[dict[str, object], str]] = [
@@ -153,8 +168,10 @@ def test_critico_ordem_das_colunas_nao_muda_o_resultado() -> None:
         assert item["description"] == "SUPERMERCADO ABC"
         assert item["amount"] == 50.0
         assert item["type"] == "expense"
+# 🧪 [FIM: TESTE - TEST CRITICO ORDEM DAS COLUNAS NAO MUDA O RE]
 
 
+# 🧪 [INÍCIO: TESTE - TEST CRITICO LEITURA VERTICAL EM QUALQUER OR]
 def test_critico_leitura_vertical_em_qualquer_ordem() -> None:
     """§31 D: `Descrição / Saldo / Data / Valor` — a ordem dos elementos tambem nao importa."""
     texto = "\n".join(["SUPERMERCADO ABC", "Saldo: R$ 950,00", "15/08/2026", "-R$ 50,00"])
@@ -167,8 +184,10 @@ def test_critico_leitura_vertical_em_qualquer_ordem() -> None:
     assert lancamentos[0]["description"] == "SUPERMERCADO ABC"
     assert lancamentos[0]["amount"] == 50.0
     assert lancamentos[0]["type"] == "expense"
+# 🧪 [FIM: TESTE - TEST CRITICO LEITURA VERTICAL EM QUALQUER OR]
 
 
+# 🧪 [INÍCIO: TESTE - TEST LEITURA VERTICAL NATURAL IGNORA O SALDO]
 def test_leitura_vertical_natural_ignora_o_saldo() -> None:
     texto = "\n".join(["15/08/2026", "SUPERMERCADO ABC", "-R$ 50,00", "Saldo: R$ 950,00"])
     config = config_linhas("date", "description", "amount", "ignore")
@@ -181,8 +200,10 @@ def test_leitura_vertical_natural_ignora_o_saldo() -> None:
 
 
 # ============ descricao multilinha, quebra de pagina e data agrupadora (§30) ============
+# 🧪 [FIM: TESTE - TEST LEITURA VERTICAL NATURAL IGNORA O SALDO]
 
 
+# 🧪 [INÍCIO: TESTE - TEST DESCRICAO MULTILINHA E RECONSTRUIDA]
 def test_descricao_multilinha_e_reconstruida() -> None:
     """§22: varias linhas de descricao viram UMA descricao (varios elementos "description")."""
     texto = "\n".join(
@@ -200,8 +221,10 @@ def test_descricao_multilinha_e_reconstruida() -> None:
     assert len(lancamentos) == 1
     assert lancamentos[0]["description"] == "Pagamento com QR Pix SUPERMERCADO ABC LTDA"
     assert lancamentos[0]["amount"] == 52.9
+# 🧪 [FIM: TESTE - TEST DESCRICAO MULTILINHA E RECONSTRUIDA]
 
 
+# 🧪 [INÍCIO: TESTE - TEST MOVIMENTACAO ATRAVESSA QUEBRA DE PAGINA]
 def test_movimentacao_atravessa_quebra_de_pagina() -> None:
     """§26: cabecalho repetido no meio da descricao e ignorado, sem partir o lancamento."""
     texto = "\n".join(
@@ -219,8 +242,10 @@ def test_movimentacao_atravessa_quebra_de_pagina() -> None:
 
     assert len(lancamentos) == 1
     assert lancamentos[0]["description"] == "Pagamento com QR Pix SUPERMERCADO ABC"
+# 🧪 [FIM: TESTE - TEST MOVIMENTACAO ATRAVESSA QUEBRA DE PAGINA]
 
 
+# 🧪 [INÍCIO: TESTE - TEST VARIAS MOVIMENTACOES SOB A MESMA DATA]
 def test_varias_movimentacoes_sob_a_mesma_data() -> None:
     """§21: a data agrupadora vale para todos os lancamentos seguintes."""
     texto = "\n".join(
@@ -250,8 +275,10 @@ def test_varias_movimentacoes_sob_a_mesma_data() -> None:
 
 
 # ============ automatico (sem configuracao) ============
+# 🧪 [FIM: TESTE - TEST VARIAS MOVIMENTACOES SOB A MESMA DATA]
 
 
+# 🧪 [INÍCIO: TESTE - TEST AUTOMATICO NAO CONFUNDE SALDO COM VALOR]
 def test_automatico_nao_confunde_saldo_com_valor() -> None:
     """§14: com a tabela `Data | Descrição | Valor | Saldo`, o `amount` e a VARIACAO."""
     texto = layout(
@@ -272,8 +299,10 @@ def test_automatico_nao_confunde_saldo_com_valor() -> None:
     assert diagnostico["extractionMode"] == "AUTOMATIC"
     assert diagnostico["validations"]["balanceMath"] is True
     assert any("BALANCE" in item["reason"] for item in diagnostico["ignoredCandidates"])
+# 🧪 [FIM: TESTE - TEST AUTOMATICO NAO CONFUNDE SALDO COM VALOR]
 
 
+# 🧪 [INÍCIO: TESTE - TEST AUTOMATICO CASA SALDO PELA CONTINUIDADE]
 def test_automatico_casa_saldo_pela_continuidade_sem_rotulo() -> None:
     """Sem cabecalho, `saldo_anterior + amount = saldo_atual` identifica a movimentacao (§16)."""
     texto = layout(
@@ -292,16 +321,20 @@ def test_automatico_casa_saldo_pela_continuidade_sem_rotulo() -> None:
     assert [item["amount"] for item in lancamentos] == [10.6, 2.5, 20.0]
     assert [item["type"] for item in lancamentos] == ["income", "expense", "expense"]
     assert analise["ambiguous"] is False
+# 🧪 [FIM: TESTE - TEST AUTOMATICO CASA SALDO PELA CONTINUIDADE]
 
 
+# 🧪 [INÍCIO: TESTE - TEST AUTOMATICO DEVOLVE NONE PARA LAYOUT DES]
 def test_automatico_devolve_none_para_layout_desconhecido() -> None:
     """Sem sugestao segura, o chamador cai no parser conservador (nada de regressao)."""
     assert estrutura.parse_extrato_automatico("apenas texto solto", "apenas texto solto") is None
 
 
 # ============ legenda, corpo e geometria (padrao de mercado) ============
+# 🧪 [FIM: TESTE - TEST AUTOMATICO DEVOLVE NONE PARA LAYOUT DES]
 
 
+# 🧪 [INÍCIO: TESTE - TEST LEGENDA E ESCOLHIDA POR ROTULO E ALINHA]
 def test_legenda_e_escolhida_por_rotulo_e_alinhamento() -> None:
     """O titulo e o `Periodo:` NAO viram legenda; a legenda e a linha dos rotulos."""
     linhas = [
@@ -325,8 +358,10 @@ def test_legenda_e_escolhida_por_rotulo_e_alinhamento() -> None:
     ]
     assert analise["columns"][3]["sugestao"] == "ignore"
     assert analise["bodyRows"] == 3
+# 🧪 [FIM: TESTE - TEST LEGENDA E ESCOLHIDA POR ROTULO E ALINHA]
 
 
+# 🧪 [INÍCIO: TESTE - TEST VALOR ALINHADO A DIREITA FICA NA COLUNA]
 def test_valor_alinhado_a_direita_fica_na_coluna_do_rotulo() -> None:
     """`Valor` (rotulo a esquerda) e `10,60` (numero a direita) sao a MESMA coluna."""
     posicionado = estrutura.agrupar_fragmentos(
@@ -356,8 +391,10 @@ def test_valor_alinhado_a_direita_fica_na_coluna_do_rotulo() -> None:
     assert analise["columns"][2]["sugestao"] == "amount"
     assert analise["columns"][2]["amostra"][0] == "10,60"
     assert analise["columns"][3]["amostra"][0] == "39,83"
+# 🧪 [FIM: TESTE - TEST VALOR ALINHADO A DIREITA FICA NA COLUNA]
 
 
+# 🧪 [INÍCIO: TESTE - TEST RESUMO E RODAPE NAO VIRAM MOVIMENTACAO]
 def test_resumo_e_rodape_nao_viram_movimentacao() -> None:
     """§25: `Saldo final` fica FORA, mesmo com data e valor na mesma linha da tabela."""
     linhas = [
@@ -381,8 +418,10 @@ def test_resumo_e_rodape_nao_viram_movimentacao() -> None:
     ]
     assert [item["amount"] for item in lancamentos] == [50.0, 30.0, 100.0]
     assert any("SUMMARY" in item["reason"] for item in diagnostico["ignoredCandidates"])
+# 🧪 [FIM: TESTE - TEST RESUMO E RODAPE NAO VIRAM MOVIMENTACAO]
 
 
+# 🧪 [INÍCIO: TESTE - TEST COLUNAS E FAIXA PELAS REGUAS DO PDF]
 def test_colunas_e_faixa_pelas_reguas_do_pdf() -> None:
     """Modo *lattice*: verticais dao as colunas; horizontais delimitam a tabela."""
     reguas = [
@@ -416,13 +455,17 @@ def test_colunas_e_faixa_pelas_reguas_do_pdf() -> None:
         amostra for coluna in analise["columns"] for amostra in coluna["amostra"]
     )
     assert analise["columns"][0]["header"] == "Data"
+# 🧪 [FIM: TESTE - TEST COLUNAS E FAIXA PELAS REGUAS DO PDF]
 
 
+# 🧪 [INÍCIO: TESTE - TITULO FRAGMENTO]
 def titulo_fragmento(fragmento: dict[str, object]) -> list[dict[str, object]]:
     """Um fragmento so, na forma que `agrupar_fragmentos` espera (helper do teste acima)."""
     return [fragmento]
+# 🧪 [FIM: TESTE - TITULO FRAGMENTO]
 
 
+# 🧪 [INÍCIO: TESTE - TEST TODAS AS MOVIMENTACOES DO ARQUIVO SAO I]
 def test_todas_as_movimentacoes_do_arquivo_sao_importadas() -> None:
     """ACEITE FINAL: nada de movimentacao perdida — nem com cabecalho repetido, rodape no meio,
     valor com espaco nao separavel, data herdada ou pagina com estrutura deslocada."""
@@ -490,8 +533,10 @@ def test_todas_as_movimentacoes_do_arquivo_sao_importadas() -> None:
     ]
     assert "Saldo final" not in [item["description"] for item in lancamentos]
     assert any("SUMMARY" in item["reason"] for item in diagnostico["ignoredCandidates"])
+# 🧪 [FIM: TESTE - TEST TODAS AS MOVIMENTACOES DO ARQUIVO SAO I]
 
 
+# 🧪 [INÍCIO: TESTE - TEST MOVIMENTACOES VIZINHAS NAO VIRAM UMA LI]
 def test_movimentacoes_vizinhas_nao_viram_uma_linha_so() -> None:
     """Duas movimentacoes em linhas consecutivas continuam SEPARADAS (nao "grudam")."""
     posicionado = estrutura.agrupar_fragmentos(
@@ -506,8 +551,10 @@ def test_movimentacoes_vizinhas_nao_viram_uma_linha_so() -> None:
     assert len(posicionado) == 2
     assert [celula["text"] for celula in posicionado[0]["cells"]] == ["15/08/2026", "MERCADO"]
     assert [celula["text"] for celula in posicionado[1]["cells"]] == ["16/08/2026", "FARMACIA"]
+# 🧪 [FIM: TESTE - TEST MOVIMENTACOES VIZINHAS NAO VIRAM UMA LI]
 
 
+# 🧪 [INÍCIO: TESTE - TEST LINHA COM BASELINE DIFERENTE NAO SE PAR]
 def test_linha_com_baseline_diferente_nao_se_parte() -> None:
     """Fonte menor na mesma linha (baseline alguns pontos abaixo) NAO cria uma linha separada."""
     posicionado = estrutura.agrupar_fragmentos(
@@ -526,8 +573,10 @@ def test_linha_com_baseline_diferente_nao_se_parte() -> None:
         "-R$ 50,00",
         "R$ 950,00",
     ]
+# 🧪 [FIM: TESTE - TEST LINHA COM BASELINE DIFERENTE NAO SE PAR]
 
 
+# 🧪 [INÍCIO: TESTE - TEST DESCRICAO DE CONTINUACAO NAO PERDE A MO]
 def test_descricao_de_continuacao_nao_perde_a_movimentacao() -> None:
     """Movimentacao quebrada em duas linhas: o texto pendente entra na descricao (§22/§26)."""
     posicionado = estrutura.agrupar_fragmentos(
@@ -552,8 +601,10 @@ def test_descricao_de_continuacao_nao_perde_a_movimentacao() -> None:
 
 
 # ============ coordenadas (x/y) — o modo confiavel da tabela ============
+# 🧪 [FIM: TESTE - TEST DESCRICAO DE CONTINUACAO NAO PERDE A MO]
 
 
+# 🧪 [INÍCIO: TESTE - FRAGMENTOS]
 def fragmentos(
     linhas: list[list[str]], colunas_x: list[float], tamanho: float = 10.0
 ) -> list[dict[str, object]]:
@@ -570,8 +621,10 @@ def fragmentos(
         for indice, valor in enumerate(linha)
         if str(valor).strip()
     ]
+# 🧪 [FIM: TESTE - FRAGMENTOS]
 
 
+# 🧪 [INÍCIO: TESTE - TEST AGRUPAR FRAGMENTOS SEPARA COLUNAS VIZIN]
 def test_agrupar_fragmentos_separa_colunas_vizinhas() -> None:
     """Colunas vizinhas continuam CELULAS separadas (com o vao real entre elas em unidades PDF)."""
     posicionado = estrutura.agrupar_fragmentos(
@@ -594,8 +647,10 @@ def test_agrupar_fragmentos_separa_colunas_vizinhas() -> None:
         "-50,00",
         "950,00",
     ]
+# 🧪 [FIM: TESTE - TEST AGRUPAR FRAGMENTOS SEPARA COLUNAS VIZIN]
 
 
+# 🧪 [INÍCIO: TESTE - TEST AGRUPAR FRAGMENTOS JUNTA PEDACOS DA MES]
 def test_agrupar_fragmentos_junta_pedacos_da_mesma_celula() -> None:
     """Um valor quebrado em dois fragmentos (R$ + numero) continua UMA celula."""
     posicionado = estrutura.agrupar_fragmentos(
@@ -610,8 +665,10 @@ def test_agrupar_fragmentos_junta_pedacos_da_mesma_celula() -> None:
         "R$ 50,00",
         "SUPERMERCADO ABC",
     ]
+# 🧪 [FIM: TESTE - TEST AGRUPAR FRAGMENTOS JUNTA PEDACOS DA MES]
 
 
+# 🧪 [INÍCIO: TESTE - TEST ANALISE COM COORDENADAS LE A TABELA QUE]
 def test_analise_com_coordenadas_le_a_tabela_que_o_texto_junta() -> None:
     """§D2: com x/y as colunas saem certas; pelo texto do modo layout elas se misturam."""
     linhas = [
@@ -646,8 +703,10 @@ def test_analise_com_coordenadas_le_a_tabela_que_o_texto_junta() -> None:
         "amount",
         "ignore",
     ]
+# 🧪 [FIM: TESTE - TEST ANALISE COM COORDENADAS LE A TABELA QUE]
 
 
+# 🧪 [INÍCIO: TESTE - TEST EXTRACAO COM COORDENADAS RESPEITA A CON]
 def test_extracao_com_coordenadas_respeita_a_configuracao() -> None:
     """Ponta a ponta: config do usuario + coordenadas -> valor da movimentacao (nao o saldo)."""
     posicionado = estrutura.agrupar_fragmentos(
@@ -683,8 +742,10 @@ def test_extracao_com_coordenadas_respeita_a_configuracao() -> None:
 
 
 # ============ recall: varias colunas de valor e linha dobrada (T3/T4/T5) ============
+# 🧪 [FIM: TESTE - TEST EXTRACAO COM COORDENADAS RESPEITA A CON]
 
 
+# 🧪 [INÍCIO: TESTE - TEST DEBITO E CREDITO EM COLUNAS SEPARADAS S]
 def test_debito_e_credito_em_colunas_separadas_sao_lidos() -> None:
     """RECALL: com DEBITO e CREDITO lado a lado TODAS as movimentacoes entram, com o sinal certo.
 
@@ -725,8 +786,10 @@ def test_debito_e_credito_em_colunas_separadas_sao_lidos() -> None:
     # O SINAL vem da COLUNA: debito e despesa, credito e receita (mesmo sem `-` no texto).
     assert [item["amount"] for item in lancamentos] == [50.0, 8500.0, 30.0, 100.0]
     assert [item["type"] for item in lancamentos] == ["expense", "income", "expense", "income"]
+# 🧪 [FIM: TESTE - TEST DEBITO E CREDITO EM COLUNAS SEPARADAS S]
 
 
+# 🧪 [INÍCIO: TESTE - ANALISE MANUAL DE TRES COLUNAS]
 def analise_manual_de_tres_colunas() -> dict:
     """Analise de TABELA com Data/Descricao/Valor — usada nos testes de linha DOBRADA.
 
@@ -772,8 +835,10 @@ def analise_manual_de_tres_colunas() -> dict:
             },
         ],
     }
+# 🧪 [FIM: TESTE - ANALISE MANUAL DE TRES COLUNAS]
 
 
+# 🧪 [INÍCIO: TESTE - TEST DUAS MOVIMENTACOES NA MESMA LINHA VISUA]
 def test_duas_movimentacoes_na_mesma_linha_visual_viram_duas() -> None:
     """RECALL: a pagina imprime DUAS movimentacoes na mesma baseline.
 
@@ -814,8 +879,10 @@ def test_duas_movimentacoes_na_mesma_linha_visual_viram_duas() -> None:
     assert [item["amount"] for item in lancamentos] == [12.0, 30.0]
     # A contagem passa a ser a das linhas LOGICAS (a dobrada virou duas).
     assert diagnostico["validations"]["lines"] == 2
+# 🧪 [FIM: TESTE - TEST DUAS MOVIMENTACOES NA MESMA LINHA VISUA]
 
 
+# 🧪 [INÍCIO: TESTE - TEST LINHA DOBRADA SEM EVIDENCIA ENTRA NO DI]
 def test_linha_dobrada_sem_evidencia_entra_no_diagnostico() -> None:
     """Sem evidencia para dividir, a linha NAO pode sumir em silencio: fica o motivo."""
     posicionado = [
@@ -844,8 +911,10 @@ def test_linha_dobrada_sem_evidencia_entra_no_diagnostico() -> None:
     )
 
     assert any(item["reason"] == "ROW_NOT_SPLIT" for item in diagnostico["ignoredCandidates"])
+# 🧪 [FIM: TESTE - TEST LINHA DOBRADA SEM EVIDENCIA ENTRA NO DI]
 
 
+# 🧪 [INÍCIO: TESTE - TEST LEGENDA REPETIDA EM CADA PAGINA NAO COR]
 def test_legenda_repetida_em_cada_pagina_nao_corta_as_primeiras() -> None:
     """RECALL (extrato real do Mercado Pago, 13 paginas): a legenda REPETE no topo de cada pagina.
 
@@ -877,8 +946,10 @@ def test_legenda_repetida_em_cada_pagina_nao_corta_as_primeiras() -> None:
     assert sorted(item["amount"] for item in lancamentos) == [1.0, 2.0, 3.0, 4.0, 5.0, 6.0]
     # As legendas das paginas seguintes sao reconhecidas como repeticao, nao como movimentacao.
     assert diagnostico["motivos"].get("REPEATED_HEADER", 0) == 2
+# 🧪 [FIM: TESTE - TEST LEGENDA REPETIDA EM CADA PAGINA NAO COR]
 
 
+# 🧪 [INÍCIO: TESTE - TEST LEGENDA COM COLUNA DESCONHECIDA ANCORA ]
 def test_legenda_com_coluna_desconhecida_ancora_no_topo() -> None:
     """OUTROS BANCOS: a legenda pode ter coluna fora do vocabulario.
 
@@ -924,8 +995,10 @@ def test_legenda_com_coluna_desconhecida_ancora_no_topo() -> None:
         "2026-08-17",
     ]
     assert diagnostico["motivos"].get("REPEATED_HEADER", 0) == 1
+# 🧪 [FIM: TESTE - TEST LEGENDA COM COLUNA DESCONHECIDA ANCORA ]
 
 
+# 🧪 [INÍCIO: TESTE - TEST DATA AGRUPADA NA LINHA DO SALDO E LIDA ]
 def test_data_agrupada_na_linha_do_saldo_e_lida_inteira() -> None:
     """OUTROS BANCOS (Banco Inter): a data divide a linha com o saldo do dia.
 
@@ -979,8 +1052,10 @@ def test_data_agrupada_na_linha_do_saldo_e_lida_inteira() -> None:
     # As ENTRADAS nao podem ser engolidas: o rotulo `id` casa "recebIDo" (busca por substring).
     assert sum(1 for item in lancamentos if item["type"] == "income") == 2
     assert diagnostico["extractionMode"] == "AUTOMATIC_GROUPED"
+# 🧪 [FIM: TESTE - TEST DATA AGRUPADA NA LINHA DO SALDO E LIDA ]
 
 
+# 🧪 [INÍCIO: TESTE - TEST VALOR DESLOCADO PARA A ESQUERDA NAO E P]
 def test_valor_deslocado_para_a_esquerda_nao_e_perdido() -> None:
     """RECALL (extrato real): um valor longo comeca um pouco a ESQUERDA da banda da coluna.
 
@@ -1012,8 +1087,10 @@ def test_valor_deslocado_para_a_esquerda_nao_e_perdido() -> None:
 
     assert [item["amount"] for item in lancamentos] == [3000.0]
     assert lancamentos[0]["type"] == "expense"
+# 🧪 [FIM: TESTE - TEST VALOR DESLOCADO PARA A ESQUERDA NAO E P]
 
 
+# 🧪 [INÍCIO: TESTE - TEST RODAPE E RESUMO CONTAM SEPARADO DO QUE ]
 def test_rodape_e_resumo_contam_separado_do_que_nao_foi_reconhecido() -> None:
     """§T5: 'fora da tabela' (rodape/resumo) e 'nao reconhecidas' sao contagens DIFERENTES.
 
@@ -1047,4 +1124,5 @@ def test_rodape_e_resumo_contam_separado_do_que_nao_foi_reconhecido() -> None:
     assert diagnostico["naoReconhecidas"] == 0
     assert diagnostico["motivos"]["REPEATED_HEADER"] >= 1
     assert diagnostico["motivos"]["SUMMARY_OR_FOOTER"] >= 1
+# 🧪 [FIM: TESTE - TEST RODAPE E RESUMO CONTAM SEPARADO DO QUE ]
 # 🧪 [FIM: TESTE - PDF_ESTRUTURA]

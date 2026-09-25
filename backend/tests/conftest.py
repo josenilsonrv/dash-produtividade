@@ -66,6 +66,7 @@ TestingSession = sessionmaker(bind=engine, autocommit=False, autoflush=False)
 
 
 @pytest.fixture
+# 🧪 [INÍCIO: TESTE - DB SESSION]
 def db_session() -> Iterator[Session]:
     """Banco limpo por teste."""
     Base.metadata.drop_all(bind=engine)
@@ -82,6 +83,8 @@ def db_session() -> Iterator[Session]:
 
 
 @pytest.fixture
+# 🧪 [FIM: TESTE - DB SESSION]
+# 🧪 [INÍCIO: TESTE - CLIENT]
 def client(db_session: Session) -> Iterator[TestClient]:
     """TestClient com a dependencia de banco apontando para o SQLite de teste."""
 
@@ -95,6 +98,8 @@ def client(db_session: Session) -> Iterator[TestClient]:
 
 
 @pytest.fixture
+# 🧪 [FIM: TESTE - CLIENT]
+# 🧪 [INÍCIO: TESTE - SESSION FACTORY]
 def session_factory() -> Callable[[], Session]:
     """Fabrica de sessoes do MESMO banco de teste.
 
@@ -103,4 +108,5 @@ def session_factory() -> Callable[[], Session]:
     fica visivel para o `db_session` do proprio teste.
     """
     return TestingSession
+# 🧪 [FIM: TESTE - SESSION FACTORY]
 # 🧪 [FIM: TESTE - CONFTEST]

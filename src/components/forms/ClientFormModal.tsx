@@ -5,12 +5,15 @@ import { Field, Input, Select } from '../ui/Field.tsx';
 import { useApp } from '../../context/AppContext.tsx';
 import type { Client } from '../../types/index.ts';
 
+// 🎨 [INÍCIO: COMPONENTE - CLIENTFORMMODAL - CLIENT FORM MODAL PROPS]
 export interface ClientFormModalProps {
   isOpen: boolean;
   onClose: () => void;
   editing?: Client | null;
 }
+// 🎨 [FIM: COMPONENTE - CLIENTFORMMODAL - CLIENT FORM MODAL PROPS]
 
+// 🎨 [INÍCIO: COMPONENTE - CLIENTFORMMODAL - FORM STATE]
 interface FormState {
   name: string;
   email: string;
@@ -20,7 +23,9 @@ interface FormState {
 }
 
 const emptyForm = (): FormState => ({ name: '', email: '', phone: '', type: 'pf', document: '' });
+// 🎨 [FIM: COMPONENTE - CLIENTFORMMODAL - FORM STATE]
 
+// 🎨 [INÍCIO: COMPONENTE - CLIENTFORMMODAL - CLIENT FORM MODAL]
 export const ClientFormModal: React.FC<ClientFormModalProps> = ({ isOpen, onClose, editing }) => {
   const { addClient, updateClient } = useApp();
   const [form, setForm] = useState<FormState>(emptyForm);
@@ -96,4 +101,5 @@ export const ClientFormModal: React.FC<ClientFormModalProps> = ({ isOpen, onClos
     </FormModal>
   );
 };
+// 🎨 [FIM: COMPONENTE - CLIENTFORMMODAL - CLIENT FORM MODAL]
 // 🎨 [FIM: COMPONENTE - CLIENTFORMMODAL]

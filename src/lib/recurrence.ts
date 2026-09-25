@@ -41,6 +41,7 @@ export const addMonthsISO = (iso: string, months: number, preferredDay?: number)
 };
 
 /** Próxima data APÓS `fromDate`, conforme a frequência da regra. */
+// ⚙️ [INÍCIO: LIB - RECURRENCE - NEXT OCCURRENCE DATE]
 export function nextOccurrenceDate(rule: RecurrenceRule, fromDate: string): string {
   switch (rule.frequency) {
     case 'weekly':
@@ -62,6 +63,8 @@ export function nextOccurrenceDate(rule: RecurrenceRule, fromDate: string): stri
 }
 
 /** Próxima data da regra a partir de `from` (a primeira ocorrência ainda por vir). */
+// ⚙️ [FIM: LIB - RECURRENCE - NEXT OCCURRENCE DATE]
+// ⚙️ [INÍCIO: LIB - RECURRENCE - NEXT DUE DATE]
 export function nextDueDate(rule: RecurrenceRule, from: string = todayISO()): string | null {
   let cursor = rule.startDate;
   let guard = 0;
@@ -74,6 +77,8 @@ export function nextDueDate(rule: RecurrenceRule, from: string = todayISO()): st
 }
 
 /** Equivalente mensal aproximado (para medir o comprometimento da regra). */
+// ⚙️ [FIM: LIB - RECURRENCE - NEXT DUE DATE]
+// ⚙️ [INÍCIO: LIB - RECURRENCE - MONTHLY EQUIVALENT]
 export function monthlyEquivalent(rule: RecurrenceRule): number {
   const amount = rule.template.amount;
   switch (rule.frequency) {
@@ -105,4 +110,5 @@ export function monthlyEquivalent(rule: RecurrenceRule): number {
  * O que permanece neste módulo é o que a UI ainda usa: rótulos, próxima data e
  * equivalente mensal de uma regra.
  */
+// ⚙️ [FIM: LIB - RECURRENCE - MONTHLY EQUIVALENT]
 // ⚙️ [FIM: LIB - RECURRENCE]

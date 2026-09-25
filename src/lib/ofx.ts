@@ -8,12 +8,15 @@ export interface OfxEntry {
   fitid?: string;
 }
 
+// ⚙️ [INÍCIO: LIB - OFX - READ TAG]
 function readTag(body: string, name: string): string {
   const match = new RegExp(`<${name}>([^<\\r\\n]*)`, 'i').exec(body);
   return match ? match[1].trim() : '';
 }
 
 /** OFX usa `YYYYMMDDHHMMSS[-3:BRT]`; retorna `YYYY-MM-DD`. */
+// ⚙️ [FIM: LIB - OFX - READ TAG]
+// ⚙️ [INÍCIO: LIB - OFX - TO ISO DATE]
 function toIsoDate(raw: string): string {
   const digits = raw.replace(/[^\d]/g, '');
   if (digits.length < 8) return '';
@@ -21,6 +24,8 @@ function toIsoDate(raw: string): string {
 }
 
 /** Extrai os lançamentos (`<STMTTRN>`) de um arquivo OFX. */
+// ⚙️ [FIM: LIB - OFX - TO ISO DATE]
+// ⚙️ [INÍCIO: LIB - OFX - PARSE OFX]
 export function parseOfx(text: string): OfxEntry[] {
   const entries: OfxEntry[] = [];
   const blocks = text.split(/<STMTTRN>/i).slice(1);
@@ -47,4 +52,5 @@ export function parseOfx(text: string): OfxEntry[] {
 
   return entries;
 }
+// ⚙️ [FIM: LIB - OFX - PARSE OFX]
 // ⚙️ [FIM: LIB - OFX]

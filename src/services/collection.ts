@@ -3,6 +3,7 @@ import { load, remove, save } from './storage.ts';
 import { api, ApiError } from './api.ts';
 import { ESPERAS_DE_RETENTATIVA, pareceColdStart, valeTentarDeNovo } from '../lib/retry.ts';
 
+// 🔄 [INÍCIO: SERVIÇO - COLLECTION - IDENTIFIABLE]
 export interface Identifiable {
   id: string;
 }
@@ -15,6 +16,8 @@ export interface Identifiable {
  * `/api/<recurso>` e faz *write-through*: atualiza o cache na hora e envia a escrita
  * para o backend; `sync()` espera as escritas pendentes e re-hidrata.
  */
+// 🔄 [FIM: SERVIÇO - COLLECTION - IDENTIFIABLE]
+// 🔄 [INÍCIO: SERVIÇO - COLLECTION - COLLECTION]
 export interface Collection<T extends Identifiable> {
   /**
    * Nome do recurso na API (`/api/<recurso>`).
@@ -49,6 +52,8 @@ export interface Collection<T extends Identifiable> {
  * Com a fila persistida, o que ficou pendente é reenviado no boot e em cada `sync()` — é o
  * que faz a ATUALIZAÇÃO MAIS RECENTE prevalecer, não importa de onde o sistema é acessado.
  */
+// 🔄 [FIM: SERVIÇO - COLLECTION - COLLECTION]
+// 🔄 [INÍCIO: SERVIÇO - COLLECTION - PENDING WRITE]
 interface PendingWrite {
   /** Identificador local da operação (rastreio e desempate na reentrega). */
   key: string;
@@ -76,6 +81,8 @@ const esperar = (ms: number): Promise<void> =>
   new Promise((resolver) => setTimeout(resolver, ms));
 
 /** Estado de sincronização observável pela UI (ver `SyncBanner`). */
+// 🔄 [FIM: SERVIÇO - COLLECTION - PENDING WRITE]
+// 🔄 [INÍCIO: SERVIÇO - COLLECTION - SYNC STATUS]
 export interface SyncStatus {
   /** Escritas aguardando envio (fila durável) ou leituras em andamento. */
   pending: number;
@@ -113,18 +120,24 @@ let syncStatus: SyncStatus = {
   waking: false,
 };
 let syncListeners: ((status: SyncStatus) => void)[] = [];
+// 🔄 [FIM: SERVIÇO - COLLECTION - SYNC STATUS]
 
+// 🔄 [INÍCIO: SERVIÇO - COLLECTION - PUBLISH]
 function publish(patch: Partial<SyncStatus>): void {
   syncStatus = { ...syncStatus, ...patch };
   syncListeners.forEach((listener) => listener(syncStatus));
 }
 
 /** Valor atual do estado de sincronização (para o primeiro render de um componente). */
+// 🔄 [FIM: SERVIÇO - COLLECTION - PUBLISH]
+// 🔄 [INÍCIO: SERVIÇO - COLLECTION - SYNC STATUS SNAPSHOT]
 export function syncStatusSnapshot(): SyncStatus {
   return syncStatus;
 }
 
 /** Inscreve um componente nas mudanças do estado de sincronização. */
+// 🔄 [FIM: SERVIÇO - COLLECTION - SYNC STATUS SNAPSHOT]
+// 🔄 [INÍCIO: SERVIÇO - COLLECTION - SUBSCRIBE SYNC STATUS]
 export function subscribeSyncStatus(listener: (status: SyncStatus) => void): () => void {
   syncListeners.push(listener);
   listener(syncStatus);
@@ -134,6 +147,8 @@ export function subscribeSyncStatus(listener: (status: SyncStatus) => void): () 
 }
 
 /** Limpa o erro exibido (o banner usa antes de tentar de novo). */
+// 🔄 [FIM: SERVIÇO - COLLECTION - SUBSCRIBE SYNC STATUS]
+// 🔄 [INÍCIO: SERVIÇO - COLLECTION - CLEAR SYNC ERROR]
 export function clearSyncError(): void {
   falhas.clear();
   publish({ error: null, errorStatus: null, errorResource: null });
@@ -152,7 +167,9 @@ const describeError = (error: unknown): string =>
  * falha, e a faixa só desaparece quando não sobra nenhuma.
  */
 const falhas = new Map<string, { error: string; status: number | null }>();
+// 🔄 [FIM: SERVIÇO - COLLECTION - CLEAR SYNC ERROR]
 
+// 🔄 [INÍCIO: SERVIÇO - COLLECTION - REGISTRAR FALHA]
 function registrarFalha(operacao: string, error: unknown): void {
   falhas.set(operacao, {
     error: describeError(error),
@@ -173,6 +190,8 @@ function registrarFalha(operacao: string, error: unknown): void {
 }
 
 /** Um sucesso limpa só a falha da PRÓPRIA operação (e a faixa some quando não sobra nenhuma). */
+// 🔄 [FIM: SERVIÇO - COLLECTION - REGISTRAR FALHA]
+// 🔄 [INÍCIO: SERVIÇO - COLLECTION - LIMPAR FALHA]
 function limparFalha(operacao: string): void {
   if (!falhas.delete(operacao)) return;
   if (falhas.size === 0) publish({ error: null, errorStatus: null, errorResource: null });
@@ -184,6 +203,8 @@ function limparFalha(operacao: string): void {
  * Sem isso, uma falha ficava só no `console.error`: o usuário via a UI otimista e não
  * tinha como saber que nada foi salvo.
  */
+// 🔄 [FIM: SERVIÇO - COLLECTION - LIMPAR FALHA]
+// 🔄 [INÍCIO: SERVIÇO - COLLECTION - TRACK]
 function track<T>(tarefa: () => Promise<T>, operacao: string): Promise<T> {
   publish({ pending: syncStatus.pending + 1 });
   return tarefa()
@@ -199,7 +220,9 @@ function track<T>(tarefa: () => Promise<T>, operacao: string): Promise<T> {
       publish({ pending: Math.max(syncStatus.pending - 1, 0) });
     });
 }
+// 🔄 [FIM: SERVIÇO - COLLECTION - TRACK]
 
+// 🔄 [INÍCIO: SERVIÇO - COLLECTION - ENQUEUE]
 function enqueue(operacao: Omit<PendingWrite, 'key' | 'queuedAt' | 'attempts'>): void {
   outbox = [
     ...outbox,
@@ -225,6 +248,8 @@ function enqueue(operacao: Omit<PendingWrite, 'key' | 'queuedAt' | 'attempts'>):
  * Exportada porque chamadas pontuais fora das coleções (ex.: o `/status` do Mercado Pago, que
  * decide se o card aparece) sofrem o mesmo problema do cold start.
  */
+// 🔄 [FIM: SERVIÇO - COLLECTION - ENQUEUE]
+// 🔄 [INÍCIO: SERVIÇO - COLLECTION - TENTAR ATE ACORDAR]
 export async function tentarAteAcordar<T>(tarefa: () => Promise<T>): Promise<T> {
   let ultimoErro: unknown;
 
@@ -254,6 +279,8 @@ export async function tentarAteAcordar<T>(tarefa: () => Promise<T>): Promise<T> 
  * recusou: repetir só gastaria bateria. É o sinal para DESCARTAR a operação da fila e
  * reconciliar o cache com o servidor em vez de insistir para sempre.
  */
+// 🔄 [FIM: SERVIÇO - COLLECTION - TENTAR ATE ACORDAR]
+// 🔄 [INÍCIO: SERVIÇO - COLLECTION - FALHA DEFINITIVA]
 function falhaDefinitiva(erro: unknown): boolean {
   if (!(erro instanceof ApiError)) return false;
   if (erro.status < 400 || erro.status >= 500) return false;
@@ -261,6 +288,8 @@ function falhaDefinitiva(erro: unknown): boolean {
 }
 
 /** Envia UMA operação da fila para a API. */
+// 🔄 [FIM: SERVIÇO - COLLECTION - FALHA DEFINITIVA]
+// 🔄 [INÍCIO: SERVIÇO - COLLECTION - ENVIAR]
 function enviar(operacao: PendingWrite): Promise<unknown> {
   const caminho = `/${operacao.resource}`;
 
@@ -279,11 +308,15 @@ function enviar(operacao: PendingWrite): Promise<unknown> {
 }
 
 /** `true` quando há escrita nossa ainda não confirmada para o recurso (ou para todos). */
+// 🔄 [FIM: SERVIÇO - COLLECTION - ENVIAR]
+// 🔄 [INÍCIO: SERVIÇO - COLLECTION - TEM ESCRITAS PENDENTES]
 export function temEscritasPendentes(recurso?: string): boolean {
   return recurso ? outbox.some((item) => item.resource === recurso) : outbox.length > 0;
 }
 
 /** Quantas escritas ainda não chegaram ao servidor. */
+// 🔄 [FIM: SERVIÇO - COLLECTION - TEM ESCRITAS PENDENTES]
+// 🔄 [INÍCIO: SERVIÇO - COLLECTION - ESCRITAS PENDENTES]
 export function escritasPendentes(): number {
   return outbox.length;
 }
@@ -295,6 +328,8 @@ export function escritasPendentes(): number {
  * logout. Reenviar escritas antigas depois disso recriaria dados que o usuário acabou de
  * apagar (e, no logout, deixaria dado do dono anterior no `localStorage` do próximo).
  */
+// 🔄 [FIM: SERVIÇO - COLLECTION - ESCRITAS PENDENTES]
+// 🔄 [INÍCIO: SERVIÇO - COLLECTION - DESCARTAR ESCRITAS PENDENTES]
 export function descartarEscritasPendentes(): void {
   outbox = [];
   persistirFila();
@@ -308,6 +343,8 @@ export function descartarEscritasPendentes(): void {
  * É o que evita o efeito "a nuvem prevalece": enquanto a exclusão não é confirmada pelo
  * servidor, a leitura seguinte não pode fazer o item apagado reaparecer na tela.
  */
+// 🔄 [FIM: SERVIÇO - COLLECTION - DESCARTAR ESCRITAS PENDENTES]
+// 🔄 [INÍCIO: SERVIÇO - COLLECTION - APLICAR PENDENTES]
 function aplicarPendentes<T extends Identifiable>(recurso: string, itens: T[]): T[] {
   let resultado = itens;
 
@@ -352,6 +389,8 @@ function aplicarPendentes<T extends Identifiable>(recurso: string, itens: T[]): 
  * Exportada porque o boot (`services/db.ts`) precisa REENVIAR antes de ler: sem isso a
  * leitura traria o estado antigo do servidor por cima da alteração mais recente.
  */
+// 🔄 [FIM: SERVIÇO - COLLECTION - APLICAR PENDENTES]
+// 🔄 [INÍCIO: SERVIÇO - COLLECTION - ENVIAR ESCRITAS PENDENTES]
 export function enviarEscritasPendentes(): Promise<void> {
   if (flushing) return flushing;
 
@@ -401,6 +440,8 @@ export function enviarEscritasPendentes(): Promise<void> {
  * backend estiver fora do ar, a operacao continua na fila e e reenviada no proximo `sync()`
  * ou no proximo boot — nada se perde num F5 e a alteracao mais recente prevalece.
  */
+// 🔄 [FIM: SERVIÇO - COLLECTION - ENVIAR ESCRITAS PENDENTES]
+// 🔄 [INÍCIO: SERVIÇO - COLLECTION - CREATE REMOTE COLLECTION]
 export function createRemoteCollection<T extends Identifiable>(
   resource: string,
   seed: T[] = [],
@@ -473,5 +514,6 @@ export function createRemoteCollection<T extends Identifiable>(
     },
   };
 }
+// 🔄 [FIM: SERVIÇO - COLLECTION - CREATE REMOTE COLLECTION]
 
 // 🔄 [FIM: SERVIÇO - COLLECTION]

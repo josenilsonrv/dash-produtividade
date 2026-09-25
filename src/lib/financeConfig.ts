@@ -7,6 +7,7 @@ import type { Workspace } from '../types/index.ts';
  * As telas são as MESMAS — apenas a configuração muda. Isso evita duplicar
  * componentes só para trocar "Despesas" por "Custos" (§61 do Prompt Mestre).
  */
+// ⚙️ [INÍCIO: LIB - FINANCECONFIG - EXPENSES SCREEN CONFIG]
 export interface ExpensesScreenConfig {
   title: string;
   description: string;
@@ -22,7 +23,9 @@ export interface ExpensesScreenConfig {
   useCostCenter: boolean;
   metrics: { total: string; fixed: string; variable: string };
 }
+// ⚙️ [FIM: LIB - FINANCECONFIG - EXPENSES SCREEN CONFIG]
 
+// ⚙️ [INÍCIO: LIB - FINANCECONFIG - REVENUES SCREEN CONFIG]
 export interface RevenuesScreenConfig {
   title: string;
   description: string;
@@ -30,7 +33,9 @@ export interface RevenuesScreenConfig {
   quickEntryTitle: string;
   metrics: { received: string; open: string; overdue: string };
 }
+// ⚙️ [FIM: LIB - FINANCECONFIG - REVENUES SCREEN CONFIG]
 
+// ⚙️ [INÍCIO: LIB - FINANCECONFIG - WORKSPACE CONFIG]
 export interface WorkspaceConfig {
   type: Workspace['type'];
   /** "Saldo" no Pessoal, "Caixa" na Empresa. */
@@ -94,4 +99,5 @@ const BUSINESS: WorkspaceConfig = {
 /** Configuração do ambiente a partir do tipo de workspace. */
 export const getWorkspaceConfig = (type: Workspace['type']): WorkspaceConfig =>
   type === 'business' ? BUSINESS : PERSONAL;
+// ⚙️ [FIM: LIB - FINANCECONFIG - WORKSPACE CONFIG]
 // ⚙️ [FIM: LIB - FINANCECONFIG]

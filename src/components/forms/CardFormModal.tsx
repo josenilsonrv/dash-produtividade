@@ -5,12 +5,15 @@ import { Field, Input, MoneyInput, Select } from '../ui/Field.tsx';
 import { useApp } from '../../context/AppContext.tsx';
 import type { CreditCard } from '../../types/index.ts';
 
+// 🎨 [INÍCIO: COMPONENTE - CARDFORMMODAL - CARD FORM MODAL PROPS]
 export interface CardFormModalProps {
   isOpen: boolean;
   onClose: () => void;
   editing?: CreditCard | null;
 }
+// 🎨 [FIM: COMPONENTE - CARDFORMMODAL - CARD FORM MODAL PROPS]
 
+// 🎨 [INÍCIO: COMPONENTE - CARDFORMMODAL - FORM STATE]
 interface FormState {
   name: string;
   bank: string;
@@ -36,7 +39,9 @@ const emptyForm = (): FormState => ({
   color: '#6b21a8',
   accountId: '',
 });
+// 🎨 [FIM: COMPONENTE - CARDFORMMODAL - FORM STATE]
 
+// 🎨 [INÍCIO: COMPONENTE - CARDFORMMODAL - CARD FORM MODAL]
 export const CardFormModal: React.FC<CardFormModalProps> = ({ isOpen, onClose, editing }) => {
   const { accounts, addCard, updateCard } = useApp();
   const [form, setForm] = useState<FormState>(emptyForm);
@@ -161,4 +166,5 @@ export const CardFormModal: React.FC<CardFormModalProps> = ({ isOpen, onClose, e
     </FormModal>
   );
 };
+// 🎨 [FIM: COMPONENTE - CARDFORMMODAL - CARD FORM MODAL]
 // 🎨 [FIM: COMPONENTE - CARDFORMMODAL]

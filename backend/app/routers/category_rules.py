@@ -37,10 +37,13 @@ router = APIRouter(prefix="/api/categoryRules", tags=["categoryRules"])
 LIMITE_DE_REAPLICACAO = 2000
 
 
+# 🔄 [INÍCIO: ROTA - CATEGORY RULES - AGORA]
 def _agora() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
+# 🔄 [FIM: ROTA - CATEGORY RULES - AGORA]
 
 
+# 🔄 [INÍCIO: ROTA - CATEGORY RULES - CATEGORIA DO USUARIO]
 def _categoria_do_usuario(db: Session, category_id: str, user_id: str | None) -> Category:
     if not category_id:
         raise HTTPException(422, "Informe a categoria da regra.")
@@ -50,13 +53,17 @@ def _categoria_do_usuario(db: Session, category_id: str, user_id: str | None) ->
     if user_id is not None and categoria.userId not in (None, user_id):
         raise HTTPException(403, "Categoria nao pertence ao usuario.")
     return categoria
+# 🔄 [FIM: ROTA - CATEGORY RULES - CATEGORIA DO USUARIO]
 
 
+# 🔄 [INÍCIO: ROTA - CATEGORY RULES - DO USUARIO]
 def _do_usuario(regra: CategoryRule, user_id: str | None) -> None:
     if user_id is not None and regra.userId not in (None, user_id):
         raise HTTPException(403, "Acesso negado.")
+# 🔄 [FIM: ROTA - CATEGORY RULES - DO USUARIO]
 
 
+# 🔄 [INÍCIO: ROTA - CATEGORY RULES - REAPLICAR]
 def _reaplicar(db: Session, regra: CategoryRule, user_id: str | None) -> tuple[int, int]:
     """Reclassifica os lancamentos que casam com a regra. Devolve `(reclassificados, ignorados)`.
 
@@ -100,6 +107,8 @@ def _reaplicar(db: Session, regra: CategoryRule, user_id: str | None) -> tuple[i
 
 
 @router.post("", status_code=201)
+# 🔄 [FIM: ROTA - CATEGORY RULES - REAPLICAR]
+# 🔄 [INÍCIO: ROTA - CATEGORY RULES - CREATE RULE]
 def create_rule(
     payload: dict[str, Any] = Body(...),
     db: Session = Depends(get_db),
@@ -177,6 +186,8 @@ def create_rule(
 
 
 @router.put("/{rule_id}")
+# 🔄 [FIM: ROTA - CATEGORY RULES - CREATE RULE]
+# 🔄 [INÍCIO: ROTA - CATEGORY RULES - UPDATE RULE]
 def update_rule(
     rule_id: str,
     payload: dict[str, Any] = Body(...),
@@ -213,6 +224,8 @@ def update_rule(
 
 
 @router.delete("/{rule_id}")
+# 🔄 [FIM: ROTA - CATEGORY RULES - UPDATE RULE]
+# 🔄 [INÍCIO: ROTA - CATEGORY RULES - DELETE RULE]
 def delete_rule(
     rule_id: str,
     db: Session = Depends(get_db),
@@ -225,4 +238,5 @@ def delete_rule(
     db.delete(regra)
     db.commit()
     return {"ok": True}
+# 🔄 [FIM: ROTA - CATEGORY RULES - DELETE RULE]
 # 🔄 [FIM: ROTA - CATEGORY RULES]

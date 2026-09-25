@@ -31,6 +31,7 @@ import {
 import type { TransactionFormState } from '../../lib/transactionForm.ts';
 import type { CategoryRule, Transaction } from '../../types/index.ts';
 
+// 🎨 [INÍCIO: COMPONENTE - TRANSACTIONFORMMODAL - TRANSACTION FORM MODAL PROPS]
 export interface TransactionFormModalProps {
   isOpen: boolean;
   onClose: () => void;
@@ -46,6 +47,8 @@ export interface TransactionFormModalProps {
  * Mensagem do resultado da regra (§50): informa os RECLASSIFICADOS e os IGNORADOS por o usuário
  * já ter editado o lançamento — assim o efeito da regra fica auditável na hora.
  */
+// 🎨 [FIM: COMPONENTE - TRANSACTIONFORMMODAL - TRANSACTION FORM MODAL PROPS]
+// 🎨 [INÍCIO: COMPONENTE - TRANSACTIONFORMMODAL - MENSAGEM DA REGRA]
 function mensagemDaRegra(
   resultado: { applied: number; ignored?: number },
   { prefixo, nada }: { prefixo: string; nada: string },
@@ -57,7 +60,9 @@ function mensagemDaRegra(
   }
   return detalhes.length > 0 ? `${prefixo}${detalhes.join(' · ')}.` : nada;
 }
+// 🎨 [FIM: COMPONENTE - TRANSACTIONFORMMODAL - MENSAGEM DA REGRA]
 
+// 🎨 [INÍCIO: COMPONENTE - TRANSACTIONFORMMODAL - TRANSACTION FORM MODAL]
 export const TransactionFormModal: React.FC<TransactionFormModalProps> = ({ isOpen, onClose, editing, onSaved }) => {
   const { costCenters, importJobs, addTransaction, updateTransaction, addCategoryRule, pushToast, categories, categoryKeywords, transactions, categoryRules } = useApp();
   const [form, setForm] = useState<TransactionFormState>(emptyTransactionForm);
@@ -500,5 +505,6 @@ export const TransactionFormModal: React.FC<TransactionFormModalProps> = ({ isOp
     </FormModal>
   );
 };
+// 🎨 [FIM: COMPONENTE - TRANSACTIONFORMMODAL - TRANSACTION FORM MODAL]
 
 // 🎨 [FIM: COMPONENTE - TRANSACTIONFORMMODAL]

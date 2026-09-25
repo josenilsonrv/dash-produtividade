@@ -41,6 +41,7 @@ const cat = (id: string, name: string): Category => ({
 
 const cc = (id: string, name: string): CostCenter => ({ id, name });
 
+// 🧪 [INÍCIO: TESTE - REPORT SECTIONS]
 describe('reportSections', () => {
   it('usa "Custos" na Empresa e "Despesas" no Pessoal', () => {
     expect(reportSections('business').find((s) => s.kind === 'expense')?.title).toBe('Custos');
@@ -52,7 +53,9 @@ describe('reportSections', () => {
     expect(reportSection('personal', 'income').title).toBe('Receitas');
   });
 });
+// 🧪 [FIM: TESTE - REPORT SECTIONS]
 
+// 🧪 [INÍCIO: TESTE - STATUS BREAKDOWN]
 describe('statusBreakdown', () => {
   it('separa por situação e não conta cancelados no previsto', () => {
     const rows = [
@@ -70,7 +73,9 @@ describe('statusBreakdown', () => {
     expect(result.expected).toBe(180);
   });
 });
+// 🧪 [FIM: TESTE - STATUS BREAKDOWN]
 
+// 🧪 [INÍCIO: TESTE - CATEGORY BREAKDOWN]
 describe('categoryBreakdown', () => {
   it('agrupa, ordena do maior para o menor e calcula a participação (contrato §3)', () => {
     const rows = [
@@ -99,7 +104,9 @@ describe('categoryBreakdown', () => {
     expect(result[0].name).toBe('Sem categoria');
   });
 });
+// 🧪 [FIM: TESTE - CATEGORY BREAKDOWN]
 
+// 🧪 [INÍCIO: TESTE - CATEGORY BREAKDOWN RECEITAS 7 A DO P2]
 describe('categoryBreakdown — receitas (7A do §P2)', () => {
   it('conta só a receita RECEBIDA: pending e cancelled ficam fora', () => {
     const rows = [
@@ -117,7 +124,9 @@ describe('categoryBreakdown — receitas (7A do §P2)', () => {
     expect(statusBreakdown(rows, 'income').paid).toBe(100);
   });
 });
+// 🧪 [FIM: TESTE - CATEGORY BREAKDOWN RECEITAS 7 A DO P2]
 
+// 🧪 [INÍCIO: TESTE - CATEGORY BREAKDOWN WITH COLOR P2 5 A]
 describe('categoryBreakdownWithColor (§P2 — 5A)', () => {
   it('usa a cor cadastrada na categoria e a cor NOVA prevalece quando o usuário troca', () => {
     const rows = [tx({ amount: 100, categoryId: 'c1' })];
@@ -148,7 +157,9 @@ describe('categoryBreakdownWithColor (§P2 — 5A)', () => {
     expect(result.find((item) => item.name === 'Sem categoria')?.color).toBeUndefined();
   });
 });
+// 🧪 [FIM: TESTE - CATEGORY BREAKDOWN WITH COLOR P2 5 A]
 
+// 🧪 [INÍCIO: TESTE - EXPENSE STRUCTURE FIXAS VARI VEIS COM BASE N]
 describe('expenseStructure — fixas × variáveis com base única (§P2 — 5)', () => {
   it('o numerador é parte do denominador: a razão fecha com o total do tipo', () => {
     const rows = [
@@ -174,7 +185,9 @@ describe('expenseStructure — fixas × variáveis com base única (§P2 — 5)'
     expect(expenseStructure([])).toEqual({ total: 0, fixed: 0, variable: 0, fixedShare: 0 });
   });
 });
+// 🧪 [FIM: TESTE - EXPENSE STRUCTURE FIXAS VARI VEIS COM BASE N]
 
+// 🧪 [INÍCIO: TESTE - COST CENTER BREAKDOWN]
 describe('costCenterBreakdown', () => {
   it('agrupa por centro de custo e rotula os sem centro', () => {
     const rows = [tx({ id: 'a', amount: 100, costCenterId: 'cc1' }), tx({ id: 'b', amount: 100 })];
@@ -183,7 +196,9 @@ describe('costCenterBreakdown', () => {
     expect(result.find((r) => r.name === 'Sem centro de custo')?.value).toBe(100);
   });
 });
+// 🧪 [FIM: TESTE - COST CENTER BREAKDOWN]
 
+// 🧪 [INÍCIO: TESTE - COST CENTER STRUCTURE CENTRO DE CUSTO PELO C]
 describe('costCenterStructure — centro de custo pelo contrato (achado da auditoria do §P2)', () => {
   it('ignora cancelado e previsto sem cartão, e chaveia a linha por ID (homônimas não se misturam)', () => {
     const rows = [
@@ -218,7 +233,9 @@ describe('costCenterStructure — centro de custo pelo contrato (achado da audit
     });
   });
 });
+// 🧪 [FIM: TESTE - COST CENTER STRUCTURE CENTRO DE CUSTO PELO C]
 
+// 🧪 [INÍCIO: TESTE - AVERAGE TICKET]
 describe('averageTicket', () => {
   it('é a média dos lançamentos do tipo, ignorando cancelados', () => {
     const rows = [tx({ amount: 100 }), tx({ id: 'b', amount: 200 }), tx({ id: 'c', amount: 999, status: 'cancelled' })];
@@ -229,7 +246,9 @@ describe('averageTicket', () => {
     expect(averageTicket([], 'expense')).toBe(0);
   });
 });
+// 🧪 [FIM: TESTE - AVERAGE TICKET]
 
+// 🧪 [INÍCIO: TESTE - MONTH OVER MONTH VARIATION]
 describe('monthOverMonthVariation', () => {
   it('compara o mês corrente com o anterior', () => {
     const reference = new Date(2025, 5, 15); // junho/2025
@@ -242,7 +261,9 @@ describe('monthOverMonthVariation', () => {
     expect(monthOverMonthVariation([tx({ date: '2025-06-10', amount: 150 })], 'expense', reference)).toBe(0);
   });
 });
+// 🧪 [FIM: TESTE - MONTH OVER MONTH VARIATION]
 
+// 🧪 [INÍCIO: TESTE - USAGE SHARE]
 describe('usageShare', () => {
   it('limita a 100% e devolve 0 sem limite', () => {
     expect(usageShare(50, 100)).toBe(50);
@@ -250,4 +271,5 @@ describe('usageShare', () => {
     expect(usageShare(50, 0)).toBe(0);
   });
 });
+// 🧪 [FIM: TESTE - USAGE SHARE]
 // ⚙️ [FIM: LIB - REPORTSECTIONS]

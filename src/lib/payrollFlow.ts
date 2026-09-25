@@ -31,6 +31,7 @@ export const VINCULOS_SEM_ENCARGO = [
 ] as const;
 
 /** Dados mínimos de um colaborador — leitura "duck typed" como no backend. */
+// ⚙️ [INÍCIO: LIB - PAYROLLFLOW - COLABORADOR DA FOLHA]
 export interface ColaboradorDaFolha {
   id?: string;
   name?: string;
@@ -41,10 +42,14 @@ export interface ColaboradorDaFolha {
 }
 
 /** Perfil tributário: só o que interessa à folha (o encargo). */
+// ⚙️ [FIM: LIB - PAYROLLFLOW - COLABORADOR DA FOLHA]
+// ⚙️ [INÍCIO: LIB - PAYROLLFLOW - PERFIL DA FOLHA]
 export interface PerfilDaFolha {
   payrollBurden?: number;
 }
+// ⚙️ [FIM: LIB - PAYROLLFLOW - PERFIL DA FOLHA]
 
+// ⚙️ [INÍCIO: LIB - PAYROLLFLOW - CONTEXTO DA FOLHA]
 export interface ContextoDaFolha {
   competencia: string;
   vencimento: string;
@@ -54,7 +59,9 @@ export interface ContextoDaFolha {
   subcategoryId?: string | null;
   costCenterId?: string | null;
 }
+// ⚙️ [FIM: LIB - PAYROLLFLOW - CONTEXTO DA FOLHA]
 
+// ⚙️ [INÍCIO: LIB - PAYROLLFLOW - DETALHE DO CUSTO]
 export interface DetalheDoCusto {
   salario: number;
   encargo: number;
@@ -64,6 +71,8 @@ export interface DetalheDoCusto {
 const arredondar = (valor: number): number => Math.round(valor * 100) / 100;
 
 /** Encargo sobre a folha: a fração do perfil — ou ZERO em vínculo sem encargo. */
+// ⚙️ [FIM: LIB - PAYROLLFLOW - DETALHE DO CUSTO]
+// ⚙️ [INÍCIO: LIB - PAYROLLFLOW - ENCARGO DO PERFIL]
 export function encargoDoPerfil(
   perfil: PerfilDaFolha | null | undefined,
   colaborador?: ColaboradorDaFolha | null,
@@ -74,6 +83,8 @@ export function encargoDoPerfil(
 }
 
 /** `salário`, `encargo` em dinheiro e `total` — o detalhamento que vai nas observações. */
+// ⚙️ [FIM: LIB - PAYROLLFLOW - ENCARGO DO PERFIL]
+// ⚙️ [INÍCIO: LIB - PAYROLLFLOW - DETALHE DO CUSTO]
 export function detalheDoCusto(
   colaborador: ColaboradorDaFolha,
   perfil: PerfilDaFolha | null | undefined,
@@ -91,6 +102,8 @@ export const chaveDaFolha = (competencia: string, colaboradorId: string): string
  * O lançamento de UM colaborador na competência — ou `null` quando não há o que lançar
  * (inativo, sem salário, sem competência/vencimento/conta/categoria).
  */
+// ⚙️ [FIM: LIB - PAYROLLFLOW - DETALHE DO CUSTO]
+// ⚙️ [INÍCIO: LIB - PAYROLLFLOW - LANCAMENTO DA FOLHA]
 export function lancamentoDaFolha(
   colaborador: ColaboradorDaFolha,
   perfil: PerfilDaFolha | null | undefined,
@@ -134,4 +147,5 @@ export function lancamentoDaFolha(
     reconciled: true,
   };
 }
+// ⚙️ [FIM: LIB - PAYROLLFLOW - LANCAMENTO DA FOLHA]
 // ⚙️ [FIM: LIB - PAYROLLFLOW]

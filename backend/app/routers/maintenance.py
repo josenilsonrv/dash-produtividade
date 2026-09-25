@@ -35,6 +35,7 @@ router = APIRouter(prefix="/api/maintenance", tags=["manutencao"])
 LIMITE = 2000
 
 
+# 🔄 [INÍCIO: ROTA - MAINTENANCE - REGRAS ATIVAS]
 def _regras_ativas(db: Session, user_id: str | None) -> list[CategoryRule]:
     consulta = select(CategoryRule).where(CategoryRule.active.is_(True))
     if user_id is not None:
@@ -42,8 +43,10 @@ def _regras_ativas(db: Session, user_id: str | None) -> list[CategoryRule]:
             or_(CategoryRule.userId == user_id, CategoryRule.userId.is_(None))
         )
     return list(db.execute(consulta).scalars().all())
+# 🔄 [FIM: ROTA - MAINTENANCE - REGRAS ATIVAS]
 
 
+# 🔄 [INÍCIO: ROTA - MAINTENANCE - RECATEGORIZAR]
 def _recategorizar(
     db: Session, workspace_id: str, user_id: str | None
 ) -> tuple[int, int, list[dict[str, Any]]]:
@@ -94,6 +97,8 @@ def _recategorizar(
 
 
 @router.post("/reprocess")
+# 🔄 [FIM: ROTA - MAINTENANCE - RECATEGORIZAR]
+# 🔄 [INÍCIO: ROTA - MAINTENANCE - REPROCESS]
 def reprocess(
     payload: dict[str, Any] = Body(...),
     db: Session = Depends(get_db),
@@ -135,4 +140,5 @@ def reprocess(
         "detalhes": detalhes,
         "preview": False,
     }
+# 🔄 [FIM: ROTA - MAINTENANCE - REPROCESS]
 # 🔄 [FIM: ROTA - MAINTENANCE]

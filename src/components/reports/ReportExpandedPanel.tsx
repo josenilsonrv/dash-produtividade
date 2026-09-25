@@ -46,6 +46,7 @@ import { Icon } from '../../lib/icons.tsx';
  * nem com o gráfico do topo da página / Dashboard.
  */
 
+// 🎨 [INÍCIO: COMPONENTE - REPORTEXPANDEDPANEL - PANEL PROPS]
 interface PanelProps {
   section: ReportSection;
   onCollapse: () => void;
@@ -82,6 +83,8 @@ const VariationNote: React.FC<{ value: number; label?: string }> = ({ value, lab
 );
 
 /** Uma linha de composição/ranking (valor + participação opcional). */
+// 🎨 [FIM: COMPONENTE - REPORTEXPANDEDPANEL - PANEL PROPS]
+// 🎨 [INÍCIO: COMPONENTE - REPORTEXPANDEDPANEL - LIST ROW]
 type ListRow = { id: string; name: string; value: number; count?: number; share?: number };
 
 const BreakdownList: React.FC<{ items: ListRow[]; emptyMessage: string }> = ({ items, emptyMessage }) =>
@@ -111,6 +114,8 @@ const BreakdownList: React.FC<{ items: ListRow[]; emptyMessage: string }> = ({ i
   );
 
 /** Transações dos últimos 12 meses — mesma janela do gráfico do topo da página. */
+// 🎨 [FIM: COMPONENTE - REPORTEXPANDEDPANEL - LIST ROW]
+// 🎨 [INÍCIO: COMPONENTE - REPORTEXPANDEDPANEL - USE LAST12 MONTHS]
 function useLast12Months(): ReturnType<typeof useApp>['transactions'] {
   const { transactions } = useApp();
   return useMemo(() => {
@@ -219,7 +224,9 @@ const ExpensePanel: React.FC<PanelProps> = ({ section, onCollapse }) => {
     </Card>
   );
 };
+// 🎨 [FIM: COMPONENTE - REPORTEXPANDEDPANEL - USE LAST12 MONTHS]
 
+// 🎨 [INÍCIO: COMPONENTE - REPORTEXPANDEDPANEL - CATEGORY TAB]
 type CategoryTab = 'expense' | 'income';
 
 /** Categorias: composição por categoria — dono único do donut na seção de Relatórios. */
@@ -448,8 +455,10 @@ const InstallmentsPanel: React.FC<PanelProps> = ({ section, onCollapse }) => {
     </Card>
   );
 };
+// 🎨 [FIM: COMPONENTE - REPORTEXPANDEDPANEL - CATEGORY TAB]
 
 
+// 🎨 [INÍCIO: COMPONENTE - REPORTEXPANDEDPANEL - CUSTOM TYPE]
 type CustomType = 'all' | 'income' | 'expense';
 
 /** Personalizado: recorte sob demanda com exportação própria (distinta do topo da página). */
@@ -567,15 +576,19 @@ const CustomPanel: React.FC<PanelProps> = ({ section, onCollapse }) => {
     </Card>
   );
 };
+// 🎨 [FIM: COMPONENTE - REPORTEXPANDEDPANEL - CUSTOM TYPE]
 
 
 
+// 🎨 [INÍCIO: COMPONENTE - REPORTEXPANDEDPANEL - REPORT EXPANDED PANEL PROPS]
 export interface ReportExpandedPanelProps {
   kind: ReportKind;
   onCollapse: () => void;
 }
 
 /** Um painel por vez. Revelado com sweep da esquerda para a direita (respeita reduced motion). */
+// 🎨 [FIM: COMPONENTE - REPORTEXPANDEDPANEL - REPORT EXPANDED PANEL PROPS]
+// 🎨 [INÍCIO: COMPONENTE - REPORTEXPANDEDPANEL - REPORT EXPANDED PANEL]
 export const ReportExpandedPanel: React.FC<ReportExpandedPanelProps> = ({ kind, onCollapse }) => {
   const { currentWorkspace } = useApp();
   const reduceMotion = useReducedMotion();
@@ -603,5 +616,6 @@ export const ReportExpandedPanel: React.FC<ReportExpandedPanelProps> = ({ kind, 
     </motion.div>
   );
 };
+// 🎨 [FIM: COMPONENTE - REPORTEXPANDEDPANEL - REPORT EXPANDED PANEL]
 
 // 🎨 [FIM: COMPONENTE - REPORTEXPANDEDPANEL]

@@ -17,6 +17,7 @@
 const baseBruta = (import.meta.env.VITE_API_URL as string | undefined)?.trim();
 
 /** Base da API **sem** barra no fim (`/api/` e `/api` são a mesma coisa). */
+// 🔄 [INÍCIO: SERVIÇO - API - API BASE URL]
 export function apiBaseUrl(): string {
   return (baseBruta && baseBruta.length > 0 ? baseBruta : '/api').replace(/\/+$/, '');
 }
@@ -47,8 +48,10 @@ const TIMEOUT_MS = 60_000;
  * faixa de lotes que ainda decide síncrono e estouraria o tempo. Os dois só mudam juntos.
  */
 const TIMEOUT_LOTE_MS = 300_000;
+// 🔄 [FIM: SERVIÇO - API - API BASE URL]
 
 
+// 🔄 [INÍCIO: SERVIÇO - API - API ERROR]
 export class ApiError extends Error {
   status: number;
 
@@ -78,7 +81,9 @@ export const setAuthToken = (token: string | null): void => {
  * em `new WebSocket`, entao o token vai na query string (a validacao no backend e a mesma).
  */
 export const getAuthToken = (): string | null => authToken;
+// 🔄 [FIM: SERVIÇO - API - API ERROR]
 
+// 🔄 [INÍCIO: SERVIÇO - API - REQUEST]
 async function request<T>(
   method: string,
   path: string,
@@ -147,4 +152,5 @@ export const api = {
   patch: <T>(path: string, body?: unknown): Promise<T> => request<T>('PATCH', path, body),
   delete: <T>(path: string): Promise<T> => request<T>('DELETE', path),
 };
+// 🔄 [FIM: SERVIÇO - API - REQUEST]
 // 🔄 [FIM: SERVIÇO - API]

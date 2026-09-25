@@ -78,19 +78,24 @@ router = APIRouter(prefix="/api/mercadopago", tags=["mercadopago"])
 logger = logging.getLogger(__name__)
 
 
+# 🔄 [INÍCIO: ROTA - MERCADOPAGO - NOVO ID]
 def _novo_id(prefixo: str) -> str:
     """Id local para registros criados pela sincronizacao (o id do provedor vai em `externalId`)."""
     return f"{prefixo}_{uuid4().hex[:20]}"
+# 🔄 [FIM: ROTA - MERCADOPAGO - NOVO ID]
 
 
+# 🔄 [INÍCIO: ROTA - MERCADOPAGO - LIBERADO]
 def _liberado(user: CurrentUser | None) -> bool:
     """A identidade pode usar a funcao? (depende de estar ligada, configurada e ser o dono)."""
     return settings.is_mercadopago_owner(
         user.id if user else None,
         user.email if user else None,
     )
+# 🔄 [FIM: ROTA - MERCADOPAGO - LIBERADO]
 
 
+# 🔄 [INÍCIO: ROTA - MERCADOPAGO - REQUIRE MERCADOPAGO OWNER]
 def require_mercadopago_owner(
     user: CurrentUser | None = Depends(get_current_user),
 ) -> CurrentUser | None:
@@ -104,8 +109,10 @@ def require_mercadopago_owner(
     if not _liberado(user):
         raise HTTPException(403, "Recurso indisponivel para esta conta.")
     return user
+# 🔄 [FIM: ROTA - MERCADOPAGO - REQUIRE MERCADOPAGO OWNER]
 
 
+# 🔄 [INÍCIO: ROTA - MERCADOPAGO - WORKSPACE DO DONO]
 def _workspace_do_dono(db: Session) -> str:
     """Workspace do dono configurado — quando da para resolver SEM ambiguidade.
 
@@ -121,8 +128,10 @@ def _workspace_do_dono(db: Session) -> str:
         return ""
     linhas = db.execute(select(Workspace.id).where(Workspace.userId.in_(donos))).scalars().all()
     return str(linhas[0]) if len(linhas) == 1 else ""
+# 🔄 [FIM: ROTA - MERCADOPAGO - WORKSPACE DO DONO]
 
 
+# 🔄 [INÍCIO: ROTA - MERCADOPAGO - CLIENTE]
 def _cliente() -> MercadoPagoClient:
     try:
         return mercadopago_client()
@@ -133,8 +142,10 @@ def _cliente() -> MercadoPagoClient:
 # Teto da janela pedida pelo usuario: 10 anos. Existe para uma requisicao errada (ou um
 # numero absurdo) nao varrer a conta inteira e estourar o limite de uso da API.
 LIMITE_DE_DIAS = 3650
+# 🔄 [FIM: ROTA - MERCADOPAGO - CLIENTE]
 
 
+# 🔄 [INÍCIO: ROTA - MERCADOPAGO - JANELA DE DIAS]
 def _janela_de_dias(valor: Any) -> int:
     """Quantos dias de extrato buscar: o pedido do usuario, limitado ao teto.
 
@@ -150,8 +161,10 @@ def _janela_de_dias(valor: Any) -> int:
 
 # Teto da janela em HORAS: cobre o mesmo alcance, para as buscas CURTAS ("ultima hora").
 LIMITE_DE_HORAS = LIMITE_DE_DIAS * 24
+# 🔄 [FIM: ROTA - MERCADOPAGO - JANELA DE DIAS]
 
 
+# 🔄 [INÍCIO: ROTA - MERCADOPAGO - JANELA DE HORAS]
 def _janela_de_horas(valor: Any) -> int | None:
     """Quantas horas para tras buscar — `None` quando o pedido NAO usa janela em horas.
 
@@ -163,8 +176,10 @@ def _janela_de_horas(valor: Any) -> int | None:
     except (TypeError, ValueError):
         return None
     return max(1, min(horas, LIMITE_DE_HORAS))
+# 🔄 [FIM: ROTA - MERCADOPAGO - JANELA DE HORAS]
 
 
+# 🔄 [INÍCIO: ROTA - MERCADOPAGO - MP]
 def _mp(chamada: Any, *args: Any, **kwargs: Any) -> Any:
     """Executa uma chamada do Mercado Pago traduzindo falha em `502` com a mensagem real."""
     try:
@@ -175,6 +190,8 @@ def _mp(chamada: Any, *args: Any, **kwargs: Any) -> Any:
 
 
 @router.get("/status")
+# 🔄 [FIM: ROTA - MERCADOPAGO - MP]
+# 🔄 [INÍCIO: ROTA - MERCADOPAGO - STATUS]
 def status(user: CurrentUser | None = Depends(get_current_user)) -> dict[str, Any]:
     """Estado da integracao para o usuario atual (decide se o card aparece na tela).
 
@@ -200,16 +217,20 @@ def status(user: CurrentUser | None = Depends(get_current_user)) -> dict[str, An
         "lastWebhookAt": ultimo_aviso.em,
         "lastWebhookResult": ultimo_aviso.resultado,
     }
+# 🔄 [FIM: ROTA - MERCADOPAGO - STATUS]
 
 
+# 🔄 [INÍCIO: ROTA - MERCADOPAGO - CATEGORIAS]
 def _categorias(db: Session, user_id: str | None) -> list[dict[str, Any]]:
     """Categorias de receita/despesa do usuario (base do mapeamento de categoria)."""
     consulta = select(Category)
     if user_id is not None:
         consulta = consulta.where(Category.userId == user_id)
     return [linha.to_dict() for linha in db.execute(consulta).scalars().all()]
+# 🔄 [FIM: ROTA - MERCADOPAGO - CATEGORIAS]
 
 
+# 🔄 [INÍCIO: ROTA - MERCADOPAGO - CATEGORIA DE TRANSFERENCIA]
 def _categoria_de_transferencia(
     db: Session, categorias: list[dict[str, Any]], dono_id: str | None
 ) -> str:
@@ -243,8 +264,10 @@ def _categoria_de_transferencia(
     registro = nova.to_dict()
     categorias.append(registro)
     return str(registro["id"])
+# 🔄 [FIM: ROTA - MERCADOPAGO - CATEGORIA DE TRANSFERENCIA]
 
 
+# 🔄 [INÍCIO: ROTA - MERCADOPAGO - PREPARAR PAGAMENTOS]
 def _preparar_pagamentos(
     db: Session,
     pagamentos: list[dict[str, Any]],
@@ -374,8 +397,10 @@ def _preparar_pagamentos(
             existentes[chave] = ""  # ja "reservado" neste lote
 
     return candidatos, pulados, ignorados, remover
+# 🔄 [FIM: ROTA - MERCADOPAGO - PREPARAR PAGAMENTOS]
 
 
+# 🔄 [INÍCIO: ROTA - MERCADOPAGO - EXTERNAL IDS DO PAGAMENTO]
 def _external_ids_do_pagamento(pagamento: dict[str, Any]) -> list[str]:
     """Todos os `externalId` que um pagamento gera (um por parcela, quando parcelado)."""
     base = external_id_do_pagamento(pagamento)
@@ -385,8 +410,10 @@ def _external_ids_do_pagamento(pagamento: dict[str, Any]) -> list[str]:
     if not parcelas:
         return [base]
     return [f"{base}-{parcela['numero']}" for parcela in parcelas]
+# 🔄 [FIM: ROTA - MERCADOPAGO - EXTERNAL IDS DO PAGAMENTO]
 
 
+# 🔄 [INÍCIO: ROTA - MERCADOPAGO - RESTAURAR DESFEITOS]
 def _restaurar_desfeitos(db: Session, pagamentos: list[dict[str, Any]]) -> int:
     """Apaga os `ignoredMovements` dos pagamentos desta janela — a acao "trazer de volta".
 
@@ -416,8 +443,10 @@ def _restaurar_desfeitos(db: Session, pagamentos: list[dict[str, Any]]) -> int:
     )
     db.flush()
     return removidos
+# 🔄 [FIM: ROTA - MERCADOPAGO - RESTAURAR DESFEITOS]
 
 
+# 🔄 [INÍCIO: ROTA - MERCADOPAGO - PREENCHER OCORRENCIAS]
 def _preencher_ocorrencias(
     db: Session, pagamentos: list[dict[str, Any]], workspace_id: str
 ) -> None:
@@ -447,8 +476,10 @@ def _preencher_ocorrencias(
     for row in linhas:
         if not str(row.occurredAt or "").strip():
             row.occurredAt = instantes[str(row.externalId)]
+# 🔄 [FIM: ROTA - MERCADOPAGO - PREENCHER OCORRENCIAS]
 
 
+# 🔄 [INÍCIO: ROTA - MERCADOPAGO - STATUS ALVO DO PAGAMENTO]
 def _status_alvo_do_pagamento(pagamento: dict[str, Any], hoje: str) -> dict[str, str]:
     """`externalId` -> status que CADA lancamento deve ter, segundo o provedor.
 
@@ -478,8 +509,10 @@ def _status_alvo_do_pagamento(pagamento: dict[str, Any], hoje: str) -> dict[str,
         f"{base}-{parcela['numero']}": ("paid" if parcela["data"] <= hoje else "pending")
         for parcela in parcelas
     }
+# 🔄 [FIM: ROTA - MERCADOPAGO - STATUS ALVO DO PAGAMENTO]
 
 
+# 🔄 [INÍCIO: ROTA - MERCADOPAGO - SINCRONIZAR STATUS]
 def _sincronizar_status(
     db: Session, pagamentos: list[dict[str, Any]], workspace_id: str
 ) -> int:
@@ -525,6 +558,8 @@ def _sincronizar_status(
 
 
 @router.post("/sync")
+# 🔄 [FIM: ROTA - MERCADOPAGO - SINCRONIZAR STATUS]
+# 🔄 [INÍCIO: ROTA - MERCADOPAGO - SYNC]
 def sync(
     payload: dict[str, Any] = Body(default={}),
     db: Session = Depends(get_db),
@@ -558,8 +593,10 @@ def sync(
         # So a acao MANUAL pede: e o que traz de volta o que foi desfeito.
         trazer_de_volta=bool(payload.get("trazerDeVolta")),
     )
+# 🔄 [FIM: ROTA - MERCADOPAGO - SYNC]
 
 
+# 🔄 [INÍCIO: ROTA - MERCADOPAGO - IMPORTAR DO PROVEDOR]
 def importar_do_provedor(
     db: Session,
     *,
@@ -762,6 +799,8 @@ def importar_do_provedor(
 
 
 @router.post("/webhook")
+# 🔄 [FIM: ROTA - MERCADOPAGO - IMPORTAR DO PROVEDOR]
+# 🔄 [INÍCIO: ROTA - MERCADOPAGO - WEBHOOK]
 def webhook(
     payload: dict[str, Any] = Body(...),
     secret: str = "",
@@ -908,6 +947,8 @@ def webhook(
 
 
 @router.post("/historico")
+# 🔄 [FIM: ROTA - MERCADOPAGO - WEBHOOK]
+# 🔄 [INÍCIO: ROTA - MERCADOPAGO - ATUALIZAR HISTORICO]
 def atualizar_historico(
     payload: dict[str, Any] = Body(default={}),
     db: Session = Depends(get_db),
@@ -981,5 +1022,6 @@ def atualizar_historico(
         workspace_id,
     )
     return {"documented": len(pendentes), "jobId": job.id}
+# 🔄 [FIM: ROTA - MERCADOPAGO - ATUALIZAR HISTORICO]
 
 # 🔄 [FIM: ROTA - MERCADOPAGO]

@@ -19,6 +19,7 @@ STATEMENT_STATUS_LABEL = {
 }
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - STATEMENTS - REFERENCE MONTH FOR DATE]
 def reference_month_for_date(date: str, closing_day: int) -> str:
     """Mes de referencia da fatura em que uma compra cai (`YYYY-MM`)."""
     year, month, day = (int(part) for part in date.split("-"))
@@ -28,8 +29,10 @@ def reference_month_for_date(date: str, closing_day: int) -> str:
             month = 1
             year += 1
     return f"{year}-{str(month).zfill(2)}"
+# ⚙️ [FIM: DOMÍNIO - STATEMENTS - REFERENCE MONTH FOR DATE]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - STATEMENTS - CYCLE FOR MONTH]
 def cycle_for_month(reference_month: str, closing_day: int, due_day: int) -> dict[str, str]:
     """Ciclo de fatura a partir do MES de referencia."""
     year, month = (int(part) for part in reference_month.split("-"))
@@ -59,8 +62,10 @@ def cycle_for_month(reference_month: str, closing_day: int, due_day: int) -> dic
         "closingDate": closing_date,
         "dueDate": due_date,
     }
+# ⚙️ [FIM: DOMÍNIO - STATEMENTS - CYCLE FOR MONTH]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - STATEMENTS - CARD PURCHASES]
 def card_purchases(card_id: str, transactions: list[Mapping[str, Any]]) -> list[Mapping[str, Any]]:
     """Compras do cartao (despesas nao canceladas)."""
     return [
@@ -68,8 +73,10 @@ def card_purchases(card_id: str, transactions: list[Mapping[str, Any]]) -> list[
         for t in transactions
         if t.get("cardId") == card_id and t.get("type") == "expense" and t.get("status") != "cancelled"
     ]
+# ⚙️ [FIM: DOMÍNIO - STATEMENTS - CARD PURCHASES]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - STATEMENTS - STATEMENT OPEN AMOUNT]
 def statement_open_amount(
     card: Mapping[str, Any],
     transactions: list[Mapping[str, Any]],
@@ -89,8 +96,10 @@ def statement_open_amount(
         for t in card_purchases(str(card.get("id")), transactions)
         if reference_month_for_date(str(t.get("date") or ""), closing_day) not in pagos
     )
+# ⚙️ [FIM: DOMÍNIO - STATEMENTS - STATEMENT OPEN AMOUNT]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - STATEMENTS - BUILD STATEMENT]
 def build_statement(
     card: Mapping[str, Any],
     reference_month: str,
@@ -130,8 +139,10 @@ def build_statement(
         "openAmount": open_amount,
         "status": status,
     }
+# ⚙️ [FIM: DOMÍNIO - STATEMENTS - BUILD STATEMENT]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - STATEMENTS - PURCHASES FOR CICLO]
 def purchases_for_ciclo(
     card: Mapping[str, Any], transactions: list[Mapping[str, Any]], reference_month: str
 ) -> list[Mapping[str, Any]]:
@@ -142,8 +153,10 @@ def purchases_for_ciclo(
         for t in card_purchases(str(card.get("id")), transactions)
         if reference_month_for_date(str(t.get("date") or ""), closing_day) == reference_month
     ]
+# ⚙️ [FIM: DOMÍNIO - STATEMENTS - PURCHASES FOR CICLO]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - STATEMENTS - CURRENT REFERENCE MONTH]
 def current_reference_month(closing_day: int) -> str:
     return reference_month_for_date(today_iso(), closing_day)
 
@@ -159,4 +172,5 @@ __all__ = [
     "current_reference_month",
     "shift_month",
 ]
+# ⚙️ [FIM: DOMÍNIO - STATEMENTS - CURRENT REFERENCE MONTH]
 # ⚙️ [FIM: DOMÍNIO - STATEMENTS]

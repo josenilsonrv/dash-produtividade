@@ -65,6 +65,7 @@ const THEME_KEY = 'fincontrol-theme';
 const WORKSPACE_KEY = 'currentWorkspaceId';
 
 /** Hook interno: mantém em React state uma coleção persistida no backend. */
+// 🔄 [INÍCIO: APPCONTEXT - USE COLLECTION]
 function useCollection<T extends Identifiable>(collection: Collection<T>) {
   const [items, setItems] = useState<T[]>(() => collection.all());
 
@@ -99,7 +100,9 @@ function useCollection<T extends Identifiable>(collection: Collection<T>) {
 const AppContext = createContext<AppContextType>({} as AppContextType);
 
 export const useApp = (): AppContextType => useContext(AppContext);
+// 🔄 [FIM: APPCONTEXT - USE COLLECTION]
 
+// 🔄 [INÍCIO: APPCONTEXT - TOAST STATE]
 interface ToastState {
   message: string;
   type: ToastType;
@@ -112,6 +115,8 @@ interface ToastState {
  * `useCollection` já inicializem com os dados do servidor. Se o backend estiver
  * indisponível, o app abre com o último estado salvo no localStorage.
  */
+// 🔄 [FIM: APPCONTEXT - TOAST STATE]
+// 🔄 [INÍCIO: APPCONTEXT - APP PROVIDER]
 export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   /*
    * Em SSR não existe etapa de hidratar o backend: renderizamos direto, o que
@@ -1143,5 +1148,6 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
     </AppContext.Provider>
   );
 };
+// 🔄 [FIM: APPCONTEXT - APP PROVIDER]
 
 // 🔄 [FIM: CONTEXTO - APPCONTEXT]

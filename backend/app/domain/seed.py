@@ -174,6 +174,7 @@ SEED_KEYWORD_GROUPS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
 )
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - SEED - CATEGORY KEYWORD ROWS]
 def category_keyword_rows() -> list[dict[str, Any]]:
     """Semente do dicionario: grupos ordenados -> linhas com `priority` (= ordem) e id estavel.
 
@@ -225,8 +226,10 @@ SEED_COST_CENTERS = [
     {"id": "cc5", "workspaceId": "w2", "name": "Tecnologia", "color": "#8b5cf6", "icon": "laptop"},
     {"id": "cc6", "workspaceId": "w2", "name": "Logística", "color": "#f97316", "icon": "car"},
 ]
+# ⚙️ [FIM: DOMÍNIO - SEED - CATEGORY KEYWORD ROWS]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - SEED - BUSINESS TRANSACTIONS]
 def business_transactions() -> list[dict[str, Any]]:
     """Lancamentos da Empresa A no mes corrente (mesma ideia do seed do frontend)."""
     month = get_current_month()
@@ -241,8 +244,10 @@ def business_transactions() -> list[dict[str, Any]]:
         {"id": "bt8", "workspaceId": "w2", "type": "expense", "description": "Marketing digital", "amount": 1500, "date": f"{month}-15", "categoryId": "cat11", "costCenterId": "cc2", "accountId": "bacc2", "cardId": "bcard1", "status": "paid", "tags": ["variável"], "isFixed": False},
         {"id": "bt9", "workspaceId": "w2", "type": "expense", "description": "Impostos - DAS", "amount": 980, "date": f"{month}-20", "categoryId": "cat12", "costCenterId": "cc1", "accountId": "bacc1", "status": "paid", "tags": ["fixo"], "isFixed": True},
     ]
+# ⚙️ [FIM: DOMÍNIO - SEED - BUSINESS TRANSACTIONS]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - SEED - DEMO SEED]
 def demo_seed() -> dict[str, list[dict[str, Any]]]:
     """Mapa recurso -> registros de demonstracao (mesmos dados de `src/data/seed.ts`)."""
     return {
@@ -262,8 +267,10 @@ def demo_seed() -> dict[str, list[dict[str, Any]]]:
         "categoryKeywords": SEED_CATEGORY_KEYWORDS,
         "importJobs": SEED_IMPORT_JOBS,
     }
+# ⚙️ [FIM: DOMÍNIO - SEED - DEMO SEED]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - SEED - CATEGORIAS PADRAO]
 def categorias_padrao(user_id: str) -> list[dict[str, Any]]:
     """Categorias iniciais de receita e despesa para uma conta nova.
 
@@ -273,8 +280,10 @@ def categorias_padrao(user_id: str) -> list[dict[str, Any]]:
     excluidas, e nao voltam (o bootstrap so as cria no primeiro acesso).
     """
     return [{**categoria, "userId": user_id} for categoria in SEED_CATEGORIES]
+# ⚙️ [FIM: DOMÍNIO - SEED - CATEGORIAS PADRAO]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - SEED - PALAVRAS CHAVE PADRAO]
 def palavras_chave_padrao() -> list[dict[str, Any]]:
     """Dicionario padrao de palavras-chave (global, sem dono).
 
@@ -287,8 +296,10 @@ def palavras_chave_padrao() -> list[dict[str, Any]]:
 # Conta do seed -> nome. Serve para LIGAR a meta padrao (ex.: Reserva de Emergencia -> `acc2`)
 # a conta padrao de mesmo nome que existir no workspace.
 CONTAS_PADRAO_POR_ID = {conta["id"]: conta["name"] for conta in SEED_ACCOUNTS}
+# ⚙️ [FIM: DOMÍNIO - SEED - PALAVRAS CHAVE PADRAO]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - SEED - CONTAS PADRAO]
 def contas_padrao(workspace_id: str) -> list[dict[str, Any]]:
     """Contas iniciais de um workspace: mesma ESTRUTURA do seed, com saldo **zerado**.
 
@@ -309,8 +320,10 @@ def contas_padrao(workspace_id: str) -> list[dict[str, Any]]:
         }
         for conta in SEED_ACCOUNTS
     ]
+# ⚙️ [FIM: DOMÍNIO - SEED - CONTAS PADRAO]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - SEED - METAS PADRAO]
 def metas_padrao(
     workspace_id: str,
     contas_por_nome: dict[str, str] | None = None,
@@ -345,8 +358,10 @@ def metas_padrao(
         )
 
     return metas
+# ⚙️ [FIM: DOMÍNIO - SEED - METAS PADRAO]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - SEED - EFEITO NO SALDO]
 def _efeito_no_saldo(row: dict[str, Any]) -> dict[str, float]:
     """Efeito de um lançamento do seed no saldo das contas (mesma regra do `apply_effect`)."""
     if row.get("status") != "paid" or row.get("cardId"):
@@ -366,8 +381,10 @@ def _efeito_no_saldo(row: dict[str, Any]) -> dict[str, float]:
             efeito[row["toAccountId"]] = amount
         return efeito
     return {}
+# ⚙️ [FIM: DOMÍNIO - SEED - EFEITO NO SALDO]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - SEED - SEED DATABASE]
 def seed_database(db: Session, demo: bool = True) -> dict[str, int]:
     """Semeia apenas as tabelas VAZIAS (idempotente, nao sobrescreve dados reais).
 
@@ -420,8 +437,10 @@ def seed_database(db: Session, demo: bool = True) -> dict[str, int]:
     if inserted:
         db.commit()
     return inserted
+# ⚙️ [FIM: DOMÍNIO - SEED - SEED DATABASE]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - SEED - INSERT ROWS]
 def insert_rows(db: Session, name: str, rows: list[dict[str, Any]]) -> int:
     """Insere registros em um recurso (usado pela migracao do localStorage)."""
     model = RESOURCES.get(name)
@@ -440,6 +459,7 @@ def insert_rows(db: Session, name: str, rows: list[dict[str, Any]]) -> int:
         count += 1
     db.commit()
     return count
+# ⚙️ [FIM: DOMÍNIO - SEED - INSERT ROWS]
 
 
 

@@ -20,6 +20,7 @@ router = APIRouter(prefix="/api/statements", tags=["faturas"])
 
 
 @router.post("/pay", status_code=201)
+# 🔄 [INÍCIO: ROTA - STATEMENTS - PAY STATEMENT]
 def pay_statement(
     payload: dict[str, Any] = Body(...),
     db: Session = Depends(get_db),
@@ -93,6 +94,8 @@ def pay_statement(
 
 
 @router.get("/{card_id}")
+# 🔄 [FIM: ROTA - STATEMENTS - PAY STATEMENT]
+# 🔄 [INÍCIO: ROTA - STATEMENTS - STATEMENTS FOR CARD]
 def statements_for_card(
     card_id: str,
     referenceMonth: str | None = Query(None, alias="referenceMonth"),
@@ -136,4 +139,5 @@ def statements_for_card(
         purchases,
         payment_row.to_dict() if payment_row is not None else None,
     )
+# 🔄 [FIM: ROTA - STATEMENTS - STATEMENTS FOR CARD]
 # 🔄 [FIM: ROTA - STATEMENTS]

@@ -15,13 +15,16 @@ from backend.app.domain.statements import (
 CARD = {"id": "card1", "closingDay": 22, "dueDay": 5, "name": "Nubank", "workspaceId": "w1"}
 
 
+# 🧪 [INÍCIO: TESTE - TEST REFERENCE MONTH FOR DATE]
 def test_reference_month_for_date() -> None:
     assert reference_month_for_date("2025-01-22", 22) == "2025-01"  # no dia do fechamento
     assert reference_month_for_date("2025-01-23", 22) == "2025-02"  # depois do fechamento
     assert reference_month_for_date("2025-01-05", 22) == "2025-01"
     assert reference_month_for_date("2025-12-25", 22) == "2026-01"  # vira o ano
+# 🧪 [FIM: TESTE - TEST REFERENCE MONTH FOR DATE]
 
 
+# 🧪 [INÍCIO: TESTE - TEST CYCLE FOR MONTH]
 def test_cycle_for_month() -> None:
     cycle = cycle_for_month("2025-02", 22, 29)
     assert cycle["periodStart"] == "2025-01-23"
@@ -33,14 +36,18 @@ def test_cycle_for_month() -> None:
     assert outra["closingDate"] == "2025-01-22"
     assert outra["dueDate"] == "2025-02-05"
     assert outra["periodStart"] == "2024-12-23"
+# 🧪 [FIM: TESTE - TEST CYCLE FOR MONTH]
 
 
+# 🧪 [INÍCIO: TESTE - TEST SHIFT MONTH]
 def test_shift_month() -> None:
     assert shift_month("2025-01", 1) == "2025-02"
     assert shift_month("2025-01", -1) == "2024-12"
     assert shift_month("2025-12", 1) == "2026-01"
+# 🧪 [FIM: TESTE - TEST SHIFT MONTH]
 
 
+# 🧪 [INÍCIO: TESTE - TEST CARD PURCHASES E OPEN AMOUNT]
 def test_card_purchases_e_open_amount() -> None:
     transactions = [
         {"id": "t1", "cardId": "card1", "type": "expense", "status": "pending", "amount": 100, "date": "2025-01-10"},
@@ -55,8 +62,10 @@ def test_card_purchases_e_open_amount() -> None:
     # §D1=A/§11.3: sem pagamento registrado, o em aberto e o TOTAL dos ciclos (o `status` da
     # compra nao quita a fatura — t2 veio `paid` do provedor e continua em aberto).
     assert statement_open_amount(CARD, transactions) == 150
+# 🧪 [FIM: TESTE - TEST CARD PURCHASES E OPEN AMOUNT]
 
 
+# 🧪 [INÍCIO: TESTE - TEST OPEN AMOUNT ZERA O CICLO PAGO]
 def test_open_amount_zera_o_ciclo_pago() -> None:
     """§11.3: o ciclo com `CardStatementPayment` nao entra no limite usado; o outro entra."""
     transactions = [
@@ -66,8 +75,10 @@ def test_open_amount_zera_o_ciclo_pago() -> None:
     pagamentos = [{"cardId": "card1", "referenceMonth": "2025-01", "amount": 100}]
     # 10/01 e 10/02 caem em ciclos diferentes (fechamento dia 22).
     assert statement_open_amount(CARD, transactions, pagamentos) == 40
+# 🧪 [FIM: TESTE - TEST OPEN AMOUNT ZERA O CICLO PAGO]
 
 
+# 🧪 [INÍCIO: TESTE - TEST PURCHASES FOR CICLO]
 def test_purchases_for_ciclo() -> None:
     transactions = [
         {"id": "t1", "cardId": "card1", "type": "expense", "status": "pending", "amount": 100, "date": "2025-01-23"},
@@ -75,8 +86,10 @@ def test_purchases_for_ciclo() -> None:
     ]
     ciclo_fevereiro = purchases_for_ciclo(CARD, transactions, "2025-02")
     assert [item["id"] for item in ciclo_fevereiro] == ["t1"]  # 23/01 cai na fatura de fevereiro
+# 🧪 [FIM: TESTE - TEST PURCHASES FOR CICLO]
 
 
+# 🧪 [INÍCIO: TESTE - TEST BUILD STATEMENT STATUS PAGA]
 def test_build_statement_status_paga() -> None:
     purchases = [
         {"id": "t1", "type": "expense", "status": "pending", "amount": 100, "date": "2025-01-10"},
@@ -89,8 +102,10 @@ def test_build_statement_status_paga() -> None:
     assert statement["status"] == "paid"
     assert statement["label"] == "Janeiro 2025"
     assert statement["cardId"] == "card1"
+# 🧪 [FIM: TESTE - TEST BUILD STATEMENT STATUS PAGA]
 
 
+# 🧪 [INÍCIO: TESTE - TEST COMPRA PAID DO PROVEDOR NAO QUITA A FAT]
 def test_compra_paid_do_provedor_nao_quita_a_fatura() -> None:
     """§D1=A: compra `POSTED`/`paid` do provedor NAO deixa a fatura paga (falta o pagamento)."""
     purchases = [
@@ -101,8 +116,10 @@ def test_compra_paid_do_provedor_nao_quita_a_fatura() -> None:
     assert statement["paidAmount"] == 0
     assert statement["openAmount"] == 100
     assert statement["status"] != "paid"
+# 🧪 [FIM: TESTE - TEST COMPRA PAID DO PROVEDOR NAO QUITA A FAT]
 
 
+# 🧪 [INÍCIO: TESTE - TEST PAGAMENTO MENOR QUE O TOTAL DEIXA O RES]
 def test_pagamento_menor_que_o_total_deixa_o_resto_em_aberto() -> None:
     purchases = [
         {"id": "t1", "type": "expense", "status": "pending", "amount": 100, "date": "2025-01-10"},
@@ -110,14 +127,18 @@ def test_pagamento_menor_que_o_total_deixa_o_resto_em_aberto() -> None:
     statement = build_statement(CARD, "2025-01", purchases, {"amount": 40})
     assert statement["paidAmount"] == 40
     assert statement["openAmount"] == 60
+# 🧪 [FIM: TESTE - TEST PAGAMENTO MENOR QUE O TOTAL DEIXA O RES]
 
 
+# 🧪 [INÍCIO: TESTE - TEST BUILD STATEMENT SEM COMPRAS ESTA ABERTA]
 def test_build_statement_sem_compras_esta_aberta() -> None:
     statement = build_statement(CARD, "2025-01", [])
     assert statement["total"] == 0
     assert statement["status"] == "open"
+# 🧪 [FIM: TESTE - TEST BUILD STATEMENT SEM COMPRAS ESTA ABERTA]
 
 
+# 🧪 [INÍCIO: TESTE - TEST BUILD STATEMENT VENCIDA NO PASSADO]
 def test_build_statement_vencida_no_passado() -> None:
     purchases = [
         {"id": "t1", "type": "expense", "status": "pending", "amount": 100, "date": "2020-01-10"},
@@ -125,8 +146,10 @@ def test_build_statement_vencida_no_passado() -> None:
     statement = build_statement(CARD, "2020-01", purchases)
     assert statement["openAmount"] == 100
     assert statement["status"] == "overdue"  # vencimento 05/02/2020 ja passou
+# 🧪 [FIM: TESTE - TEST BUILD STATEMENT VENCIDA NO PASSADO]
 
 
+# 🧪 [INÍCIO: TESTE - TEST BUILD STATEMENT FUTURA ESTA ABERTA]
 def test_build_statement_futura_esta_aberta() -> None:
     purchases = [
         {"id": "t1", "type": "expense", "status": "pending", "amount": 100, "date": "2030-01-10"},
@@ -134,9 +157,12 @@ def test_build_statement_futura_esta_aberta() -> None:
     statement = build_statement(CARD, "2030-01", purchases)
     assert statement["status"] == "open"
     assert statement["purchases"][0]["id"] == "t1"
+# 🧪 [FIM: TESTE - TEST BUILD STATEMENT FUTURA ESTA ABERTA]
 
 
+# 🧪 [INÍCIO: TESTE - TEST HOJE DO SERVIDOR E ISO]
 def test_hoje_do_servidor_e_iso() -> None:
     assert len(today_iso()) == 10
     assert today_iso()[4] == "-" and today_iso()[7] == "-"
+# 🧪 [FIM: TESTE - TEST HOJE DO SERVIDOR E ISO]
 # 🧪 [FIM: TESTE - STATEMENTS_PARITY]

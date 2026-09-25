@@ -15,6 +15,7 @@ from backend.app.domain.ingest import ingerir_candidatos, normalizar
 from backend.app.models import Account, Category, Transaction
 
 
+# 🧪 [INÍCIO: TESTE - CONTA]
 def _conta(db: Session, account_id: str, *, balance: float = 1000.0) -> Account:
     conta = Account(
         id=account_id,
@@ -28,8 +29,10 @@ def _conta(db: Session, account_id: str, *, balance: float = 1000.0) -> Account:
     db.add(conta)
     db.flush()
     return conta
+# 🧪 [FIM: TESTE - CONTA]
 
 
+# 🧪 [INÍCIO: TESTE - CANDIDATO]
 def _candidato(
     tx_id: str,
     *,
@@ -62,8 +65,10 @@ def _candidato(
         "categorySource": category_source,
         "counterparties": [],
     }
+# 🧪 [FIM: TESTE - CANDIDATO]
 
 
+# 🧪 [INÍCIO: TESTE - INGERIR]
 def _ingerir(db: Session, candidatos: list[dict], **extra):
     parametros = {
         "workspace_id": "w1",
@@ -97,6 +102,8 @@ def _ingerir(db: Session, candidatos: list[dict], **extra):
         },
     ],
 )
+# 🧪 [FIM: TESTE - INGERIR]
+# 🧪 [INÍCIO: TESTE - TEST MOLDE PRODUZ A MESMA FORMA]
 def test_molde_produz_a_mesma_forma(entrada: dict) -> None:
     candidato = normalizar(entrada, source="ofx")
     assert (
@@ -110,8 +117,10 @@ def test_molde_produz_a_mesma_forma(entrada: dict) -> None:
 
 
 # ============ FLUXO do provedor ============
+# 🧪 [FIM: TESTE - TEST MOLDE PRODUZ A MESMA FORMA]
 
 
+# 🧪 [INÍCIO: TESTE - TEST PROVEDOR CRIA PAREIA E NAO AJUSTA SALDO]
 def test_provedor_cria_pareia_e_nao_ajusta_saldo(db_session: Session) -> None:
     """Ponta dupla de provedor vira `transfer` (P5) e o saldo NAO e ajustado pelo lancamento."""
     _conta(db_session, "accA")
@@ -133,8 +142,10 @@ def test_provedor_cria_pareia_e_nao_ajusta_saldo(db_session: Session) -> None:
     # Quem manda no saldo de conta sincronizada e a instituicao: nada foi ajustado aqui.
     assert db_session.get(Account, "accA").balance == 1000.0
     assert db_session.get(Account, "accB").balance == 1000.0
+# 🧪 [FIM: TESTE - TEST PROVEDOR CRIA PAREIA E NAO AJUSTA SALDO]
 
 
+# 🧪 [INÍCIO: TESTE - TEST COMPRA DE CARTAO DO PROVEDOR NAO AJUSTA]
 def test_compra_de_cartao_do_provedor_nao_ajusta_o_saldo(db_session: Session) -> None:
     """§D2: compra no CARTAO nao movimenta a conta — ela entra na fatura, paga depois.
 
@@ -151,8 +162,10 @@ def test_compra_de_cartao_do_provedor_nao_ajusta_o_saldo(db_session: Session) ->
     linha = db_session.query(Transaction).one()
     assert linha.cardId == "card1"
     assert db_session.get(Account, "acc1").balance == 1000.0
+# 🧪 [FIM: TESTE - TEST COMPRA DE CARTAO DO PROVEDOR NAO AJUSTA]
 
 
+# 🧪 [INÍCIO: TESTE - TEST PROVEDOR RESPEITA A CATEGORIA DO ADAPTA]
 def test_provedor_respeita_a_categoria_do_adaptador(db_session: Session) -> None:
     """O fluxo NAO recategoriza o que o adaptador ja decidiu (regra/provedor)."""
     _conta(db_session, "acc1")
@@ -185,8 +198,10 @@ def test_provedor_respeita_a_categoria_do_adaptador(db_session: Session) -> None
     row = db_session.query(Transaction).one()
     assert row.categoryId == "cTra"
     assert row.categorySource == "provider"
+# 🧪 [FIM: TESTE - TEST PROVEDOR RESPEITA A CATEGORIA DO ADAPTA]
 
 
+# 🧪 [INÍCIO: TESTE - TEST PROVEDOR REMOVE O FORMATO ANTIGO]
 def test_provedor_remove_o_formato_antigo(db_session: Session) -> None:
     """Formato antigo do MP (compra inteira num lancamento) e substituido pelas parcelas."""
     _conta(db_session, "acc1")
@@ -216,8 +231,10 @@ def test_provedor_remove_o_formato_antigo(db_session: Session) -> None:
 
     assert db_session.get(Transaction, "antigo") is None
     assert len(resultado.criados) == 1
+# 🧪 [FIM: TESTE - TEST PROVEDOR REMOVE O FORMATO ANTIGO]
 
 
+# 🧪 [INÍCIO: TESTE - TEST FOUND E O NUMERO DE CANDIDATOS CONSIDER]
 def test_found_e_o_numero_de_candidatos_considerados(db_session: Session) -> None:
     """§2.5: `found` = candidatos considerados (criados + pulados + ignorados), em toda origem."""
     _conta(db_session, "acc1")
@@ -234,15 +251,19 @@ def test_found_e_o_numero_de_candidatos_considerados(db_session: Session) -> Non
     assert job.duplicates == 2
     assert job.ignored == 1
     assert job.levels == {"externalId": 2, "fitid": 0, "hash": 0, "similar": 0}
+# 🧪 [FIM: TESTE - TEST FOUND E O NUMERO DE CANDIDATOS CONSIDER]
 
 
+# 🧪 [INÍCIO: TESTE - TEST PROVEDOR SEM LANCAMENTO NOVO NAO GERA R]
 def test_provedor_sem_lancamento_novo_nao_gera_recibo(db_session: Session) -> None:
     """`exigir_criados` (tempo real): sem lancamento novo, nao polui o Historico."""
     resultado = _ingerir(db_session, [], exigir_criados=True)
     assert resultado.job is None
     assert resultado.criados == []
+# 🧪 [FIM: TESTE - TEST PROVEDOR SEM LANCAMENTO NOVO NAO GERA R]
 
 
+# 🧪 [INÍCIO: TESTE - TEST MOLDE E FLUXO COMPARTILHADOS ENTRE ARQU]
 def test_molde_e_fluxo_compartilhados_entre_arquivo_e_provedor(
     client: TestClient, db_session: Session
 ) -> None:
@@ -295,5 +316,6 @@ def test_molde_e_fluxo_compartilhados_entre_arquivo_e_provedor(
     assert por_provedor.amount == por_arquivo["amount"] == 25.0
     assert por_provedor.description == por_arquivo["description"] == "Uber do Brasil"
     assert por_provedor.status == por_arquivo["status"] == "paid"
+# 🧪 [FIM: TESTE - TEST MOLDE E FLUXO COMPARTILHADOS ENTRE ARQU]
 
 # 🧪 [FIM: TESTE - FLUXO_PROVEDOR]

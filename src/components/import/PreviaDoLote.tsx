@@ -18,13 +18,16 @@ import type { CandidatoIgnorado } from '../../services/importPdf.ts';
  *
  * Componente de APRESENTAÇÃO: recebe tudo por props para poder ser testado sem DOM.
  */
+// 🎨 [INÍCIO: COMPONENTE - PREVIADOLOTE - LINHA DA PREVIA VISIVEL]
 export interface LinhaDaPreviaVisivel {
   date: string;
   description: string;
   amount: number;
   type: 'income' | 'expense';
 }
+// 🎨 [FIM: COMPONENTE - PREVIADOLOTE - LINHA DA PREVIA VISIVEL]
 
+// 🎨 [INÍCIO: COMPONENTE - PREVIADOLOTE - PREVIA DO LOTE PROPS]
 export interface PreviaDoLoteProps {
   linhas: LinhaDaPreviaVisivel[];
   /** Estimativa de duplicadas (a decisão final é do SERVIDOR). */
@@ -49,6 +52,8 @@ export const ROTULO_DO_MOTIVO: Record<string, string> = {
 };
 
 /** Rótulo legível de um motivo — inclusive os `IGNORED/<CLASSIFICAÇÃO>` do servidor. */
+// 🎨 [FIM: COMPONENTE - PREVIADOLOTE - PREVIA DO LOTE PROPS]
+// 🎨 [INÍCIO: COMPONENTE - PREVIADOLOTE - ROTULO DO MOTIVO]
 export function rotuloDoMotivo(motivo: string): string {
   if (ROTULO_DO_MOTIVO[motivo]) return ROTULO_DO_MOTIVO[motivo];
   if (motivo.startsWith('IGNORED/')) {
@@ -77,7 +82,9 @@ const Cartao: React.FC<{ rotulo: string; valor: number; tom: string }> = ({
  * mentia sobre o que existia).
  */
 const LIMITE_VISIVEL = 200;
+// 🎨 [FIM: COMPONENTE - PREVIADOLOTE - ROTULO DO MOTIVO]
 
+// 🎨 [INÍCIO: COMPONENTE - PREVIADOLOTE - PREVIA DO LOTE]
 export const PreviaDoLote: React.FC<PreviaDoLoteProps> = ({
   linhas,
   duplicadas,
@@ -241,4 +248,5 @@ export const PreviaDoLote: React.FC<PreviaDoLoteProps> = ({
     </div>
   );
 };
+// 🎨 [FIM: COMPONENTE - PREVIADOLOTE - PREVIA DO LOTE]
 // 🎨 [FIM: COMPONENTE - PREVIADOLOTE]

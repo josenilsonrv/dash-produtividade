@@ -12,6 +12,7 @@ import {
 import type { ColunaDoPdf } from './importPdf.ts';
 
 /** Espelho mínimo do `localStorage` (o app persiste modelos nele, §18). */
+// 🧪 [INÍCIO: TESTE - STUB LOCAL STORAGE]
 function stubLocalStorage(): void {
   const memoria = new Map<string, string>();
   Object.defineProperty(globalThis, 'localStorage', {
@@ -43,7 +44,9 @@ const DADOS = {
   lines: [],
   groupDate: false,
 };
+// 🧪 [FIM: TESTE - STUB LOCAL STORAGE]
 
+// 🧪 [INÍCIO: TESTE - MODELOS DE EXTRA O SALVOS 18 19]
 describe('modelos de extração salvos (§18/§19)', () => {
   beforeEach(() => {
     stubLocalStorage();
@@ -116,4 +119,5 @@ describe('modelos de extração salvos (§18/§19)', () => {
     expect(usosDosLotes()).toEqual({});
   });
 });
+// 🧪 [FIM: TESTE - MODELOS DE EXTRA O SALVOS 18 19]
 // 🧪 [FIM: TESTE - PDFEXTRACTMODELS]

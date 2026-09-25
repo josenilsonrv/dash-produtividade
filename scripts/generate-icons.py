@@ -25,6 +25,7 @@ TOP = (99, 102, 241)  # #6366f1 (indigo)
 BOTTOM = (139, 92, 246)  # #8b5cf6 (violeta)
 
 
+# 🚀 [INÍCIO: GENERATE-ICONS - VERTICAL GRADIENT]
 def vertical_gradient(size: int) -> Image.Image:
     """Degradê vertical indigo -> violeta."""
     image = Image.new("RGBA", (size, size))
@@ -35,8 +36,10 @@ def vertical_gradient(size: int) -> Image.Image:
         for x in range(size):
             pixels[x, y] = (*color, 255)
     return image
+# 🚀 [FIM: GENERATE-ICONS - VERTICAL GRADIENT]
 
 
+# 🚀 [INÍCIO: GENERATE-ICONS - WITH ROUNDED CORNERS]
 def with_rounded_corners(image: Image.Image, radius_ratio: float) -> Image.Image:
     """Cantos arredondados; fora do raio fica transparente."""
     size = image.size[0]
@@ -47,8 +50,10 @@ def with_rounded_corners(image: Image.Image, radius_ratio: float) -> Image.Image
     out = Image.new("RGBA", image.size, (0, 0, 0, 0))
     out.paste(image, (0, 0), mask)
     return out
+# 🚀 [FIM: GENERATE-ICONS - WITH ROUNDED CORNERS]
 
 
+# 🚀 [INÍCIO: GENERATE-ICONS - MARK LAYER]
 def mark_layer(size: int, scale: float) -> Image.Image:
     """Camada com a marca (F) centralizada e branca."""
     layer = Image.new("RGBA", (size, size), (0, 0, 0, 0))
@@ -61,8 +66,10 @@ def mark_layer(size: int, scale: float) -> Image.Image:
         y0 = center + (y - CANVAS / 2) * factor
         draw.rectangle((x0, y0, x0 + width * factor, y0 + height * factor), fill=(255, 255, 255, 255))
     return layer
+# 🚀 [FIM: GENERATE-ICONS - MARK LAYER]
 
 
+# 🚀 [INÍCIO: GENERATE-ICONS - MAIN]
 def main() -> None:
     PUBLIC.mkdir(parents=True, exist_ok=True)
 
@@ -89,4 +96,5 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
+# 🚀 [FIM: GENERATE-ICONS - MAIN]
 # 🧪 [FIM: SCRIPT - GENERATE ICONS]

@@ -9,11 +9,14 @@ import { ItemActionsMenu } from '../ui/ItemActionsMenu.tsx';
 import { useApp } from '../../context/AppContext.tsx';
 import type { Workspace } from '../../types/index.ts';
 
+// 🎨 [INÍCIO: COMPONENTE - WORKSPACEMANAGERMODAL - WORKSPACE MANAGER MODAL PROPS]
 export interface WorkspaceManagerModalProps {
   isOpen: boolean;
   onClose: () => void;
 }
+// 🎨 [FIM: COMPONENTE - WORKSPACEMANAGERMODAL - WORKSPACE MANAGER MODAL PROPS]
 
+// 🎨 [INÍCIO: COMPONENTE - WORKSPACEMANAGERMODAL - WORKSPACE MANAGER MODAL]
 export const WorkspaceManagerModal: React.FC<WorkspaceManagerModalProps> = ({ isOpen, onClose }) => {
   const {
     workspaces, currentWorkspace, setCurrentWorkspace,
@@ -118,4 +121,5 @@ export const WorkspaceManagerModal: React.FC<WorkspaceManagerModalProps> = ({ is
     </Modal>
   );
 };
+// 🎨 [FIM: COMPONENTE - WORKSPACEMANAGERMODAL - WORKSPACE MANAGER MODAL]
 // 🎨 [FIM: COMPONENTE - WORKSPACEMANAGERMODAL]

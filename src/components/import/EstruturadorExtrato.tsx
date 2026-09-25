@@ -25,6 +25,7 @@ import type { ModeloSalvo } from '../../services/pdfExtractModels.ts';
  * Componente de APRESENTAÇÃO: toda a regra vive em `src/lib/pdfEstrutura.ts`; a extração é do
  * servidor (a configuração apenas ORIENTA o mesmo pipeline).
  */
+// 🎨 [INÍCIO: COMPONENTE - ESTRUTURADOREXTRATO - ESTRUTURADOR EXTRATO PROPS]
 export interface EstruturadorExtratoProps {
   analise: PdfAnalise;
   modelo: ModeloEstrutura;
@@ -63,8 +64,10 @@ const OpcoesDePapel: React.FC = () => (
     ))}
   </>
 );
+// 🎨 [FIM: COMPONENTE - ESTRUTURADOREXTRATO - ESTRUTURADOR EXTRATO PROPS]
 
 
+// 🎨 [INÍCIO: COMPONENTE - ESTRUTURADOREXTRATO - ESTRUTURADOR EXTRATO]
 export const EstruturadorExtrato: React.FC<EstruturadorExtratoProps> = ({
   analise,
   modelo,
@@ -299,6 +302,7 @@ export const EstruturadorExtrato: React.FC<EstruturadorExtratoProps> = ({
     </div>
   );
 };
+// 🎨 [FIM: COMPONENTE - ESTRUTURADOREXTRATO - ESTRUTURADOR EXTRATO]
 
 
 // 🎨 [FIM: COMPONENTE - ESTRUTURADOREXTRATO]

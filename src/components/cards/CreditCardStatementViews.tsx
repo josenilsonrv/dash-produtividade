@@ -12,6 +12,7 @@ import type { CardStatement } from '../../lib/creditCardStatements.ts';
 import type { CreditCard, Transaction } from '../../types/index.ts';
 
 /** Fatura atual: total, datas, status, pagamento e compras do ciclo. */
+// 🎨 [INÍCIO: COMPONENTE - CREDITCARDSTATEMENTVIEWS - CURRENT STATEMENT VIEW]
 export const CurrentStatementView: React.FC<{ card: CreditCard; statement: CardStatement }> = ({
   card,
   statement,
@@ -44,6 +45,8 @@ export const CurrentStatementView: React.FC<{ card: CreditCard; statement: CardS
 };
 
 /** Próximas faturas: ciclos futuros alimentados pelas parcelas e compras já lançadas. */
+// 🎨 [FIM: COMPONENTE - CREDITCARDSTATEMENTVIEWS - CURRENT STATEMENT VIEW]
+// 🎨 [INÍCIO: COMPONENTE - CREDITCARDSTATEMENTVIEWS - FUTURE STATEMENTS VIEW]
 export const FutureStatementsView: React.FC<{ statements: CardStatement[] }> = ({ statements }) => {
   const { formatCurrency } = useApp();
   const committed = statements.reduce((sum, s) => sum + s.total, 0);
@@ -67,6 +70,8 @@ export const FutureStatementsView: React.FC<{ statements: CardStatement[] }> = (
 };
 
 /** Compras: todas as compras do cartão, da mais recente para a mais antiga. */
+// 🎨 [FIM: COMPONENTE - CREDITCARDSTATEMENTVIEWS - FUTURE STATEMENTS VIEW]
+// 🎨 [INÍCIO: COMPONENTE - CREDITCARDSTATEMENTVIEWS - CARD PURCHASES VIEW]
 export const CardPurchasesView: React.FC<{ purchases: Transaction[] }> = ({ purchases }) => (
   <PurchasesTable
     purchases={[...purchases].sort((a, b) => b.date.localeCompare(a.date))}
@@ -75,6 +80,8 @@ export const CardPurchasesView: React.FC<{ purchases: Transaction[] }> = ({ purc
 );
 
 /** Parcelamentos: agrupa as compras parceladas deste cartão e mostra o progresso. */
+// 🎨 [FIM: COMPONENTE - CREDITCARDSTATEMENTVIEWS - CARD PURCHASES VIEW]
+// 🎨 [INÍCIO: COMPONENTE - CREDITCARDSTATEMENTVIEWS - INSTALLMENT OVERVIEW VIEW]
 export const InstallmentOverviewView: React.FC<{ purchases: Transaction[] }> = ({ purchases }) => {
   const { formatCurrency, formatDate } = useApp();
   const groups = useInstallmentGroups(purchases);
@@ -147,10 +154,13 @@ export const InstallmentOverviewView: React.FC<{ purchases: Transaction[] }> = (
 };
 
 /** Histórico: todas as faturas do cartão, da mais recente para a mais antiga. */
+// 🎨 [FIM: COMPONENTE - CREDITCARDSTATEMENTVIEWS - INSTALLMENT OVERVIEW VIEW]
+// 🎨 [INÍCIO: COMPONENTE - CREDITCARDSTATEMENTVIEWS - STATEMENT HISTORY VIEW]
 export const StatementHistoryView: React.FC<{ statements: CardStatement[] }> = ({ statements }) => (
   <StatementsTable
     statements={[...statements].sort((a, b) => b.referenceMonth.localeCompare(a.referenceMonth))}
     emptyMessage="Sem faturas anteriores neste cartão."
   />
 );
+// 🎨 [FIM: COMPONENTE - CREDITCARDSTATEMENTVIEWS - STATEMENT HISTORY VIEW]
 // 🎨 [FIM: COMPONENTE - CREDITCARDSTATEMENTVIEWS]

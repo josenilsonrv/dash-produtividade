@@ -5,6 +5,7 @@ import type { ModalSize } from './Modal.tsx';
 import { Button } from './Button.tsx';
 import { Icon } from '../../lib/icons.tsx';
 
+// 🎨 [INÍCIO: COMPONENTE - FORMMODAL - FORM MODAL PROPS]
 export interface FormModalProps {
   isOpen: boolean;
   onClose: () => void;
@@ -18,7 +19,9 @@ export interface FormModalProps {
   onDelete?: () => void;
   deleteLabel?: string;
 }
+// 🎨 [FIM: COMPONENTE - FORMMODAL - FORM MODAL PROPS]
 
+// 🎨 [INÍCIO: COMPONENTE - FORMMODAL - FORM MODAL]
 export const FormModal: React.FC<FormModalProps> = ({
   isOpen,
   onClose,
@@ -68,4 +71,5 @@ export const FormModal: React.FC<FormModalProps> = ({
     </form>
   </Modal>
 );
+// 🎨 [FIM: COMPONENTE - FORMMODAL - FORM MODAL]
 // 🎨 [FIM: COMPONENTE - FORMMODAL]

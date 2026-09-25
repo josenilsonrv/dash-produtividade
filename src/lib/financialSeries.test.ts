@@ -24,6 +24,7 @@ const lancamento = (overrides: Partial<Transaction> = {}): Transaction => ({
   ...overrides,
 });
 
+// 🧪 [INÍCIO: TESTE - FINANCIAL SERIES EXPECTED TOTALS]
 describe('financialSeries — expectedTotals', () => {
   it('sem lançamento nenhum, o previsto é zero', () => {
     expect(expectedTotals([], '2025-01')).toEqual({ income: 0, expense: 0, net: 0 });
@@ -65,7 +66,9 @@ describe('financialSeries — expectedTotals', () => {
     expect(resumo).toEqual({ income: 0, expense: 100, net: -100 });
   });
 });
+// 🧪 [FIM: TESTE - FINANCIAL SERIES EXPECTED TOTALS]
 
+// 🧪 [INÍCIO: TESTE - FINANCIAL SERIES GR FICO DE BARRAS E SALDO C]
 describe('financialSeries — gráfico de barras e saldo (contrato §3)', () => {
   const semSaldo: Account[] = [];
 
@@ -105,6 +108,8 @@ describe('financialSeries — gráfico de barras e saldo (contrato §3)', () => 
  * o histórico era anterior ao calendário — enquanto o gráfico (ancorado nos dados) mostrava os
  * valores. Estes testes travam a âncora e a classificação.
  */
+// 🧪 [FIM: TESTE - FINANCIAL SERIES GR FICO DE BARRAS E SALDO C]
+// 🧪 [INÍCIO: TESTE - FINANCIAL SERIES MONTHLY TOTALS JANELA DO DA]
 describe('financialSeries — monthlyTotals (janela do Dashboard ancorada nos DADOS)', () => {
   it('termina no mês com DADOS, mesmo que seja anterior à janela do calendário', () => {
     const meses = monthlyTotals(
@@ -147,4 +152,5 @@ describe('financialSeries — monthlyTotals (janela do Dashboard ancorada nos DA
     expect(meses.every((m) => m.receitas === 0 && m.despesas === 0 && m.saldo === 0)).toBe(true);
   });
 });
+// 🧪 [FIM: TESTE - FINANCIAL SERIES MONTHLY TOTALS JANELA DO DA]
 // ⚙️ [FIM: LIB - FINANCIALSERIES]

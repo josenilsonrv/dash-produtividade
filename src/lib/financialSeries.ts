@@ -15,10 +15,13 @@ import { contaComoDespesa, contaComoReceita, efeitoNoCaixa, ePrevisto } from './
  * Nada de valores fixos: tudo é derivado das transações/contas reais.
  */
 
+// ⚙️ [INÍCIO: LIB - FINANCIALSERIES - CHART POINT]
 export interface ChartPoint {
   [key: string]: number | string | boolean | null | undefined;
 }
+// ⚙️ [FIM: LIB - FINANCIALSERIES - CHART POINT]
 
+// ⚙️ [INÍCIO: LIB - FINANCIALSERIES - CHART SERIES]
 export interface ChartSeries {
   key: string;
   label: string;
@@ -27,9 +30,13 @@ export interface ChartSeries {
   /** Linha tracejada (usada pelo "projetado" — nunca misturado com o realizado). */
   dashed?: boolean;
 }
+// ⚙️ [FIM: LIB - FINANCIALSERIES - CHART SERIES]
 
+// ⚙️ [INÍCIO: LIB - FINANCIALSERIES - CHART TOOLTIP VARIANT]
 export type ChartTooltipVariant = 'simple' | 'cashflow' | 'projection';
+// ⚙️ [FIM: LIB - FINANCIALSERIES - CHART TOOLTIP VARIANT]
 
+// ⚙️ [INÍCIO: LIB - FINANCIALSERIES - CHART MODEL]
 export interface ChartModel {
   points: ChartPoint[];
   series: ChartSeries[];
@@ -40,7 +47,9 @@ export interface ChartModel {
   markerLabel?: string;
   empty: boolean;
 }
+// ⚙️ [FIM: LIB - FINANCIALSERIES - CHART MODEL]
 
+// ⚙️ [INÍCIO: LIB - FINANCIALSERIES - FINANCIAL SERIES INPUT]
 export interface FinancialSeriesInput {
   transactions: Transaction[];
   accounts: Account[];
@@ -97,6 +106,8 @@ const paidNet = (t: Transaction): number => efeitoNoCaixa(t);
  * usa as duas formas — "Receitas Previstas"/"Saldo Projetado" do mês e o card "Contas a pagar"
  * (all-time, SEM cartão: a compra no cartão aparece em "Faturas Abertas").
  */
+// ⚙️ [FIM: LIB - FINANCIALSERIES - FINANCIAL SERIES INPUT]
+// ⚙️ [INÍCIO: LIB - FINANCIALSERIES - EXPECTED TOTALS]
 export function expectedTotals(
   transactions: Transaction[],
   month?: string,
@@ -106,7 +117,9 @@ export function expectedTotals(
   const expense = expected.filter((t) => t.type === 'expense').reduce((s, t) => s + t.amount, 0);
   return { income, expense, net: income - expense };
 }
+// ⚙️ [FIM: LIB - FINANCIALSERIES - EXPECTED TOTALS]
 
+// ⚙️ [INÍCIO: LIB - FINANCIALSERIES - MONTH BUCKET]
 interface MonthBucket {
   key: string;
   label: string;
@@ -129,6 +142,8 @@ interface MonthBucket {
  * aparecem mesmo quando são de um período anterior — mesmo critério já usado pelos
  * cards do Dashboard (`latestMonth`). Sem dados, cai no mês atual.
  */
+// ⚙️ [FIM: LIB - FINANCIALSERIES - MONTH BUCKET]
+// ⚙️ [INÍCIO: LIB - FINANCIALSERIES - ANCHOR MONTH]
 function anchorMonth(transactions: Transaction[]): string {
   const realizado = transactions
     .filter((t) => contaComoReceita(t) || contaComoDespesa(t))
@@ -146,6 +161,8 @@ function anchorMonth(transactions: Transaction[]): string {
  * dos cards de Despesas); `cashIn`/`cashOut` são de CAIXA (o cartão só aparece no mês da fatura).
  * Essa separação é o que faz o gráfico de Saldo fechar com `sum(accounts.balance)`.
  */
+// ⚙️ [FIM: LIB - FINANCIALSERIES - ANCHOR MONTH]
+// ⚙️ [INÍCIO: LIB - FINANCIALSERIES - MONTH BUCKETS]
 function monthBuckets(transactions: Transaction[], count: number): MonthBucket[] {
   const current = anchorMonth(transactions);
   const keys: string[] = [];
@@ -167,6 +184,8 @@ function monthBuckets(transactions: Transaction[], count: number): MonthBucket[]
 const totalBalance = (accounts: Account[]): number => accounts.reduce((s, a) => s + a.balance, 0);
 
 /** Um mês do resumo mensal do Dashboard: competência (receitas/despesas) + resultado. */
+// ⚙️ [FIM: LIB - FINANCIALSERIES - MONTH BUCKETS]
+// ⚙️ [INÍCIO: LIB - FINANCIALSERIES - MONTHLY TOTALS]
 export interface MonthlyTotals {
   key: string;
   label: string;
@@ -183,6 +202,8 @@ export interface MonthlyTotals {
  * período anterior, as médias davam R$ 0,00 enquanto o gráfico — ancorado nos dados — mostrava os
  * valores. Dois retratos do mesmo histórico que não fechavam entre si.
  */
+// ⚙️ [FIM: LIB - FINANCIALSERIES - MONTHLY TOTALS]
+// ⚙️ [INÍCIO: LIB - FINANCIALSERIES - MONTHLY TOTALS]
 export function monthlyTotals(transactions: Transaction[], count = 6): MonthlyTotals[] {
   return monthBuckets(transactions, count).map((bucket) => ({
     key: bucket.key,
@@ -194,7 +215,9 @@ export function monthlyTotals(transactions: Transaction[], count = 6): MonthlyTo
 }
 
 // ============ MODELOS MENSAIS ============
+// ⚙️ [FIM: LIB - FINANCIALSERIES - MONTHLY TOTALS]
 
+// ⚙️ [INÍCIO: LIB - FINANCIALSERIES - INCOME EXPENSE MODEL]
 function incomeExpenseModel(context: ChartContext, buckets: MonthBucket[]): ChartModel {
   return {
     points: buckets.map((b) => ({
@@ -213,7 +236,9 @@ function incomeExpenseModel(context: ChartContext, buckets: MonthBucket[]): Char
     empty: buckets.every((b) => b.income === 0 && b.expense === 0),
   };
 }
+// ⚙️ [FIM: LIB - FINANCIALSERIES - INCOME EXPENSE MODEL]
 
+// ⚙️ [INÍCIO: LIB - FINANCIALSERIES - CUMULATIVE MODEL]
 function cumulativeModel(context: ChartContext, buckets: MonthBucket[]): ChartModel {
   let income = 0;
   let expense = 0;
@@ -250,7 +275,9 @@ function cumulativeModel(context: ChartContext, buckets: MonthBucket[]): ChartMo
     empty: income === 0 && expense === 0,
   };
 }
+// ⚙️ [FIM: LIB - FINANCIALSERIES - CUMULATIVE MODEL]
 
+// ⚙️ [INÍCIO: LIB - FINANCIALSERIES - FIXED VARIABLE MODEL]
 function fixedVariableModel(buckets: MonthBucket[]): ChartModel {
   return {
     points: buckets.map((b) => ({
@@ -271,6 +298,8 @@ function fixedVariableModel(buckets: MonthBucket[]): ChartModel {
 }
 
 /** Saldo/caixa mensal: saldo inicial + entradas − saídas = saldo final. */
+// ⚙️ [FIM: LIB - FINANCIALSERIES - FIXED VARIABLE MODEL]
+// ⚙️ [INÍCIO: LIB - FINANCIALSERIES - MONTHLY BALANCE MODEL]
 function monthlyBalanceModel(
   context: ChartContext,
   transactions: Transaction[],
@@ -307,7 +336,9 @@ function monthlyBalanceModel(
 }
 
 // ============ SÉRIES DIÁRIAS (caixa / projeção) ============
+// ⚙️ [FIM: LIB - FINANCIALSERIES - MONTHLY BALANCE MODEL]
 
+// ⚙️ [INÍCIO: LIB - FINANCIALSERIES - CASH DAY]
 interface CashDay {
   date: string;
   label: string;
@@ -323,6 +354,8 @@ interface CashDay {
  * Realizado usa apenas o que já foi PAGO (é o que o saldo das contas reflete);
  * previsto usa pendentes/atrasados (vencidos caem no próximo dia).
  */
+// ⚙️ [FIM: LIB - FINANCIALSERIES - CASH DAY]
+// ⚙️ [INÍCIO: LIB - FINANCIALSERIES - WALK CASH SERIES]
 function walkCashSeries(transactions: Transaction[], accounts: Account[], days: number, pastDays = 15): CashDay[] {
   const today = todayISO();
   const startDate = addDaysISO(today, -pastDays);
@@ -369,7 +402,9 @@ function walkCashSeries(transactions: Transaction[], accounts: Account[], days: 
   }
   return out;
 }
+// ⚙️ [FIM: LIB - FINANCIALSERIES - WALK CASH SERIES]
 
+// ⚙️ [INÍCIO: LIB - FINANCIALSERIES - DAILY CASH MODEL]
 function dailyCashModel(
   context: ChartContext,
   transactions: Transaction[],
@@ -392,7 +427,9 @@ function dailyCashModel(
     empty: transactions.length === 0 && totalBalance(accounts) === 0,
   };
 }
+// ⚙️ [FIM: LIB - FINANCIALSERIES - DAILY CASH MODEL]
 
+// ⚙️ [INÍCIO: LIB - FINANCIALSERIES - PROJECTION MODEL]
 function projectionModel(transactions: Transaction[], accounts: Account[], days: number): ChartModel {
   const today = todayISO();
   const series = walkCashSeries(transactions, accounts, days);
@@ -422,6 +459,8 @@ function projectionModel(transactions: Transaction[], accounts: Account[], days:
 // ============ CONSTRUTOR PÚBLICO ============
 
 /** Monta o modelo do gráfico para a view e o contexto pedidos. */
+// ⚙️ [FIM: LIB - FINANCIALSERIES - PROJECTION MODEL]
+// ⚙️ [INÍCIO: LIB - FINANCIALSERIES - BUILD CHART MODEL]
 export function buildChartModel(
   view: ChartView,
   context: ChartContext,
@@ -451,6 +490,7 @@ export function buildChartModel(
       return incomeExpenseModel(context, buckets);
   }
 }
+// ⚙️ [FIM: LIB - FINANCIALSERIES - BUILD CHART MODEL]
 
 
 // ⚙️ [FIM: LIB - FINANCIALSERIES]

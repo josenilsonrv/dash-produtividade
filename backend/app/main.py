@@ -70,6 +70,7 @@ instalar_filtro_de_segredos()
 instalar_logs_estruturados()
 
 
+# 🚀 [INÍCIO: BACKEND - MAIN - AVISAR SCHEMA ATRASADO]
 def _avisar_schema_atrasado() -> None:
     """Registra no LOG quando o banco esta atras da cabeca das migracoes.
 
@@ -94,6 +95,8 @@ def _avisar_schema_atrasado() -> None:
 
 
 @asynccontextmanager
+# 🚀 [FIM: BACKEND - MAIN - AVISAR SCHEMA ATRASADO]
+# 🚀 [INÍCIO: BACKEND - MAIN - LIFESPAN]
 async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
     """Valida a configuracao, confere o schema e semeia o banco vazio.
 
@@ -147,6 +150,8 @@ app = FastAPI(
 )
 
 @app.middleware("http")
+# 🚀 [FIM: BACKEND - MAIN - LIFESPAN]
+# 🚀 [INÍCIO: BACKEND - MAIN - LIMITAR REQUISICOES]
 async def limitar_requisicoes(request: Request, call_next):
     """Rate limit por usuario/IP (F6) — `/api/imports*` 10/min, escritas 120/min, leituras 600/min.
 
@@ -178,6 +183,8 @@ app.add_middleware(
 
 
 @app.middleware("http")
+# 🚀 [FIM: BACKEND - MAIN - LIMITAR REQUISICOES]
+# 🚀 [INÍCIO: BACKEND - MAIN - CABECALHOS DE SEGURANCA]
 async def cabecalhos_de_seguranca(request: Request, call_next):
     """Cabecalhos que o navegador usa como segunda linha de defesa.
 
@@ -199,6 +206,8 @@ async def cabecalhos_de_seguranca(request: Request, call_next):
 
 
 @app.middleware("http")
+# 🚀 [FIM: BACKEND - MAIN - CABECALHOS DE SEGURANCA]
+# 🚀 [INÍCIO: BACKEND - MAIN - AVISAR TEMPO REAL]
 async def avisar_tempo_real(request: Request, call_next):
     """Avisa as telas abertas quando uma escrita muda dados (tempo real).
 
@@ -241,6 +250,8 @@ async def avisar_tempo_real(request: Request, call_next):
 
 
 @app.middleware("http")
+# 🚀 [FIM: BACKEND - MAIN - AVISAR TEMPO REAL]
+# 🚀 [INÍCIO: BACKEND - MAIN - REGISTRAR REQUISICAO]
 async def registrar_requisicao(request: Request, call_next):
     """Log estruturado de ACESSO (F5): `request_id`, rota, status e `duration_ms`.
 
@@ -280,6 +291,8 @@ async def registrar_requisicao(request: Request, call_next):
 
 
 @app.exception_handler(Exception)
+# 🚀 [FIM: BACKEND - MAIN - REGISTRAR REQUISICAO]
+# 🚀 [INÍCIO: BACKEND - MAIN - ERRO INESPERADO]
 async def erro_inesperado(request: Request, exc: Exception) -> JSONResponse:
     """Devolve um JSON para qualquer erro nao tratado, COM os cabecalhos de CORS.
 
@@ -337,10 +350,13 @@ app.include_router(realtime.router)
 
 
 @app.get("/", tags=["infra"])
+# 🚀 [FIM: BACKEND - MAIN - ERRO INESPERADO]
+# 🚀 [INÍCIO: BACKEND - MAIN - ROOT]
 def root() -> dict[str, str]:
     return {
         "name": "FinControl API",
         "docs": "/docs",
         "health": "/api/health",
     }
+# 🚀 [FIM: BACKEND - MAIN - ROOT]
 # 🚀 [FIM: BACKEND - MAIN]

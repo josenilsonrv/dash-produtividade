@@ -20,11 +20,14 @@ import { contaPadrao } from '../services/settings.ts';
 import type { InventoryMovement, InventoryMovementType, InventoryProduct } from '../types/index.ts';
 
 /** Situação financeira de uma movimentação: dá para lançar, já foi lançada ou não mexe no caixa. */
+// 🎨 [INÍCIO: PÁGINA - INVENTORYPAGE - STATUS FINANCEIRO]
 type StatusFinanceiro =
   | { estado: 'lancado' }
   | { estado: 'sem_dinheiro' }
   | { estado: 'lancavel'; natureza: 'income' | 'expense'; valor: number };
+// 🎨 [FIM: PÁGINA - INVENTORYPAGE - STATUS FINANCEIRO]
 
+// 🎨 [INÍCIO: PÁGINA - INVENTORYPAGE - PRODUCT FORM]
 interface ProductForm {
   name: string;
   sku: string;
@@ -43,6 +46,8 @@ const MOVEMENT_LABEL: Record<InventoryMovementType, string> = { in: 'Entrada', o
  * Estoque (§35): produtos + movimentos de entrada/saída/ajuste.
  * O saldo do produto é sempre recalculado pelo movimento.
  */
+// 🎨 [FIM: PÁGINA - INVENTORYPAGE - PRODUCT FORM]
+// 🎨 [INÍCIO: PÁGINA - INVENTORYPAGE - INVENTORY PAGE]
 export const InventoryPage: React.FC = () => {
   const {
     inventoryProducts, inventoryMovements, addInventoryProduct, updateInventoryProduct,
@@ -522,5 +527,6 @@ export const InventoryPage: React.FC = () => {
     </OperationalPageLayout>
   );
 };
+// 🎨 [FIM: PÁGINA - INVENTORYPAGE - INVENTORY PAGE]
 
 // 🎨 [FIM: PÁGINA - INVENTORY]

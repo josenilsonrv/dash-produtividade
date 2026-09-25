@@ -37,14 +37,17 @@ router = APIRouter(prefix="/api/payroll", tags=["folha"])
 SCHEMA_TRANSACTION = SCHEMAS_BY_TABLE["transactions"]
 
 
+# 🔄 [INÍCIO: ROTA - PAYROLL - VALIDATE TRANSACTION]
 def _validate_transaction(payload: dict[str, Any]) -> dict[str, Any]:
     """Valida o lancamento gerado com a mesma regra do CRUD de transacoes."""
     try:
         return SCHEMA_TRANSACTION(**payload).model_dump(exclude_unset=True)
     except ValidationError as exc:
         raise HTTPException(422, exc.errors()) from exc
+# 🔄 [FIM: ROTA - PAYROLL - VALIDATE TRANSACTION]
 
 
+# 🔄 [INÍCIO: ROTA - PAYROLL - PERFIS POR WORKSPACE]
 def _perfis_por_workspace(db: Session) -> dict[str, TaxProfile]:
     """Perfil tributario de cada workspace — a fonte do `payrollBurden`."""
     return {
@@ -54,6 +57,8 @@ def _perfis_por_workspace(db: Session) -> dict[str, TaxProfile]:
 
 
 @router.post("/{competencia}/gerar")
+# 🔄 [FIM: ROTA - PAYROLL - PERFIS POR WORKSPACE]
+# 🔄 [INÍCIO: ROTA - PAYROLL - GERAR FOLHA]
 def gerar_folha(
     competencia: str,
     payload: dict[str, Any] = Body(...),
@@ -174,4 +179,5 @@ def gerar_folha(
         "itens": criados,
         "preview": False,
     }
+# 🔄 [FIM: ROTA - PAYROLL - GERAR FOLHA]
 # 🔄 [FIM: ROTA - PAYROLL]

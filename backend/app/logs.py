@@ -38,6 +38,7 @@ PADRAO_DE_PARAMETRO = re.compile(
 MASCARA_DE_PARAMETRO = r"\1***"
 
 
+# 🚀 [INÍCIO: BACKEND - LOGS - SEM SEGREDO]
 def sem_segredo(texto: str) -> str:
     """Redige credenciais da URL: a dupla `usuario:senha` e os parametros sensiveis.
 
@@ -47,12 +48,16 @@ def sem_segredo(texto: str) -> str:
     return PADRAO_DE_PARAMETRO.sub(
         MASCARA_DE_PARAMETRO, PADRAO_DE_CREDENCIAL.sub(MASCARA, texto)
     )
+# 🚀 [FIM: BACKEND - LOGS - SEM SEGREDO]
 
 
+# 🚀 [INÍCIO: BACKEND - LOGS - LIMPAR]
 def _limpar(valor: object) -> object:
     return sem_segredo(valor) if isinstance(valor, str) else valor
+# 🚀 [FIM: BACKEND - LOGS - LIMPAR]
 
 
+# 🚀 [INÍCIO: BACKEND - LOGS - FILTRO DE SEGREDOS]
 class FiltroDeSegredos(logging.Filter):
     """Limpa a mensagem e os argumentos de cada registro ANTES de ele ser formatado."""
 
@@ -66,8 +71,10 @@ class FiltroDeSegredos(logging.Filter):
             record.args = {chave: _limpar(valor) for chave, valor in record.args.items()}
 
         return True
+# 🚀 [FIM: BACKEND - LOGS - FILTRO DE SEGREDOS]
 
 
+# 🚀 [INÍCIO: BACKEND - LOGS - FORMATADOR SEM SEGREDOS]
 class FormatadorSemSegredos(logging.Formatter):
     """Envolve um `Formatter` existente limpando o resultado final.
 
@@ -82,8 +89,10 @@ class FormatadorSemSegredos(logging.Formatter):
 
     def format(self, record: logging.LogRecord) -> str:  # noqa: A003 (assinatura do logging)
         return sem_segredo(self._base.format(record))
+# 🚀 [FIM: BACKEND - LOGS - FORMATADOR SEM SEGREDOS]
 
 
+# 🚀 [INÍCIO: BACKEND - LOGS - LOGGERS EXISTENTES]
 def _loggers_existentes() -> list[logging.Logger]:
     """O raiz e todos os loggers ja criados (o uvicorn cria os dele antes de importar o app)."""
     raiz = logging.getLogger()
@@ -93,8 +102,10 @@ def _loggers_existentes() -> list[logging.Logger]:
         if isinstance(objeto, logging.Logger)
     ]
     return [raiz, *registrados]
+# 🚀 [FIM: BACKEND - LOGS - LOGGERS EXISTENTES]
 
 
+# 🚀 [INÍCIO: BACKEND - LOGS - INSTALAR FILTRO DE SEGREDOS]
 def instalar_filtro_de_segredos() -> None:
     """Aplica a redacao no logging do processo inteiro (idempotente).
 
@@ -128,8 +139,10 @@ ROTA: contextvars.ContextVar[str] = contextvars.ContextVar("rota", default="")
 
 # Campos extras que o `FormatadorJson` promove para o topo do objeto (o resto é ignorado).
 _EXTRAS_PERMITIDOS = ("metodo", "rota", "status", "duration_ms", "request_id", "usuario")
+# 🚀 [FIM: BACKEND - LOGS - INSTALAR FILTRO DE SEGREDOS]
 
 
+# 🚀 [INÍCIO: BACKEND - LOGS - PSEUDONIMIZAR]
 def pseudonimizar(user_id: str | None) -> str:
     """Hash curto e estavel do id do usuario — correlaciona sem identificar (LGPD).
 
@@ -139,8 +152,10 @@ def pseudonimizar(user_id: str | None) -> str:
     if not user_id:
         return ""
     return hashlib.sha256(user_id.encode("utf-8")).hexdigest()[:12]
+# 🚀 [FIM: BACKEND - LOGS - PSEUDONIMIZAR]
 
 
+# 🚀 [INÍCIO: BACKEND - LOGS - FORMATADOR JSON]
 class FormatadorJson(logging.Formatter):
     """Registro em UMA linha JSON, pronta para um agregador de logs.
 
@@ -176,8 +191,10 @@ class FormatadorJson(logging.Formatter):
             evento["excecao"] = sem_segredo(self.formatException(record.exc_info))
 
         return sem_segredo(json.dumps(evento, ensure_ascii=False, default=str))
+# 🚀 [FIM: BACKEND - LOGS - FORMATADOR JSON]
 
 
+# 🚀 [INÍCIO: BACKEND - LOGS - FILTRO DO APP]
 class FiltroDoApp(logging.Filter):
     """Deixa passar so os loggers da APLICACAO.
 
@@ -188,8 +205,10 @@ class FiltroDoApp(logging.Filter):
 
     def filter(self, record: logging.LogRecord) -> bool:
         return record.name == "backend" or record.name.startswith("backend.")
+# 🚀 [FIM: BACKEND - LOGS - FILTRO DO APP]
 
 
+# 🚀 [INÍCIO: BACKEND - LOGS - INSTALAR LOGS ESTRUTURADOS]
 def instalar_logs_estruturados() -> None:
     """Instala o handler JSON no logger raiz (idempotente).
 
@@ -224,5 +243,6 @@ __all__ = [
     "pseudonimizar",
     "sem_segredo",
 ]
+# 🚀 [FIM: BACKEND - LOGS - INSTALAR LOGS ESTRUTURADOS]
 
 # 🚀 [FIM: BACKEND - LOGS]

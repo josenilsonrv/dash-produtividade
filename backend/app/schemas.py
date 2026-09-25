@@ -15,6 +15,7 @@ from sqlalchemy.orm import DeclarativeBase
 from . import models
 
 
+# 🚀 [INÍCIO: BACKEND - SCHEMAS - PYTHON TYPE]
 def _python_type(column: Any) -> Any:
     """Mapeia o tipo SQLAlchemy para o tipo Python correspondente."""
     try:
@@ -31,8 +32,10 @@ def _python_type(column: Any) -> Any:
     if isinstance(column_type, String):
         return str
     return Any
+# 🚀 [FIM: BACKEND - SCHEMAS - PYTHON TYPE]
 
 
+# 🚀 [INÍCIO: BACKEND - SCHEMAS - SCHEMA FOR]
 def schema_for(model: type[DeclarativeBase]) -> type[BaseModel]:
     """Cria o schema de entrada com todos os campos opcionais.
 
@@ -67,4 +70,5 @@ SCHEMAS: dict[str, type[BaseModel]] = {
 SCHEMAS_BY_TABLE: dict[str, type[BaseModel]] = {
     model.__tablename__: SCHEMAS[model.__name__] for model in _MODEL_CLASSES
 }
+# 🚀 [FIM: BACKEND - SCHEMAS - SCHEMA FOR]
 # 🚀 [FIM: BACKEND - SCHEMAS]

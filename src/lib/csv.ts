@@ -5,6 +5,7 @@ export interface CsvTable {
 }
 
 /** Detecta o delimitador mais provável na primeira linha. */
+// ⚙️ [INÍCIO: LIB - CSV - DETECT DELIMITER]
 function detectDelimiter(content: string): string {
   const firstLine = content.split(/\r?\n/)[0] ?? '';
   const counts: Record<string, number> = { ',': 0, ';': 0, '\t': 0 };
@@ -15,6 +16,8 @@ function detectDelimiter(content: string): string {
 }
 
 /** Parser de CSV tolerante (aspas, escape de aspas, quebra de linha). */
+// ⚙️ [FIM: LIB - CSV - DETECT DELIMITER]
+// ⚙️ [INÍCIO: LIB - CSV - PARSE CSV]
 export function parseCsv(text: string, delimiter?: string): CsvTable {
   const content = text.replace(/^\uFEFF/, '');
   const delim = delimiter ?? detectDelimiter(content);
@@ -62,6 +65,8 @@ export function parseCsv(text: string, delimiter?: string): CsvTable {
 }
 
 /** Converte "R$ 1.234,56" / "1,234.56" / "1234.56" em número. */
+// ⚙️ [FIM: LIB - CSV - PARSE CSV]
+// ⚙️ [INÍCIO: LIB - CSV - PARSE AMOUNT]
 export function parseAmount(raw: string): number {
   if (!raw) return 0;
   const cleaned = raw.replace(/[^\d,.-]/g, '').trim();
@@ -79,6 +84,8 @@ export function parseAmount(raw: string): number {
 }
 
 /** Normaliza datas em `YYYY-MM-DD` (aceita ISO e dd/mm/aaaa). */
+// ⚙️ [FIM: LIB - CSV - PARSE AMOUNT]
+// ⚙️ [INÍCIO: LIB - CSV - PARSE DATE]
 export function parseDate(raw: string): string {
   if (!raw) return '';
   const value = raw.trim();
@@ -91,4 +98,5 @@ export function parseDate(raw: string): string {
   }
   return '';
 }
+// ⚙️ [FIM: LIB - CSV - PARSE DATE]
 // ⚙️ [FIM: LIB - CSV]

@@ -44,9 +44,12 @@ import { getCurrentMonth, todayISO } from '../../lib/format.ts';
 import { anoDaReferencia } from '../../lib/faturaPeriodo.ts';
 import type { Account, CreditCard, ImportJob, ImportJobStatusResposta } from '../../types/index.ts';
 
+// 🎨 [INÍCIO: COMPONENTE - IMPORTFILEMODAL - IMPORT FORMAT]
 export type ImportFormat = 'OFX' | 'CSV' | 'Excel' | 'PDF';
+// 🎨 [FIM: COMPONENTE - IMPORTFILEMODAL - IMPORT FORMAT]
 
 
+// 🎨 [INÍCIO: COMPONENTE - IMPORTFILEMODAL - IMPORT FILE MODAL PROPS]
 export interface ImportFileModalProps {
   isOpen: boolean;
   onClose: () => void;
@@ -56,7 +59,9 @@ export interface ImportFileModalProps {
    */
   destinoPadrao?: DestinoDoLote;
 }
+// 🎨 [FIM: COMPONENTE - IMPORTFILEMODAL - IMPORT FILE MODAL PROPS]
 
+// 🎨 [INÍCIO: COMPONENTE - IMPORTFILEMODAL - PARSED ROW]
 interface ParsedRow {
   date: string;
   amount: number;
@@ -75,6 +80,8 @@ interface ParsedRow {
  * a janela separada de configurador — o botão da janela nasce como "Aplicar" (relê o arquivo com
  * as colunas escolhidas) e, depois de aplicado, vira "Importar N transações".
  */
+// 🎨 [FIM: COMPONENTE - IMPORTFILEMODAL - PARSED ROW]
+// 🎨 [INÍCIO: COMPONENTE - IMPORTFILEMODAL - STEP]
 type Step = 'file' | 'map' | 'preview';
 
 
@@ -95,6 +102,8 @@ const guess = (headers: string[], names: string[]): number => {
  * debitada no pagamento da fatura. Quando o cartão é sincronizado (Open Finance), avisamos que
  * importar o PDF pode duplicar compras já baixadas (§P4).
  */
+// 🎨 [FIM: COMPONENTE - IMPORTFILEMODAL - STEP]
+// 🎨 [INÍCIO: COMPONENTE - IMPORTFILEMODAL - SELETOR DE DESTINO PROPS]
 interface SeletorDeDestinoProps {
   accounts: Account[];
   cards: CreditCard[];
@@ -173,7 +182,9 @@ const SeletorDeDestino: React.FC<SeletorDeDestinoProps> = ({
     </>
   );
 };
+// 🎨 [FIM: COMPONENTE - IMPORTFILEMODAL - SELETOR DE DESTINO PROPS]
 
+// 🎨 [INÍCIO: COMPONENTE - IMPORTFILEMODAL - IMPORT FILE MODAL]
 export const ImportFileModal: React.FC<ImportFileModalProps> = ({ isOpen, onClose, format, destinoPadrao }) => {
   const {
     accounts, cards, transactions, importTransactions, importarLoteAssincrono,
@@ -1015,5 +1026,6 @@ export const ImportFileModal: React.FC<ImportFileModalProps> = ({ isOpen, onClos
     </Modal>
   );
 };
+// 🎨 [FIM: COMPONENTE - IMPORTFILEMODAL - IMPORT FILE MODAL]
 
 // 🎨 [FIM: COMPONENTE - IMPORTFILEMODAL]

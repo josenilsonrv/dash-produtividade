@@ -10,6 +10,7 @@ import { todayISO } from './format.ts';
  * do valor da fatura em outro lugar (uma fonte de verdade).
  */
 
+// ⚙️ [INÍCIO: LIB - CREDITCARDSTATEMENTS - STATEMENT CYCLE]
 export interface StatementCycle {
   /** Mês de referência no formato `YYYY-MM` (mês em que a fatura fecha). */
   referenceMonth: string;
@@ -20,9 +21,13 @@ export interface StatementCycle {
   /** Data de vencimento. */
   dueDate: string;
 }
+// ⚙️ [FIM: LIB - CREDITCARDSTATEMENTS - STATEMENT CYCLE]
 
+// ⚙️ [INÍCIO: LIB - CREDITCARDSTATEMENTS - STATEMENT STATUS]
 export type StatementStatus = 'open' | 'closed' | 'paid' | 'overdue';
+// ⚙️ [FIM: LIB - CREDITCARDSTATEMENTS - STATEMENT STATUS]
 
+// ⚙️ [INÍCIO: LIB - CREDITCARDSTATEMENTS - CARD STATEMENT]
 export interface CardStatement extends StatementCycle {
   cardId: string;
   /** Rótulo legível (ex.: "Setembro 2026"). */
@@ -65,6 +70,8 @@ export const statementLabel = (referenceMonth: string): string => {
 };
 
 /** Ciclo de fatura a partir do MÊS de referência. */
+// ⚙️ [FIM: LIB - CREDITCARDSTATEMENTS - CARD STATEMENT]
+// ⚙️ [INÍCIO: LIB - CREDITCARDSTATEMENTS - CYCLE FOR MONTH]
 export function cycleForMonth(referenceMonth: string, closingDay: number, dueDay: number): StatementCycle {
   const [y, m] = referenceMonth.split('-').map(Number);
   const closingDate = toISO(y, m, clampDay(y, m, closingDay));
@@ -92,6 +99,8 @@ export function cycleForMonth(referenceMonth: string, closingDay: number, dueDay
 }
 
 /** Mês de referência da fatura em que uma compra cai. */
+// ⚙️ [FIM: LIB - CREDITCARDSTATEMENTS - CYCLE FOR MONTH]
+// ⚙️ [INÍCIO: LIB - CREDITCARDSTATEMENTS - REFERENCE MONTH FOR DATE]
 export function referenceMonthForDate(date: string, closingDay: number): string {
   const [y, m, d] = date.split('-').map(Number);
   let year = y;
@@ -151,6 +160,8 @@ const paymentFor = (
  * registro, nunca do `status` da compra — uma compra `POSTED`/`paid` do provedor não pode fazer
  * a fatura parecer paga.
  */
+// ⚙️ [FIM: LIB - CREDITCARDSTATEMENTS - REFERENCE MONTH FOR DATE]
+// ⚙️ [INÍCIO: LIB - CREDITCARDSTATEMENTS - BUILD STATEMENT]
 function buildStatement(
   card: CreditCard,
   referenceMonth: string,
@@ -187,6 +198,8 @@ function buildStatement(
 }
 
 /** Desloca um mês de referência `YYYY-MM` em `delta` meses. */
+// ⚙️ [FIM: LIB - CREDITCARDSTATEMENTS - BUILD STATEMENT]
+// ⚙️ [INÍCIO: LIB - CREDITCARDSTATEMENTS - SHIFT MONTH]
 export function shiftMonth(referenceMonth: string, delta: number): string {
   const [y, m] = referenceMonth.split('-').map(Number);
   const total = y * 12 + (m - 1) + delta;
@@ -197,6 +210,8 @@ export function shiftMonth(referenceMonth: string, delta: number): string {
  * Faturas do cartão (passadas, atual e próximas), da mais antiga para a mais recente.
  * Meses sem compras aparecem com total zero para dar contexto às "Próximas faturas".
  */
+// ⚙️ [FIM: LIB - CREDITCARDSTATEMENTS - SHIFT MONTH]
+// ⚙️ [INÍCIO: LIB - CREDITCARDSTATEMENTS - STATEMENTS FOR CARD]
 export function statementsForCard(
   card: CreditCard,
   transactions: Transaction[],
@@ -234,6 +249,8 @@ export function statementsForCard(
 }
 
 /** Fatura do ciclo atual (a que o usuário precisa acompanhar agora). */
+// ⚙️ [FIM: LIB - CREDITCARDSTATEMENTS - STATEMENTS FOR CARD]
+// ⚙️ [INÍCIO: LIB - CREDITCARDSTATEMENTS - CURRENT STATEMENT FOR CARD]
 export function currentStatementForCard(
   card: CreditCard,
   transactions: Transaction[],
@@ -247,6 +264,8 @@ export function currentStatementForCard(
 }
 
 /** Faturas futuras (a partir do próximo ciclo). */
+// ⚙️ [FIM: LIB - CREDITCARDSTATEMENTS - CURRENT STATEMENT FOR CARD]
+// ⚙️ [INÍCIO: LIB - CREDITCARDSTATEMENTS - FUTURE STATEMENTS FOR CARD]
 export function futureStatementsForCard(
   card: CreditCard,
   transactions: Transaction[],
@@ -255,5 +274,6 @@ export function futureStatementsForCard(
   const currentRef = referenceMonthForDate(todayISO(), card.closingDay);
   return statementsForCard(card, transactions, payments).filter((s) => s.referenceMonth > currentRef);
 }
+// ⚙️ [FIM: LIB - CREDITCARDSTATEMENTS - FUTURE STATEMENTS FOR CARD]
 
 // ⚙️ [FIM: LIB - CREDITCARDSTATEMENTS]

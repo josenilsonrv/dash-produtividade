@@ -44,11 +44,14 @@ KIND_DESFEITO = "undone"
 KIND_NAO_DUPLICATA = "not_duplicate"
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - IGNORED - ORIGEM DO FORMATO]
 def origem_do_formato(formato: str | None) -> str:
     """`Mercado Pago` -> `mercadopago`; `OFX` -> `ofx`; formato desconhecido -> `manual`."""
     return ORIGEM_POR_FORMATO.get(str(formato or "").strip(), "manual")
+# ⚙️ [FIM: DOMÍNIO - IGNORED - ORIGEM DO FORMATO]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - IGNORED - EXTERNAL IDS IGNORADOS]
 def external_ids_ignorados(db: Session, workspace_id: str | None) -> set[str]:
     """Ids externos que o usuario ja DESFEZ neste workspace (a sincronizacao deve pular).
 
@@ -64,8 +67,10 @@ def external_ids_ignorados(db: Session, workspace_id: str | None) -> set[str]:
         )
     ).scalars().all()
     return {str(valor) for valor in linhas if valor}
+# ⚙️ [FIM: DOMÍNIO - IGNORED - EXTERNAL IDS IGNORADOS]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - IGNORED - CHAVES NAO DUPLICATA]
 def chaves_nao_duplicata(db: Session, workspace_id: str | None) -> set[str]:
     """Ids externos que o usuario marcou como "NAO e duplicata" (§R4).
 
@@ -81,8 +86,10 @@ def chaves_nao_duplicata(db: Session, workspace_id: str | None) -> set[str]:
         )
     ).scalars().all()
     return {str(valor) for valor in linhas if valor}
+# ⚙️ [FIM: DOMÍNIO - IGNORED - CHAVES NAO DUPLICATA]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - IGNORED - REGISTRAR NAO DUPLICATA]
 def registrar_nao_duplicata(
     db: Session,
     workspace_id: str | None,
@@ -109,8 +116,10 @@ def registrar_nao_duplicata(
             )
         )
     return len(novos)
+# ⚙️ [FIM: DOMÍNIO - IGNORED - REGISTRAR NAO DUPLICATA]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - IGNORED - REGISTRAR DESFEITOS]
 def registrar_desfeitos(
     db: Session,
     workspace_id: str | None,
@@ -141,4 +150,5 @@ def registrar_desfeitos(
             )
         )
     return len(novos)
+# ⚙️ [FIM: DOMÍNIO - IGNORED - REGISTRAR DESFEITOS]
 # ⚙️ [FIM: DOMÍNIO - IGNORED]

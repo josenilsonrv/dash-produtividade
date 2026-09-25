@@ -26,6 +26,7 @@ CATEGORIAS = [
 ]
 
 
+# 🧪 [INÍCIO: TESTE - TEST SEMENTE E IDEMPOTENTE E UNIAO DOS DOIS ]
 def test_semente_e_idempotente_e_uniao_dos_dois_lados() -> None:
     """Ids unicos, chaves conhecidas, prioridade estritamente crescente e termos das duas listas."""
     linhas = category_keyword_rows()
@@ -43,8 +44,10 @@ def test_semente_e_idempotente_e_uniao_dos_dois_lados() -> None:
     assert {"mercado livre", "netflix", "academia", "smart fit", "treinamento"} <= termos
     # A semente e gerada dos mesmos grupos usados na tela de referencia.
     assert sum(len(termos) for _, _, termos in SEED_KEYWORD_GROUPS) == len(linhas)
+# 🧪 [FIM: TESTE - TEST SEMENTE E IDEMPOTENTE E UNIAO DOS DOIS ]
 
 
+# 🧪 [INÍCIO: TESTE - TEST MERCADO LIVRE VEM ANTES DE MERCADO]
 def test_mercado_livre_vem_antes_de_mercado() -> None:
     """A ordem decide: o termo especifico tem prioridade MENOR que o generico."""
     prioridade = {linha["term"]: int(linha["priority"]) for linha in SEED_CATEGORY_KEYWORDS}
@@ -63,8 +66,10 @@ def test_mercado_livre_vem_antes_de_mercado() -> None:
         )
         == "c_ali"
     )
+# 🧪 [FIM: TESTE - TEST MERCADO LIVRE VEM ANTES DE MERCADO]
 
 
+# 🧪 [INÍCIO: TESTE - TEST TIPO LIMITA O CASAMENTO]
 def test_tipo_limita_o_casamento() -> None:
     """Palavra de receita nao categoriza despesa (e vice-versa) — D5."""
     assert (
@@ -86,8 +91,10 @@ def test_tipo_limita_o_casamento() -> None:
         )
         == ""
     )
+# 🧪 [FIM: TESTE - TEST TIPO LIMITA O CASAMENTO]
 
 
+# 🧪 [INÍCIO: TESTE - TEST PALAVRA DESLIGADA E IGNORADA]
 def test_palavra_desligada_e_ignorada() -> None:
     palavras = [linha for linha in SEED_CATEGORY_KEYWORDS if linha["term"] != "uber"]
     palavras.append(
@@ -106,8 +113,10 @@ def test_palavra_desligada_e_ignorada() -> None:
         )
         == ""
     )
+# 🧪 [FIM: TESTE - TEST PALAVRA DESLIGADA E IGNORADA]
 
 
+# 🧪 [INÍCIO: TESTE - TEST GET SERVE A LISTA]
 def test_get_serve_a_lista(client: TestClient) -> None:
     resposta = client.get("/api/categoryKeywords")
 
@@ -116,8 +125,10 @@ def test_get_serve_a_lista(client: TestClient) -> None:
     assert len(itens) == len(SEED_CATEGORY_KEYWORDS)
     # Contrato camelCase (o frontend espera `categoryKey`, nao `category_key`).
     assert {"id", "term", "categoryKey", "priority", "type", "active"} <= set(itens[0])
+# 🧪 [FIM: TESTE - TEST GET SERVE A LISTA]
 
 
+# 🧪 [INÍCIO: TESTE - TEST BOOTSTRAP RECRIA O DICIONARIO QUANDO VA]
 def test_bootstrap_recria_o_dicionario_quando_vazio(
     client: TestClient, db_session: Session
 ) -> None:
@@ -130,4 +141,5 @@ def test_bootstrap_recria_o_dicionario_quando_vazio(
 
     assert resposta["categoryKeywords"] == len(SEED_CATEGORY_KEYWORDS)
     assert len(client.get("/api/categoryKeywords").json()) == len(SEED_CATEGORY_KEYWORDS)
+# 🧪 [FIM: TESTE - TEST BOOTSTRAP RECRIA O DICIONARIO QUANDO VA]
 # 🧪 [FIM: TESTE - CATEGORY_KEYWORDS]

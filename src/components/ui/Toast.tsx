@@ -3,8 +3,11 @@ import { useEffect } from 'react';
 import { motion } from 'framer-motion';
 import { Icon } from '../../lib/icons.tsx';
 
+// 🎨 [INÍCIO: COMPONENTE - TOAST - TOAST TYPE]
 export type ToastType = 'success' | 'error' | 'warning' | 'info';
+// 🎨 [FIM: COMPONENTE - TOAST - TOAST TYPE]
 
+// 🎨 [INÍCIO: COMPONENTE - TOAST - TOAST PROPS]
 export interface ToastProps {
   message: string;
   type: string;
@@ -17,7 +20,9 @@ const colors: Record<ToastType, string> = {
   warning: 'bg-yellow-500',
   info: 'bg-blue-500',
 };
+// 🎨 [FIM: COMPONENTE - TOAST - TOAST PROPS]
 
+// 🎨 [INÍCIO: COMPONENTE - TOAST - TOAST]
 export const Toast: React.FC<ToastProps> = ({ message, type, onClose }) => {
   useEffect(() => {
     const timer = setTimeout(onClose, 3000);
@@ -41,4 +46,5 @@ export const Toast: React.FC<ToastProps> = ({ message, type, onClose }) => {
     </motion.div>
   );
 };
+// 🎨 [FIM: COMPONENTE - TOAST - TOAST]
 // 🎨 [FIM: COMPONENTE - TOAST]

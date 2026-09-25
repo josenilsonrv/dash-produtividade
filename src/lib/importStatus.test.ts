@@ -13,6 +13,7 @@ import {
   rotuloDoStatus,
 } from './importStatus.ts';
 
+// 🧪 [INÍCIO: TESTE - ROTULO DO STATUS]
 describe('rotuloDoStatus', () => {
   it('traduz cada estado do lote', () => {
     expect(rotuloDoStatus('pending')).toBe('Na fila');
@@ -28,7 +29,9 @@ describe('rotuloDoStatus', () => {
     expect(rotuloDoStatus('')).toBeNull();
   });
 });
+// 🧪 [FIM: TESTE - ROTULO DO STATUS]
 
+// 🧪 [INÍCIO: TESTE - LOTE EM ANDAMENTO]
 describe('loteEmAndamento', () => {
   it('só `pending`/`processing` continuam em andamento (a tela segue acompanhando)', () => {
     expect(loteEmAndamento('pending')).toBe(true);
@@ -42,7 +45,9 @@ describe('loteEmAndamento', () => {
     expect(loteEmAndamento(undefined)).toBe(false);
   });
 });
+// 🧪 [FIM: TESTE - LOTE EM ANDAMENTO]
 
+// 🧪 [INÍCIO: TESTE - LOTE FALHOU]
 describe('loteFalhou', () => {
   it('só `failed` é falha (concluir com erros NÃO é o mesmo que falhar)', () => {
     expect(loteFalhou('failed')).toBe(true);
@@ -51,7 +56,9 @@ describe('loteFalhou', () => {
     expect(loteFalhou(undefined)).toBe(false);
   });
 });
+// 🧪 [FIM: TESTE - LOTE FALHOU]
 
+// 🧪 [INÍCIO: TESTE - PRECISA MOSTRAR STATUS]
 describe('precisaMostrarStatus', () => {
   it('não marca o estado normal nem o lote sem estado (síncrono)', () => {
     expect(precisaMostrarStatus('completed')).toBe(false);
@@ -67,4 +74,5 @@ describe('precisaMostrarStatus', () => {
     expect(precisaMostrarStatus('partial')).toBe(true);
   });
 });
+// 🧪 [FIM: TESTE - PRECISA MOSTRAR STATUS]
 // ⚙️ [FIM: LIB - IMPORTSTATUS]

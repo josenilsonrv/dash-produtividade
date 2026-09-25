@@ -18,6 +18,7 @@ from sqlalchemy.orm import Session
 from ..models import Account
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - BALANCES - ADJUST ACCOUNT]
 def adjust_account(db: Session, account_id: str | None, delta: float) -> None:
     """Ajusta o saldo de uma conta somando `delta`.
 
@@ -34,8 +35,10 @@ def adjust_account(db: Session, account_id: str | None, delta: float) -> None:
     if getattr(account, "balanceSource", "app") == "institution":
         return
     account.balance = float(account.balance or 0) + delta
+# ⚙️ [FIM: DOMÍNIO - BALANCES - ADJUST ACCOUNT]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - BALANCES - APPLY EFFECT]
 def apply_effect(db: Session, transaction: Mapping[str, Any], sign: int = 1) -> None:
     """Aplica (`sign=1`) ou reverte (`sign=-1`) o efeito de um lancamento nos saldos."""
     if transaction.get("status") != "paid":
@@ -58,13 +61,17 @@ def apply_effect(db: Session, transaction: Mapping[str, Any], sign: int = 1) -> 
     elif kind == "transfer":
         adjust_account(db, transaction.get("accountId"), -sign * amount)
         adjust_account(db, transaction.get("toAccountId"), sign * amount)
+# ⚙️ [FIM: DOMÍNIO - BALANCES - APPLY EFFECT]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - BALANCES - CLEAR EFFECT]
 def clear_effect(db: Session, transaction: Mapping[str, Any]) -> None:
     """Reverte o efeito de um lancamento (usado ao editar/excluir)."""
     apply_effect(db, transaction, -1)
+# ⚙️ [FIM: DOMÍNIO - BALANCES - CLEAR EFFECT]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - BALANCES - SALDO DAS MOVIMENTACOES]
 def saldo_das_movimentacoes(db: Session, account_id: str) -> float:
     """Saldo da conta somando as movimentacoes JA REALIZADAS (receitas menos despesas).
 
@@ -106,4 +113,5 @@ def saldo_das_movimentacoes(db: Session, account_id: str) -> float:
         elif linha.type == "transfer":
             total += valor if linha.toAccountId == account_id else -valor
     return round(total, 2)
+# ⚙️ [FIM: DOMÍNIO - BALANCES - SALDO DAS MOVIMENTACOES]
 # ⚙️ [FIM: DOMÍNIO - BALANCES]

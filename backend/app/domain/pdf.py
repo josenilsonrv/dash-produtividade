@@ -85,12 +85,15 @@ PALAVRAS_DE_ENTRADA = (
 )
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - PDF - EXTRAIR TEXTO]
 def extrair_texto(conteudo: bytes) -> str:
     """Texto de todas as paginas do PDF (vazio quando o PDF nao tem camada de texto)."""
     leitor = PdfReader(BytesIO(conteudo))
     return "\n".join(pagina.extract_text() or "" for pagina in leitor.pages)
+# ⚙️ [FIM: DOMÍNIO - PDF - EXTRAIR TEXTO]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - PDF - EXTRAIR TEXTO LAYOUT]
 def extrair_texto_layout(conteudo: bytes) -> str:
     """Texto do PDF no modo LAYOUT: preserva o espacamento das colunas.
 
@@ -113,8 +116,10 @@ def extrair_texto_layout(conteudo: bytes) -> str:
         except Exception:  # noqa: BLE001 - modo layout e otimizacao, nunca pre-requisito
             paginas.append(pagina.extract_text() or "")
     return "\n".join(paginas)
+# ⚙️ [FIM: DOMÍNIO - PDF - EXTRAIR TEXTO LAYOUT]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - PDF - EXTRAIR REGUAS]
 def extrair_reguas(conteudo: bytes) -> list[dict[str, Any]]:
     """REGUAS desenhadas no PDF (retangulos e segmentos) — o modo *lattice* dos extratos com grade.
 
@@ -138,8 +143,10 @@ def extrair_reguas(conteudo: bytes) -> list[dict[str, Any]]:
             continue
         reguas.extend(_reguas_das_operacoes(operacoes, indice))
     return reguas
+# ⚙️ [FIM: DOMÍNIO - PDF - EXTRAIR REGUAS]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - PDF - REGUAS DAS OPERACOES]
 def _reguas_das_operacoes(operacoes: list[Any], pagina: int) -> list[dict[str, Any]]:
     """Operadores do conteudo -> reguas, acompanhando a matriz corrente (`q`/`Q`/`cm`)."""
     identidade = (1.0, 0.0, 0.0, 1.0, 0.0, 0.0)
@@ -211,8 +218,10 @@ def _reguas_das_operacoes(operacoes: list[Any], pagina: int) -> list[dict[str, A
         elif nome in ("S", "s", "f", "F", "f*", "B", "b", "B*", "b*"):
             ponto = None
     return reguas
+# ⚙️ [FIM: DOMÍNIO - PDF - REGUAS DAS OPERACOES]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - PDF - EXTRAIR FRAGMENTOS]
 def extrair_fragmentos(conteudo: bytes) -> list[dict[str, Any]]:
     """Fragmentos de texto COM POSICAO (x/y em unidades PDF), na ordem do documento.
 
@@ -252,23 +261,29 @@ def extrair_fragmentos(conteudo: bytes) -> list[dict[str, Any]]:
         except Exception:  # noqa: BLE001 - pagina que nao aceita o visitante nao derruba o resto
             continue
     return fragmentos
+# ⚙️ [FIM: DOMÍNIO - PDF - EXTRAIR FRAGMENTOS]
 
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - PDF - NORMALIZAR]
 def _normalizar(valor: str) -> str:
     """Minusculas sem acento — a comparacao das palavras-chave nao depende de acentuacao."""
     sem_acento = unicodedata.normalize("NFD", valor or "")
     return "".join(c for c in sem_acento if unicodedata.category(c) != "Mn").lower().strip()
+# ⚙️ [FIM: DOMÍNIO - PDF - NORMALIZAR]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - PDF - PARA FLOAT]
 def _para_float(valor: str) -> float:
     """`1.234,56` -> 1234.56 (e tambem aceita `1234.56`)."""
     texto = valor.strip()
     if "," in texto:
         texto = texto.replace(".", "").replace(",", ".")
     return float(texto)
+# ⚙️ [FIM: DOMÍNIO - PDF - PARA FLOAT]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - PDF - DATA ISO]
 def _data_iso(dia: str, mes: str, ano: str | None, ano_padrao: int) -> str:
     final = ano_padrao
     if ano:
@@ -281,8 +296,10 @@ def _data_iso(dia: str, mes: str, ano: str | None, ano_padrao: int) -> str:
 # A analise estrutural (`pdf_estrutura.py`) e a extracao configurada precisam das MESMAS
 # primitivas do parser conservador: normalizar texto, ler dinheiro e ler data. Ficam aqui
 # (nucleo) para nao existir uma segunda implementacao.
+# ⚙️ [FIM: DOMÍNIO - PDF - DATA ISO]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - PDF - NORMALIZAR TEXTO]
 def normalizar_texto(valor: str) -> str:
     """Forma canonica publica de `_normalizar` (minusculas, sem acento, sem espaco nas pontas)."""
     return _normalizar(valor)
@@ -290,8 +307,10 @@ def normalizar_texto(valor: str) -> str:
 
 # Montante no padrao brasileiro ou decimal com ponto — exatamente a regra do `VALOR_NO_FIM`.
 MONTANTE = re.compile(r"^(?:\d{1,3}(?:\.\d{3})*,\d{2}|\d+,\d{2}|\d+\.\d{2})$")
+# ⚙️ [FIM: DOMÍNIO - PDF - NORMALIZAR TEXTO]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - PDF - PARA CENTAVOS]
 def para_centavos(valor: str) -> int | None:
     """Valor monetario -> CENTAVOS inteiros com sinal. `None` quando nao e valor monetario.
 
@@ -329,8 +348,10 @@ def para_centavos(valor: str) -> int | None:
     if marcador == "C":
         negativo = False
     return -centavos if negativo else centavos
+# ⚙️ [FIM: DOMÍNIO - PDF - PARA CENTAVOS]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - PDF - CENTAVOS PARA REAIS]
 def centavos_para_reais(centavos: int) -> float:
     """Centavos -> reais na FRONTEIRA (o pipeline e o banco continuam em float, §34)."""
     return round(centavos / 100, 2)
@@ -365,8 +386,10 @@ _DATA_FULL_INICIO = re.compile(r"^\s*(\d{1,2})[/\-.]([0-9]{1,2})(?:[/\-.]([0-9]{
 _DATA_EXTENSO_INICIO = re.compile(
     r"^\s*(\d{1,2})\s+de\s+([^\W\d_]+)(?:\s+de\s+(\d{4}))?\b", re.IGNORECASE
 )
+# ⚙️ [FIM: DOMÍNIO - PDF - CENTAVOS PARA REAIS]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - PDF - E DATA NO INICIO]
 def e_data_no_inicio(valor: str, ano_padrao: int | None = None) -> str | None:
     """Data que ABRE a linha -> `YYYY-MM-DD`; `None` quando a linha nao COMECA com data.
 
@@ -398,8 +421,10 @@ _DATA_FULL_BUSCA = re.compile(r"(\d{1,2})[/\-.]([0-9]{1,2})(?:[/\-.]([0-9]{2,4})
 _DATA_EXTENSO_BUSCA = re.compile(
     r"(\d{1,2})\s+de\s+([^\W\d_]+)(?:\s+de\s+(\d{4}))?\b", re.IGNORECASE
 )
+# ⚙️ [FIM: DOMÍNIO - PDF - E DATA NO INICIO]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - PDF - E DATA NA LINHA]
 def e_data_na_linha(valor: str, ano_padrao: int | None = None) -> str | None:
     """PRIMEIRA data em qualquer posicao da linha -> `YYYY-MM-DD`; `None` se nao houver.
 
@@ -421,8 +446,10 @@ def e_data_na_linha(valor: str, ano_padrao: int | None = None) -> str | None:
             achado.group(1), achado.group(2), achado.group(3), ano_padrao or date.today().year
         )
     return None
+# ⚙️ [FIM: DOMÍNIO - PDF - E DATA NA LINHA]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - PDF - E DATA]
 def e_data(valor: str, ano_padrao: int | None = None) -> str | None:
     """Texto de UMA celula/linha -> `YYYY-MM-DD` quando for data; `None` quando nao for.
 
@@ -442,8 +469,10 @@ def e_data(valor: str, ano_padrao: int | None = None) -> str | None:
             ano = int(achado.group(3)) if achado.group(3) else (ano_padrao or date.today().year)
             return f"{ano:04d}-{mes:02d}-{int(achado.group(1)):02d}"
     return None
+# ⚙️ [FIM: DOMÍNIO - PDF - E DATA]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - PDF - E ENTRADA]
 def _e_entrada(descricao: str, marcador: str | None, negativo: bool) -> bool:
     """Receita? Marcador `C`/`D` manda; sem ele, decide pela descricao (e `-` = despesa)."""
     if marcador:
@@ -452,8 +481,10 @@ def _e_entrada(descricao: str, marcador: str | None, negativo: bool) -> bool:
         return False
     texto = _normalizar(descricao)
     return any(palavra in texto for palavra in PALAVRAS_DE_ENTRADA)
+# ⚙️ [FIM: DOMÍNIO - PDF - E ENTRADA]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - PDF - PARSE LINHAS]
 def _parse_linhas(
     texto: str,
     *,
@@ -508,8 +539,10 @@ def _parse_linhas(
         lancamentos.append(item)
 
     return lancamentos, ignoradas
+# ⚙️ [FIM: DOMÍNIO - PDF - PARSE LINHAS]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - PDF - MARCAR PARCELA]
 def _marcar_parcela(item: dict[str, Any], descricao: str, card_id: str | None) -> None:
     """Reconhece `PARCELA n/m` e marca o parcelamento no item (opcional, §1.3).
 
@@ -529,15 +562,19 @@ def _marcar_parcela(item: dict[str, Any], descricao: str, card_id: str | None) -
     item["installmentNumber"] = numero
     item["installmentTotal"] = total
     item["installmentGroup"] = f"{(card_id or '').strip()}|{_normalizar(item['description'])}|{total}"
+# ⚙️ [FIM: DOMÍNIO - PDF - MARCAR PARCELA]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - PDF - PARSE LINHAS]
 def parse_linhas(
     texto: str, ano_padrao: int | None = None
 ) -> tuple[list[dict[str, Any]], int]:
     """Linhas do EXTRATO bancario -> `(lancamentos, ignoradas)`."""
     return _parse_linhas(texto, ano_padrao=ano_padrao, proibidas=NAO_E_LANCAMENTO)
+# ⚙️ [FIM: DOMÍNIO - PDF - PARSE LINHAS]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - PDF - PARSE LINHAS FATURA]
 def parse_linhas_fatura(
     texto: str, ano_padrao: int | None = None, card_id: str | None = None
 ) -> tuple[list[dict[str, Any]], int]:
@@ -556,4 +593,5 @@ def parse_linhas_fatura(
         parcelas=True,
         card_id=card_id,
     )
+# ⚙️ [FIM: DOMÍNIO - PDF - PARSE LINHAS FATURA]
 # ⚙️ [FIM: DOMÍNIO - PDF]

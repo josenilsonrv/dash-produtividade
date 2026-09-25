@@ -12,6 +12,7 @@ import { contaComoDespesa, contaComoReceita, estaNaFatura } from './financeRules
 // Reexportados para as telas que já consumiam daqui (não quebra os importadores).
 export { contaComoDespesa, isPaid } from './financeRules.ts';
 
+// ⚙️ [INÍCIO: LIB - TOTALS - TOTALS]
 export interface Totals {
   receitas: number;
   despesas: number;
@@ -23,6 +24,8 @@ export interface Totals {
  * Soma receitas/despesas. Receita só PAGA; despesa por competência (`contaComoDespesa`, §D7);
  * `transfer` não entra em nenhum dos dois (neutra).
  */
+// ⚙️ [FIM: LIB - TOTALS - TOTALS]
+// ⚙️ [INÍCIO: LIB - TOTALS - MONTH TOTALS]
 export function monthTotals(transactions: Transaction[]): Totals {
   let receitas = 0;
   let despesas = 0;
@@ -34,6 +37,8 @@ export function monthTotals(transactions: Transaction[]): Totals {
 }
 
 /** Total de UM tipo (receita/despesa) — para telas que separam por tipo. */
+// ⚙️ [FIM: LIB - TOTALS - MONTH TOTALS]
+// ⚙️ [INÍCIO: LIB - TOTALS - TOTAL BY TYPE]
 export function totalByType(transactions: Transaction[], type: 'income' | 'expense'): number {
   if (type === 'expense') {
     return transactions.filter(contaComoDespesa).reduce((sum, t) => sum + t.amount, 0);
@@ -42,6 +47,8 @@ export function totalByType(transactions: Transaction[], type: 'income' | 'expen
 }
 
 /** Total de despesas FIXAS pelo CONTRATO (§3) — base do "Fixas × Variáveis". */
+// ⚙️ [FIM: LIB - TOTALS - TOTAL BY TYPE]
+// ⚙️ [INÍCIO: LIB - TOTALS - FIXED EXPENSES TOTAL]
 export function fixedExpensesTotal(transactions: Transaction[]): number {
   return transactions
     .filter((t) => contaComoDespesa(t) && t.isFixed)
@@ -49,16 +56,22 @@ export function fixedExpensesTotal(transactions: Transaction[]): number {
 }
 
 /** Maior despesa do conjunto (contrato §3); `0` quando não há despesa. */
+// ⚙️ [FIM: LIB - TOTALS - FIXED EXPENSES TOTAL]
+// ⚙️ [INÍCIO: LIB - TOTALS - LARGEST EXPENSE]
 export function largestExpense(transactions: Transaction[]): number {
   return transactions.reduce((max, t) => (contaComoDespesa(t) ? Math.max(max, t.amount) : max), 0);
 }
 
 /** Total de compras no CARTÃO não canceladas — "gastos no cartão" (§3). */
+// ⚙️ [FIM: LIB - TOTALS - LARGEST EXPENSE]
+// ⚙️ [INÍCIO: LIB - TOTALS - CARD PURCHASES TOTAL]
 export function cardPurchasesTotal(transactions: Transaction[]): number {
   return transactions.filter(estaNaFatura).reduce((sum, t) => sum + t.amount, 0);
 }
 
 /** Total de UMA categoria pelo CONTRATO (§3) — base do Orçamento (competência da categoria). */
+// ⚙️ [FIM: LIB - TOTALS - CARD PURCHASES TOTAL]
+// ⚙️ [INÍCIO: LIB - TOTALS - TOTAL BY CATEGORY]
 export function totalByCategory(
   transactions: Transaction[],
   categoryId: string,
@@ -69,4 +82,5 @@ export function totalByCategory(
     .filter((t) => (type === 'income' ? contaComoReceita(t) : contaComoDespesa(t)))
     .reduce((sum, t) => sum + t.amount, 0);
 }
+// ⚙️ [FIM: LIB - TOTALS - TOTAL BY CATEGORY]
 // ⚙️ [FIM: LIB - TOTALS]

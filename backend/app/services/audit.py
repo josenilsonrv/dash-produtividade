@@ -48,19 +48,24 @@ RETENCAO_DIAS = 180
 LIMITE_PARA_LER_O_ALVO = 64 * 1024
 
 
+# 🔄 [INÍCIO: SERVIÇO - AUDIT - ACAO DO METODO]
 def acao_do_metodo(metodo: str) -> str | None:
     """Acao correspondente ao metodo HTTP (ou `None` quando nao e escrita)."""
     return ACOES_POR_METODO.get(metodo.upper())
+# 🔄 [FIM: SERVIÇO - AUDIT - ACAO DO METODO]
 
 
+# 🔄 [INÍCIO: SERVIÇO - AUDIT - RECURSO DO CAMINHO]
 def recurso_do_caminho(caminho: str) -> str:
     """Recurso escrito = primeiro segmento depois de `/api/` (vazio fora de `/api` ou no canal)."""
     partes = [parte for parte in caminho.split("/") if parte]
     if len(partes) < 2 or partes[0] != "api" or partes[1] == "ws":
         return ""
     return partes[1][:64]
+# 🔄 [FIM: SERVIÇO - AUDIT - RECURSO DO CAMINHO]
 
 
+# 🔄 [INÍCIO: SERVIÇO - AUDIT - ALVO DO PEDIDO]
 def alvo_do_pedido(request: Request) -> str | None:
     """Id do registro afetado, a partir do parametro de caminho (ex.: `{item_id}`).
 
@@ -71,8 +76,10 @@ def alvo_do_pedido(request: Request) -> str | None:
         if isinstance(valor, str) and valor.strip():
             return valor.strip()[:64]
     return None
+# 🔄 [FIM: SERVIÇO - AUDIT - ALVO DO PEDIDO]
 
 
+# 🔄 [INÍCIO: SERVIÇO - AUDIT - DADOS DA RESPOSTA]
 def dados_da_resposta(corpo: bytes | None) -> dict[str, Any] | None:
     """Corpo JSON da resposta, quando ele e pequeno e legivel (senao `None`).
 
@@ -85,8 +92,10 @@ def dados_da_resposta(corpo: bytes | None) -> dict[str, Any] | None:
     except (UnicodeDecodeError, json.JSONDecodeError):
         return None
     return dados if isinstance(dados, dict) else None
+# 🔄 [FIM: SERVIÇO - AUDIT - DADOS DA RESPOSTA]
 
 
+# 🔄 [INÍCIO: SERVIÇO - AUDIT - ALVO DA RESPOSTA]
 def alvo_da_resposta(corpo: bytes | None) -> str | None:
     """Id do registro CRIADO/alterado, lido da resposta (POST de colecao nao tem id no caminho)."""
     dados = dados_da_resposta(corpo) or {}
@@ -95,8 +104,10 @@ def alvo_da_resposta(corpo: bytes | None) -> str | None:
         if isinstance(valor, str) and valor.strip():
             return valor.strip()[:64]
     return None
+# 🔄 [FIM: SERVIÇO - AUDIT - ALVO DA RESPOSTA]
 
 
+# 🔄 [INÍCIO: SERVIÇO - AUDIT - WORKSPACE DA RESPOSTA]
 def workspace_da_resposta(corpo: bytes | None) -> str | None:
     """Workspace do registro, quando a RESPOSTA o traz.
 
@@ -109,8 +120,10 @@ def workspace_da_resposta(corpo: bytes | None) -> str | None:
     if isinstance(valor, str) and valor.strip():
         return valor.strip()[:64]
     return None
+# 🔄 [FIM: SERVIÇO - AUDIT - WORKSPACE DA RESPOSTA]
 
 
+# 🔄 [INÍCIO: SERVIÇO - AUDIT - CAPTURAR CORPO]
 async def capturar_corpo(resposta: Response) -> tuple[Response, bytes | None]:
     """Bufferiza o corpo da resposta para o middleware poder extrair o `id` do registro criado.
 
@@ -133,8 +146,10 @@ async def capturar_corpo(resposta: Response) -> tuple[Response, bytes | None]:
         media_type=resposta.media_type,
     )
     return nova, corpo
+# 🔄 [FIM: SERVIÇO - AUDIT - CAPTURAR CORPO]
 
 
+# 🔄 [INÍCIO: SERVIÇO - AUDIT - WORKSPACE DO PEDIDO]
 def workspace_do_pedido(request: Request, recurso: str) -> str | None:
     """Workspace afetado, QUANDO deriva do PEDIDO (nunca do payload).
 
@@ -154,8 +169,10 @@ def workspace_do_pedido(request: Request, recurso: str) -> str | None:
     if recurso == "workspaces":
         return alvo_do_pedido(request)
     return None
+# 🔄 [FIM: SERVIÇO - AUDIT - WORKSPACE DO PEDIDO]
 
 
+# 🔄 [INÍCIO: SERVIÇO - AUDIT - REGISTRAR]
 def registrar(
     db: Session,
     *,
@@ -186,8 +203,10 @@ def registrar(
         )
     )
     db.commit()
+# 🔄 [FIM: SERVIÇO - AUDIT - REGISTRAR]
 
 
+# 🔄 [INÍCIO: SERVIÇO - AUDIT - REGISTRAR ESCRITA]
 def registrar_escrita(request: Request, resposta: Response, corpo: bytes | None = None) -> None:
     """Coleta no middleware: decide O QUE auditar e grava. NUNCA levanta excecao.
 
@@ -232,16 +251,20 @@ def registrar_escrita(request: Request, resposta: Response, corpo: bytes | None 
             request.method,
             request.url.path,
         )
+# 🔄 [FIM: SERVIÇO - AUDIT - REGISTRAR ESCRITA]
 
 
+# 🔄 [INÍCIO: SERVIÇO - AUDIT - PODAR ANTIGOS]
 def podar_antigos(db: Session, dias: int = RETENCAO_DIAS) -> int:
     """Apaga a trilha mais velha que `dias` (11b) e devolve quantas linhas sairam."""
     corte = (datetime.now(timezone.utc) - timedelta(days=dias)).isoformat()
     resultado = db.execute(delete(AuditLog).where(AuditLog.at < corte))
     db.commit()
     return int(resultado.rowcount or 0)
+# 🔄 [FIM: SERVIÇO - AUDIT - PODAR ANTIGOS]
 
 
+# 🔄 [INÍCIO: SERVIÇO - AUDIT - PODAR AUDITORIA]
 def podar_auditoria(dias: int = RETENCAO_DIAS) -> int:
     """Poda de boot: o processo sobe com a trilha dentro do prazo. NUNCA derruba o boot."""
     if SessionLocal is None:
@@ -259,4 +282,5 @@ def podar_auditoria(dias: int = RETENCAO_DIAS) -> int:
     if removidas:
         logger.info("Auditoria: %s linha(s) mais antigas que %s dias foram removidas.", removidas, dias)
     return removidas
+# 🔄 [FIM: SERVIÇO - AUDIT - PODAR AUDITORIA]
 # 🔄 [FIM: SERVIÇO - AUDIT]

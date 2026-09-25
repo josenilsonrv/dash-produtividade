@@ -13,6 +13,7 @@ import type { TaxProfile, TaxRegime } from '../types/index.ts';
  * 3. O resultado é ESTIMATIVA GERENCIAL, não apuração fiscal.
  */
 
+// ⚙️ [INÍCIO: LIB - TAX - TAX REGIME META]
 export interface TaxRegimeMeta {
   id: TaxRegime;
   label: string;
@@ -69,7 +70,9 @@ export const TAX_REFERENCE: Record<TaxRegime, Partial<Record<keyof TaxProfile, n
 };
 
 // ============ PROJEÇÃO ANUAL A PARTIR DA DRE REAL ============
+// ⚙️ [FIM: LIB - TAX - TAX REGIME META]
 
+// ⚙️ [INÍCIO: LIB - TAX - TAX PROJECTION]
 export interface TaxProjection {
   /** Meses COM MOVIMENTO usados como base (transparência do cálculo). */
   monthsUsed: number;
@@ -86,6 +89,8 @@ export interface TaxProjection {
  * Projeta 12 meses: (soma do período ÷ meses com movimento) × 12.
  * Sem nenhum mês com movimento, tudo permanece zero e a tela mostra estado vazio.
  */
+// ⚙️ [FIM: LIB - TAX - TAX PROJECTION]
+// ⚙️ [INÍCIO: LIB - TAX - PROJECT ANNUAL]
 export function projectAnnual(dreMonths: DreResult[], payrollPerMonth: number): TaxProjection {
   const used = dreMonths.filter((month) => month.hasData);
   const factor = used.length > 0 ? 12 / used.length : 0;
@@ -104,7 +109,9 @@ export function projectAnnual(dreMonths: DreResult[], payrollPerMonth: number): 
 }
 
 // ============ SUGESTÕES A PARTIR DOS DADOS REAIS ============
+// ⚙️ [FIM: LIB - TAX - PROJECT ANNUAL]
 
+// ⚙️ [INÍCIO: LIB - TAX - TAX SUGGESTION]
 export interface TaxSuggestion {
   /** Alíquota efetiva (%) = tributos pagos ÷ receita bruta do período. */
   effectiveRate: number;
@@ -118,6 +125,8 @@ export interface TaxSuggestion {
  * SUGERIDA pelo que já foi efetivamente pago (categoria de imposto na DRE)
  * dividido pela receita bruta do mesmo período.
  */
+// ⚙️ [FIM: LIB - TAX - TAX SUGGESTION]
+// ⚙️ [INÍCIO: LIB - TAX - SUGGEST EFFECTIVE RATE]
 export function suggestEffectiveRate(dreMonths: DreResult[]): TaxSuggestion {
   const used = dreMonths.filter((month) => month.hasData);
   const grossRevenue = used.reduce((total, month) => total + month.totals.grossRevenue, 0);
@@ -132,7 +141,9 @@ export function suggestEffectiveRate(dreMonths: DreResult[]): TaxSuggestion {
 }
 
 // ============ SIMULAÇÃO E COMPARATIVO ============
+// ⚙️ [FIM: LIB - TAX - SUGGEST EFFECTIVE RATE]
 
+// ⚙️ [INÍCIO: LIB - TAX - TAX ESTIMATE]
 export interface TaxEstimate {
   regime: TaxRegime;
   label: string;
@@ -157,6 +168,8 @@ export interface TaxEstimate {
  *   sobre folha NÃO são somados — evita contar o mesmo valor duas vezes.
  * - No Presumido/Real os encargos patronais são somados por fora.
  */
+// ⚙️ [FIM: LIB - TAX - TAX ESTIMATE]
+// ⚙️ [INÍCIO: LIB - TAX - TAX OF]
 function taxOf(
   regime: TaxRegime,
   profile: TaxProfile,
@@ -189,6 +202,8 @@ function taxOf(
 }
 
 /** Compara os quatro regimes sobre a MESMA projeção; `isBest` marca a menor carga. */
+// ⚙️ [FIM: LIB - TAX - TAX OF]
+// ⚙️ [INÍCIO: LIB - TAX - COMPARE REGIMES]
 export function compareRegimes(profile: TaxProfile, projection: TaxProjection): TaxEstimate[] {
   const estimates = TAX_REGIMES.map((meta) => {
     const { baseAmount, tax } = taxOf(meta.id, profile, projection);
@@ -214,7 +229,9 @@ export function compareRegimes(profile: TaxProfile, projection: TaxProjection): 
 }
 
 // ============ CALENDÁRIO DE OBRIGAÇÕES ============
+// ⚙️ [FIM: LIB - TAX - COMPARE REGIMES]
 
+// ⚙️ [INÍCIO: LIB - TAX - TAX OBLIGATION]
 export interface TaxObligation {
   id: string;
   label: string;
@@ -256,6 +273,8 @@ export const daysUntil = (dueDate: string, fromISO: string): number => {
  * Próximos vencimentos do regime, com as datas CALCULADAS no calendário real a
  * partir da competência. Obrigações municipais/estaduais ficam nas anotações do perfil.
  */
+// ⚙️ [FIM: LIB - TAX - TAX OBLIGATION]
+// ⚙️ [INÍCIO: LIB - TAX - BUILD TAX CALENDAR]
 export function buildTaxCalendar(regime: TaxRegime, months = 12, from: Date = new Date()): TaxObligation[] {
   const fromISO = toISO(from.getFullYear(), from.getMonth() + 1, from.getDate());
   const list: TaxObligation[] = [];
@@ -317,6 +336,7 @@ export function buildTaxCalendar(regime: TaxRegime, months = 12, from: Date = ne
     .filter((obligation) => obligation.dueDate >= fromISO)
     .sort((a, b) => a.dueDate.localeCompare(b.dueDate));
 }
+// ⚙️ [FIM: LIB - TAX - BUILD TAX CALENDAR]
 
 
 // ⚙️ [FIM: LIB - TAX]

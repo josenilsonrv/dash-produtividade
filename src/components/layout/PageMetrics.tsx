@@ -1,8 +1,11 @@
 // 🎨 [INÍCIO: COMPONENTE - PAGEMETRICS]
 import type { ReactNode } from 'react';
 
+// 🎨 [INÍCIO: COMPONENTE - PAGEMETRICS - METRIC TONE]
 export type MetricTone = 'default' | 'positive' | 'negative' | 'brand';
+// 🎨 [FIM: COMPONENTE - PAGEMETRICS - METRIC TONE]
 
+// 🎨 [INÍCIO: COMPONENTE - PAGEMETRICS - PAGE METRIC ITEM]
 export interface PageMetricItem {
   label: string;
   value: string;
@@ -10,7 +13,9 @@ export interface PageMetricItem {
   /** Texto auxiliar abaixo do valor (opcional). */
   hint?: ReactNode;
 }
+// 🎨 [FIM: COMPONENTE - PAGEMETRICS - PAGE METRIC ITEM]
 
+// 🎨 [INÍCIO: COMPONENTE - PAGEMETRICS - PAGE METRICS PROPS]
 export interface PageMetricsProps {
   items: PageMetricItem[];
   className?: string;
@@ -27,6 +32,8 @@ const toneClasses: Record<MetricTone, string> = {
  * Faixa compacta de indicadores no topo de um painel de dados
  * (ex.: `[ TOTAL ] [ FIXAS ] [ VARIÁVEIS ]`).
  */
+// 🎨 [FIM: COMPONENTE - PAGEMETRICS - PAGE METRICS PROPS]
+// 🎨 [INÍCIO: COMPONENTE - PAGEMETRICS - PAGE METRICS]
 export const PageMetrics: React.FC<PageMetricsProps> = ({ items, className = '' }) => {
   const columns =
     items.length >= 4 ? 'sm:grid-cols-4' : items.length === 3 ? 'sm:grid-cols-3' : 'sm:grid-cols-2';
@@ -56,4 +63,5 @@ export const PageMetrics: React.FC<PageMetricsProps> = ({ items, className = '' 
     </div>
   );
 };
+// 🎨 [FIM: COMPONENTE - PAGEMETRICS - PAGE METRICS]
 // 🎨 [FIM: COMPONENTE - PAGEMETRICS]

@@ -21,6 +21,7 @@ import {
 } from '../lib/tax.ts';
 import type { TaxProfile, TaxRegime } from '../types/index.ts';
 
+// 🎨 [INÍCIO: PÁGINA - TAXPLANNINGPAGE - PROFILE FORM]
 interface ProfileForm {
   regime: TaxRegime;
   effectiveRate: string;
@@ -75,6 +76,8 @@ const basisLabel = (basis: 'revenue' | 'profit' | 'fixed'): string =>
  * saem da DRE real e da folha cadastrada. A alíquota efetiva é SUGERIDA a partir dos
  * tributos já pagos, e o calendário usa as datas reais dos vencimentos nacionais.
  */
+// 🎨 [FIM: PÁGINA - TAXPLANNINGPAGE - PROFILE FORM]
+// 🎨 [INÍCIO: PÁGINA - TAXPLANNINGPAGE - TAX PLANNING PAGE]
 export const TaxPlanningPage: React.FC = () => {
   const {
     currentWorkspace, taxProfile, saveTaxProfile,
@@ -498,6 +501,7 @@ export const TaxPlanningPage: React.FC = () => {
     </OperationalPageLayout>
   );
 };
+// 🎨 [FIM: PÁGINA - TAXPLANNINGPAGE - TAX PLANNING PAGE]
 
 
 // 🎨 [FIM: PÁGINA - TAXPLANNING]

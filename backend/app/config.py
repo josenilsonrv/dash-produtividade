@@ -21,6 +21,7 @@ logger = logging.getLogger(__name__)
 LIBPQ_ONLY_PARAMS = {"pgbouncer"}
 
 
+# 🚀 [INÍCIO: BACKEND - CONFIG - STRIP LIBPQ ONLY PARAMS]
 def _strip_libpq_only_params(url: str) -> str:
     """Remove da URL os parametros que apenas o libpq entende."""
     partes = urlsplit(url)
@@ -33,8 +34,10 @@ def _strip_libpq_only_params(url: str) -> str:
         return url
 
     return urlunsplit(partes._replace(query=urlencode(filtrados)))
+# 🚀 [FIM: BACKEND - CONFIG - STRIP LIBPQ ONLY PARAMS]
 
 
+# 🚀 [INÍCIO: BACKEND - CONFIG - NORMALIZE DB URL]
 def _normalize_db_url(url: str) -> str:
     """Ajusta a URL do painel do Supabase para o driver usado pelo backend.
 
@@ -48,8 +51,10 @@ def _normalize_db_url(url: str) -> str:
     if url.startswith("postgresql://"):
         url = url.replace("postgresql://", "postgresql+psycopg://", 1)
     return _strip_libpq_only_params(url)
+# 🚀 [FIM: BACKEND - CONFIG - NORMALIZE DB URL]
 
 
+# 🚀 [INÍCIO: BACKEND - CONFIG - ENV SUMMARY]
 def env_summary() -> dict[str, int]:
     """Quantas variaveis de cada grupo o processo enxerga (contagens, nunca valores).
 
@@ -66,8 +71,10 @@ def env_summary() -> dict[str, int]:
             if maiusculo.startswith(prefixo):
                 contagem[prefixo] += 1
     return contagem
+# 🚀 [FIM: BACKEND - CONFIG - ENV SUMMARY]
 
 
+# 🚀 [INÍCIO: BACKEND - CONFIG - SETTINGS]
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
         env_file=BASE_DIR / ".env",
@@ -414,8 +421,10 @@ class Settings(BaseSettings):
 
 
 settings = Settings()
+# 🚀 [FIM: BACKEND - CONFIG - SETTINGS]
 
 
+# 🚀 [INÍCIO: BACKEND - CONFIG - VALIDATE RUNTIME SETTINGS]
 def validate_runtime_settings() -> None:
     """Recusa subir com configuracao insegura quando `APP_ENV=production`.
 
@@ -454,4 +463,5 @@ def validate_runtime_settings() -> None:
             "Fila de importacao DESLIGADA: SUPABASE_URL/SUPABASE_SERVICE_ROLE_KEY/"
             "SUPABASE_STORAGE_BUCKET nao configurados. Lotes grandes vao pelo caminho sincrono."
         )
+# 🚀 [FIM: BACKEND - CONFIG - VALIDATE RUNTIME SETTINGS]
 # 🚀 [FIM: BACKEND - CONFIG]

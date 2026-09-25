@@ -63,18 +63,23 @@ router = APIRouter(prefix="/api/openfinance", tags=["openfinance"])
 logger = logging.getLogger(__name__)
 
 
+# 🔄 [INÍCIO: ROTA - OPENFINANCE - NOVO ID]
 def _novo_id(prefixo: str) -> str:
     """Id local para registros criados pela sincronizacao (o id do provedor vai em `externalId`)."""
     return f"{prefixo}_{uuid4().hex[:20]}"
+# 🔄 [FIM: ROTA - OPENFINANCE - NOVO ID]
 
 
+# 🔄 [INÍCIO: ROTA - OPENFINANCE - CLIENTE]
 def _cliente() -> PluggyClient:
     try:
         return pluggy_client()
     except PluggyError as erro:
         raise HTTPException(503, str(erro)) from erro
+# 🔄 [FIM: ROTA - OPENFINANCE - CLIENTE]
 
 
+# 🔄 [INÍCIO: ROTA - OPENFINANCE - PLUGGY]
 def _pluggy(chamada: Any, *args: Any, **kwargs: Any) -> Any:
     """Executa uma chamada da Pluggy traduzindo falha em `502` com a mensagem real.
 
@@ -88,8 +93,10 @@ def _pluggy(chamada: Any, *args: Any, **kwargs: Any) -> Any:
     except PluggyError as erro:
         logger.warning("Open Finance: a Pluggy recusou a chamada (%s): %s", chamada, erro)
         raise HTTPException(502, str(erro)) from erro
+# 🔄 [FIM: ROTA - OPENFINANCE - PLUGGY]
 
 
+# 🔄 [INÍCIO: ROTA - OPENFINANCE - CONEXAO DO USUARIO]
 def _conexao_do_usuario(
     db: Session, connection_id: str, user_id: str | None
 ) -> OpenFinanceConnection:
@@ -99,21 +106,27 @@ def _conexao_do_usuario(
     if user_id is not None and conexao.userId != user_id:
         raise HTTPException(403, "Acesso negado.")
     return conexao
+# 🔄 [FIM: ROTA - OPENFINANCE - CONEXAO DO USUARIO]
 
 
+# 🔄 [INÍCIO: ROTA - OPENFINANCE - VALIDAR WORKSPACE]
 def _validar_workspace(db: Session, workspace_id: str, user_id: str | None) -> None:
     if user_id is None:
         return
     if workspace_id not in owned_workspace_ids(db, user_id):
         raise HTTPException(403, "Workspace nao pertence ao usuario.")
+# 🔄 [FIM: ROTA - OPENFINANCE - VALIDAR WORKSPACE]
 
 
+# 🔄 [INÍCIO: ROTA - OPENFINANCE - NOME DA INSTITUICAO]
 def _nome_da_instituicao(item: dict[str, Any]) -> str:
     conector = item.get("connector") or {}
     return str(conector.get("name") or item.get("connectorName") or "")
 
 
 @router.post("/connect-token")
+# 🔄 [FIM: ROTA - OPENFINANCE - NOME DA INSTITUICAO]
+# 🔄 [INÍCIO: ROTA - OPENFINANCE - CREATE CONNECT TOKEN]
 def create_connect_token(
     payload: dict[str, Any] = Body(default={}),
     db: Session = Depends(get_db),
@@ -144,6 +157,8 @@ def create_connect_token(
 
 
 @router.post("/connections", status_code=201)
+# 🔄 [FIM: ROTA - OPENFINANCE - CREATE CONNECT TOKEN]
+# 🔄 [INÍCIO: ROTA - OPENFINANCE - CREATE CONNECTION]
 def create_connection(
     payload: dict[str, Any] = Body(...),
     db: Session = Depends(get_db),
@@ -192,6 +207,8 @@ def create_connection(
 
 
 @router.post("/connections/refresh")
+# 🔄 [FIM: ROTA - OPENFINANCE - CREATE CONNECTION]
+# 🔄 [INÍCIO: ROTA - OPENFINANCE - REFRESH CONNECTIONS]
 def refresh_connections(
     db: Session = Depends(get_db),
     user_id: str | None = Depends(get_current_user_id),
@@ -257,22 +274,28 @@ def refresh_connections(
         "webhookApplied": webhooks_aplicados,
         "errors": erros,
     }
+# 🔄 [FIM: ROTA - OPENFINANCE - REFRESH CONNECTIONS]
 
 
+# 🔄 [INÍCIO: ROTA - OPENFINANCE - POSSO USAR]
 def _posso_usar(db: Session, workspace_id: str | None, user_id: str | None) -> bool:
     """Impede a sincronizacao de escrever em registro de outro usuario."""
     if user_id is None:
         return True
     return workspace_id in owned_workspace_ids(db, user_id)
+# 🔄 [FIM: ROTA - OPENFINANCE - POSSO USAR]
 
 
+# 🔄 [INÍCIO: ROTA - OPENFINANCE - CATEGORIAS]
 def _categorias(db: Session, user_id: str | None) -> list[dict[str, Any]]:
     consulta = select(Category)
     if user_id is not None:
         consulta = consulta.where(Category.userId == user_id)
     return [linha.to_dict() for linha in db.execute(consulta).scalars().all()]
+# 🔄 [FIM: ROTA - OPENFINANCE - CATEGORIAS]
 
 
+# 🔄 [INÍCIO: ROTA - OPENFINANCE - PREPARAR LANCAMENTOS]
 def _preparar_lancamentos(
     db: Session,
     lancamentos: list[dict[str, Any]],
@@ -348,8 +371,10 @@ def _preparar_lancamentos(
         )
 
     return candidatos, pulados
+# 🔄 [FIM: ROTA - OPENFINANCE - PREPARAR LANCAMENTOS]
 
 
+# 🔄 [INÍCIO: ROTA - OPENFINANCE - SINCRONIZAR]
 def _sincronizar(
     db: Session,
     conexao: OpenFinanceConnection,
@@ -501,6 +526,8 @@ def _sincronizar(
 
 
 @router.post("/connections/{connection_id}/sync")
+# 🔄 [FIM: ROTA - OPENFINANCE - SINCRONIZAR]
+# 🔄 [INÍCIO: ROTA - OPENFINANCE - SYNC CONNECTION]
 def sync_connection(
     connection_id: str,
     payload: dict[str, Any] = Body(default={}),
@@ -529,8 +556,10 @@ def sync_connection(
             "Open Finance: falha ao sincronizar a conexao %s: %s", connection_id, erro
         )
         raise HTTPException(502, str(erro)) from erro
+# 🔄 [FIM: ROTA - OPENFINANCE - SYNC CONNECTION]
 
 
+# 🔄 [INÍCIO: ROTA - OPENFINANCE - WORKSPACE DA CONEXAO]
 def _workspace_da_conexao(db: Session, conexao: OpenFinanceConnection) -> str:
     """Workspace da conexao, deduzido das CONTAS que ela mesma ja criou.
 
@@ -546,8 +575,10 @@ def _workspace_da_conexao(db: Session, conexao: OpenFinanceConnection) -> str:
         .limit(1)
     ).scalar()
     return str(linha or "")
+# 🔄 [FIM: ROTA - OPENFINANCE - WORKSPACE DA CONEXAO]
 
 
+# 🔄 [INÍCIO: ROTA - OPENFINANCE - SINCRONIZAR EM SEGUNDO PLANO]
 def _sincronizar_em_segundo_plano(connection_id: str, workspace_id: str) -> None:
     """Sincroniza a conexao FORA do ciclo da requisicao (sessao propria).
 
@@ -580,6 +611,8 @@ def _sincronizar_em_segundo_plano(connection_id: str, workspace_id: str) -> None
 
 
 @router.delete("/connections/{connection_id}")
+# 🔄 [FIM: ROTA - OPENFINANCE - SINCRONIZAR EM SEGUNDO PLANO]
+# 🔄 [INÍCIO: ROTA - OPENFINANCE - DELETE CONNECTION]
 def delete_connection(
     connection_id: str,
     db: Session = Depends(get_db),
@@ -605,6 +638,8 @@ def delete_connection(
 
 
 @router.post("/webhook")
+# 🔄 [FIM: ROTA - OPENFINANCE - DELETE CONNECTION]
+# 🔄 [INÍCIO: ROTA - OPENFINANCE - WEBHOOK]
 def webhook(
     tarefas: BackgroundTasks,
     payload: dict[str, Any] = Body(...),
@@ -659,4 +694,5 @@ def webhook(
 
     db.commit()
     return {"ok": True, "queued": agendada}
+# 🔄 [FIM: ROTA - OPENFINANCE - WEBHOOK]
 # 🔄 [FIM: ROTA - OPENFINANCE]

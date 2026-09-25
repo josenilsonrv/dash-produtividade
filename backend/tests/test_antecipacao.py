@@ -13,6 +13,7 @@ from backend.app.domain.dates import today_iso
 from backend.app.domain.statements import reference_month_for_date
 
 
+# 🧪 [INÍCIO: TESTE - ACCOUNT]
 def _account(client: TestClient, balance: float = 0.0) -> None:
     resposta = client.post(
         "/api/accounts",
@@ -29,8 +30,10 @@ def _account(client: TestClient, balance: float = 0.0) -> None:
         },
     )
     assert resposta.status_code == 201, resposta.text
+# 🧪 [FIM: TESTE - ACCOUNT]
 
 
+# 🧪 [INÍCIO: TESTE - CARD]
 def _card(client: TestClient, closing_day: int = 22) -> None:
     resposta = client.post(
         "/api/cards",
@@ -49,8 +52,10 @@ def _card(client: TestClient, closing_day: int = 22) -> None:
         },
     )
     assert resposta.status_code == 201, resposta.text
+# 🧪 [FIM: TESTE - CARD]
 
 
+# 🧪 [INÍCIO: TESTE - TRANSACAO]
 def _transacao(client: TestClient, **campos: object) -> dict:
     payload = {
         "id": "p1",
@@ -72,13 +77,17 @@ def _transacao(client: TestClient, **campos: object) -> dict:
     resposta = client.post("/api/transactions", json=payload)
     assert resposta.status_code == 201, resposta.text
     return resposta.json()
+# 🧪 [FIM: TESTE - TRANSACAO]
 
 
+# 🧪 [INÍCIO: TESTE - POR ID]
 def _por_id(client: TestClient, identificador: str) -> dict:
     linhas = client.get("/api/transactions?workspaceId=w1").json()
     return next(linha for linha in linhas if linha["id"] == identificador)
+# 🧪 [FIM: TESTE - POR ID]
 
 
+# 🧪 [INÍCIO: TESTE - TEST ANTECIPAR PARCELA SEM CARTAO REALIZA E ]
 def test_antecipar_parcela_sem_cartao_realiza_e_move_a_data(client: TestClient) -> None:
     """Sem cartão, antecipar é realização real: vira PAGA e a data vai para o mês da quitação."""
     _account(client, balance=0)
@@ -96,8 +105,10 @@ def test_antecipar_parcela_sem_cartao_realiza_e_move_a_data(client: TestClient) 
     assert linha["status"] == "paid"
     assert linha["date"].startswith(today_iso()[:7])
     assert client.get("/api/accounts/acc1").json()["balance"] == -100
+# 🧪 [FIM: TESTE - TEST ANTECIPAR PARCELA SEM CARTAO REALIZA E ]
 
 
+# 🧪 [INÍCIO: TESTE - TEST ANTECIPAR PARCELA DE CARTAO PAGA O CICL]
 def test_antecipar_parcela_de_cartao_paga_o_ciclo_sem_mexer_no_status(client: TestClient) -> None:
     """No cartão, a parcela vai para o CICLO da quitação e o ciclo é pago uma vez (§D1=A)."""
     _account(client, balance=1000)
@@ -132,4 +143,5 @@ def test_antecipar_parcela_de_cartao_paga_o_ciclo_sem_mexer_no_status(client: Te
     assert segunda.status_code == 200, segunda.text
     assert segunda.json()["payments"] == []
     assert client.get("/api/accounts/acc1").json()["balance"] == 700
+# 🧪 [FIM: TESTE - TEST ANTECIPAR PARCELA DE CARTAO PAGA O CICL]
 # 🧪 [FIM: TESTE - ANTECIPACAO]

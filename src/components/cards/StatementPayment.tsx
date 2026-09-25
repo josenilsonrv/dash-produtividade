@@ -7,6 +7,7 @@ import { Icon } from '../../lib/icons.tsx';
 import type { CreditCard } from '../../types/index.ts';
 import type { CardStatement } from '../../lib/creditCardStatements.ts';
 
+// 🎨 [INÍCIO: COMPONENTE - STATEMENTPAYMENT - STATEMENT PAYMENT PROPS]
 export interface StatementPaymentProps {
   card: CreditCard;
   statement: CardStatement;
@@ -19,6 +20,8 @@ export interface StatementPaymentProps {
  * (liberando o limite) e a conta escolhida é debitada. Nenhuma despesa nova é criada,
  * então o mesmo evento financeiro nunca é contado duas vezes.
  */
+// 🎨 [FIM: COMPONENTE - STATEMENTPAYMENT - STATEMENT PAYMENT PROPS]
+// 🎨 [INÍCIO: COMPONENTE - STATEMENTPAYMENT - STATEMENT PAYMENT]
 export const StatementPayment: React.FC<StatementPaymentProps> = ({ card, statement }) => {
   const { accounts, cardStatementPayments, payCardStatement, formatCurrency, formatDate } = useApp();
   const [accountId, setAccountId] = useState(card.accountId || accounts[0]?.id || '');
@@ -97,4 +100,5 @@ export const StatementPayment: React.FC<StatementPaymentProps> = ({ card, statem
     </>
   );
 };
+// 🎨 [FIM: COMPONENTE - STATEMENTPAYMENT - STATEMENT PAYMENT]
 // 🎨 [FIM: COMPONENTE - STATEMENTPAYMENT]

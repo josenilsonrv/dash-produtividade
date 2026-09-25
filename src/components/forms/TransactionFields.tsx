@@ -14,6 +14,7 @@ const TYPE_TABS: { value: Transaction['type']; label: string; icon: IconName }[]
   { value: 'transfer', label: 'Transferência', icon: 'switch' },
 ];
 
+// 🎨 [INÍCIO: COMPONENTE - TRANSACTIONFIELDS - TRANSACTION FIELDS PROPS]
 export interface TransactionFieldsProps {
   form: TransactionFormState;
   errors: Record<string, string>;
@@ -47,6 +48,8 @@ export interface TransactionFieldsProps {
  * Campos do lançamento financeiro, compartilhados pelo `TransactionFormModal`
  * e pelo cadastro rápido das páginas operacionais.
  */
+// 🎨 [FIM: COMPONENTE - TRANSACTIONFIELDS - TRANSACTION FIELDS PROPS]
+// 🎨 [INÍCIO: COMPONENTE - TRANSACTIONFIELDS - TRANSACTION FIELDS]
 export const TransactionFields: React.FC<TransactionFieldsProps> = ({
   form,
   errors,
@@ -283,4 +286,5 @@ export const TransactionFields: React.FC<TransactionFieldsProps> = ({
     </>
   );
 };
+// 🎨 [FIM: COMPONENTE - TRANSACTIONFIELDS - TRANSACTION FIELDS]
 // 🎨 [FIM: COMPONENTE - TRANSACTIONFIELDS]

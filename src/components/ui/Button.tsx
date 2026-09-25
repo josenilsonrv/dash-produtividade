@@ -2,9 +2,14 @@
 import React from 'react';
 import type { ReactNode } from 'react';
 
+// 🎨 [INÍCIO: COMPONENTE - BUTTON - BUTTON VARIANT]
 export type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'danger';
+// 🎨 [FIM: COMPONENTE - BUTTON - BUTTON VARIANT]
+// 🎨 [INÍCIO: COMPONENTE - BUTTON - BUTTON SIZE]
 export type ButtonSize = 'sm' | 'md' | 'lg';
+// 🎨 [FIM: COMPONENTE - BUTTON - BUTTON SIZE]
 
+// 🎨 [INÍCIO: COMPONENTE - BUTTON - BUTTON PROPS]
 export interface ButtonProps {
   children: ReactNode;
   onClick?: () => void;
@@ -32,7 +37,9 @@ const sizes: Record<ButtonSize, string> = {
   md: 'px-4 py-2.5 text-sm',
   lg: 'px-6 py-3 text-base',
 };
+// 🎨 [FIM: COMPONENTE - BUTTON - BUTTON PROPS]
 
+// 🎨 [INÍCIO: COMPONENTE - BUTTON - BUTTON]
 export const Button: React.FC<ButtonProps> = ({
   children, onClick, variant = 'primary', size = 'md', className = '', disabled, type = 'button', ariaLabel,
 }) => (
@@ -47,4 +54,5 @@ export const Button: React.FC<ButtonProps> = ({
     {children}
   </button>
 );
+// 🎨 [FIM: COMPONENTE - BUTTON - BUTTON]
 // 🎨 [FIM: COMPONENTE - BUTTON]

@@ -52,6 +52,7 @@ const collections = {
 
 export const db = collections;
 
+// 🔄 [INÍCIO: SERVIÇO - DB - DB]
 export type Db = typeof collections;
 
 // ============ HIDRATAÇÃO, BACKUP E MIGRAÇÃO ============
@@ -83,6 +84,8 @@ export const RESOURCE_NAMES: string[] = Object.keys(collections).map(resourceNam
  * mostrou: dezenas de chamadas repetindo o mesmo 500) e a primeira falha demora a aparecer.
  * Em lotes, o servidor respira e o erro chega à faixa bem antes.
  */
+// 🔄 [FIM: SERVIÇO - DB - DB]
+// 🔄 [INÍCIO: SERVIÇO - DB - EM LOTES]
 async function emLotes<T>(tarefas: (() => Promise<T>)[], tamanho = 6): Promise<void> {
   for (let inicio = 0; inicio < tarefas.length; inicio += tamanho) {
     await Promise.all(tarefas.slice(inicio, inicio + tamanho).map((tarefa) => tarefa()));
@@ -99,6 +102,8 @@ async function emLotes<T>(tarefas: (() => Promise<T>)[], tamanho = 6): Promise<v
  * backend hibernando). A ordem importa: ler antes de reenviar traria o estado antigo do
  * servidor por cima da alteração mais recente — era o "desfiz no celular e voltou".
  */
+// 🔄 [FIM: SERVIÇO - DB - EM LOTES]
+// 🔄 [INÍCIO: SERVIÇO - DB - HYDRATE DB]
 export async function hydrateDb(): Promise<void> {
   await enviarEscritasPendentes();
   await emLotes(Object.values(collections).map((collection) => () => collection.sync()));
@@ -106,6 +111,8 @@ export async function hydrateDb(): Promise<void> {
 }
 
 /** Re-hidrata todas as coleções (usado após importar ou apagar tudo). */
+// 🔄 [FIM: SERVIÇO - DB - HYDRATE DB]
+// 🔄 [INÍCIO: SERVIÇO - DB - REHYDRATE ALL]
 async function rehydrateAll(): Promise<void> {
   await emLotes(Object.values(collections).map((collection) => () => collection.sync()));
 }
@@ -114,6 +121,8 @@ async function rehydrateAll(): Promise<void> {
  * Exporta o estado ATUAL (do cache, que reflete o servidor) para o arquivo de backup.
  * Diferente da versão antiga, não lê o `localStorage` — que é só um espelho.
  */
+// 🔄 [FIM: SERVIÇO - DB - REHYDRATE ALL]
+// 🔄 [INÍCIO: SERVIÇO - DB - EXPORT ALL DATA]
 export function exportAllData(): Record<string, unknown> {
   const out: Record<string, unknown> = { exportedAt: new Date().toISOString() };
   Object.entries(collections).forEach(([key, collection]) => {
@@ -123,6 +132,8 @@ export function exportAllData(): Record<string, unknown> {
 }
 
 /** Restaura um backup enviando-o para o servidor e recarregando as coleções. */
+// 🔄 [FIM: SERVIÇO - DB - EXPORT ALL DATA]
+// 🔄 [INÍCIO: SERVIÇO - DB - IMPORT ALL DATA]
 export async function importAllData(payload: Record<string, unknown>): Promise<void> {
   // O backup SUBSTITUI o acervo: escritas antigas na fila recriariam o que ele veio trocar.
   descartarEscritasPendentes();
@@ -132,6 +143,8 @@ export async function importAllData(payload: Record<string, unknown>): Promise<v
 }
 
 /** Apaga todos os dados no servidor e limpa o espelho local. */
+// 🔄 [FIM: SERVIÇO - DB - IMPORT ALL DATA]
+// 🔄 [INÍCIO: SERVIÇO - DB - RESET ALL DATA]
 export async function resetAllData(): Promise<void> {
   // Sem isto, o que estava esperando para subir (offline/F5) voltaria logo depois do
   // "Excluir tudo" — inclusive lotes de importação que o usuário acabou de desfazer.
@@ -152,6 +165,8 @@ export async function resetAllData(): Promise<void> {
  * O backend compara por nome/id, entao nao duplica nem desfaz escolhas do usuario (categoria
  * renomeada continua como ele deixou). E a volta depois de apagar tudo.
  */
+// 🔄 [FIM: SERVIÇO - DB - RESET ALL DATA]
+// 🔄 [INÍCIO: SERVIÇO - DB - RESTAURAR PADROES]
 export async function restaurarPadroes(): Promise<Record<string, number>> {
   const criados = await api.post<Record<string, number>>('/bootstrap/defaults');
   await Promise.all([
@@ -173,6 +188,8 @@ export async function restaurarPadroes(): Promise<Record<string, number>> {
  * Idempotente e sem risco de misturar acervos: o backend ignora a chamada quando o
  * usuário já tem workspace e nunca toca em linha que pertença a outro usuário.
  */
+// 🔄 [FIM: SERVIÇO - DB - RESTAURAR PADROES]
+// 🔄 [INÍCIO: SERVIÇO - DB - PREPARE ACCOUNT]
 export async function prepareAccount(): Promise<void> {
   await api.post('/bootstrap');
 }
@@ -182,6 +199,8 @@ export async function prepareAccount(): Promise<void> {
  * (Open Finance, Mercado Pago). Quem atualiza o ESTADO das telas é o
  * `refreshAfterSync` do `AppContext`.
  */
+// 🔄 [FIM: SERVIÇO - DB - PREPARE ACCOUNT]
+// 🔄 [INÍCIO: SERVIÇO - DB - REFRESH AFTER SYNC]
 export async function refreshAfterSync(): Promise<void> {
   await Promise.all([
     collections.accounts.sync(),
@@ -198,6 +217,8 @@ export async function refreshAfterSync(): Promise<void> {
  * dispositivo poderia ver os dados do usuário anterior — `sync()` mantém o cache local
  * justamente quando a rede (ou a autorização) falha.
  */
+// 🔄 [FIM: SERVIÇO - DB - REFRESH AFTER SYNC]
+// 🔄 [INÍCIO: SERVIÇO - DB - CLEAR LOCAL DATA]
 export function clearLocalData(): void {
   // A fila durável também é dado do usuário: se ficasse, o próximo login neste dispositivo
   // reenviaria escritas do dono anterior.
@@ -210,6 +231,8 @@ export function clearLocalData(): void {
  * localStorage, envia esse dado para `/api/admin/import-all`. Sem isso, quem já usava
  * o app "perderia" os lançamentos ao trocar o armazenamento local pelo Supabase.
  */
+// 🔄 [FIM: SERVIÇO - DB - CLEAR LOCAL DATA]
+// 🔄 [INÍCIO: SERVIÇO - DB - MIGRATE LOCAL DATA ONCE]
 async function migrateLocalDataOnce(): Promise<void> {
   if (load<boolean>(MIGRATION_FLAG, false)) return;
 
@@ -236,5 +259,6 @@ async function migrateLocalDataOnce(): Promise<void> {
     console.error('[FinControl] migracao dos dados locais falhou:', error);
   }
 }
+// 🔄 [FIM: SERVIÇO - DB - MIGRATE LOCAL DATA ONCE]
 
 // 🔄 [FIM: SERVIÇO - DB]

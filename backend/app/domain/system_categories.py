@@ -29,6 +29,7 @@ CHAVE_ESTOQUE = "estoque"
 CHAVE_FOLHA = "folha"
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - SYSTEM CATEGORIES - GARANTIR CATEGORIA SISTEMA]
 def garantir_categoria_sistema(
     db: Session,
     *,
@@ -68,8 +69,10 @@ def garantir_categoria_sistema(
     # na propria sessao (a segunda chamada devolve a mesma) sem gravar se o fluxo abortar.
     db.flush()
     return nova
+# ⚙️ [FIM: DOMÍNIO - SYSTEM CATEGORIES - GARANTIR CATEGORIA SISTEMA]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - SYSTEM CATEGORIES - GARANTIR CATEGORIA ESTOQUE]
 def garantir_categoria_estoque(db: Session, *, user_id: str | None) -> Category:
     """Categoria de sistema para os lancamentos gerados pelo Estoque (§54)."""
     return garantir_categoria_sistema(
@@ -81,8 +84,10 @@ def garantir_categoria_estoque(db: Session, *, user_id: str | None) -> Category:
         icon="basket",
         color="#f97316",
     )
+# ⚙️ [FIM: DOMÍNIO - SYSTEM CATEGORIES - GARANTIR CATEGORIA ESTOQUE]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - SYSTEM CATEGORIES - GARANTIR CATEGORIA FOLHA]
 def garantir_categoria_folha(db: Session, *, user_id: str | None) -> Category:
     """Categoria de sistema para os lancamentos gerados pela Folha de pagamento (§55)."""
     return garantir_categoria_sistema(
@@ -94,4 +99,5 @@ def garantir_categoria_folha(db: Session, *, user_id: str | None) -> Category:
         icon="users",
         color="#0ea5e9",
     )
+# ⚙️ [FIM: DOMÍNIO - SYSTEM CATEGORIES - GARANTIR CATEGORIA FOLHA]
 # ⚙️ [FIM: DOMÍNIO - SYSTEM CATEGORIES]

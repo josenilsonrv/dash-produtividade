@@ -31,6 +31,7 @@ VINCULOS_SEM_ENCARGO = frozenset(
 )
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - PAYROLL - ENCARGO DO PERFIL]
 def encargo_do_perfil(perfil: Any, colaborador: Any = None) -> float:
     """Encargo sobre a folha: a fração configurada no perfil — ou ZERO em vínculo sem encargo.
 
@@ -40,20 +41,26 @@ def encargo_do_perfil(perfil: Any, colaborador: Any = None) -> float:
     if vinculo in VINCULOS_SEM_ENCARGO:
         return 0.0
     return max(float(getattr(perfil, "payrollBurden", 0) or 0), 0.0)
+# ⚙️ [FIM: DOMÍNIO - PAYROLL - ENCARGO DO PERFIL]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - PAYROLL - DETALHE DO CUSTO]
 def detalhe_do_custo(colaborador: Any, perfil: Any) -> tuple[float, float, float]:
     """`(salário, encargo em dinheiro, total)` — o detalhamento que vai nas observações."""
     salario = round(float(getattr(colaborador, "salary", 0) or 0), 2)
     encargo = round(salario * encargo_do_perfil(perfil, colaborador), 2)
     return salario, encargo, round(salario + encargo, 2)
+# ⚙️ [FIM: DOMÍNIO - PAYROLL - DETALHE DO CUSTO]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - PAYROLL - CHAVE DA FOLHA]
 def chave_da_folha(competencia: str, colaborador_id: str) -> str:
     """Chave de idempotência: mesma competência + mesmo colaborador = mesmo lançamento."""
     return f"folha:{competencia}:{colaborador_id}"
+# ⚙️ [FIM: DOMÍNIO - PAYROLL - CHAVE DA FOLHA]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - PAYROLL - LANCAMENTO DA FOLHA]
 def lancamento_da_folha(
     colaborador: Any,
     perfil: Any,
@@ -105,4 +112,5 @@ def lancamento_da_folha(
         "externalId": chave,
         "reconciled": True,
     }
+# ⚙️ [FIM: DOMÍNIO - PAYROLL - LANCAMENTO DA FOLHA]
 # ⚙️ [FIM: DOMÍNIO - PAYROLL]

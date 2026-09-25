@@ -10,6 +10,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { assinarMudanca, avisarMudancaLocal, ehMudancaDeDados } from './realtime.ts';
 
+// 🧪 [INÍCIO: TESTE - EH MUDANCA DE DADOS COMPATIBILIDADE DO ENVEL]
 describe('ehMudancaDeDados (compatibilidade do envelope)', () => {
   it('aceita o envelope ANTIGO (type + resources)', () => {
     expect(ehMudancaDeDados({ type: 'data.changed', resources: ['transactions'] })).toBe(true);
@@ -32,7 +33,9 @@ describe('ehMudancaDeDados (compatibilidade do envelope)', () => {
     expect(ehMudancaDeDados(undefined)).toBe(false);
   });
 });
+// 🧪 [FIM: TESTE - EH MUDANCA DE DADOS COMPATIBILIDADE DO ENVEL]
 
+// 🧪 [INÍCIO: TESTE - ASSINATURA POR RECURSO]
 describe('assinatura por recurso', () => {
   afterEach(() => {
     vi.restoreAllMocks();
@@ -71,4 +74,5 @@ describe('assinatura por recurso', () => {
     expect(ouvinte).not.toHaveBeenCalled();
   });
 });
+// 🧪 [FIM: TESTE - ASSINATURA POR RECURSO]
 // 🧪 [FIM: TESTE - REALTIME]

@@ -14,6 +14,7 @@ import { api } from './api.ts';
  * O cliente NÃO pode fazer isso com `PUT /api/transactions`: parâmetros `date`/`status` de
  * lançamento importado são FATOS (§50) e a resposta seria 409.
  */
+// 🔄 [INÍCIO: SERVIÇO - INSTALLMENTS - ANTECIPAR PARCELAS INPUT]
 export interface AnteciparParcelasInput {
   /** Parcelas em aberto a antecipar. */
   transactionIds: string[];
@@ -23,7 +24,9 @@ export interface AnteciparParcelasInput {
   accountId?: string;
   workspaceId?: string;
 }
+// 🔄 [FIM: SERVIÇO - INSTALLMENTS - ANTECIPAR PARCELAS INPUT]
 
+// 🔄 [INÍCIO: SERVIÇO - INSTALLMENTS - ANTECIPAR PARCELAS RESULT]
 export interface AnteciparParcelasResult {
   /** Quantas parcelas foram movidas. */
   moved: number;
@@ -33,6 +36,8 @@ export interface AnteciparParcelasResult {
 }
 
 /** Antecipa parcelas (`POST /api/transactions/anticipate`). */
+// 🔄 [FIM: SERVIÇO - INSTALLMENTS - ANTECIPAR PARCELAS RESULT]
+// 🔄 [INÍCIO: SERVIÇO - INSTALLMENTS - ANTECIPAR PARCELAS]
 export function anteciparParcelas(
   input: AnteciparParcelasInput,
 ): Promise<AnteciparParcelasResult> {
@@ -45,18 +50,24 @@ export function anteciparParcelas(
  * `status` de lançamento importado é FATO (§50): o `PUT /api/transactions` responderia **409** e a
  * tela mostraria "sucesso" até a próxima sincronização. A ação de domínio é autorizada a isso.
  */
+// 🔄 [FIM: SERVIÇO - INSTALLMENTS - ANTECIPAR PARCELAS]
+// 🔄 [INÍCIO: SERVIÇO - INSTALLMENTS - CANCELAR PARCELAS INPUT]
 export interface CancelarParcelasInput {
   transactionIds: string[];
   workspaceId?: string;
 }
+// 🔄 [FIM: SERVIÇO - INSTALLMENTS - CANCELAR PARCELAS INPUT]
 
+// 🔄 [INÍCIO: SERVIÇO - INSTALLMENTS - CANCELAR PARCELAS RESULT]
 export interface CancelarParcelasResult {
   cancelled: number;
   transactionIds: string[];
   /** Parcelas ignoradas por já estarem quitadas/canceladas. */
   ignored: string[];
 }
+// 🔄 [FIM: SERVIÇO - INSTALLMENTS - CANCELAR PARCELAS RESULT]
 
+// 🔄 [INÍCIO: SERVIÇO - INSTALLMENTS - CANCELAR PARCELAS]
 export function cancelarParcelas(
   input: CancelarParcelasInput,
 ): Promise<CancelarParcelasResult> {
@@ -64,6 +75,8 @@ export function cancelarParcelas(
 }
 
 /** EDITA parcelas em aberto: descrição e/ou valor (`POST /api/transactions/installments/edit`). */
+// 🔄 [FIM: SERVIÇO - INSTALLMENTS - CANCELAR PARCELAS]
+// 🔄 [INÍCIO: SERVIÇO - INSTALLMENTS - EDITAR PARCELAS INPUT]
 export interface EditarParcelasInput {
   transactionIds: string[];
   /** Texto base; o domínio compõe `"<base> - Parcela N/M"`. */
@@ -72,14 +85,19 @@ export interface EditarParcelasInput {
   amount?: number;
   workspaceId?: string;
 }
+// 🔄 [FIM: SERVIÇO - INSTALLMENTS - EDITAR PARCELAS INPUT]
 
+// 🔄 [INÍCIO: SERVIÇO - INSTALLMENTS - EDITAR PARCELAS RESULT]
 export interface EditarParcelasResult {
   edited: number;
   transactionIds: string[];
   ignored: string[];
 }
+// 🔄 [FIM: SERVIÇO - INSTALLMENTS - EDITAR PARCELAS RESULT]
 
+// 🔄 [INÍCIO: SERVIÇO - INSTALLMENTS - EDITAR PARCELAS]
 export function editarParcelas(input: EditarParcelasInput): Promise<EditarParcelasResult> {
   return api.post<EditarParcelasResult>('/transactions/installments/edit', input);
 }
+// 🔄 [FIM: SERVIÇO - INSTALLMENTS - EDITAR PARCELAS]
 // 🔄 [FIM: SERVIÇO - INSTALLMENTS]

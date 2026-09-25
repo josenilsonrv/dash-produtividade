@@ -9,8 +9,11 @@ import type { Transaction } from '../types/index.ts';
  * lançamento existente que casou, para o usuário decidir na conciliação.
  */
 
+// ⚙️ [INÍCIO: LIB - IMPORTDEDUP - DUPLICATE LEVEL]
 export type DuplicateLevel = 'externalId' | 'fitid' | 'hash' | 'similar';
+// ⚙️ [FIM: LIB - IMPORTDEDUP - DUPLICATE LEVEL]
 
+// ⚙️ [INÍCIO: LIB - IMPORTDEDUP - DUPLICATE MATCH]
 export interface DuplicateMatch {
   level: DuplicateLevel;
   /** Lançamento já existente que casou. */
@@ -18,11 +21,15 @@ export interface DuplicateMatch {
 }
 
 /** Campos que uma linha importada pode trazer além do lançamento. */
+// ⚙️ [FIM: LIB - IMPORTDEDUP - DUPLICATE MATCH]
+// ⚙️ [INÍCIO: LIB - IMPORTDEDUP - DEDUP CANDIDATE]
 export interface DedupCandidate {
   externalId?: string;
   fitid?: string;
 }
+// ⚙️ [FIM: LIB - IMPORTDEDUP - DEDUP CANDIDATE]
 
+// ⚙️ [INÍCIO: LIB - IMPORTDEDUP - DEDUP SOURCE]
 export type DedupSource = Pick<Transaction, 'workspaceId' | 'accountId' | 'date' | 'amount' | 'description'> & {
   /** Compra de cartão não tem conta: é o cartão o portador (§P2). */
   cardId?: string;
@@ -81,6 +88,8 @@ const tokens = (value: string): Set<string> =>
   new Set(normalizeText(value).split(' ').filter((word) => word.length > 2));
 
 /** Similaridade de Jaccard entre duas descrições (0 a 1). */
+// ⚙️ [FIM: LIB - IMPORTDEDUP - DEDUP SOURCE]
+// ⚙️ [INÍCIO: LIB - IMPORTDEDUP - DESCRIPTION SIMILARITY]
 export function descriptionSimilarity(a: string, b: string): number {
   const ta = tokens(a);
   const tb = tokens(b);
@@ -125,6 +134,8 @@ const sameWorkspace = (a: DedupSource, b: DedupSource): boolean =>
  * O índice é montado UMA vez e responde exatamente às mesmas perguntas, na MESMA ordem de
  * evidência (externalId → fitid → hash → similaridade): o resultado da deduplicação não muda.
  */
+// ⚙️ [FIM: LIB - IMPORTDEDUP - DESCRIPTION SIMILARITY]
+// ⚙️ [INÍCIO: LIB - IMPORTDEDUP - DEDUP INDEX]
 export interface DedupIndex {
   byExternalId: Map<string, Transaction[]>;
   byFitid: Map<string, Transaction[]>;
@@ -139,6 +150,8 @@ const chaveComWorkspace = (t: DedupSource, chave: string): string =>
 const chaveDoPortador = (t: DedupSource): string => chaveComWorkspace(t, portador(t));
 
 /** Monta o índice (uma passada) — use `classifyCandidates` para aproveitar o cache. */
+// ⚙️ [FIM: LIB - IMPORTDEDUP - DEDUP INDEX]
+// ⚙️ [INÍCIO: LIB - IMPORTDEDUP - INDEXAR EXISTENTES]
 export function indexarExistentes(existing: Transaction[]): DedupIndex {
   const indice: DedupIndex = {
     byExternalId: new Map(),
@@ -167,7 +180,9 @@ export function indexarExistentes(existing: Transaction[]): DedupIndex {
  * o indice ser refeito exatamente quando o historico muda — e reaproveitado quando nao muda.
  */
 const indicesPorLista = new WeakMap<Transaction[], DedupIndex>();
+// ⚙️ [FIM: LIB - IMPORTDEDUP - INDEXAR EXISTENTES]
 
+// ⚙️ [INÍCIO: LIB - IMPORTDEDUP - INDICE DE]
 function indiceDe(existing: Transaction[]): DedupIndex {
   const guardado = indicesPorLista.get(existing);
   if (guardado) return guardado;
@@ -182,6 +197,8 @@ function indiceDe(existing: Transaction[]): DedupIndex {
  * `indice` é opcional: sem ele o índice da lista é montado/recuperado uma única vez (cache por
  * referência). Passar o mesmo índice em um lote evita qualquer recompilação no meio.
  */
+// ⚙️ [FIM: LIB - IMPORTDEDUP - INDICE DE]
+// ⚙️ [INÍCIO: LIB - IMPORTDEDUP - FIND DUPLICATE]
 export function findDuplicate(
   candidate: DedupSource & DedupCandidate,
   existing: Transaction[],
@@ -222,7 +239,9 @@ export function findDuplicate(
 
   return best ? { level: best.level, transactionId: best.transactionId } : null;
 }
+// ⚙️ [FIM: LIB - IMPORTDEDUP - FIND DUPLICATE]
 
+// ⚙️ [INÍCIO: LIB - IMPORTDEDUP - DEDUP RESULT]
 export interface DedupResult<T> {
   /** Linhas realmente novas. */
   unique: T[];
@@ -236,6 +255,8 @@ export interface DedupResult<T> {
  * O mesmo arquivo importado duas vezes cai tudo em `duplicates`, porque as linhas
  * da primeira importação já estão em `existing`.
  */
+// ⚙️ [FIM: LIB - IMPORTDEDUP - DEDUP RESULT]
+// ⚙️ [INÍCIO: LIB - IMPORTDEDUP - CLASSIFY CANDIDATES]
 export function classifyCandidates<
   T extends DedupSource & DedupCandidate,
 >(candidates: T[], existing: Transaction[]): DedupResult<T> {
@@ -272,6 +293,8 @@ export const summarizeLevels = (duplicates: { match: DuplicateMatch }[]): Record
  *
  * A própria conta NÃO entra: isso é o dedup normal.
  */
+// ⚙️ [FIM: LIB - IMPORTDEDUP - CLASSIFY CANDIDATES]
+// ⚙️ [INÍCIO: LIB - IMPORTDEDUP - FIND DUPLICATE ENTRE CONTAS]
 export function findDuplicateEntreContas(
   candidate: DedupSource & DedupCandidate,
   existing: Transaction[],
@@ -305,6 +328,8 @@ export function findDuplicateEntreContas(
  *
  * Primeiro roda o dedup normal (mesma conta); o que sobra é comparado com as outras contas.
  */
+// ⚙️ [FIM: LIB - IMPORTDEDUP - FIND DUPLICATE ENTRE CONTAS]
+// ⚙️ [INÍCIO: LIB - IMPORTDEDUP - CLASSIFY CANDIDATES CRUZADO]
 export function classifyCandidatesCruzado<T extends DedupSource & DedupCandidate>(
   candidates: T[],
   existing: Transaction[],
@@ -320,4 +345,5 @@ export function classifyCandidatesCruzado<T extends DedupSource & DedupCandidate
 
   return { unique: novos, duplicates };
 }
+// ⚙️ [FIM: LIB - IMPORTDEDUP - CLASSIFY CANDIDATES CRUZADO]
 // ⚙️ [FIM: LIB - IMPORTDEDUP]

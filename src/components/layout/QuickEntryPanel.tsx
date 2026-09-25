@@ -4,6 +4,7 @@ import { Card } from '../ui/Card.tsx';
 import { Button } from '../ui/Button.tsx';
 import { Icon } from '../../lib/icons.tsx';
 
+// 🎨 [INÍCIO: COMPONENTE - QUICKENTRYPANEL - QUICK ENTRY PANEL PROPS]
 export interface QuickEntryPanelProps {
   title: string;
   subtitle?: string;
@@ -22,6 +23,8 @@ export interface QuickEntryPanelProps {
  * Cadastro rápido permanentemente acessível na coluna ESQUERDA.
  * Usa os mesmos primitivos (`Card`, `Field`, `Button`) — nenhuma identidade nova.
  */
+// 🎨 [FIM: COMPONENTE - QUICKENTRYPANEL - QUICK ENTRY PANEL PROPS]
+// 🎨 [INÍCIO: COMPONENTE - QUICKENTRYPANEL - QUICK ENTRY PANEL]
 export const QuickEntryPanel: React.FC<QuickEntryPanelProps> = ({
   title,
   subtitle,
@@ -55,4 +58,5 @@ export const QuickEntryPanel: React.FC<QuickEntryPanelProps> = ({
     {footer && <div className="mt-3 pt-3 border-t border-gray-200/80 dark:border-gray-700/70">{footer}</div>}
   </Card>
 );
+// 🎨 [FIM: COMPONENTE - QUICKENTRYPANEL - QUICK ENTRY PANEL]
 // 🎨 [FIM: COMPONENTE - QUICKENTRYPANEL]

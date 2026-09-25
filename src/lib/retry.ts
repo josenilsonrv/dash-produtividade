@@ -6,6 +6,7 @@
  * primeira requisição depois disso falha ou demora dezenas de segundos. Nesse caso repetir é
  * o comportamento certo; insistir num 401/403/422 não é — o erro não passa com repetição.
  */
+// ⚙️ [INÍCIO: LIB - RETRY - VALE TENTAR DE NOVO]
 export function valeTentarDeNovo(erro: unknown): boolean {
   const status = (erro as { status?: unknown } | null)?.status;
 
@@ -25,6 +26,8 @@ export function valeTentarDeNovo(erro: unknown): boolean {
  * Quem decide se REPETE continua sendo `valeTentarDeNovo` (5xx ainda repete — decisão do
  * projeto, coberta por teste).
  */
+// ⚙️ [FIM: LIB - RETRY - VALE TENTAR DE NOVO]
+// ⚙️ [INÍCIO: LIB - RETRY - PARECE COLD START]
 export function pareceColdStart(erro: unknown): boolean {
   const status = (erro as { status?: unknown } | null)?.status;
 
@@ -42,4 +45,5 @@ export function pareceColdStart(erro: unknown): boolean {
  * mostrar erro e tela vazia na primeira visita do dia.
  */
 export const ESPERAS_DE_RETENTATIVA = [2000, 5000, 10000, 15000, 20000];
+// ⚙️ [FIM: LIB - RETRY - PARECE COLD START]
 // ⚙️ [FIM: LIB - RETRY]

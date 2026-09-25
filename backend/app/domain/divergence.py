@@ -23,6 +23,7 @@ from ..models import Account, Transaction
 TOLERANCIA = 0.01
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - DIVERGENCE - EFEITO NO SALDO]
 def _efeito_no_saldo(transaction: Transaction, account_id: str) -> float:
     """Quanto um lancamento pago move o saldo DESTA conta (mesma regra de `apply_effect`)."""
     if transaction.status != "paid":
@@ -45,8 +46,10 @@ def _efeito_no_saldo(transaction: Transaction, account_id: str) -> float:
             efeito += amount
         return efeito
     return 0.0
+# ⚙️ [FIM: DOMÍNIO - DIVERGENCE - EFEITO NO SALDO]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - DIVERGENCE - MOVIMENTOS APOS A ANCORA]
 def movimentos_apos_a_ancora(db: Session, account: Account) -> float:
     """Efeito somado dos lancamentos pagos com data POSTERIOR a ancora.
 
@@ -61,20 +64,26 @@ def movimentos_apos_a_ancora(db: Session, account: Account) -> float:
         statement = statement.where(Transaction.date > account.balanceAnchorDate)
     linhas = db.execute(statement).scalars().all()
     return round(sum(_efeito_no_saldo(row, account.id) for row in linhas), 2)
+# ⚙️ [FIM: DOMÍNIO - DIVERGENCE - MOVIMENTOS APOS A ANCORA]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - DIVERGENCE - SALDO ESPERADO]
 def saldo_esperado(db: Session, account: Account) -> float | None:
     """O que o app espera encontrar. `None` quando nao ha ancora: nada a comparar ainda."""
     if account.balanceAnchor is None:
         return None
     return round(float(account.balanceAnchor) + movimentos_apos_a_ancora(db, account), 2)
+# ⚙️ [FIM: DOMÍNIO - DIVERGENCE - SALDO ESPERADO]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - DIVERGENCE - FECHA]
 def fecha(valor: float | None) -> bool:
     """A conta fecha? `None` = ainda nao conferida (nao e o mesmo que 'esta certa')."""
     return valor is not None and abs(valor) <= TOLERANCIA
+# ⚙️ [FIM: DOMÍNIO - DIVERGENCE - FECHA]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - DIVERGENCE - CONCILIAR]
 def conciliar(db: Session, account: Account, novo_saldo: float, data: str) -> float | None:
     """Confere a nova foto do banco ANTES de gravar e devolve a divergencia encontrada.
 
@@ -90,4 +99,5 @@ def conciliar(db: Session, account: Account, novo_saldo: float, data: str) -> fl
     account.balanceDivergence = encontrada
     account.balance = float(novo_saldo)
     return encontrada
+# ⚙️ [FIM: DOMÍNIO - DIVERGENCE - CONCILIAR]
 # ⚙️ [FIM: DOMÍNIO - DIVERGENCE]

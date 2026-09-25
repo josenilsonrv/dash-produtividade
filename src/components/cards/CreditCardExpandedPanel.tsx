@@ -15,8 +15,11 @@ import {
 } from '../../lib/creditCardStatements.ts';
 import type { CreditCard } from '../../types/index.ts';
 
+// 🎨 [INÍCIO: COMPONENTE - CREDITCARDEXPANDEDPANEL - CARD TAB]
 type CardTab = 'current' | 'future' | 'purchases' | 'installments' | 'history';
+// 🎨 [FIM: COMPONENTE - CREDITCARDEXPANDEDPANEL - CARD TAB]
 
+// 🎨 [INÍCIO: COMPONENTE - CREDITCARDEXPANDEDPANEL - CREDIT CARD EXPANDED PANEL PROPS]
 export interface CreditCardExpandedPanelProps {
   card: CreditCard;
   onCollapse: () => void;
@@ -26,6 +29,8 @@ export interface CreditCardExpandedPanelProps {
  * Painel de gestão do cartão, aberto INLINE (sem trocar de rota, sem modal).
  * Todos os valores são derivados das compras reais — nada é fixo (§28).
  */
+// 🎨 [FIM: COMPONENTE - CREDITCARDEXPANDEDPANEL - CREDIT CARD EXPANDED PANEL PROPS]
+// 🎨 [INÍCIO: COMPONENTE - CREDITCARDEXPANDEDPANEL - CREDIT CARD EXPANDED PANEL]
 export const CreditCardExpandedPanel: React.FC<CreditCardExpandedPanelProps> = ({ card, onCollapse }) => {
   const { transactions, cardStatementPayments, formatCurrency, formatDate } = useApp();
   const [tab, setTab] = useState<CardTab>('current');
@@ -113,4 +118,5 @@ export const CreditCardExpandedPanel: React.FC<CreditCardExpandedPanelProps> = (
     </motion.div>
   );
 };
+// 🎨 [FIM: COMPONENTE - CREDITCARDEXPANDEDPANEL - CREDIT CARD EXPANDED PANEL]
 // 🎨 [FIM: COMPONENTE - CREDITCARDEXPANDEDPANEL]

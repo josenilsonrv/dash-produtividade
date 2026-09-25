@@ -26,16 +26,21 @@
 import type { Transaction } from '../types/index.ts';
 
 /** Lançamento já PAGO — a definição única de "aconteceu" (§M5). */
+// ⚙️ [INÍCIO: LIB - FINANCERULES - IS PAID]
 export function isPaid(transaction: Transaction): boolean {
   return transaction.status === 'paid';
 }
 
 /** Lançamento que ainda não aconteceu (`pending`/`overdue`). */
+// ⚙️ [FIM: LIB - FINANCERULES - IS PAID]
+// ⚙️ [INÍCIO: LIB - FINANCERULES - IS EXPECTED]
 export function isExpected(transaction: Transaction): boolean {
   return transaction.status === 'pending' || transaction.status === 'overdue';
 }
 
 /** Entra como RECEITA no resultado: `income` pago (cancelado nunca). */
+// ⚙️ [FIM: LIB - FINANCERULES - IS EXPECTED]
+// ⚙️ [INÍCIO: LIB - FINANCERULES - CONTA COMO RECEITA]
 export function contaComoReceita(transaction: Transaction): boolean {
   return transaction.type === 'income' && isPaid(transaction);
 }
@@ -46,6 +51,8 @@ export function contaComoReceita(transaction: Transaction): boolean {
  * A compra de cartão entra mesmo `pending`: ela é despesa do mês da compra. `cancelled` fica de
  * fora — nem a compra de cartão cancelada é despesa (§3).
  */
+// ⚙️ [FIM: LIB - FINANCERULES - CONTA COMO RECEITA]
+// ⚙️ [INÍCIO: LIB - FINANCERULES - CONTA COMO DESPESA]
 export function contaComoDespesa(transaction: Transaction): boolean {
   if (transaction.type !== 'expense' || transaction.status === 'cancelled') return false;
   return isPaid(transaction) || Boolean(transaction.cardId);
@@ -57,6 +64,8 @@ export function contaComoDespesa(transaction: Transaction): boolean {
  * Só o PAGO e SEM cartão move; `transfer` não altera o total (o dinheiro troca de conta). Espelho
  * de `domain/balances.py::apply_effect`.
  */
+// ⚙️ [FIM: LIB - FINANCERULES - CONTA COMO DESPESA]
+// ⚙️ [INÍCIO: LIB - FINANCERULES - EFEITO NO CAIXA]
 export function efeitoNoCaixa(transaction: Transaction): number {
   if (!isPaid(transaction) || transaction.cardId) return 0;
   if (transaction.type === 'income') return transaction.amount;
@@ -70,17 +79,23 @@ export function efeitoNoCaixa(transaction: Transaction): number {
  * A transferência pendente é neutra, e a compra de cartão pendente já é DESPESA por competência —
  * o previsto de caixa é a FUTURA fatura, não a compra.
  */
+// ⚙️ [FIM: LIB - FINANCERULES - EFEITO NO CAIXA]
+// ⚙️ [INÍCIO: LIB - FINANCERULES - E PREVISTO]
 export function ePrevisto(transaction: Transaction): boolean {
   if (transaction.type === 'transfer') return false;
   return isExpected(transaction) && !transaction.cardId;
 }
 
 /** Compra de CARTÃO não cancelada: entra na fatura do ciclo da data da compra. */
+// ⚙️ [FIM: LIB - FINANCERULES - E PREVISTO]
+// ⚙️ [INÍCIO: LIB - FINANCERULES - ESTA NA FATURA]
 export function estaNaFatura(transaction: Transaction): boolean {
   return transaction.type === 'expense' && Boolean(transaction.cardId) && transaction.status !== 'cancelled';
 }
 
 /** Mês de competência do lançamento (`YYYY-MM`) — a data da compra/quitação. */
+// ⚙️ [FIM: LIB - FINANCERULES - ESTA NA FATURA]
+// ⚙️ [INÍCIO: LIB - FINANCERULES - MES DE COMPETENCIA]
 export function mesDeCompetencia(transaction: Transaction): string {
   return transaction.date.slice(0, 7);
 }
@@ -96,9 +111,12 @@ export function mesDeCompetencia(transaction: Transaction): string {
  * A antecipação (Modelo 1) traz a parcela para o ciclo da quitação: o `cicloPago` é o do ciclo em
  * que a parcela passou a estar, então ela conta normalmente como quitada NAQUELE ciclo.
  */
+// ⚙️ [FIM: LIB - FINANCERULES - MES DE COMPETENCIA]
+// ⚙️ [INÍCIO: LIB - FINANCERULES - PARCELA QUITADA]
 export function parcelaQuitada(transaction: Transaction, cicloPago: boolean): boolean {
   if (transaction.status === 'cancelled') return false;
   if (transaction.cardId) return cicloPago;
   return isPaid(transaction);
 }
+// ⚙️ [FIM: LIB - FINANCERULES - PARCELA QUITADA]
 // ⚙️ [FIM: LIB - FINANCERULES]

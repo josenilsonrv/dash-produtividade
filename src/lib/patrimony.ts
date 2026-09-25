@@ -8,6 +8,7 @@ import type { Account, Investment, PatrimonyItem } from '../types/index.ts';
  * para não existir duas fontes do mesmo número (§54). Os passivos incluem a fatura
  * aberta dos cartões quando informada.
  */
+// ⚙️ [INÍCIO: LIB - PATRIMONY - PATRIMONY SNAPSHOT]
 export interface PatrimonySnapshot {
   bankTotal: number;
   investmentTotal: number;
@@ -17,7 +18,9 @@ export interface PatrimonySnapshot {
   liabilities: number;
   net: number;
 }
+// ⚙️ [FIM: LIB - PATRIMONY - PATRIMONY SNAPSHOT]
 
+// ⚙️ [INÍCIO: LIB - PATRIMONY - BUILD PATRIMONY]
 export function buildPatrimony(
   accounts: Account[],
   investments: Investment[],
@@ -59,4 +62,5 @@ export const PATRIMONY_CATEGORY_LABEL: Record<PatrimonyItem['category'], string>
   financing: 'Financiamentos',
   debt: 'Dívidas',
 };
+// ⚙️ [FIM: LIB - PATRIMONY - BUILD PATRIMONY]
 // ⚙️ [FIM: LIB - PATRIMONY]

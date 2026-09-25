@@ -18,6 +18,7 @@ router = APIRouter(prefix="/api/workspaces", tags=["workspaces"])
 
 
 @router.get("")
+# 🔄 [INÍCIO: ROTA - WORKSPACES - LIST WORKSPACES]
 def list_workspaces(
     db: Session = Depends(get_db),
     user_id: str | None = Depends(get_current_user_id),
@@ -29,6 +30,8 @@ def list_workspaces(
 
 
 @router.post("", status_code=201)
+# 🔄 [FIM: ROTA - WORKSPACES - LIST WORKSPACES]
+# 🔄 [INÍCIO: ROTA - WORKSPACES - CREATE WORKSPACE]
 def create_workspace(
     payload: dict[str, Any] = Body(...),
     db: Session = Depends(get_db),
@@ -51,6 +54,8 @@ def create_workspace(
 
 
 @router.put("/{workspace_id}")
+# 🔄 [FIM: ROTA - WORKSPACES - CREATE WORKSPACE]
+# 🔄 [INÍCIO: ROTA - WORKSPACES - UPDATE WORKSPACE]
 def update_workspace(
     workspace_id: str,
     payload: dict[str, Any] = Body(...),
@@ -74,6 +79,8 @@ def update_workspace(
 
 
 @router.delete("/{workspace_id}")
+# 🔄 [FIM: ROTA - WORKSPACES - UPDATE WORKSPACE]
+# 🔄 [INÍCIO: ROTA - WORKSPACES - DELETE WORKSPACE]
 def delete_workspace(
     workspace_id: str,
     db: Session = Depends(get_db),
@@ -98,4 +105,5 @@ def delete_workspace(
     db.delete(workspace)
     db.commit()
     return {"ok": True, "purged": purged}
+# 🔄 [FIM: ROTA - WORKSPACES - DELETE WORKSPACE]
 # 🔄 [FIM: ROTA - WORKSPACES]

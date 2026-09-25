@@ -6,6 +6,7 @@ import { formatCurrency } from '../../lib/format.ts';
 import type { CreditCard } from '../../types/index.ts';
 import type { CardStatement } from '../../lib/creditCardStatements.ts';
 
+// 🎨 [INÍCIO: COMPONENTE - CREDITCARDSUMMARY - CREDIT CARD SUMMARY PROPS]
 export interface CreditCardSummaryProps {
   card: CreditCard;
   /** Fatura do ciclo atual (derivada das compras). */
@@ -22,6 +23,8 @@ export interface CreditCardSummaryProps {
  * Card resumido do cartão — PRESERVA a identidade visual atual do FinControl.
  * O botão "Detalhes" expande o painel de gestão logo abaixo, sem trocar de página.
  */
+// 🎨 [FIM: COMPONENTE - CREDITCARDSUMMARY - CREDIT CARD SUMMARY PROPS]
+// 🎨 [INÍCIO: COMPONENTE - CREDITCARDSUMMARY - CREDIT CARD SUMMARY]
 export const CreditCardSummary: React.FC<CreditCardSummaryProps> = ({
   card,
   statement,
@@ -105,4 +108,5 @@ export const CreditCardSummary: React.FC<CreditCardSummaryProps> = ({
     </Card>
   );
 };
+// 🎨 [FIM: COMPONENTE - CREDITCARDSUMMARY - CREDIT CARD SUMMARY]
 // 🎨 [FIM: COMPONENTE - CREDITCARDSUMMARY]

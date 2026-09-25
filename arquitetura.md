@@ -4,8 +4,8 @@
 
 > **Como ler:** `- **[Linhas XX-YY ~]** \`âncora real\` -> \`assinatura\``.
 > **Manutenção:** ao alterar código, atualize as linhas `~` e as assinaturas afetadas.
-> **⚠️ Regras obrigatórias:** antes de editar, leia **`.clinerules/marcacao-e-arquitetura.md`** (padrão de marcação + Regra de Ouro de atualizar esta bússola).
-> **Marcação:** **fase 1** = todos os arquivos de código têm um par **file-level** (`[INÍCIO: ÁREA - NOME]` … `[FIM: ...]`). **Fase 2** = ao editar um bloco, adicionar pares de bloco **dentro** do par file-level.
+> **⚠️ Regras obrigatórias:** antes de editar, leia **`.clinerules/regras-de-edicao.md`** (padrão de marcação + Regra de Ouro de atualizar esta bússola).
+> **Marcação:** **fase 1 + fase 2 concluídas** — par **file-level** em todos os arquivos + pares **de bloco** (`[INÍCIO: ÁREA - NOME - SÍMBOLO]`) em cada função/classe/const/`describe`. Ao criar um bloco novo, marque-o e atualize esta bússola.
 > **Gerados (não editar/marcar):** `dist/`, `.smoke/`, `node_modules/`, `backend/.venv/`, `**/__pycache__/`, `backend/migrations/versions/**`, `*.log`, `.env*`.
 
 ## Como navegar
@@ -23,14 +23,14 @@
 
 ## Implementação: 🚀 Boot, ciclo de vida e infraestrutura
 - **[Linhas 1-72 ~]** `# 🚀 [INÍCIO: BACKEND - MAIN]` -> cabeçalho do módulo (imports, app, tags)
-- **[Linhas 73-95 ~]** `def _avisar_schema_atrasado() -> None:` -> aviso de migração pendente
-- **[Linhas 96-148 ~]** `@asynccontextmanager` -> `async def lifespan(_app: FastAPI) -> AsyncIterator[None]` (init do banco, registros, workers)
-- **[Linhas 149-179 ~]** `@app.middleware("http")` -> `async def limitar_requisicoes(request: Request, call_next)`
-- **[Linhas 180-200 ~]** `@app.middleware("http")` -> `async def cabecalhos_de_seguranca(request: Request, call_next)`
-- **[Linhas 201-242 ~]** `@app.middleware("http")` -> `async def avisar_tempo_real(request: Request, call_next)`
-- **[Linhas 243-281 ~]** `@app.middleware("http")` -> `async def registrar_requisicao(request: Request, call_next)`
-- **[Linhas 282-338 ~]** `@app.exception_handler(Exception)` -> `async def erro_inesperado(request, exc) -> JSONResponse`
-- **[Linhas 339-346 ~]** `@app.get("/", tags=["infra"])` -> health/raiz da API
+- **[Linhas 73-98 ~]** `# 🚀 [INÍCIO: BACKEND - MAIN - AVISAR SCHEMA ATRASADO]` -> `def _avisar_schema_atrasado() -> None:`
+- **[Linhas 99-153 ~]** `# 🚀 [INÍCIO: BACKEND - MAIN - LIFESPAN]` -> `async def lifespan(_app: FastAPI) -> AsyncIterator[None]:`
+- **[Linhas 154-186 ~]** `# 🚀 [INÍCIO: BACKEND - MAIN - LIMITAR REQUISICOES]` -> `async def limitar_requisicoes(request, call_next)`
+- **[Linhas 187-209 ~]** `# 🚀 [INÍCIO: BACKEND - MAIN - CABECALHOS DE SEGURANCA]` -> `async def cabecalhos_de_seguranca(request, call_next)`
+- **[Linhas 210-253 ~]** `# 🚀 [INÍCIO: BACKEND - MAIN - AVISAR TEMPO REAL]` -> `async def avisar_tempo_real(request, call_next)`
+- **[Linhas 254-294 ~]** `# 🚀 [INÍCIO: BACKEND - MAIN - REGISTRAR REQUISICAO]` -> `async def registrar_requisicao(request, call_next)`
+- **[Linhas 295-353 ~]** `# 🚀 [INÍCIO: BACKEND - MAIN - ERRO INESPERADO]` -> `async def erro_inesperado(request, exc)`
+- **[Linhas 354-362 ~]** `# 🚀 [INÍCIO: BACKEND - MAIN - ROOT]` -> `def root() -> dict[str, str]:`
 
 ---
 
@@ -39,11 +39,11 @@
 
 ## Implementação: ⚙️ Normalização de URL, resumo e Settings
 - **[Linhas 1-23 ~]** `# 🚀 [INÍCIO: BACKEND - CONFIG]` -> cabeçalho do módulo
-- **[Linhas 24-37 ~]** `def _strip_libpq_only_params(url: str) -> str:` -> remove params incompatíveis com psycopg3
-- **[Linhas 38-52 ~]** `def _normalize_db_url(url: str) -> str:` -> normaliza a URL do Postgres (pooler/Supabase)
-- **[Linhas 53-70 ~]** `def env_summary() -> dict[str, int]:` -> resumo (sem segredo) para logs/diagnóstico
-- **[Linhas 71-418 ~]** `class Settings(BaseSettings):` -> todas as chaves de ambiente do app
-- **[Linhas 419-457 ~]** `def validate_runtime_settings() -> None:` -> validação obrigatória no boot
+- **[Linhas 24-39 ~]** `# 🚀 [INÍCIO: BACKEND - CONFIG - STRIP LIBPQ ONLY PARAMS]` -> `def _strip_libpq_only_params(url: str) -> str:`
+- **[Linhas 40-56 ~]** `# 🚀 [INÍCIO: BACKEND - CONFIG - NORMALIZE DB URL]` -> `def _normalize_db_url(url: str) -> str:`
+- **[Linhas 57-76 ~]** `# 🚀 [INÍCIO: BACKEND - CONFIG - ENV SUMMARY]` -> `def env_summary() -> dict[str, int]:`
+- **[Linhas 77-426 ~]** `# 🚀 [INÍCIO: BACKEND - CONFIG - SETTINGS]` -> `class Settings(BaseSettings):`
+- **[Linhas 427-467 ~]** `# 🚀 [INÍCIO: BACKEND - CONFIG - VALIDATE RUNTIME SETTINGS]` -> `def validate_runtime_settings() -> None:`
 
 ---
 
@@ -51,98 +51,102 @@
 **Propósito:** Camada de persistência e contrato: engine/sessão SQLAlchemy, registro de recursos, geração de schemas Pydantic a partir do ORM e os modelos que espelham o Postgres (Supabase).
 
 ## Implementação: 💾 Engine, sessão, registro e schemas
-- **[db.py · Linhas 27-37 ~]** `# 💾 [INÍCIO: BANCO DE DADOS - DB]` -> `class Base(DeclarativeBase)`
-- **[db.py · Linhas 38-54 ~]** `def _build_engine() -> Engine | None:` -> engine a partir de `Settings`
-- **[db.py · Linhas 55-73 ~]** `def init_db() -> None:` -> cria no boot o que falta
-- **[db.py · Linhas 74-96 ~]** `def revisoes_do_banco() -> tuple[str | None, str | None]:` -> revisão aplicada × esperada (Alembic)
-- **[db.py · Linhas 97-109 ~]** `def get_db() -> Iterator[Session]:` -> dependência de sessão por requisição
-- **[registry.py · Linhas 1-66 ~]** `# 🚀 [INÍCIO: BACKEND - REGISTRY]` -> inventário de recursos/tabelas expostos
-- **[registry.py · Linhas 67-69 ~]** `def resource_for(name: str) -> type[DeclarativeBase] | None:` -> resolve recurso por nome
-- **[schemas.py · Linhas 18-35 ~]** `# 🚀 [INÍCIO: BACKEND - SCHEMAS]` -> `def _python_type(column: Any) -> Any:`
-- **[schemas.py · Linhas 36-70 ~]** `def schema_for(model) -> type[BaseModel]:` -> schema Pydantic derivado do ORM
-- **[models.py · Linhas 1-673 ~]** `# 💾 [INÍCIO: BANCO DE DADOS - MODELS]` -> tabelas (contas, lançamentos, faturas, DRE, folha, patrimônio, importações, auditoria, workspace)
-- **[migrations/env.py · Linhas 1-111 ~]** `# 💾 [INÍCIO: MIGRAÇÃO - ENV]` -> Alembic (⚠️ `versions/` é gerado — não marcar)
+- **[db.py · Linhas 1-26 ~]** `# 💾 [INÍCIO: BANCO DE DADOS - DB]` -> imports e montagem do engine
+- **[db.py · Linhas 27-39 ~]** `# 🚀 [INÍCIO: BACKEND - DB - BASE]` -> `class Base(DeclarativeBase):`
+- **[db.py · Linhas 40-58 ~]** `# 🚀 [INÍCIO: BACKEND - DB - BUILD ENGINE]` -> `def _build_engine() -> Engine | None:`
+- **[db.py · Linhas 59-79 ~]** `# 🚀 [INÍCIO: BACKEND - DB - INIT DB]` -> `def init_db() -> None:`
+- **[db.py · Linhas 80-104 ~]** `# 🚀 [INÍCIO: BACKEND - DB - REVISOES DO BANCO]` -> `def revisoes_do_banco() -> tuple[str | None, str | None]:`
+- **[db.py · Linhas 105-119 ~]** `# 🚀 [INÍCIO: BACKEND - DB - GET DB]` -> `def get_db() -> Iterator[Session]:`
+- **[registry.py · Linhas 1-69 ~]** `# 🚀 [INÍCIO: BACKEND - REGISTRY]` -> inventário de recursos + `def resource_for(name: str)`
+- **[schemas.py · Linhas 18-37 ~]** `# 🚀 [INÍCIO: BACKEND - SCHEMAS - PYTHON TYPE]` -> `def _python_type(column: Any) -> Any:`
+- **[schemas.py · Linhas 38-74 ~]** `# 🚀 [INÍCIO: BACKEND - SCHEMAS - SCHEMA FOR]` -> `def schema_for(model) -> type[BaseModel]:`
+- **[models.py · Linhas 1-N ~]** `# 💾 [INÍCIO: BANCO DE DADOS - MODELS]` -> tabelas (contas, lançamentos, faturas, DRE, folha, patrimônio, importações, auditoria, workspace)
+- **[migrations/env.py · Linhas 1-N ~]** `# 💾 [INÍCIO: MIGRAÇÃO - ENV]` -> Alembic (⚠️ `versions/` é gerado — não marcar)
 
-## Implementação: 🚨 Segurança, 🔍 Logs e entrada da SPA
-- **[security.py · Linhas 34-45 ~]** `# 🚀 [INÍCIO: BACKEND - SECURITY]` -> `_jwks_client()`
-- **[security.py · Linhas 46-76 ~]** `def decode_token(token: str) -> dict:` -> valida o JWT do Supabase
-- **[security.py · Linhas 78-139 ~]** `class CurrentUser` -> `_nome_do_usuario` · `_identidade` · `user_from_token`
-- **[security.py · Linhas 140-216 ~]** `def get_current_user(...)` -> `get_current_user_id` · `user_id_or_anonymous` · `require_operator_key` · `owned_workspace_ids`
-- **[logs.py · Linhas 41-132 ~]** `# 🚀 [INÍCIO: BACKEND - LOGS]` -> `sem_segredo` · `FiltroDeSegredos` · `FormatadorSemSegredos` · `instalar_filtro_de_segredos`
-- **[logs.py · Linhas 133-228 ~]** `def pseudonimizar(user_id)` -> `FormatadorJson` · `FiltroDoApp` · `instalar_logs_estruturados`
-- **[src/main.tsx · Linhas 1-28 ~]** `// 🚀 [INÍCIO: APP - MAIN]` -> `createRoot(...).render(<App />)` + providers
-- **[src/App.tsx · Linhas 1-47 ~]** `// 🚀 [INÍCIO: APP - APP]` -> `export default App` (roteamento entre páginas)
+## Implementação: 🚨 Segurança e 🔍 Logs
+- **[security.py · Linhas 34-47 ~]** `# 🚀 [INÍCIO: BACKEND - SECURITY - JWKS CLIENT]` -> `def _jwks_client() -> PyJWKClient:`
+- **[security.py · Linhas 48-81 ~]** `# 🚀 [INÍCIO: BACKEND - SECURITY - DECODE TOKEN]` -> `def decode_token(token: str) -> dict:`
+- **[security.py · Linhas 82-151 ~]** `... - CURRENT USER / NOME DO USUARIO / IDENTIDADE / USER FROM TOKEN` -> `class CurrentUser` + 3 helpers
+- **[security.py · Linhas 152-238 ~]** `... - GET CURRENT USER (ID) / ANONYMOUS / REQUIRE OPERATOR KEY / OWNED WORKSPACE IDS` -> dependências FastAPI e autorização por workspace
+- **[logs.py · Linhas 41-107 ~]** `... - SEM SEGREDO / LIMPAR / FILTRO DE SEGREDOS / FORMATADOR SEM SEGREDOS / LOGGERS EXISTENTES` -> redação de segredo no log
+- **[logs.py · Linhas 108-196 ~]** `... - INSTALAR FILTRO DE SEGREDOS / PSEUDONIMIZAR / FORMATADOR JSON` -> instalação e formato estruturado
+- **[logs.py · Linhas 197-248 ~]** `... - FILTRO DO APP / INSTALAR LOGS ESTRUTURADOS` -> configuração final
+- **[src/main.tsx · Linhas 1-N ~]** `// 🚀 [INÍCIO: APP - MAIN]` -> `createRoot(...).render(<App />)` + providers
+- **[src/App.tsx · Linhas 1-N ~]** `// 🚀 [INÍCIO: APP - APP]` -> roteamento entre páginas
 - **[src/index.css · Linhas 1-N ~]** `/* 🎨 [INÍCIO: ESTILO - INDEX] */` -> camadas Tailwind + tokens visuais
-- **[src/types/index.ts · Linhas 1-967 ~]** `// ⚙️ [INÍCIO: TIPOS - INDEX]` -> contratos de tipo do domínio (fonte de verdade no front)
+- **[src/types/index.ts · Linhas 1-N ~]** `// ⚙️ [INÍCIO: TIPOS - INDEX]` -> contratos de tipo do domínio (fonte de verdade no front)
 
 ## Implementação: ⚙️ Regras de negócio — `backend/app/domain/` (26 arquivos, ~7,3 mil linhas)
 > Regras puras do domínio financeiro, sem HTTP. Cada arquivo tem o par `# ⚙️ [INÍCIO: DOMÍNIO - <NOME>]`.
 
 | Arquivo | Linhas | Marcador (âncora) |
 | --- | --- | --- |
-| `balances.py` | 109 | `DOMÍNIO - BALANCES` |
-| `categorization.py` | 382 | `DOMÍNIO - CATEGORIZATION` |
-| `dates.py` | 70 | `DOMÍNIO - DATES` |
-| `dedup.py` | 299 | `DOMÍNIO - DEDUP` |
+| `__init__.py` | 2 | `` |
+| `balances.py` | 117 | `DOMÍNIO - BALANCES` |
+| `categorization.py` | 422 | `DOMÍNIO - CATEGORIZATION` |
+| `dates.py` | 92 | `DOMÍNIO - DATES` |
+| `dedup.py` | 333 | `DOMÍNIO - DEDUP` |
 | `defaults.py` | 25 | `DOMÍNIO - DEFAULTS` |
-| `divergence.py` | 93 | `DOMÍNIO - DIVERGENCE` |
-| `finance_rules.py` | 97 | `DOMÍNIO - FINANCE RULES` |
-| `ignored.py` | 144 | `DOMÍNIO - IGNORED` |
-| `ingest.py` | 439 | `DOMÍNIO - INGEST` |
-| `installments.py` | 242 | `DOMÍNIO - INSTALLMENTS` |
-| `inventory.py` | 106 | `DOMÍNIO - INVENTORY` |
-| `lancamentos.py` | 144 | `DOMÍNIO - LANCAMENTOS` |
-| `matching.py` | 151 | `DOMÍNIO - MATCHING` |
-| `mercadopago.py` | 521 | `DOMÍNIO - MERCADOPAGO` |
-| `naming.py` | 305 | `DOMÍNIO - NAMING` |
-| `openfinance.py` | 408 | `DOMÍNIO - OPENFINANCE` |
-| `payroll.py` | 108 | `DOMÍNIO - PAYROLL` |
-| `pdf.py` | 559 | `DOMÍNIO - PDF` |
-| `pdf_config.py` | 225 | `DOMÍNIO - PDF CONFIG` |
-| `pdf_estrutura.py` | 1863 | `DOMÍNIO - PDF ESTRUTURA` |
-| `provenance.py` | 192 | `DOMÍNIO - PROVENANCE` |
-| `recurrence.py` | 147 | `DOMÍNIO - RECURRENCE` |
-| `seed.py` | 449 | `DOMÍNIO - SEED` |
-| `statements.py` | 162 | `DOMÍNIO - STATEMENTS` |
-| `system_categories.py` | 97 | `DOMÍNIO - SYSTEM CATEGORIES` |
+| `divergence.py` | 103 | `DOMÍNIO - DIVERGENCE` |
+| `finance_rules.py` | 117 | `DOMÍNIO - FINANCE RULES` |
+| `ignored.py` | 154 | `DOMÍNIO - IGNORED` |
+| `ingest.py` | 455 | `DOMÍNIO - INGEST` |
+| `installments.py` | 262 | `DOMÍNIO - INSTALLMENTS` |
+| `inventory.py` | 118 | `DOMÍNIO - INVENTORY` |
+| `lancamentos.py` | 154 | `DOMÍNIO - LANCAMENTOS` |
+| `matching.py` | 161 | `DOMÍNIO - MATCHING` |
+| `mercadopago.py` | 565 | `DOMÍNIO - MERCADOPAGO` |
+| `naming.py` | 331 | `DOMÍNIO - NAMING` |
+| `openfinance.py` | 454 | `DOMÍNIO - OPENFINANCE` |
+| `payroll.py` | 116 | `DOMÍNIO - PAYROLL` |
+| `pdf.py` | 597 | `DOMÍNIO - PDF` |
+| `pdf_config.py` | 243 | `DOMÍNIO - PDF CONFIG` |
+| `pdf_estrutura.py` | 1979 | `DOMÍNIO - PDF ESTRUTURA` |
+| `provenance.py` | 206 | `DOMÍNIO - PROVENANCE` |
+| `recurrence.py` | 161 | `DOMÍNIO - RECURRENCE` |
+| `seed.py` | 469 | `DOMÍNIO - SEED` |
+| `statements.py` | 176 | `DOMÍNIO - STATEMENTS` |
+| `system_categories.py` | 103 | `DOMÍNIO - SYSTEM CATEGORIES` |
 
 ## Implementação: 🔄 Rotas HTTP — `backend/app/routers/` (19 arquivos, ~5,7 mil linhas)
 > Camada fina: valida entrada, resolve o usuário (`security.py`) e delega ao domínio. Par `# 🔄 [INÍCIO: ROTA - <NOME>]`.
 
 | Arquivo | Linhas | Marcador (âncora) |
 | --- | --- | --- |
-| `admin.py` | 1020 | `ROTA - ADMIN` |
-| `analytics.py` | 205 | `ROTA - ANALYTICS` |
+| `__init__.py` | 1 | `` |
+| `admin.py` | 1052 | `ROTA - ADMIN` |
+| `analytics.py` | 219 | `ROTA - ANALYTICS` |
 | `audit.py` | 62 | `ROTA - AUDIT` |
-| `categories.py` | 152 | `ROTA - CATEGORIES` |
-| `category_rules.py` | 228 | `ROTA - CATEGORY RULES` |
-| `generic.py` | 232 | `ROTA - GENERIC` |
-| `goals.py` | 96 | `ROTA - GOALS` |
-| `imports.py` | 671 | `ROTA - IMPORTS` |
-| `inventory.py` | 245 | `ROTA - INVENTORY` |
-| `maintenance.py` | 138 | `ROTA - MAINTENANCE` |
-| `mercadopago.py` | 985 | `ROTA - MERCADOPAGO` |
-| `openfinance.py` | 662 | `ROTA - OPENFINANCE` |
-| `payroll.py` | 177 | `ROTA - PAYROLL` |
+| `categories.py` | 160 | `ROTA - CATEGORIES` |
+| `category_rules.py` | 242 | `ROTA - CATEGORY RULES` |
+| `generic.py` | 244 | `ROTA - GENERIC` |
+| `goals.py` | 102 | `ROTA - GOALS` |
+| `imports.py` | 705 | `ROTA - IMPORTS` |
+| `inventory.py` | 257 | `ROTA - INVENTORY` |
+| `maintenance.py` | 144 | `ROTA - MAINTENANCE` |
+| `mercadopago.py` | 1027 | `ROTA - MERCADOPAGO` |
+| `openfinance.py` | 698 | `ROTA - OPENFINANCE` |
+| `payroll.py` | 183 | `ROTA - PAYROLL` |
 | `realtime.py` | 55 | `ROTA - REALTIME` |
-| `recurrences.py` | 121 | `ROTA - RECURRENCES` |
-| `statements.py` | 139 | `ROTA - STATEMENTS` |
-| `transactions.py` | 407 | `ROTA - TRANSACTIONS` |
-| `workspaces.py` | 101 | `ROTA - WORKSPACES` |
+| `recurrences.py` | 125 | `ROTA - RECURRENCES` |
+| `statements.py` | 143 | `ROTA - STATEMENTS` |
+| `transactions.py` | 435 | `ROTA - TRANSACTIONS` |
+| `workspaces.py` | 109 | `ROTA - WORKSPACES` |
 
 ## Implementação: 🔄 Serviços de apoio — `backend/app/services/` (9 arquivos, ~1,7 mil linhas)
 > Efeitos colaterais e integrações: auditoria, fila de importação, provedores (Pluggy/Mercado Pago), rate limit, tempo real e storage.
 
 | Arquivo | Linhas | Marcador (âncora) |
 | --- | --- | --- |
-| `audit.py` | 262 | `SERVIÇO - AUDIT` |
-| `import_worker.py` | 235 | `SERVIÇO - IMPORT WORKER` |
-| `mercadopago.py` | 340 | `SERVIÇO - MERCADOPAGO` |
-| `observability.py` | 125 | `SERVIÇO - OBSERVABILITY` |
-| `pluggy.py` | 223 | `SERVIÇO - PLUGGY` |
-| `rate_limit.py` | 149 | `SERVIÇO - RATE LIMIT` |
-| `realtime.py` | 245 | `SERVIÇO - REALTIME` |
-| `storage.py` | 167 | `SERVIÇO - STORAGE` |
+| `__init__.py` | 1 | `` |
+| `audit.py` | 286 | `SERVIÇO - AUDIT` |
+| `import_worker.py` | 253 | `SERVIÇO - IMPORT WORKER` |
+| `mercadopago.py` | 356 | `SERVIÇO - MERCADOPAGO` |
+| `observability.py` | 137 | `SERVIÇO - OBSERVABILITY` |
+| `pluggy.py` | 231 | `SERVIÇO - PLUGGY` |
+| `rate_limit.py` | 159 | `SERVIÇO - RATE LIMIT` |
+| `realtime.py` | 253 | `SERVIÇO - REALTIME` |
+| `storage.py` | 203 | `SERVIÇO - STORAGE` |
 
 ## Implementação: 🎨 Telas — `src/pages/` (30 arquivos, ~8 mil linhas)
 > Uma página por domínio funcional; o shell/roteamento fica em `src/components/layout/MainLayout.tsx`. Par `// 🎨 [INÍCIO: PÁGINA - <NOME>]`.
@@ -154,30 +158,30 @@
 | `BudgetPage.tsx` | 254 | `PÁGINA - BUDGET` |
 | `CashFlowPage.tsx` | 55 | `PÁGINA - CASHFLOW` |
 | `ClientsPage.tsx` | 232 | `PÁGINA - CLIENTS` |
-| `CostCentersPage.tsx` | 288 | `PÁGINA - COSTCENTERS` |
-| `CreditCardsPage.tsx` | 134 | `PÁGINA - CREDITCARDS` |
-| `DashboardPage.tsx` | 550 | `PÁGINA - DASHBOARD` |
+| `CostCentersPage.tsx` | 294 | `PÁGINA - COSTCENTERS` |
+| `CreditCardsPage.tsx` | 138 | `PÁGINA - CREDITCARDS` |
+| `DashboardPage.tsx` | 556 | `PÁGINA - DASHBOARD` |
 | `DREPage.tsx` | 99 | `PÁGINA - DRE` |
-| `EmployeesPage.tsx` | 357 | `PÁGINA - EMPLOYEES` |
-| `ExpensesPage.tsx` | 331 | `PÁGINA - EXPENSES` |
+| `EmployeesPage.tsx` | 361 | `PÁGINA - EMPLOYEES` |
+| `ExpensesPage.tsx` | 339 | `PÁGINA - EXPENSES` |
 | `GoalsPage.tsx` | 184 | `PÁGINA - GOALS` |
-| `ImportPage.tsx` | 313 | `PÁGINA - IMPORT` |
+| `ImportPage.tsx` | 319 | `PÁGINA - IMPORT` |
 | `InstallmentsPage.tsx` | 273 | `PÁGINA - INSTALLMENTS` |
-| `InventoryPage.tsx` | 526 | `PÁGINA - INVENTORY` |
+| `InventoryPage.tsx` | 532 | `PÁGINA - INVENTORY` |
 | `InvestmentsPage.tsx` | 107 | `PÁGINA - INVESTMENTS` |
 | `LoginPage.tsx` | 190 | `PÁGINA - LOGIN` |
 | `NotificationsPage.tsx` | 56 | `PÁGINA - NOTIFICATIONS` |
 | `PatrimonyPage.tsx` | 246 | `PÁGINA - PATRIMONY` |
-| `ProfitDistributionPage.tsx` | 245 | `PÁGINA - PROFITDISTRIBUTION` |
-| `ProLaborePage.tsx` | 289 | `PÁGINA - PROLABORE` |
-| `ReceivablesPage.tsx` | 301 | `PÁGINA - RECEIVABLES` |
+| `ProfitDistributionPage.tsx` | 249 | `PÁGINA - PROFITDISTRIBUTION` |
+| `ProLaborePage.tsx` | 293 | `PÁGINA - PROLABORE` |
+| `ReceivablesPage.tsx` | 305 | `PÁGINA - RECEIVABLES` |
 | `ReconciliationPage.tsx` | 232 | `PÁGINA - RECONCILIATION` |
-| `RecurringPage.tsx` | 321 | `PÁGINA - RECURRING` |
+| `RecurringPage.tsx` | 325 | `PÁGINA - RECURRING` |
 | `ReportsPage.tsx` | 139 | `PÁGINA - REPORTS` |
 | `RevenuesPage.tsx` | 264 | `PÁGINA - REVENUES` |
 | `SettingsPage.tsx` | 547 | `PÁGINA - SETTINGS` |
 | `StatementPage.tsx` | 172 | `PÁGINA - STATEMENT` |
-| `TaxPlanningPage.tsx` | 503 | `PÁGINA - TAXPLANNING` |
+| `TaxPlanningPage.tsx` | 507 | `PÁGINA - TAXPLANNING` |
 | `TransactionsPage.tsx` | 405 | `PÁGINA - TRANSACTIONS` |
 
 ## Implementação: 🔄 Serviços do front — `src/services/` (25 arquivos, ~3 mil linhas)
@@ -185,41 +189,41 @@
 
 | Arquivo | Linhas | Marcador (âncora) |
 | --- | --- | --- |
-| `api.ts` | 150 | `SERVIÇO - API` |
-| `categoryRules.ts` | 48 | `SERVIÇO - CATEGORYRULES` |
-| `collection.ts` | 477 | `SERVIÇO - COLLECTION` |
-| `db.ts` | 240 | `SERVIÇO - DB` |
-| `goalMovements.ts` | 36 | `SERVIÇO - GOALMOVEMENTS` |
-| `importPdf.ts` | 164 | `SERVIÇO - IMPORTPDF` |
-| `imports.ts` | 135 | `SERVIÇO - IMPORTS` |
-| `installments.ts` | 85 | `SERVIÇO - INSTALLMENTS` |
-| `maintenance.ts` | 15 | `SERVIÇO - MAINTENANCE` |
-| `mercadoPago.ts` | 168 | `SERVIÇO - MERCADOPAGO` |
-| `openFinance.ts` | 100 | `SERVIÇO - OPENFINANCE` |
-| `pdfExtractModels.ts` | 117 | `SERVIÇO - PDFEXTRACTMODELS` |
-| `realtime.ts` | 178 | `SERVIÇO - REALTIME` |
-| `settings.ts` | 72 | `SERVIÇO - SETTINGS` |
-| `statements.ts` | 36 | `SERVIÇO - STATEMENTS` |
-| `storage.ts` | 36 | `SERVIÇO - STORAGE` |
-| `supabase.ts` | 32 | `SERVIÇO - SUPABASE` |
-| `collection.test.ts` | 132 | `TESTE - COLLECTION` |
+| `api.ts` | 156 | `SERVIÇO - API` |
+| `categoryRules.ts` | 56 | `SERVIÇO - CATEGORYRULES` |
+| `collection.test.ts` | 136 | `TESTE - COLLECTION` |
+| `collection.ts` | 519 | `SERVIÇO - COLLECTION` |
+| `db.ts` | 264 | `SERVIÇO - DB` |
 | `goalMovements.test.ts` | 62 | `TESTE - GOALMOVEMENTS` |
-| `importPdf.test.ts` | 212 | `TESTE - IMPORTPDF` |
-| `imports.test.ts` | 228 | `TESTE - IMPORTS` |
-| `mercadoPago.test.ts` | 80 | `TESTE - MERCADOPAGO` |
-| `pdfExtractModels.test.ts` | 119 | `TESTE - PDFEXTRACTMODELS` |
-| `realtime.test.ts` | 74 | `TESTE - REALTIME` |
+| `goalMovements.ts` | 42 | `SERVIÇO - GOALMOVEMENTS` |
+| `importPdf.test.ts` | 216 | `TESTE - IMPORTPDF` |
+| `importPdf.ts` | 188 | `SERVIÇO - IMPORTPDF` |
+| `imports.test.ts` | 234 | `TESTE - IMPORTS` |
+| `imports.ts` | 153 | `SERVIÇO - IMPORTS` |
+| `installments.ts` | 103 | `SERVIÇO - INSTALLMENTS` |
+| `maintenance.ts` | 15 | `SERVIÇO - MAINTENANCE` |
+| `mercadoPago.test.ts` | 84 | `TESTE - MERCADOPAGO` |
+| `mercadoPago.ts` | 186 | `SERVIÇO - MERCADOPAGO` |
+| `openFinance.ts` | 118 | `SERVIÇO - OPENFINANCE` |
+| `pdfExtractModels.test.ts` | 123 | `TESTE - PDFEXTRACTMODELS` |
+| `pdfExtractModels.ts` | 137 | `SERVIÇO - PDFEXTRACTMODELS` |
+| `realtime.test.ts` | 78 | `TESTE - REALTIME` |
+| `realtime.ts` | 194 | `SERVIÇO - REALTIME` |
+| `settings.ts` | 82 | `SERVIÇO - SETTINGS` |
 | `statements.test.ts` | 74 | `TESTE - STATEMENTS` |
+| `statements.ts` | 42 | `SERVIÇO - STATEMENTS` |
+| `storage.ts` | 42 | `SERVIÇO - STORAGE` |
+| `supabase.ts` | 32 | `SERVIÇO - SUPABASE` |
 
 ## Implementação: 🔄 Estado global e hooks — `src/context/` e `src/hooks/`
 > Bootstrap e estado compartilhado; o `AppContext` hidrata do backend e distribui para as páginas.
 
 | Arquivo | Linhas | Marcador (âncora) |
 | --- | --- | --- |
-| `context/AppContext.tsx` | 1147 | `CONTEXTO - APPCONTEXT` |
-| `context/AuthContext.tsx` | 194 | `CONTEXTO - AUTHCONTEXT` |
-| `hooks/useFinancialChartModel.ts` | 32 | `HOOK - USEFINANCIALCHARTMODEL` |
-| `hooks/useWorkspaceConfig.ts` | 15 | `HOOK - USEWORKSPACECONFIG` |
+| `AppContext.tsx` | 1153 | `CONTEXTO - APPCONTEXT` |
+| `AuthContext.tsx` | 206 | `CONTEXTO - AUTHCONTEXT` |
+| `useFinancialChartModel.ts` | 36 | `HOOK - USEFINANCIALCHARTMODEL` |
+| `useWorkspaceConfig.ts` | 15 | `HOOK - USEWORKSPACECONFIG` |
 
 ## Implementação: ⚙️ Regras puras do front — `src/lib/` (86 arquivos, ~9,4 mil linhas)
 > Cálculos e regras **puras** usados pelas telas (dedup, recorrência, faturas, DRE, impostos, formatação). Cada arquivo tem o par `// ⚙️ [INÍCIO: LIB - <NOME>]` na linha 1 — localize pelo nome do arquivo (`Ctrl+Shift+F` por `[INÍCIO: LIB -`).
@@ -240,12 +244,11 @@
 ## Implementação: 🛠️ Scripts e build
 | Arquivo | Linhas | Marcador (âncora) |
 | --- | --- | --- |
-| `scripts/antes-do-push.mjs` | 112 | `SCRIPT - ANTES DO PUSH` |
-| `scripts/python-do-venv.mjs` | 38 | `SCRIPT - PYTHON DO VENV` |
-| `scripts/smoke-render.tsx` | — | `SCRIPT - SMOKE RENDER` |
-| `scripts/generate-icons.py` | — | `SCRIPT - GENERATE ICONS` |
-| `scripts/verificar-backend.sh` | — | `SCRIPT - VERIFICAR BACKEND` |
-| `vite.config.ts` · `postcss.config.js` · `index.html` | 3184 b · 97 b · 1644 b | `BUILD` / `HTML` |
+| `antes-do-push.mjs` | 112 | `SCRIPT - ANTES DO PUSH` |
+| `generate-icons.py` | 100 | `SCRIPT - GENERATE ICONS` |
+| `python-do-venv.mjs` | 38 | `SCRIPT - PYTHON DO VENV` |
+| `smoke-render.tsx` | 252 | `SCRIPT - SMOKE RENDER` |
+| `verificar-backend.sh` | 58 | `SCRIPT - VERIFICAR BACKEND` |
 
 ---
 
@@ -254,8 +257,8 @@
 1. **Formato:** `<comentário> <emoji> [INÍCIO: ÁREA - NOME]` … `<comentário> <emoji> [FIM: ÁREA - NOME]` — nomes **idênticos**.
 2. **Comentário por linguagem:** `//` TS/TSX/JS · `#` Python/Shell · `/* */` CSS · `<!-- -->` HTML. Shebang: par **depois** da linha 1.
 3. **Emoji × área:** 🚀 APP/BACKEND/BUILD/HTML · 💾 BANCO DE DADOS/MIGRAÇÃO · 🔄 SERVIÇO/ROTA/CONTEXTO/HOOK · ⚙️ DOMÍNIO/LIB/TIPOS · 🎨 PÁGINA/COMPONENTE/ESTILO · 🧪 TESTE/SCRIPT · 🚨 CRÍTICO · 📊 MÉTRICAS.
-4. **Fase 1 (feita):** par file-level em **todos** os 333 arquivos de código (0 desbalanceados).
-5. **Fase 2 (incremental):** ao editar um bloco, criar o par **de bloco** dentro do file-level, com o mesmo vocabulário — e atualizar esta bússola.
+4. **Fase 1 (feita):** par file-level em todos os 333 arquivos de código (0 desbalanceados).
+5. **Fase 2 (feita):** **1.943 blocos** marcados em **250 arquivos** (`[INÍCIO: ÁREA - NOME - SÍMBOLO]`) — ao criar um bloco novo, marque-o e atualize esta bússola.
 6. **Não marcar (gerados):** `dist/`, `.smoke/`, `node_modules/`, `backend/.venv/`, `**/__pycache__/`, `.pytest_cache/`, `backend/migrations/versions/**`, `package-lock.json`, `.env*`, `*.log`.
 7. **Validação depois de editar:** `npm run test:frontend` · `npm run test:backend` · `npm run build` · `node scripts/antes-do-push.mjs`.
 8. **Regra de Ouro:** toda alteração de código **atualiza** o trecho correspondente deste documento (linhas `~`, âncora e assinatura).

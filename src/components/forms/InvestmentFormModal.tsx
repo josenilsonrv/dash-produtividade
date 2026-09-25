@@ -6,12 +6,15 @@ import { useApp } from '../../context/AppContext.tsx';
 import { todayISO } from '../../lib/format.ts';
 import type { Investment } from '../../types/index.ts';
 
+// 🎨 [INÍCIO: COMPONENTE - INVESTMENTFORMMODAL - INVESTMENT FORM MODAL PROPS]
 export interface InvestmentFormModalProps {
   isOpen: boolean;
   onClose: () => void;
   editing?: Investment | null;
 }
+// 🎨 [FIM: COMPONENTE - INVESTMENTFORMMODAL - INVESTMENT FORM MODAL PROPS]
 
+// 🎨 [INÍCIO: COMPONENTE - INVESTMENTFORMMODAL - FORM STATE]
 interface FormState {
   name: string;
   type: string;
@@ -31,7 +34,9 @@ const emptyForm = (): FormState => ({
   currentValue: '0,00',
   date: todayISO(),
 });
+// 🎨 [FIM: COMPONENTE - INVESTMENTFORMMODAL - FORM STATE]
 
+// 🎨 [INÍCIO: COMPONENTE - INVESTMENTFORMMODAL - INVESTMENT FORM MODAL]
 export const InvestmentFormModal: React.FC<InvestmentFormModalProps> = ({ isOpen, onClose, editing }) => {
   const { addInvestment, updateInvestment } = useApp();
   const [form, setForm] = useState<FormState>(emptyForm);
@@ -114,4 +119,5 @@ export const InvestmentFormModal: React.FC<InvestmentFormModalProps> = ({ isOpen
     </FormModal>
   );
 };
+// 🎨 [FIM: COMPONENTE - INVESTMENTFORMMODAL - INVESTMENT FORM MODAL]
 // 🎨 [FIM: COMPONENTE - INVESTMENTFORMMODAL]

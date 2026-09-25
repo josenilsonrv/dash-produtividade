@@ -28,16 +28,21 @@ VALIDADE_API_KEY = timedelta(hours=2)
 MARGEM_DE_RENOVACAO = timedelta(minutes=5)
 
 
+# 🔄 [INÍCIO: SERVIÇO - PLUGGY - PLUGGY ERROR]
 class PluggyError(RuntimeError):
     """Erro da Pluggy com mensagem ja pronta para mostrar ao usuario."""
 
 
 @dataclass
+# 🔄 [FIM: SERVIÇO - PLUGGY - PLUGGY ERROR]
+# 🔄 [INÍCIO: SERVIÇO - PLUGGY - API KEY]
 class _ApiKey:
     valor: str
     expira_em: datetime
+# 🔄 [FIM: SERVIÇO - PLUGGY - API KEY]
 
 
+# 🔄 [INÍCIO: SERVIÇO - PLUGGY - PLUGGY CLIENT]
 class PluggyClient:
     def __init__(
         self,
@@ -207,8 +212,10 @@ class PluggyClient:
 
     def delete_item(self, item_id: str) -> None:
         self._pedir("DELETE", f"/items/{item_id}", token=self.api_key())
+# 🔄 [FIM: SERVIÇO - PLUGGY - PLUGGY CLIENT]
 
 
+# 🔄 [INÍCIO: SERVIÇO - PLUGGY - PLUGGY CLIENT]
 def pluggy_client() -> PluggyClient:
     """Cliente configurado pelo ambiente. Levanta se as chaves faltarem."""
     if not settings.pluggy_configured:
@@ -220,4 +227,5 @@ def pluggy_client() -> PluggyClient:
         settings.pluggy_client_secret.strip(),
         settings.pluggy_api_url,
     )
+# 🔄 [FIM: SERVIÇO - PLUGGY - PLUGGY CLIENT]
 # 🔄 [FIM: SERVIÇO - PLUGGY]

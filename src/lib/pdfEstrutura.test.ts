@@ -38,13 +38,16 @@ const ELEMENTOS: ElementoDoPdf[] = [
   { order: 3, text: 'Saldo: R$ 950,00', tipo: 'money', sugestao: 'ignore' },
 ];
 
+// 🧪 [INÍCIO: TESTE - R TULOS DOS PAP IS]
 describe('rótulos dos papéis', () => {
   it('usa os mesmos quatro papéis do contrato', () => {
     expect(Object.keys(ROTULO_DO_PAPEL)).toEqual(['date', 'description', 'amount', 'ignore']);
     expect(ROTULO_DO_PAPEL.amount).toBe('VALOR DA MOVIMENTAÇÃO');
   });
 });
+// 🧪 [FIM: TESTE - R TULOS DOS PAP IS]
 
+// 🧪 [INÍCIO: TESTE - MODELO DE COLUNAS MODELO DE LINHAS]
 describe('modeloDeColunas / modeloDeLinhas', () => {
   it('monta o modelo de colunas a partir da sugestão do servidor', () => {
     const modelo = modeloDeColunas(COLUNAS, { organization: 'TABLE', signature: 'abc' });
@@ -72,7 +75,9 @@ describe('modeloDeColunas / modeloDeLinhas', () => {
     expect(modelo.groupDate).toBe(true);
   });
 });
+// 🧪 [FIM: TESTE - MODELO DE COLUNAS MODELO DE LINHAS]
 
+// 🧪 [INÍCIO: TESTE - TROCAR PAPEL]
 describe('trocarPapel', () => {
   it('troca o papel da coluna escolhida e preserva as demais', () => {
     const modelo = trocarPapelColuna(modeloDeColunas(COLUNAS), 3, 'ignore');
@@ -87,7 +92,9 @@ describe('trocarPapel', () => {
     expect(modelo.lines[3].role).toBe('amount');
   });
 });
+// 🧪 [FIM: TESTE - TROCAR PAPEL]
 
+// 🧪 [INÍCIO: TESTE - PENDENCIAS DO MODELO]
 describe('pendenciasDoModelo', () => {
   it('aceita o modelo completo (1 data + descrição + valor)', () => {
     expect(pendenciasDoModelo(modeloDeColunas(COLUNAS))).toBeNull();
@@ -118,7 +125,9 @@ describe('pendenciasDoModelo', () => {
     expect(pendenciasDoModelo(modelo)).toMatch(/DESCRIÇÃO/);
   });
 });
+// 🧪 [FIM: TESTE - PENDENCIAS DO MODELO]
 
+// 🧪 [INÍCIO: TESTE - CONFIG DO MODELO]
 describe('configDoModelo', () => {
   it('entrega o modelo no formato do servidor, com assinatura', () => {
     const modelo = modeloDeColunas(COLUNAS, { organization: 'TABLE', signature: 'sig1' });
@@ -137,7 +146,9 @@ describe('configDoModelo', () => {
     expect(config.lines?.[0]).toEqual({ order: 0, role: 'date' });
   });
 });
+// 🧪 [FIM: TESTE - CONFIG DO MODELO]
 
+// 🧪 [INÍCIO: TESTE - MODELO COMPATIVEL 19]
 describe('modeloCompativel (§19)', () => {
   const analise = {
     signature: 'sig-1',
@@ -165,7 +176,9 @@ describe('modeloCompativel (§19)', () => {
     expect(modeloCompativel(modelo, analise)).toBe(false);
   });
 });
+// 🧪 [FIM: TESTE - MODELO COMPATIVEL 19]
 
+// 🧪 [INÍCIO: TESTE - ESTRUTURA DO LOTE D10]
 describe('estruturaDoLote (§D10)', () => {
   it('lote PDF importado com modelo usa a estrutura do contrato', () => {
     expect(estruturaDoLote({ id: 'job1', format: 'PDF' }, { job1: {} })).toBe('contrato');
@@ -179,4 +192,5 @@ describe('estruturaDoLote (§D10)', () => {
     expect(estruturaDoLote({ id: 'job3', format: 'OFX' }, { job3: {} })).toBe('completa');
   });
 });
+// 🧪 [FIM: TESTE - ESTRUTURA DO LOTE D10]
 // ⚙️ [FIM: LIB - PDFESTRUTURA]

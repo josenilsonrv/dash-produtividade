@@ -8,6 +8,7 @@
  */
 const PREFIX = 'fincontrol:';
 
+// 🔄 [INÍCIO: SERVIÇO - STORAGE - LOAD]
 export function load<T>(key: string, fallback: T): T {
   try {
     const raw = localStorage.getItem(PREFIX + key);
@@ -17,7 +18,9 @@ export function load<T>(key: string, fallback: T): T {
     return fallback;
   }
 }
+// 🔄 [FIM: SERVIÇO - STORAGE - LOAD]
 
+// 🔄 [INÍCIO: SERVIÇO - STORAGE - SAVE]
 export function save<T>(key: string, value: T): void {
   try {
     localStorage.setItem(PREFIX + key, JSON.stringify(value));
@@ -25,7 +28,9 @@ export function save<T>(key: string, value: T): void {
     /* quota cheia ou storage indisponível: ignora */
   }
 }
+// 🔄 [FIM: SERVIÇO - STORAGE - SAVE]
 
+// 🔄 [INÍCIO: SERVIÇO - STORAGE - REMOVE]
 export function remove(key: string): void {
   try {
     localStorage.removeItem(PREFIX + key);
@@ -33,4 +38,5 @@ export function remove(key: string): void {
     /* ignora */
   }
 }
+// 🔄 [FIM: SERVIÇO - STORAGE - REMOVE]
 // 🔄 [FIM: SERVIÇO - STORAGE]

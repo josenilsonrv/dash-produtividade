@@ -64,6 +64,7 @@ const tx = (campos: Partial<Transaction>): Transaction =>
     ...campos,
   }) as Transaction;
 
+// 🧪 [INÍCIO: TESTE - CATEGORIZA O PERSISTENTE 45]
 describe('categorização persistente (§45)', () => {
   it('a regra vence a legenda que mudou', () => {
     expect(ruleCategoryId('UBER *TRIP BRASIL', 'expense', [REGRA])).toBe('c1');
@@ -105,7 +106,9 @@ describe('categorização persistente (§45)', () => {
     expect(fatorPreferencial([])).toBeUndefined();
   });
 });
+// 🧪 [FIM: TESTE - CATEGORIZA O PERSISTENTE 45]
 
+// 🧪 [INÍCIO: TESTE - DICION RIO COMO D A D O P12]
 describe('dicionário como DADO (§P12)', () => {
   it('respeita a PRIORIDADE: "mercado livre" vence "mercado"', () => {
     // Antes o navegador dizia Alimentação e o servidor dizia Compras; agora há UMA resposta.
@@ -142,7 +145,9 @@ describe('dicionário como DADO (§P12)', () => {
     expect(suggestCategoryId('Uber do Brasil', 'expense', CATEGORIAS)).toBeUndefined();
   });
 });
+// 🧪 [FIM: TESTE - DICION RIO COMO D A D O P12]
 
+// 🧪 [INÍCIO: TESTE - RASTRO DA DECIS O 46]
 describe('rastro da decisão (§46)', () => {
   it('resolveCategory devolve o RASTRO da decisão', () => {
     expect(resolveCategory('UBER *TRIP BRASIL', 'expense', CATEGORIAS, [], [REGRA], 'csv')).toEqual({
@@ -164,7 +169,9 @@ describe('rastro da decisão (§46)', () => {
     ).toEqual({ categoryId: 'c1', source: 'learned' });
   });
 });
+// 🧪 [FIM: TESTE - RASTRO DA DECIS O 46]
 
+// 🧪 [INÍCIO: TESTE - PALAVRA DA REGRA LITERAL COM TETO 45]
 describe('palavra da regra: literal, com teto (§45)', () => {
   it('aceita palavra simples ou frase — o que se cobra é o teto de caracteres', () => {
     expect(textoDaChave('  saldo   mercado pago ')).toBe('saldo mercado pago');
@@ -222,4 +229,5 @@ describe('palavra da regra: literal, com teto (§45)', () => {
     expect(ehRotuloEstrutural('Deepseerwea')).toBe(false);
   });
 });
+// 🧪 [FIM: TESTE - PALAVRA DA REGRA LITERAL COM TETO 45]
 // ⚙️ [FIM: LIB - CATEGORIZER]

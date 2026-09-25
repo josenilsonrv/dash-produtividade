@@ -21,6 +21,7 @@ from backend.app.domain.provenance import (
 from backend.app.models import Category
 
 
+# 🧪 [INÍCIO: TESTE - CREATE ACCOUNT]
 def _create_account(client: TestClient, account_id: str = "acc1", balance: float = 1000, workspace: str = "w1") -> None:
     response = client.post(
         "/api/accounts",
@@ -37,8 +38,10 @@ def _create_account(client: TestClient, account_id: str = "acc1", balance: float
         },
     )
     assert response.status_code == 201, response.text
+# 🧪 [FIM: TESTE - CREATE ACCOUNT]
 
 
+# 🧪 [INÍCIO: TESTE - CREATE TRANSACTION]
 def _create_transaction(
     client: TestClient,
     tx_id: str,
@@ -67,8 +70,10 @@ def _create_transaction(
     )
     assert response.status_code == 201, response.text
     return response.json()
+# 🧪 [FIM: TESTE - CREATE TRANSACTION]
 
 
+# 🧪 [INÍCIO: TESTE - TEST FATO IMPORTADO NAO PODE SER REESCRITO]
 def test_fato_importado_nao_pode_ser_reescrito(client: TestClient) -> None:
     """Valor, data, tipo e conta de um lancamento do extrato nao se alteram.
 
@@ -95,8 +100,10 @@ def test_fato_importado_nao_pode_ser_reescrito(client: TestClient) -> None:
     # A recusa vem ANTES de mexer no saldo: nada ficou pela metade.
     saldos = {item["id"]: item["balance"] for item in client.get("/api/accounts").json()}
     assert saldos["acc1"] == 900.0
+# 🧪 [FIM: TESTE - TEST FATO IMPORTADO NAO PODE SER REESCRITO]
 
 
+# 🧪 [INÍCIO: TESTE - TEST SITUACAO DO LANCAMENTO IMPORTADO PODE S]
 def test_situacao_do_lancamento_importado_pode_ser_corrigida(client: TestClient) -> None:
     """A SITUACAO nao e fato (§50): corrigir o status e decisao do dono do dado.
 
@@ -125,8 +132,10 @@ def test_situacao_do_lancamento_importado_pode_ser_corrigida(client: TestClient)
     assert corpo["userEdited"] is True  # assumido: nem regra nem sincronizacao desfazem
     # O saldo acompanha a situacao: pendente nao saiu da conta.
     assert client.get("/api/accounts/acc1").json()["balance"] == 1000.0
+# 🧪 [FIM: TESTE - TEST SITUACAO DO LANCAMENTO IMPORTADO PODE S]
 
 
+# 🧪 [INÍCIO: TESTE - TEST TITULO E CATEGORIA SAO EDITAVEIS E MARC]
 def test_titulo_e_categoria_sao_editaveis_e_marcam_o_lancamento(client: TestClient) -> None:
     """O que e do usuario — titulo e categoria — passa, e o lancamento fica marcado."""
     _create_account(client)
@@ -142,8 +151,10 @@ def test_titulo_e_categoria_sao_editaveis_e_marcam_o_lancamento(client: TestClie
     assert salvo["categoryId"] == "catPadaria"
     assert salvo["categorySource"] == "manual"  # §45: a escolha do usuario prevalece
     assert salvo["userEdited"] is True  # §50: reprocesso nao sobrescreve mais
+# 🧪 [FIM: TESTE - TEST TITULO E CATEGORIA SAO EDITAVEIS E MARC]
 
 
+# 🧪 [INÍCIO: TESTE - TEST LANCAMENTO MANUAL CONTINUA LIVRE]
 def test_lancamento_manual_continua_livre(client: TestClient) -> None:
     """A trava vale para IMPORTADO: o que o usuario digitou ele corrige quando quiser."""
     _create_account(client)
@@ -155,8 +166,10 @@ def test_lancamento_manual_continua_livre(client: TestClient) -> None:
     # O saldo acompanha a correcao (conta `app`): 1000 - 250.
     saldos = {item["id"]: item["balance"] for item in client.get("/api/accounts").json()}
     assert saldos["acc1"] == 750.0
+# 🧪 [FIM: TESTE - TEST LANCAMENTO MANUAL CONTINUA LIVRE]
 
 
+# 🧪 [INÍCIO: TESTE - TEST ORIGENS GERADAS PELO APP NAO SAO IMPORT]
 def test_origens_geradas_pelo_app_nao_sao_importacao() -> None:
     """`recurrence`, `receivable` e `profit` sao do app; o resto veio de fora."""
     for source in ("manual", "recurrence", "receivable", "profit"):
@@ -165,16 +178,20 @@ def test_origens_geradas_pelo_app_nao_sao_importacao() -> None:
         assert is_imported(SimpleNamespace(source=source, tags=[])) is True
     # Compatibilidade: registro anterior a coluna `source` vinha com a tag `importado`.
     assert is_imported(SimpleNamespace(source="", tags=["importado"])) is True
+# 🧪 [FIM: TESTE - TEST ORIGENS GERADAS PELO APP NAO SAO IMPORT]
 
 
+# 🧪 [INÍCIO: TESTE - TEST AUSENCIA DE VALOR NAO E MUDANCA DE FATO]
 def test_ausencia_de_valor_nao_e_mudanca_de_fato() -> None:
     """`None` e `""` significam a mesma coisa: a tela nao pode virar falso positivo."""
     row = SimpleNamespace(amount=100, accountId="a1", toAccountId=None, cardId="")
     assert fact_changes(row, {"amount": 100, "accountId": "a1"}) == []
     assert fact_changes(row, {"toAccountId": "", "cardId": None}) == []
     assert fact_changes(row, {"amount": 101}) == ["amount"]
+# 🧪 [FIM: TESTE - TEST AUSENCIA DE VALOR NAO E MUDANCA DE FATO]
 
 
+# 🧪 [INÍCIO: TESTE - TEST MARCAR AUTORIA SO QUANDO MEXEU NO QUE E]
 def test_marcar_autoria_so_quando_mexeu_no_que_e_dele() -> None:
     """Mexer num fato nao marca autoria; mexer no titulo/categoria, sim."""
     row = SimpleNamespace(userEdited=False)
@@ -182,8 +199,10 @@ def test_marcar_autoria_so_quando_mexeu_no_que_e_dele() -> None:
     assert row.userEdited is False
     assert mark_user_edited(row, {"description": "Novo titulo"}) is True
     assert row.userEdited is True
+# 🧪 [FIM: TESTE - TEST MARCAR AUTORIA SO QUANDO MEXEU NO QUE E]
 
 
+# 🧪 [INÍCIO: TESTE - TEST RENOMEAR PRESERVA O NOME ORIGINAL]
 def test_renomear_preserva_o_nome_original(client: TestClient) -> None:
     """§53: o titulo pode ser reescrito; o NOME ORIGINAL fica guardado para o "Restaurar"."""
     _create_account(client)
@@ -195,16 +214,20 @@ def test_renomear_preserva_o_nome_original(client: TestClient) -> None:
     assert salvo["description"] == "Padaria da esquina"
     # O texto que veio do provedor continua intacto — e por ele que a tela mostra de onde veio.
     assert salvo["originalDescription"] == "COMPRA CARTAO XYZ 123"
+# 🧪 [FIM: TESTE - TEST RENOMEAR PRESERVA O NOME ORIGINAL]
 
 
+# 🧪 [INÍCIO: TESTE - TEST NOME ORIGINAL DO LANCAMENTO DIGITADO E ]
 def test_nome_original_do_lancamento_digitado_e_o_titulo(client: TestClient) -> None:
     """No lancamento manual o "original" e o titulo digitado (nao existe provedor)."""
     _create_account(client)
     criado = _create_transaction(client, "tx5", source="manual", description="Aluguel")
 
     assert criado["originalDescription"] == "Aluguel"
+# 🧪 [FIM: TESTE - TEST NOME ORIGINAL DO LANCAMENTO DIGITADO E ]
 
 
+# 🧪 [INÍCIO: TESTE - TEST TENTAR REESCREVER O NOME ORIGINAL E REC]
 def test_tentar_reescrever_o_nome_original_e_recusado(client: TestClient) -> None:
     """O nome original e fato: um PUT que tente troca-lo recebe 409 (§50 + §53)."""
     _create_account(client)
@@ -213,8 +236,10 @@ def test_tentar_reescrever_o_nome_original_e_recusado(client: TestClient) -> Non
     resposta = client.put("/api/transactions/tx6", json={"originalDescription": "outra coisa"})
     assert resposta.status_code == 409, resposta.text
     assert "originalDescription" in resposta.text
+# 🧪 [FIM: TESTE - TEST TENTAR REESCREVER O NOME ORIGINAL E REC]
 
 
+# 🧪 [INÍCIO: TESTE - CATEGORIA TRANSFERENCIAS]
 def _categoria_transferencias(db_session: Session, categoria_id: str = "catTr") -> None:
     """Categoria "Transferencias" com a CHAVE estavel (§48) — a marca dos importados antigos."""
     db_session.add(
@@ -230,8 +255,10 @@ def _categoria_transferencias(db_session: Session, categoria_id: str = "catTr") 
         )
     )
     db_session.commit()
+# 🧪 [FIM: TESTE - CATEGORIA TRANSFERENCIAS]
 
 
+# 🧪 [INÍCIO: TESTE - MARCAR TRANSFERENCIA INTERNA]
 def _marcar_transferencia_interna(client: TestClient, tx_id: str) -> dict:
     """Grava a MARCA da coleta (§47) — no fluxo real ela nasce em `mapear_pagamento`."""
     resposta = client.put(
@@ -240,8 +267,10 @@ def _marcar_transferencia_interna(client: TestClient, tx_id: str) -> dict:
     )
     assert resposta.status_code == 200, resposta.text
     return resposta.json()
+# 🧪 [FIM: TESTE - MARCAR TRANSFERENCIA INTERNA]
 
 
+# 🧪 [INÍCIO: TESTE - TEST TRANSFERENCIA ENTRE CONTAS PROPRIAS AJU]
 def test_transferencia_entre_contas_proprias_ajusta_o_tipo(client: TestClient) -> None:
     """§47: na transferencia entre contas proprias o TIPO e ajustavel; o resto continua fato.
 
@@ -263,8 +292,10 @@ def test_transferencia_entre_contas_proprias_ajusta_o_tipo(client: TestClient) -
     # aplicada (1100) — 1000 da conta inicial + 100 de receita.
     saldos = {item["id"]: item["balance"] for item in client.get("/api/accounts").json()}
     assert saldos["acc1"] == 1100.0
+# 🧪 [FIM: TESTE - TEST TRANSFERENCIA ENTRE CONTAS PROPRIAS AJU]
 
 
+# 🧪 [INÍCIO: TESTE - TEST TRANSFERENCIA ANTIGA PELA CATEGORIA AJU]
 def test_transferencia_antiga_pela_categoria_ajusta_o_tipo(
     client: TestClient, db_session: Session
 ) -> None:
@@ -278,8 +309,10 @@ def test_transferencia_antiga_pela_categoria_ajusta_o_tipo(
 
     assert resposta.status_code == 200, resposta.text
     assert resposta.json()["type"] == "income"
+# 🧪 [FIM: TESTE - TEST TRANSFERENCIA ANTIGA PELA CATEGORIA AJU]
 
 
+# 🧪 [INÍCIO: TESTE - TEST TRANSFERENCIA SEM MARCA CONTINUA TRAVAD]
 def test_transferencia_sem_marca_continua_travada(client: TestClient) -> None:
     """Sem a marca (nem a categoria), o tipo continua sendo FATO: a excecao e so da transferencia
     entre contas do proprio titular."""
@@ -290,8 +323,10 @@ def test_transferencia_sem_marca_continua_travada(client: TestClient) -> None:
 
     assert resposta.status_code == 409, resposta.text
     assert "type" in resposta.text
+# 🧪 [FIM: TESTE - TEST TRANSFERENCIA SEM MARCA CONTINUA TRAVAD]
 
 
+# 🧪 [INÍCIO: TESTE - TEST TRANSFERENCIA INTERNA AINDA RECUSA VALO]
 def test_transferencia_interna_ainda_recusa_valor_e_data(client: TestClient) -> None:
     """O tipo e ajustavel; VALOR e DATA continuam fatos — a excecao nao abre o extrato inteiro."""
     _create_account(client)
@@ -305,4 +340,5 @@ def test_transferencia_interna_ainda_recusa_valor_e_data(client: TestClient) -> 
     atual = next(item for item in client.get("/api/transactions").json() if item["id"] == "tx10")
     assert atual["amount"] == 100.0
     assert atual["date"] == "2026-07-01"
+# 🧪 [FIM: TESTE - TEST TRANSFERENCIA INTERNA AINDA RECUSA VALO]
 # 🧪 [FIM: TESTE - PROVENANCE]

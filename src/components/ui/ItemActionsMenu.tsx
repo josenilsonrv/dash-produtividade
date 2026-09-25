@@ -18,13 +18,16 @@ import type { IconName } from '../../lib/icons.tsx';
  *
  * É um primitivo de UI (sem regra de negócio): quem usa passa as ações.
  */
+// 🎨 [INÍCIO: COMPONENTE - ITEMACTIONSMENU - MENU ACTION]
 export interface MenuAction {
   /** Texto da ação (é o que o usuário lê). */
   label: string;
   icon: IconName;
   onClick: () => void;
 }
+// 🎨 [FIM: COMPONENTE - ITEMACTIONSMENU - MENU ACTION]
 
+// 🎨 [INÍCIO: COMPONENTE - ITEMACTIONSMENU - ITEM ACTIONS MENU PROPS]
 export interface ItemActionsMenuProps {
   /** Abre a edição. Omitido = a ação não aparece. */
   onEdit?: () => void;
@@ -38,7 +41,9 @@ export interface ItemActionsMenuProps {
   /** Tamanho do ícone (padrão 16). */
   size?: number;
 }
+// 🎨 [FIM: COMPONENTE - ITEMACTIONSMENU - ITEM ACTIONS MENU PROPS]
 
+// 🎨 [INÍCIO: COMPONENTE - ITEMACTIONSMENU - ITEM ACTIONS MENU]
 export const ItemActionsMenu: React.FC<ItemActionsMenuProps> = ({
   onEdit,
   onDelete,
@@ -166,4 +171,5 @@ export const ItemActionsMenu: React.FC<ItemActionsMenuProps> = ({
     </div>
   );
 };
+// 🎨 [FIM: COMPONENTE - ITEMACTIONSMENU - ITEM ACTIONS MENU]
 // 🎨 [FIM: COMPONENTE - ITEMACTIONSMENU]

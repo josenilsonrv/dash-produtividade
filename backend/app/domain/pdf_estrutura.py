@@ -132,6 +132,7 @@ TOLERANCIA_CARACTERE = 3.0
 DISTANCIA_CARACTERE = 8.0
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - PDF ESTRUTURA - CELULAS]
 def celulas(linha: str) -> list[dict[str, Any]]:
     """Celulas de UMA linha de LAYOUT: `[{pos, text, fim}]` (`pos`/`fim` em caracteres).
 
@@ -146,8 +147,10 @@ def celulas(linha: str) -> list[dict[str, Any]]:
         for achado in _PEDACO.finditer(linha)
         if achado.group(0).strip()
     ]
+# ⚙️ [FIM: DOMÍNIO - PDF ESTRUTURA - CELULAS]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - PDF ESTRUTURA - LARGURA ESTIMADA]
 def _largura_estimada(texto: str, tamanho: float) -> float:
     """Largura aproximada de um trecho em unidades PDF (~0,3 em por caractere).
 
@@ -157,8 +160,10 @@ def _largura_estimada(texto: str, tamanho: float) -> float:
     resolve isso na hora de detectar as colunas.
     """
     return len(texto) * max(tamanho, 1.0) * 0.3
+# ⚙️ [FIM: DOMÍNIO - PDF ESTRUTURA - LARGURA ESTIMADA]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - PDF ESTRUTURA - CELULAS DA LINHA]
 def _celulas_da_linha(fragmentos: list[dict[str, Any]], base: float) -> list[dict[str, Any]]:
     """Fragmentos de UMA linha (por x) -> celulas: vao grande separa coluna, espaco fino junta."""
     limite = max(2.0, base * 0.7)
@@ -182,8 +187,10 @@ def _celulas_da_linha(fragmentos: list[dict[str, Any]], base: float) -> list[dic
             anterior["text"] = f"{anterior['text']}{separador}{texto}"
             anterior["fim"] = fim
     return [{"pos": celula["pos"], "text": celula["text"], "fim": celula["fim"]} for celula in celulas]
+# ⚙️ [FIM: DOMÍNIO - PDF ESTRUTURA - CELULAS DA LINHA]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - PDF ESTRUTURA - MESMA LINHA]
 def _mesma_linha(
     linha: dict[str, Any], y: float, tamanho: float, tolerancia: float
 ) -> bool:
@@ -197,8 +204,10 @@ def _mesma_linha(
         return True
     topo = float(linha["y"]) + float(linha.get("size") or 0) * 0.8
     return y <= topo and y + tamanho * 0.8 >= float(linha["y"])
+# ⚙️ [FIM: DOMÍNIO - PDF ESTRUTURA - MESMA LINHA]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - PDF ESTRUTURA - AGRUPAR FRAGMENTOS]
 def agrupar_fragmentos(
     fragmentos: list[dict[str, Any]], tolerancia_y: float | None = None
 ) -> list[dict[str, Any]]:
@@ -245,9 +254,11 @@ def agrupar_fragmentos(
                 }
             )
     return resultado
+# ⚙️ [FIM: DOMÍNIO - PDF ESTRUTURA - AGRUPAR FRAGMENTOS]
 
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - PDF ESTRUTURA - INTERVALO DA CELULA]
 def _intervalo_da_celula(celula: dict[str, Any], base: float) -> tuple[float, float]:
     """Intervalo `[inicio, fim]` de uma celula (usa `fim` quando existe; senao estima)."""
     inicio = float(celula["pos"])
@@ -255,8 +266,10 @@ def _intervalo_da_celula(celula: dict[str, Any], base: float) -> tuple[float, fl
     if fim is None:
         return inicio, inicio + _largura_estimada(str(celula.get("text") or ""), base)
     return inicio, max(float(fim), inicio)
+# ⚙️ [FIM: DOMÍNIO - PDF ESTRUTURA - INTERVALO DA CELULA]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - PDF ESTRUTURA - BANDAS POR PROJECAO]
 def bandas_por_projecao(
     linhas_celulas: list[list[dict[str, Any]]], base: float, vazio_minimo: float
 ) -> list[dict[str, float]]:
@@ -306,8 +319,10 @@ def bandas_por_projecao(
     if faixa is not None:
         bandas.append({"start": esquerda + faixa[0], "end": esquerda + faixa[1] + 1})
     return [banda for banda in bandas if banda["end"] > banda["start"]]
+# ⚙️ [FIM: DOMÍNIO - PDF ESTRUTURA - BANDAS POR PROJECAO]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - PDF ESTRUTURA - BANDA DA CELULA]
 def _banda_da_celula(
     celula: dict[str, Any], bandas: list[dict[str, float]], base: float, tolerancia: float
 ) -> int | None:
@@ -331,8 +346,10 @@ def _banda_da_celula(
     )
     distancia = min(abs(inicio - bandas[indice]["start"]), abs(inicio - bandas[indice]["end"]))
     return indice if distancia <= tolerancia else None
+# ⚙️ [FIM: DOMÍNIO - PDF ESTRUTURA - BANDA DA CELULA]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - PDF ESTRUTURA - BANDA LIVRE MAIS PROXIMA]
 def _banda_livre_mais_proxima(
     celula: dict[str, Any],
     bandas: list[dict[str, float]],
@@ -370,8 +387,10 @@ def _banda_livre_mais_proxima(
         abs(inicio - bandas[mais_proxima]["start"]), abs(inicio - bandas[mais_proxima]["end"])
     )
     return mais_proxima if distancia <= max(base * 1.5, 1.0) else None
+# ⚙️ [FIM: DOMÍNIO - PDF ESTRUTURA - BANDA LIVRE MAIS PROXIMA]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - PDF ESTRUTURA - MAPEAR LINHA]
 def mapear_linha(
     linha: list[dict[str, Any]],
     bandas: list[dict[str, float]],
@@ -393,8 +412,10 @@ def mapear_linha(
     if not mapa and len(linha) == len(bandas):
         return {posicao: celula["text"] for posicao, celula in enumerate(linha)}
     return mapa
+# ⚙️ [FIM: DOMÍNIO - PDF ESTRUTURA - MAPEAR LINHA]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - PDF ESTRUTURA - BANDAS POR REGUAS]
 def bandas_por_reguas(reguas: list[dict[str, Any]] | None) -> list[dict[str, float]]:
     """COLUNAS pelas REGUAS VERTICAIS do PDF — o modo *lattice* (Camelot) dos extratos com grade.
 
@@ -418,8 +439,10 @@ def bandas_por_reguas(reguas: list[dict[str, Any]] | None) -> list[dict[str, flo
     if len(unicos) < 3:
         return []
     return [{"start": unicos[i], "end": unicos[i + 1]} for i in range(len(unicos) - 1)]
+# ⚙️ [FIM: DOMÍNIO - PDF ESTRUTURA - BANDAS POR REGUAS]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - PDF ESTRUTURA - REGIAO HORIZONTAL]
 def regiao_horizontal(reguas: list[dict[str, Any]] | None, margem: float = 0.0) -> tuple[float, float] | None:
     """Faixa vertical da TABELA segundo as reguas HORIZONTAIS: `(y_minimo, y_maximo)`.
 
@@ -431,8 +454,10 @@ def regiao_horizontal(reguas: list[dict[str, Any]] | None, margem: float = 0.0) 
         return None
     alturas = [float(regua["y"]) for regua in horizontais]
     return min(alturas) - margem, max(alturas) + margem
+# ⚙️ [FIM: DOMÍNIO - PDF ESTRUTURA - REGIAO HORIZONTAL]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - PDF ESTRUTURA - BANDAS DA LEGENDA]
 def _bandas_da_legenda(
     cabecalho: list[dict[str, Any]],
     referencia: list[list[dict[str, Any]]],
@@ -476,14 +501,18 @@ def _bandas_da_legenda(
         default=ultima["start"] + 1.0,
     )
     return bandas
+# ⚙️ [FIM: DOMÍNIO - PDF ESTRUTURA - BANDAS DA LEGENDA]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - PDF ESTRUTURA - TOLERANCIA DE CASAMENTO]
 def _tolerancia_de_casamento(bandas: list[dict[str, float]], base: float) -> float:
     """Folga para casar uma celula que nao sobrepoe nenhuma banda (metade da menor coluna)."""
     larguras = [banda["end"] - banda["start"] for banda in bandas]
     return max(base, min(larguras) * 0.5) if larguras else max(base, 1.0)
+# ⚙️ [FIM: DOMÍNIO - PDF ESTRUTURA - TOLERANCIA DE CASAMENTO]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - PDF ESTRUTURA - BANDAS DAS COLUNAS]
 def _bandas_das_colunas(colunas: list[dict[str, Any]]) -> list[dict[str, float]]:
     """Reconstroi as bandas a partir das colunas da analise (`startX`/`endX`)."""
     bandas: list[dict[str, float]] = []
@@ -495,10 +524,12 @@ def _bandas_das_colunas(colunas: list[dict[str, Any]]) -> list[dict[str, float]]
             fim = float(seguinte) if seguinte is not None else inicio + 1.0
         bandas.append({"start": inicio, "end": max(float(fim), inicio + 1.0)})
     return bandas
+# ⚙️ [FIM: DOMÍNIO - PDF ESTRUTURA - BANDAS DAS COLUNAS]
 
 
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - PDF ESTRUTURA - TIPO DO TEXTO]
 def tipo_do_texto(valor: str, ano_padrao: int | None = None) -> str:
     """`date` | `money` | `empty` | `text` — o TIPO de um elemento (§9/§10)."""
     texto = str(valor or "").strip()
@@ -509,8 +540,10 @@ def tipo_do_texto(valor: str, ano_padrao: int | None = None) -> str:
     if para_centavos(texto) is not None:
         return "money"
     return "text"
+# ⚙️ [FIM: DOMÍNIO - PDF ESTRUTURA - TIPO DO TEXTO]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - PDF ESTRUTURA - TIPO DA COLUNA]
 def _tipo_da_coluna(valores: list[str], ano_padrao: int | None = None) -> str:
     """Tipo dominante de uma coluna (>= 60% das celulas preenchidas)."""
     preenchidos = [valor for valor in valores if str(valor or "").strip()]
@@ -524,14 +557,18 @@ def _tipo_da_coluna(valores: list[str], ano_padrao: int | None = None) -> str:
     if dinheiro / total >= 0.6:
         return "money"
     return "text"
+# ⚙️ [FIM: DOMÍNIO - PDF ESTRUTURA - TIPO DA COLUNA]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - PDF ESTRUTURA - ROTULADO]
 def _rotulado(header: str, rotulos: tuple[str, ...]) -> bool:
     """O cabecalho casa algum rotulo conhecido? (comparacao sem acento, por conteudo)."""
     texto = normalizar_texto(header)
     return bool(texto) and any(rotulo in texto for rotulo in rotulos)
+# ⚙️ [FIM: DOMÍNIO - PDF ESTRUTURA - ROTULADO]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - PDF ESTRUTURA - VALIDAR CONTINUIDADE]
 def validar_continuidade(valores_amount: list[int | None], valores_saldo: list[int | None]) -> bool:
     """`saldo_anterior + amount = saldo_atual` (§16).
 
@@ -554,8 +591,10 @@ def validar_continuidade(valores_amount: list[int | None], valores_saldo: list[i
         if anterior + movimento == atual or anterior - movimento == atual:
             acertos += 1
     return acertos / (len(pares) - 1) >= 0.6
+# ⚙️ [FIM: DOMÍNIO - PDF ESTRUTURA - VALIDAR CONTINUIDADE]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - PDF ESTRUTURA - PARECE ROTULO]
 def _parece_rotulo(texto: str) -> bool:
     """Celula de LEGENDA: texto curto e SEM numero (rotulo pode nao estar no vocabulario).
 
@@ -564,8 +603,10 @@ def _parece_rotulo(texto: str) -> bool:
     """
     limpo = str(texto or "").strip()
     return bool(limpo) and len(limpo) <= 40 and not any(caractere.isdigit() for caractere in limpo)
+# ⚙️ [FIM: DOMÍNIO - PDF ESTRUTURA - PARECE ROTULO]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - PDF ESTRUTURA - E LEGENDA PARCIAL]
 def _e_legenda_parcial(linha: list[dict[str, Any]]) -> bool:
     """Legenda com ao menos DOIS rotulos conhecidos e nenhuma celula que pareca data/dinheiro.
 
@@ -597,8 +638,10 @@ def _e_legenda_parcial(linha: list[dict[str, Any]]) -> bool:
         )
     )
     return conhecidos >= 2
+# ⚙️ [FIM: DOMÍNIO - PDF ESTRUTURA - E LEGENDA PARCIAL]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - PDF ESTRUTURA - INDICE DO CABECALHO]
 def _indice_do_cabecalho(
     linhas: list[str],
     linhas_celulas: list[list[dict[str, Any]]],
@@ -674,8 +717,10 @@ def _indice_do_cabecalho(
         if pontos > melhor_pontos:
             melhor, melhor_pontos = posicao, pontos
     return melhor
+# ⚙️ [FIM: DOMÍNIO - PDF ESTRUTURA - INDICE DO CABECALHO]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - PDF ESTRUTURA - ENCAIXA]
 def _encaixa(
     linha: list[dict[str, Any]], bandas: list[dict[str, float]], base: float, casamento: float
 ) -> bool:
@@ -690,8 +735,10 @@ def _encaixa(
         return False
     mapeados = mapear_linha(linha, bandas, base, casamento)
     return len(mapeados) == len(linha) or len(mapeados) >= 2
+# ⚙️ [FIM: DOMÍNIO - PDF ESTRUTURA - ENCAIXA]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - PDF ESTRUTURA - LINHAS QUE ENCAIXAM]
 def linhas_que_encaixam(
     linhas_celulas: list[list[dict[str, Any]]],
     bandas: list[dict[str, float]],
@@ -711,8 +758,10 @@ def linhas_que_encaixam(
         if linhas_celulas[posicao]
         and _encaixa(linhas_celulas[posicao], bandas, base, casamento)
     }
+# ⚙️ [FIM: DOMÍNIO - PDF ESTRUTURA - LINHAS QUE ENCAIXAM]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - PDF ESTRUTURA - CORPO DA TABELA]
 def corpo_da_tabela(
     linhas_celulas: list[list[dict[str, Any]]],
     bandas: list[dict[str, float]],
@@ -740,8 +789,10 @@ def corpo_da_tabela(
         if sem_encaixe >= toleradas:
             break
     return corpo
+# ⚙️ [FIM: DOMÍNIO - PDF ESTRUTURA - CORPO DA TABELA]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - PDF ESTRUTURA - SINAL DO VALOR]
 def _sinal_do_valor(header: str) -> int:
     """`-1`/`+1` quando o ROTULO da coluna define o sinal; `0` = o sinal vem do proprio valor.
 
@@ -754,8 +805,10 @@ def _sinal_do_valor(header: str) -> int:
     if _rotulado(header, ROTULOS_CREDITO):
         return 1
     return 0
+# ⚙️ [FIM: DOMÍNIO - PDF ESTRUTURA - SINAL DO VALOR]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - PDF ESTRUTURA - CLASSIFICAR VALOR]
 def _classificar_valor(header: str, valores: list[str]) -> str:
     """Classificacao inicial de TODO valor monetario (§15)."""
     problema = f"{normalizar_texto(header)} {normalizar_texto(' '.join(valores[:5]))}"
@@ -772,8 +825,10 @@ def _classificar_valor(header: str, valores: list[str]) -> str:
     if _rotulado(header, ROTULOS_RESUMO):
         return SUMMARY
     return UNKNOWN_VALUE
+# ⚙️ [FIM: DOMÍNIO - PDF ESTRUTURA - CLASSIFICAR VALOR]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - PDF ESTRUTURA - DETECTAR ORGANIZACAO]
 def detectar_organizacao(linhas: list[str], linhas_celulas: list[list[dict[str, Any]]]) -> str:
     """Organizacao aparente do documento (§8) — inferida, nunca exigida do usuario."""
     com_colunas = [linha for linha in linhas_celulas if len(linha) >= 2]
@@ -812,8 +867,10 @@ def detectar_organizacao(linhas: list[str], linhas_celulas: list[list[dict[str, 
         return ORG_LIST
 
     return ORG_UNKNOWN
+# ⚙️ [FIM: DOMÍNIO - PDF ESTRUTURA - DETECTAR ORGANIZACAO]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - PDF ESTRUTURA - SUGESTAO POR TIPO]
 def _sugestao_por_tipo(tipo: str, header: str = "") -> str:
     """Papel sugerido para um elemento, olhando o cabecalho e o TIPO dos valores (§5/§9)."""
     if _rotulado(header, ROTULOS_SALDO) or _rotulado(header, ROTULOS_RESUMO):
@@ -833,17 +890,23 @@ def _sugestao_por_tipo(tipo: str, header: str = "") -> str:
     if tipo == "text":
         return ROLE_DESCRIPTION
     return ROLE_IGNORE
+# ⚙️ [FIM: DOMÍNIO - PDF ESTRUTURA - SUGESTAO POR TIPO]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - PDF ESTRUTURA - DINHEIRO]
 def _dinheiro(valores: list[str]) -> list[int | None]:
     return [para_centavos(valor) for valor in valores]
+# ⚙️ [FIM: DOMÍNIO - PDF ESTRUTURA - DINHEIRO]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - PDF ESTRUTURA - VAGAS]
 def _vagas(linhas: list[str]) -> list[str]:
     """Linhas do texto SIMPLES (espacos normalizados) — leitura vertical/por linha."""
     return [" ".join(linha.split()) for linha in linhas if linha.strip()]
+# ⚙️ [FIM: DOMÍNIO - PDF ESTRUTURA - VAGAS]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - PDF ESTRUTURA - LINHAS LAYOUT]
 def _linhas_layout(texto: str) -> list[str]:
     """Linhas do texto em MODO LAYOUT.
 
@@ -851,8 +914,10 @@ def _linhas_layout(texto: str) -> list[str]:
     esquerda (ela deslocaria o inicio das colunas de umas linhas em relacao as outras).
     """
     return [linha.rstrip() for linha in (texto or "").splitlines() if linha.strip()]
+# ⚙️ [FIM: DOMÍNIO - PDF ESTRUTURA - LINHAS LAYOUT]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - PDF ESTRUTURA - BLOCOS]
 def _blocos(linhas: list[str], ano_padrao: int | None) -> list[dict[str, Any]]:
     """Agrupa as linhas em blocos por DATA AGRUPADORA (§21).
 
@@ -874,8 +939,10 @@ def _blocos(linhas: list[str], ano_padrao: int | None) -> list[dict[str, Any]]:
     if atual and atual["linhas"]:
         blocos.append(atual)
     return blocos
+# ⚙️ [FIM: DOMÍNIO - PDF ESTRUTURA - BLOCOS]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - PDF ESTRUTURA - TIPO DO ELEMENTO]
 def _tipo_do_elemento(texto: str, ano_padrao: int | None = None) -> str:
     """Tipo de um ELEMENTO da leitura vertical (§10).
 
@@ -887,8 +954,10 @@ def _tipo_do_elemento(texto: str, ano_padrao: int | None = None) -> str:
         if _rotulado(texto, ROTULOS_SALDO + ROTULOS_RESUMO):
             return "money"
     return tipo
+# ⚙️ [FIM: DOMÍNIO - PDF ESTRUTURA - TIPO DO ELEMENTO]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - PDF ESTRUTURA - SUGESTAO DAS LINHAS]
 def _sugestao_das_linhas(bloco: dict[str, Any], ano_padrao: int | None) -> list[dict[str, Any]]:
     """Elementos de UM bloco -> sugestao de papel por posicao (§10).
 
@@ -912,8 +981,10 @@ def _sugestao_das_linhas(bloco: dict[str, Any], ano_padrao: int | None) -> list[
             papel = ROLE_IGNORE
         elementos.append({"order": posicao, "text": texto, "tipo": tipo, "sugestao": papel})
     return elementos
+# ⚙️ [FIM: DOMÍNIO - PDF ESTRUTURA - SUGESTAO DAS LINHAS]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - PDF ESTRUTURA - ANALISAR]
 def analisar(
     texto: str,
     texto_layout: str | None = None,
@@ -961,12 +1032,16 @@ def analisar(
             linhas, linhas_celulas, organization, ano_padrao, base, vazio_minimo, reguas
         )
     return _analisar_por_linhas(texto or texto_layout or "", organization, ano_padrao)
+# ⚙️ [FIM: DOMÍNIO - PDF ESTRUTURA - ANALISAR]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - PDF ESTRUTURA - ROTULO DA COLUNA]
 def _rotulo_da_coluna(coluna: dict[str, Any]) -> str:
     return str(coluna.get("header") or "").strip() or f"Coluna {int(coluna['index']) + 1}"
+# ⚙️ [FIM: DOMÍNIO - PDF ESTRUTURA - ROTULO DA COLUNA]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - PDF ESTRUTURA - ANALISAR TABELA]
 def _analisar_tabela(
     linhas: list[str],
     linhas_celulas: list[list[dict[str, Any]]],
@@ -1040,8 +1115,10 @@ def _analisar_tabela(
     resultado["headerRow"] = cabecalho_em
     resultado["bodyRows"] = len(dados)
     return resultado
+# ⚙️ [FIM: DOMÍNIO - PDF ESTRUTURA - ANALISAR TABELA]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - PDF ESTRUTURA - CLASSIFICAR COLUNAS DE DINHEIRO]
 def _classificar_colunas_de_dinheiro(
     colunas: list[dict[str, Any]], valores: list[dict[str, Any]], avisos: list[str]
 ) -> tuple[list[str], bool]:
@@ -1094,8 +1171,10 @@ def _classificar_colunas_de_dinheiro(
                 "ela nao entra como valor da movimentacao."
             )
     return avisos, ambiguous
+# ⚙️ [FIM: DOMÍNIO - PDF ESTRUTURA - CLASSIFICAR COLUNAS DE DINHEIRO]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - PDF ESTRUTURA - RESOLVER DATA E DESCRICAO]
 def _resolver_data_e_descricao(colunas: list[dict[str, Any]]) -> None:
     """Uma DATA e UMA DESCRICAO sugeridas; o resto dos candidatos vira IGNORAR (§5)."""
     data_col = next((c for c in colunas if c["sugestao"] == ROLE_DATE), None)
@@ -1112,8 +1191,10 @@ def _resolver_data_e_descricao(colunas: list[dict[str, Any]]) -> None:
             coluna["sugestao"] = ROLE_DESCRIPTION
         elif coluna["sugestao"] == ROLE_DESCRIPTION:
             coluna["sugestao"] = ROLE_IGNORE
+# ⚙️ [FIM: DOMÍNIO - PDF ESTRUTURA - RESOLVER DATA E DESCRICAO]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - PDF ESTRUTURA - ANALISAR POR LINHAS]
 def _analisar_por_linhas(
     texto: str, organization: str, ano_padrao: int | None
 ) -> dict[str, Any]:
@@ -1139,8 +1220,10 @@ def _analisar_por_linhas(
             "A data aparece uma vez e vale para as movimentacoes seguintes (data agrupadora)."
         )
     return _resultado(organization, [], elementos, [], sugestao, avisos, False, ano_padrao, [])
+# ⚙️ [FIM: DOMÍNIO - PDF ESTRUTURA - ANALISAR POR LINHAS]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - PDF ESTRUTURA - MONTAR CONFIG]
 def _montar_config(
     colunas: list[dict[str, Any]],
     elementos: list[dict[str, Any]] | None,
@@ -1192,8 +1275,10 @@ def _montar_config(
         }
 
     return None
+# ⚙️ [FIM: DOMÍNIO - PDF ESTRUTURA - MONTAR CONFIG]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - PDF ESTRUTURA - RESULTADO]
 def _resultado(
     organization: str,
     colunas: list[dict[str, Any]],
@@ -1243,8 +1328,10 @@ _VALOR_NO_TEXTO = re.compile(
     r"(-)?\s*(?:R\$\s*)?(\d{1,3}(?:\.\d{3})*,\d{2}|\d+,\d{2}|\d+\.\d{2})\s*([DC])?\b",
     re.IGNORECASE,
 )
+# ⚙️ [FIM: DOMÍNIO - PDF ESTRUTURA - RESULTADO]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - PDF ESTRUTURA - VALOR EM TEXTO]
 def valor_em_texto(texto: str) -> int | None:
     """Ultimo valor monetario de um texto com rotulo (`Saldo: R$ 950,00` -> 95000)."""
     achados = list(_VALOR_NO_TEXTO.finditer(texto or ""))
@@ -1253,8 +1340,10 @@ def valor_em_texto(texto: str) -> int | None:
         if centavos is not None:
             return centavos
     return None
+# ⚙️ [FIM: DOMÍNIO - PDF ESTRUTURA - VALOR EM TEXTO]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - PDF ESTRUTURA - PADRAO DE REGISTRO]
 def _padrao_de_registro(config: dict[str, Any]) -> list[str]:
     """Papeis da leitura vertical, na ordem, SEM a data (a data e tratada pelo tipo).
 
@@ -1263,8 +1352,10 @@ def _padrao_de_registro(config: dict[str, Any]) -> list[str]:
     """
     itens = sorted(config.get("lines") or [], key=lambda item: int(item.get("order", 0)))
     return [item["role"] for item in itens if item["role"] != ROLE_DATE]
+# ⚙️ [FIM: DOMÍNIO - PDF ESTRUTURA - PADRAO DE REGISTRO]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - PDF ESTRUTURA - ITEM]
 def _item(date_iso: str, descricao: str, centavos: int) -> dict[str, Any]:
     """Contrato da COLETA (o molde continua recebendo `{date, description, amount, type}`)."""
     return {
@@ -1273,8 +1364,10 @@ def _item(date_iso: str, descricao: str, centavos: int) -> dict[str, Any]:
         "amount": centavos_para_reais(abs(centavos)),
         "type": "income" if centavos > 0 else "expense",
     }
+# ⚙️ [FIM: DOMÍNIO - PDF ESTRUTURA - ITEM]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - PDF ESTRUTURA - PARSE COM CONFIGURACAO]
 def parse_com_configuracao(
     texto: str,
     config: dict[str, Any],
@@ -1296,8 +1389,10 @@ def parse_com_configuracao(
     if config.get("mode") == MODE_LINES:
         return _extrair_por_linhas(texto, config, analise, ano_padrao)
     return _extrair_por_colunas(texto_layout or texto, config, analise, ano_padrao, posicionado)
+# ⚙️ [FIM: DOMÍNIO - PDF ESTRUTURA - PARSE COM CONFIGURACAO]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - PDF ESTRUTURA - DIAGNOSTICO]
 def _diagnostico(
     modo: str,
     organization: str,
@@ -1330,8 +1425,10 @@ def _diagnostico(
         "motivos": motivos,
         "validations": validacoes,
     }
+# ⚙️ [FIM: DOMÍNIO - PDF ESTRUTURA - DIAGNOSTICO]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - PDF ESTRUTURA - E RESUMO]
 def _e_resumo(descricao: str) -> bool:
     """A descricao ABRE com vocabulario de resumo/cabecalho (§25)?
 
@@ -1339,14 +1436,18 @@ def _e_resumo(descricao: str) -> bool:
     `POSTO TOTAL` (comercio) e movimentacao.
     """
     return bool(NAO_E_LANCAMENTO.search(str(descricao or "").strip()))
+# ⚙️ [FIM: DOMÍNIO - PDF ESTRUTURA - E RESUMO]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - PDF ESTRUTURA - TEXTO UTIL]
 def _texto_util(texto: str) -> bool:
     """Tem conteudo de descricao de verdade? (evita guardar `2 de 5`, `-`, numeros soltos)."""
     limpo = str(texto or "").strip()
     return len(limpo) >= 3 and any(caractere.isalpha() for caractere in limpo)
+# ⚙️ [FIM: DOMÍNIO - PDF ESTRUTURA - TEXTO UTIL]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - PDF ESTRUTURA - E LEGENDA]
 def _e_legenda(celulas_linha: list[dict[str, Any]]) -> bool:
     """A linha e uma LEGENDA repetida (todos os elementos sao rotulos conhecidos)?"""
     textos = [celula["text"].strip() for celula in celulas_linha if celula["text"].strip()]
@@ -1367,8 +1468,10 @@ def _e_legenda(celulas_linha: list[dict[str, Any]]) -> bool:
         )
         for texto in textos
     )
+# ⚙️ [FIM: DOMÍNIO - PDF ESTRUTURA - E LEGENDA]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - PDF ESTRUTURA - DIVIDIR LINHA DOBRADA]
 def _dividir_linha_dobrada(
     celulas_linha: list[dict[str, Any]],
     bandas: list[dict[str, float]],
@@ -1405,8 +1508,10 @@ def _dividir_linha_dobrada(
         [por_banda[indice][ocorrencia] for indice in range(len(bandas))]
         for ocorrencia in range(2)
     ]
+# ⚙️ [FIM: DOMÍNIO - PDF ESTRUTURA - DIVIDIR LINHA DOBRADA]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - PDF ESTRUTURA - EXPANDIR LINHAS DOBRADAS]
 def _expandir_linhas_dobradas(
     linhas: list[list[dict[str, Any]]],
     bandas: list[dict[str, float]],
@@ -1435,8 +1540,10 @@ def _expandir_linhas_dobradas(
             )
         resultado.append(linha)
     return resultado
+# ⚙️ [FIM: DOMÍNIO - PDF ESTRUTURA - EXPANDIR LINHAS DOBRADAS]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - PDF ESTRUTURA - EXTRAIR POR COLUNAS]
 def _extrair_por_colunas(
     texto_layout: str,
     config: dict[str, Any],
@@ -1639,8 +1746,10 @@ def _extrair_por_colunas(
             ignoradas,
         ),
     )
+# ⚙️ [FIM: DOMÍNIO - PDF ESTRUTURA - EXTRAIR POR COLUNAS]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - PDF ESTRUTURA - EXTRAIR POR LINHAS]
 def _extrair_por_linhas(
     texto: str,
     config: dict[str, Any],
@@ -1736,8 +1845,10 @@ def _extrair_por_linhas(
             ignoradas,
         ),
     )
+# ⚙️ [FIM: DOMÍNIO - PDF ESTRUTURA - EXTRAIR POR LINHAS]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - PDF ESTRUTURA - EXTRAIR POR DIA AGRUPADO]
 def _extrair_por_dia_agrupado(
     texto: str, ano_padrao: int | None
 ) -> tuple[list[dict[str, Any]], int, dict[str, Any]]:
@@ -1807,8 +1918,10 @@ def _extrair_por_dia_agrupado(
             ignoradas,
         ),
     )
+# ⚙️ [FIM: DOMÍNIO - PDF ESTRUTURA - EXTRAIR POR DIA AGRUPADO]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - PDF ESTRUTURA - PARSE EXTRATO AUTOMATICO]
 def parse_extrato_automatico(
     texto: str,
     texto_layout: str | None = None,
@@ -1839,8 +1952,10 @@ def parse_extrato_automatico(
         return _resultado_por_dia_agrupado(texto, ano_padrao, analise)
     diagnostico["extractionMode"] = "AUTOMATIC"
     return lancamentos, ignoradas, diagnostico, analise
+# ⚙️ [FIM: DOMÍNIO - PDF ESTRUTURA - PARSE EXTRATO AUTOMATICO]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - PDF ESTRUTURA - RESULTADO POR DIA AGRUPADO]
 def _resultado_por_dia_agrupado(
     texto: str, ano_padrao: int | None, analise: dict[str, Any]
 ) -> tuple[list[dict[str, Any]], int, dict[str, Any], dict[str, Any]] | None:
@@ -1853,6 +1968,7 @@ def _resultado_por_dia_agrupado(
     if not lancamentos:
         return None
     return lancamentos, ignoradas, diagnostico, analise
+# ⚙️ [FIM: DOMÍNIO - PDF ESTRUTURA - RESULTADO POR DIA AGRUPADO]
 
 
 

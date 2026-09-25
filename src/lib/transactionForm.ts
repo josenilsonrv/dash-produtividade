@@ -8,6 +8,7 @@ import type { Transaction } from '../types/index.ts';
  * Fonte única compartilhada pelo modal e pelo cadastro rápido das páginas
  * operacionais — evita dois formulários fazendo a mesma coisa.
  */
+// ⚙️ [INÍCIO: LIB - TRANSACTIONFORM - TRANSACTION FORM STATE]
 export interface TransactionFormState {
   type: Transaction['type'];
   description: string;
@@ -68,6 +69,8 @@ export const transactionToForm = (t: Transaction): TransactionFormState => ({
 });
 
 /** Validação compartilhada: devolve os erros por campo. */
+// ⚙️ [FIM: LIB - TRANSACTIONFORM - TRANSACTION FORM STATE]
+// ⚙️ [INÍCIO: LIB - TRANSACTIONFORM - VALIDATE TRANSACTION FORM]
 export function validateTransactionForm(form: TransactionFormState): Record<string, string> {
   const next: Record<string, string> = {};
   if (!form.description.trim()) next.description = 'Informe a descrição.';
@@ -90,6 +93,8 @@ export function validateTransactionForm(form: TransactionFormState): Record<stri
 }
 
 /** Monta a transação a partir do formulário (preservando dados de parcelamento na edição). */
+// ⚙️ [FIM: LIB - TRANSACTIONFORM - VALIDATE TRANSACTION FORM]
+// ⚙️ [INÍCIO: LIB - TRANSACTIONFORM - FORM TO TRANSACTION]
 export function formToTransaction(
   form: TransactionFormState,
   existing?: Transaction | null,
@@ -120,4 +125,5 @@ export function formToTransaction(
     installmentTotal: existing?.installmentTotal,
   };
 }
+// ⚙️ [FIM: LIB - TRANSACTIONFORM - FORM TO TRANSACTION]
 // ⚙️ [FIM: LIB - TRANSACTIONFORM]

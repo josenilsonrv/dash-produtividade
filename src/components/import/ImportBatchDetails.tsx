@@ -18,6 +18,7 @@ import type { Category, ImportJob, Transaction } from '../../types/index.ts';
  * informações do PDF (saldo, ID, agência) foram IGNORADAS na coleta. Nas outras origens, e nos
  * lotes importados automaticamente, a tabela completa continua igual.
  */
+// 🎨 [INÍCIO: COMPONENTE - IMPORTBATCHDETAILS - IMPORT BATCH DETAILS PROPS]
 export interface ImportBatchDetailsProps {
   job: ImportJob;
   transactions: Transaction[];
@@ -25,7 +26,9 @@ export interface ImportBatchDetailsProps {
   /** `contrato` = `Data | Descrição | Valor`; `completa` (padrão) = a tabela do Histórico. */
   estrutura?: 'contrato' | 'completa';
 }
+// 🎨 [FIM: COMPONENTE - IMPORTBATCHDETAILS - IMPORT BATCH DETAILS PROPS]
 
+// 🎨 [INÍCIO: COMPONENTE - IMPORTBATCHDETAILS - IMPORT BATCH DETAILS]
 export const ImportBatchDetails: React.FC<ImportBatchDetailsProps> = ({
   job,
   transactions,
@@ -151,4 +154,5 @@ export const ImportBatchDetails: React.FC<ImportBatchDetailsProps> = ({
     </div>
   );
 };
+// 🎨 [FIM: COMPONENTE - IMPORTBATCHDETAILS - IMPORT BATCH DETAILS]
 // 🎨 [FIM: COMPONENTE - IMPORTBATCHDETAILS]

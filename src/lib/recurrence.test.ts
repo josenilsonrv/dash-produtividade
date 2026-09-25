@@ -34,6 +34,7 @@ const rule = (overrides: Partial<RecurrenceRule> = {}): RecurrenceRule => ({
   ...overrides,
 });
 
+// 🧪 [INÍCIO: TESTE - RECURRENCE ARITM TICA DE DATAS]
 describe('recurrence — aritmética de datas', () => {
   it('addDaysISO soma e subtrai dias', () => {
     expect(addDaysISO('2025-01-01', 7)).toBe('2025-01-08');
@@ -46,7 +47,9 @@ describe('recurrence — aritmética de datas', () => {
     expect(addMonthsISO('2025-01-05', 1, 15)).toBe('2025-02-15');
   });
 });
+// 🧪 [FIM: TESTE - RECURRENCE ARITM TICA DE DATAS]
 
+// 🧪 [INÍCIO: TESTE - RECURRENCE PR XIMA OCORR NCIA POR FREQU NCIA]
 describe('recurrence — próxima ocorrência por frequência', () => {
   it('respeita cada frequência', () => {
     expect(nextOccurrenceDate(rule({ frequency: 'weekly' }), '2025-01-01')).toBe('2025-01-08');
@@ -60,7 +63,9 @@ describe('recurrence — próxima ocorrência por frequência', () => {
     expect(nextOccurrenceDate(rule({ frequency: 'custom' }), '2025-01-05')).toBe('2025-02-04');
   });
 });
+// 🧪 [FIM: TESTE - RECURRENCE PR XIMA OCORR NCIA POR FREQU NCIA]
 
+// 🧪 [INÍCIO: TESTE - RECURRENCE PR XIMA DATA E EQUIVALENTE MENSAL]
 describe('recurrence — próxima data e equivalente mensal', () => {
   it('nextDueDate avança até a primeira data a partir de `from`', () => {
     expect(nextDueDate(rule(), '2025-03-01')).toBe('2025-03-05');
@@ -87,4 +92,5 @@ describe('recurrence — próxima data e equivalente mensal', () => {
     });
   });
 });
+// 🧪 [FIM: TESTE - RECURRENCE PR XIMA DATA E EQUIVALENTE MENSAL]
 // ⚙️ [FIM: LIB - RECURRENCE]

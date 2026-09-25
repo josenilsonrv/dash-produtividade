@@ -48,6 +48,7 @@ CAMINHOS_QUE_PUBLICAM_SOZINHOS = {
 }
 
 
+# 🔄 [INÍCIO: SERVIÇO - REALTIME - RECURSOS DO CAMINHO]
 def recursos_do_caminho(caminho: str) -> tuple[str, ...]:
     """Recursos afetados por uma escrita, a partir do caminho da API.
 
@@ -110,8 +111,10 @@ ROTAS_SEM_EVENTO: frozenset[str] = frozenset(
         "/api/imports/pdf/analisar",
     }
 )
+# 🔄 [FIM: SERVIÇO - REALTIME - RECURSOS DO CAMINHO]
 
 
+# 🔄 [INÍCIO: SERVIÇO - REALTIME - SINGULAR]
 def _singular(recurso: str) -> str:
     """`transactions` -> `transaction`; `categories` -> `category`.
 
@@ -123,8 +126,10 @@ def _singular(recurso: str) -> str:
     if recurso.endswith("s") and not recurso.endswith("ss"):
         return recurso[:-1]
     return recurso
+# 🔄 [FIM: SERVIÇO - REALTIME - SINGULAR]
 
 
+# 🔄 [INÍCIO: SERVIÇO - REALTIME - EVENTO DO CAMINHO]
 def evento_do_caminho(metodo: str, caminho: str) -> str | None:
     """Nome do EVENTO de dominio de uma escrita, ou `None` quando nao ha evento.
 
@@ -147,8 +152,10 @@ def evento_do_caminho(metodo: str, caminho: str) -> str | None:
     if acao is None:
         return None
     return f"{_singular(recurso)}.{acao}"
+# 🔄 [FIM: SERVIÇO - REALTIME - EVENTO DO CAMINHO]
 
 
+# 🔄 [INÍCIO: SERVIÇO - REALTIME - GERENCIADOR DE CONEXOES]
 class GerenciadorDeConexoes:
     """Guarda as conexoes por usuario e entrega os avisos."""
 
@@ -242,4 +249,5 @@ class GerenciadorDeConexoes:
 
 # Instancia unica do processo (o FastAPI roda em um processo por worker).
 gerenciador = GerenciadorDeConexoes()
+# 🔄 [FIM: SERVIÇO - REALTIME - GERENCIADOR DE CONEXOES]
 # 🔄 [FIM: SERVIÇO - REALTIME]

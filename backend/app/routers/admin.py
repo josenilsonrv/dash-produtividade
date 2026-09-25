@@ -57,6 +57,7 @@ router = APIRouter(prefix="/api", tags=["admin"])
 BOOT_TIME = datetime.now(timezone.utc)
 
 
+# 🔄 [INÍCIO: ROTA - ADMIN - SCOPED INSERT]
 def _scoped_insert(db: Session, name: str, rows: list[Any], user_id: str) -> int:
     """Importa linhas de um backup **sem atravessar a fronteira de posse**.
 
@@ -100,13 +101,17 @@ def _scoped_insert(db: Session, name: str, rows: list[Any], user_id: str) -> int
             accepted.append({key: value for key, value in row.items() if key in columns})
 
     return insert_rows(db, name, accepted)
+# 🔄 [FIM: ROTA - ADMIN - SCOPED INSERT]
 
 
+# 🔄 [INÍCIO: ROTA - ADMIN - TEM DONO DIRETO]
 def _tem_dono_direto(model: Any) -> bool:
     """`True` quando o recurso tem a coluna `userId` (dono direto, não herdado)."""
     return "userId" in {column.name for column in model.__table__.columns}
+# 🔄 [FIM: ROTA - ADMIN - TEM DONO DIRETO]
 
 
+# 🔄 [INÍCIO: ROTA - ADMIN - CRIAR CATEGORIAS PADRAO]
 def _criar_categorias_padrao(db: Session, user_id: str) -> int:
     """Cria o conjunto inicial de categorias de receita/despesa. Devolve quantas criou.
 
@@ -126,6 +131,8 @@ def _criar_categorias_padrao(db: Session, user_id: str) -> int:
 
 
 @router.get("/health", tags=["infra"])
+# 🔄 [FIM: ROTA - ADMIN - CRIAR CATEGORIAS PADRAO]
+# 🔄 [INÍCIO: ROTA - ADMIN - HEALTH]
 def health() -> dict[str, Any]:
     """Estado do backend e da conexao com o Supabase.
 
@@ -183,8 +190,10 @@ def health() -> dict[str, Any]:
         "envSeen": env_summary(),
         "realtimeConnections": gerenciador.total(),
     }
+# 🔄 [FIM: ROTA - ADMIN - HEALTH]
 
 
+# 🔄 [INÍCIO: ROTA - ADMIN - IMPRESSAO DO SEGREDO]
 def _impressao_do_segredo(valor: str) -> dict[str, Any]:
     """Impressao digital de uma credencial: permite COMPARAR sem revelar o valor."""
     texto = valor or ""
@@ -192,8 +201,10 @@ def _impressao_do_segredo(valor: str) -> dict[str, Any]:
         "tamanho": len(texto),
         "hash": hashlib.sha256(texto.encode("utf-8")).hexdigest()[:12],
     }
+# 🔄 [FIM: ROTA - ADMIN - IMPRESSAO DO SEGREDO]
 
 
+# 🔄 [INÍCIO: ROTA - ADMIN - CHAMADA DE AUTH]
 def _chamada_de_auth(api_url: str, client_id: str, client_secret: str) -> dict[str, Any]:
     """`POST /auth` cru — só para diagnóstico: devolve status e corpo, **nunca** a apiKey.
 
@@ -220,6 +231,8 @@ def _chamada_de_auth(api_url: str, client_id: str, client_secret: str) -> dict[s
 
 
 @router.get("/admin/pluggy-check", tags=["infra"])
+# 🔄 [FIM: ROTA - ADMIN - CHAMADA DE AUTH]
+# 🔄 [INÍCIO: ROTA - ADMIN - PLUGGY CHECK]
 def pluggy_check(
     itemId: str | None = None,
     _: None = Depends(require_operator_key),
@@ -315,6 +328,8 @@ def pluggy_check(
 
 
 @router.get("/admin/mercadopago-check", tags=["infra"])
+# 🔄 [FIM: ROTA - ADMIN - PLUGGY CHECK]
+# 🔄 [INÍCIO: ROTA - ADMIN - MERCADOPAGO CHECK]
 def mercadopago_check(
     _: None = Depends(require_operator_key),
 ) -> dict[str, Any]:
@@ -562,6 +577,8 @@ def mercadopago_check(
 
 
 @router.post("/admin/mercadopago-sync", tags=["infra"])
+# 🔄 [FIM: ROTA - ADMIN - MERCADOPAGO CHECK]
+# 🔄 [INÍCIO: ROTA - ADMIN - MERCADOPAGO SYNC DO OPERADOR]
 def mercadopago_sync_do_operador(
     _: None = Depends(require_operator_key),
     db: Session = Depends(get_db),
@@ -617,6 +634,8 @@ def mercadopago_sync_do_operador(
 
 
 @router.get("/admin/counts", tags=["infra"])
+# 🔄 [FIM: ROTA - ADMIN - MERCADOPAGO SYNC DO OPERADOR]
+# 🔄 [INÍCIO: ROTA - ADMIN - COUNTS]
 def counts(
     _: None = Depends(require_operator_key),
     db: Session = Depends(get_db),
@@ -657,6 +676,8 @@ def counts(
 
 @router.post("/bootstrap/defaults")
 @router.post("/bootstrap/categories")
+# 🔄 [FIM: ROTA - ADMIN - COUNTS]
+# 🔄 [INÍCIO: ROTA - ADMIN - RESTAURAR PADROES]
 def restaurar_padroes(
     db: Session = Depends(get_db),
     user: CurrentUser | None = Depends(get_current_user),
@@ -794,6 +815,8 @@ def restaurar_padroes(
 
 
 @router.post("/admin/seed")
+# 🔄 [FIM: ROTA - ADMIN - RESTAURAR PADROES]
+# 🔄 [INÍCIO: ROTA - ADMIN - RUN SEED]
 def run_seed(
     payload: dict[str, Any] | None = Body(default=None),
     db: Session = Depends(get_db),
@@ -809,6 +832,8 @@ def run_seed(
 
 
 @router.post("/admin/import-all")
+# 🔄 [FIM: ROTA - ADMIN - RUN SEED]
+# 🔄 [INÍCIO: ROTA - ADMIN - IMPORT ALL]
 def import_all(
     payload: dict[str, Any] = Body(...),
     db: Session = Depends(get_db),
@@ -843,6 +868,8 @@ def import_all(
 
 
 @router.post("/admin/reset")
+# 🔄 [FIM: ROTA - ADMIN - IMPORT ALL]
+# 🔄 [INÍCIO: ROTA - ADMIN - RESET ALL]
 def reset_all(
     db: Session = Depends(get_db),
     user_id: str | None = Depends(get_current_user_id),
@@ -877,6 +904,8 @@ def reset_all(
 
 
 @router.post("/bootstrap")
+# 🔄 [FIM: ROTA - ADMIN - RESET ALL]
+# 🔄 [INÍCIO: ROTA - ADMIN - BOOTSTRAP]
 def bootstrap(
     db: Session = Depends(get_db),
     user: CurrentUser | None = Depends(get_current_user),
@@ -949,6 +978,8 @@ def bootstrap(
 
 
 @router.get("/dashboard/summary")
+# 🔄 [FIM: ROTA - ADMIN - BOOTSTRAP]
+# 🔄 [INÍCIO: ROTA - ADMIN - DASHBOARD SUMMARY]
 def dashboard_summary(
     workspaceId: str | None = None,
     month: str | None = None,
@@ -1017,4 +1048,5 @@ def dashboard_summary(
         "pendingItems": pending_items,
         "month": month or "",
     }
+# 🔄 [FIM: ROTA - ADMIN - DASHBOARD SUMMARY]
 # 🔄 [FIM: ROTA - ADMIN]

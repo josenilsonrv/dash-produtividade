@@ -13,6 +13,7 @@ const STATUS_CLASS: Record<CardStatement['status'], string> = {
   overdue: 'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400',
 };
 
+// 🎨 [INÍCIO: COMPONENTE - STATEMENTPARTS - STATEMENT STATUS BADGE]
 export const StatementStatusBadge: React.FC<{ status: CardStatement['status'] }> = ({ status }) => (
   <span className={`px-2 py-1 text-xs rounded-full font-medium ${STATUS_CLASS[status]}`}>
     {STATEMENT_STATUS_LABEL[status]}
@@ -21,6 +22,8 @@ export const StatementStatusBadge: React.FC<{ status: CardStatement['status'] }>
 
 
 /** Tabela de compras reutilizada pelas abas "Fatura atual" e "Compras". */
+// 🎨 [FIM: COMPONENTE - STATEMENTPARTS - STATEMENT STATUS BADGE]
+// 🎨 [INÍCIO: COMPONENTE - STATEMENTPARTS - PURCHASES TABLE]
 export const PurchasesTable: React.FC<{ purchases: Transaction[]; emptyMessage?: string }> = ({
   purchases,
   emptyMessage = 'Nenhuma compra registrada.',
@@ -66,6 +69,8 @@ export const PurchasesTable: React.FC<{ purchases: Transaction[]; emptyMessage?:
 };
 
 /** Lista compacta de faturas (próximas e histórico). */
+// 🎨 [FIM: COMPONENTE - STATEMENTPARTS - PURCHASES TABLE]
+// 🎨 [INÍCIO: COMPONENTE - STATEMENTPARTS - STATEMENTS TABLE]
 export const StatementsTable: React.FC<{ statements: CardStatement[]; emptyMessage: string }> = ({
   statements,
   emptyMessage,
@@ -132,4 +137,5 @@ export const useInstallmentGroups = (purchases: Transaction[]) =>
       })
       .sort((a, b) => b.remaining - a.remaining);
   }, [purchases]);
+// 🎨 [FIM: COMPONENTE - STATEMENTPARTS - STATEMENTS TABLE]
 // 🎨 [FIM: COMPONENTE - STATEMENTPARTS]

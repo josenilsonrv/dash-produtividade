@@ -20,13 +20,16 @@ _NON_ALNUM = re.compile(r"[^a-z0-9\s]")
 _SPACES = re.compile(r"\s+")
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - DEDUP - NORMALIZE TEXT]
 def normalize_text(value: str) -> str:
     """Normaliza texto: minusculas, sem acento, sem pontuacao, espacos unicos."""
     decomposed = unicodedata.normalize("NFD", value.lower())
     without_marks = "".join(char for char in decomposed if unicodedata.category(char) != "Mn")
     return _SPACES.sub(" ", _NON_ALNUM.sub(" ", without_marks)).strip()
+# ⚙️ [FIM: DOMÍNIO - DEDUP - NORMALIZE TEXT]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - DEDUP - HASH STRING]
 def hash_string(value: str) -> str:
     """Hash determinístico djb2 — equivalente exato do JS `hashString`."""
     hash_value = 5381
@@ -35,12 +38,16 @@ def hash_string(value: str) -> str:
         code_unit = units[index] | (units[index + 1] << 8)
         hash_value = ((hash_value << 5) + hash_value + code_unit) & 0xFFFFFFFF
     return format(hash_value, "x").zfill(8)
+# ⚙️ [FIM: DOMÍNIO - DEDUP - HASH STRING]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - DEDUP - FIELD]
 def _field(source: Mapping[str, Any], key: str) -> Any:
     return source.get(key)
+# ⚙️ [FIM: DOMÍNIO - DEDUP - FIELD]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - DEDUP - PORTADOR]
 def _portador(source: Mapping[str, Any]) -> str:
     """Chave do PORTADOR do lancamento: a conta quando existe, senao o cartao (§P2).
 
@@ -49,8 +56,10 @@ def _portador(source: Mapping[str, Any]) -> str:
     compararia cartoes entre si. Espelhado em `src/lib/importDedup.ts::portador`.
     """
     return str(source.get("accountId") or source.get("cardId") or "")
+# ⚙️ [FIM: DOMÍNIO - DEDUP - PORTADOR]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - DEDUP - TRANSACTION HASH]
 def transaction_hash(source: Mapping[str, Any]) -> str:
     """Hash do lancamento: workspace + portador + data + valor + descricao normalizada."""
     workspace = _field(source, "workspaceId") or ""
@@ -67,12 +76,16 @@ def transaction_hash(source: Mapping[str, Any]) -> str:
             ]
         )
     )
+# ⚙️ [FIM: DOMÍNIO - DEDUP - TRANSACTION HASH]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - DEDUP - TOKENS]
 def _tokens(value: str) -> set[str]:
     return {word for word in normalize_text(value).split(" ") if len(word) > 2}
+# ⚙️ [FIM: DOMÍNIO - DEDUP - TOKENS]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - DEDUP - DESCRIPTION SIMILARITY]
 def description_similarity(a: str, b: str) -> float:
     """Similaridade de Jaccard entre duas descricoes (0 a 1)."""
     tokens_a = _tokens(a)
@@ -81,13 +94,17 @@ def description_similarity(a: str, b: str) -> float:
         return 0.0
     intersection = len(tokens_a & tokens_b)
     return intersection / (len(tokens_a) + len(tokens_b) - intersection)
+# ⚙️ [FIM: DOMÍNIO - DEDUP - DESCRIPTION SIMILARITY]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - DEDUP - SAME WORKSPACE]
 def _same_workspace(a: Mapping[str, Any], b: Mapping[str, Any]) -> bool:
     """Mesmo workspace — impede FITID/ID externo de outro workspace virar "duplicata"."""
     return (a.get("workspaceId") or "") == (b.get("workspaceId") or "")
+# ⚙️ [FIM: DOMÍNIO - DEDUP - SAME WORKSPACE]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - DEDUP - FIND DUPLICATE]
 def find_duplicate(
     candidate: Mapping[str, Any], existing: Sequence[Mapping[str, Any]]
 ) -> dict[str, str] | None:
@@ -137,8 +154,10 @@ def find_duplicate(
     if best is None:
         return None
     return {"level": best[0], "transactionId": best[1]}
+# ⚙️ [FIM: DOMÍNIO - DEDUP - FIND DUPLICATE]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - DEDUP - CLASSIFY CANDIDATES]
 def classify_candidates(
     candidates: Sequence[Mapping[str, Any]], existing: Sequence[Mapping[str, Any]]
 ) -> tuple[list[Mapping[str, Any]], list[tuple[Mapping[str, Any], dict[str, str]]]]:
@@ -152,16 +171,20 @@ def classify_candidates(
         else:
             unique.append(candidate)
     return unique, duplicates
+# ⚙️ [FIM: DOMÍNIO - DEDUP - CLASSIFY CANDIDATES]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - DEDUP - SUMMARIZE LEVELS]
 def summarize_levels(duplicates: Sequence[tuple[Mapping[str, Any], dict[str, str]]]) -> dict[str, int]:
     """Resumo por nivel, usado no historico de importacao."""
     summary = {level: 0 for level in DUPLICATE_LEVELS}
     for _, match in duplicates:
         summary[match["level"]] = summary.get(match["level"], 0) + 1
     return summary
+# ⚙️ [FIM: DOMÍNIO - DEDUP - SUMMARIZE LEVELS]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - DEDUP - RESUMO POR NIVEL]
 def resumo_por_nivel(level: str, quantidade: int) -> dict[str, int]:
     """Resumo zerado com UM nivel preenchido.
 
@@ -173,15 +196,19 @@ def resumo_por_nivel(level: str, quantidade: int) -> dict[str, int]:
     if quantidade and level in resumo:
         resumo[level] = quantidade
     return resumo
+# ⚙️ [FIM: DOMÍNIO - DEDUP - RESUMO POR NIVEL]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - DEDUP - ADD DAYS]
 def add_days(iso: str, days: int) -> str:
     """Soma dias a `YYYY-MM-DD` (import tardio de `domain.dates` para evitar ciclo)."""
     from .dates import add_days_iso
 
     return add_days_iso(iso, days)
+# ⚙️ [FIM: DOMÍNIO - DEDUP - ADD DAYS]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - DEDUP - FIND DUPLICATE ENTRE CONTAS]
 def find_duplicate_entre_contas(
     candidate: Mapping[str, Any],
     existing: Sequence[Mapping[str, Any]],
@@ -241,8 +268,10 @@ def find_duplicate_entre_contas(
     if best is None:
         return None
     return {"level": best[0], "transactionId": best[1]}
+# ⚙️ [FIM: DOMÍNIO - DEDUP - FIND DUPLICATE ENTRE CONTAS]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - DEDUP - CLASSIFICAR CANDIDATOS]
 def classificar_candidatos(
     candidates: Sequence[Mapping[str, Any]],
     existing: Sequence[Mapping[str, Any]],
@@ -264,8 +293,10 @@ def classificar_candidatos(
         else:
             novos.append(candidate)
     return novos, duplicates
+# ⚙️ [FIM: DOMÍNIO - DEDUP - CLASSIFICAR CANDIDATOS]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - DEDUP - POSSIVEIS ENTRE CONTAS]
 def possiveis_entre_contas(
     criados: Sequence[Mapping[str, Any]],
     existentes: Sequence[Mapping[str, Any]],
@@ -283,8 +314,10 @@ def possiveis_entre_contas(
         if match:
             achados.append((candidate, match))
     return achados
+# ⚙️ [FIM: DOMÍNIO - DEDUP - POSSIVEIS ENTRE CONTAS]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - DEDUP - ITEM DE CONCILIACAO]
 def item_de_conciliacao(transaction: Mapping[str, Any]) -> dict[str, Any]:
     """Linha de conciliacao: o lancamento sem os campos de IDENTIDADE do registro local.
 
@@ -296,4 +329,5 @@ def item_de_conciliacao(transaction: Mapping[str, Any]) -> dict[str, Any]:
         for chave, valor in transaction.items()
         if chave not in ("id", "workspaceId", "importJobId")
     }
+# ⚙️ [FIM: DOMÍNIO - DEDUP - ITEM DE CONCILIACAO]
 # ⚙️ [FIM: DOMÍNIO - DEDUP]

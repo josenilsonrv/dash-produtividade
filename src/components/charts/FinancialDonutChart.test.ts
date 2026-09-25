@@ -18,6 +18,7 @@ const datum = (name: string, value: number, color?: string): DonutDatum => ({ na
 
 const soma = (itens: DonutDatum[]): number => itens.reduce((total, item) => total + item.value, 0);
 
+// 🧪 [INÍCIO: TESTE - VISIBLE DONUT DATA]
 describe('visibleDonutData — "Outros" preserva a soma (§6A)', () => {
   it('com itens de sobra dentro do limite não cria "Outros" (nem mexe nos valores)', () => {
     const data = [datum('Mercado', 60, '#f59e0b'), datum('Transporte', 40, '#3b82f6')];
@@ -55,7 +56,9 @@ describe('visibleDonutData — "Outros" preserva a soma (§6A)', () => {
     expect(visibleDonutData([], 8)).toEqual([]);
   });
 });
+// 🧪 [FIM: TESTE - VISIBLE DONUT DATA]
 
+// 🧪 [INÍCIO: TESTE - FINANCIAL DONUT CHART LEGENDA COM A COR DA C]
 describe('FinancialDonutChart — legenda com a cor da categoria (§5A)', () => {
   it('desenha cada item com a SUA cor e agrupa o excedente em "Outros" com a cor neutra', () => {
     const html = renderToString(
@@ -96,4 +99,5 @@ describe('FinancialDonutChart — legenda com a cor da categoria (§5A)', () => 
     expect(html).toContain('background-color:#6366f1');
   });
 });
+// 🧪 [FIM: TESTE - FINANCIAL DONUT CHART LEGENDA COM A COR DA C]
 // 🧪 [FIM: TESTE - FINANCIALDONUTCHART]

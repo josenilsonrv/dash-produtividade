@@ -13,17 +13,22 @@ import type { ImportJob, Transaction } from '../types/index.ts';
  */
 
 /** Uma linha do lote, já com o veredito de "renomeado". */
+// ⚙️ [INÍCIO: LIB - IMPORTBATCH - LINHA DO LOTE]
 export interface LinhaDoLote {
   transaction: Transaction;
   renomeada: boolean;
 }
+// ⚙️ [FIM: LIB - IMPORTBATCH - LINHA DO LOTE]
 
+// ⚙️ [INÍCIO: LIB - IMPORTBATCH - RESUMO DO LOTE]
 export interface ResumoDoLote {
   total: number;
   renomeados: number;
 }
 
 /** Nome de origem do lançamento: o original quando existe, senão o título atual (§53). */
+// ⚙️ [FIM: LIB - IMPORTBATCH - RESUMO DO LOTE]
+// ⚙️ [INÍCIO: LIB - IMPORTBATCH - NOME DE ORIGEM]
 export function nomeDeOrigem(transaction: Transaction): string {
   return transaction.originalDescription?.trim() || transaction.description;
 }
@@ -32,6 +37,8 @@ export function nomeDeOrigem(transaction: Transaction): string {
  * Renomeado (H3): existe nome original guardado **e** ele difere do título atual.
  * O nome de origem nunca muda (§53); quando o usuário edita o título, eles divergem.
  */
+// ⚙️ [FIM: LIB - IMPORTBATCH - NOME DE ORIGEM]
+// ⚙️ [INÍCIO: LIB - IMPORTBATCH - FOI RENOMEADA]
 export function foiRenomeada(transaction: Transaction): boolean {
   const original = transaction.originalDescription?.trim();
   return Boolean(original) && original !== transaction.description;
@@ -44,6 +51,8 @@ export function foiRenomeada(transaction: Transaction): boolean {
  * A lista derivada mostra só o que **existe hoje**: lançamento removido/desfeito não aparece
  * (por isso `job.imported` pode ser maior que `linhas.length` — a tela avisa).
  */
+// ⚙️ [FIM: LIB - IMPORTBATCH - FOI RENOMEADA]
+// ⚙️ [INÍCIO: LIB - IMPORTBATCH - TRANSACOES DO LOTE]
 export function transacoesDoLote(
   transactions: Transaction[],
   job: Pick<ImportJob, 'id' | 'transactionIds'>,
@@ -73,10 +82,13 @@ export function transacoesDoLote(
 }
 
 /** Total e quantos foram renomeados, para o cabeçalho do detalhe. */
+// ⚙️ [FIM: LIB - IMPORTBATCH - TRANSACOES DO LOTE]
+// ⚙️ [INÍCIO: LIB - IMPORTBATCH - RESUMO DO LOTE]
 export function resumoDoLote(linhas: LinhaDoLote[]): ResumoDoLote {
   return {
     total: linhas.length,
     renomeados: linhas.filter((linha) => linha.renomeada).length,
   };
 }
+// ⚙️ [FIM: LIB - IMPORTBATCH - RESUMO DO LOTE]
 // ⚙️ [FIM: LIB - IMPORTBATCH]

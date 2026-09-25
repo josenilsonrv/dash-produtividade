@@ -19,6 +19,7 @@ DIA = "2026-09-10"
 VESPERA = (date.fromisoformat(DIA) - timedelta(days=1)).isoformat()
 
 
+# 🧪 [INÍCIO: TESTE - CONTA]
 def _conta(db: Session, account_id: str) -> Account:
     conta = Account(
         id=account_id,
@@ -36,8 +37,10 @@ def _conta(db: Session, account_id: str) -> Account:
     db.flush()
     conciliar(db, conta, 1000, VESPERA)  # ancora: e dela que a reconstrucao parte
     return conta
+# 🧪 [FIM: TESTE - CONTA]
 
 
+# 🧪 [INÍCIO: TESTE - PERNA]
 def _perna(
     db: Session,
     tx_id: str,
@@ -66,12 +69,16 @@ def _perna(
     db.add(row)
     db.flush()
     return row
+# 🧪 [FIM: TESTE - PERNA]
 
 
+# 🧪 [INÍCIO: TESTE - TIPOS]
 def _tipos(db: Session) -> list[str]:
     return [row.type for row in db.execute(select(Transaction)).scalars().all()]
+# 🧪 [FIM: TESTE - TIPOS]
 
 
+# 🧪 [INÍCIO: TESTE - TEST PAR VIRA UMA TRANSFERENCIA]
 def test_par_vira_uma_transferencia(db_session: Session) -> None:
     """Saida e entrada do mesmo valor viram UMA transferencia, com origem e destino."""
     _conta(db_session, "acc1")
@@ -89,8 +96,10 @@ def test_par_vira_uma_transferencia(db_session: Session) -> None:
     # O id da perna absorvida fica registrado: sem isso a sincronizacao a reimportaria.
     assert canonica.absorbedExternalIds == ["ext-txEntra"]
     assert db_session.get(Transaction, "txEntra") is None
+# 🧪 [FIM: TESTE - TEST PAR VIRA UMA TRANSFERENCIA]
 
 
+# 🧪 [INÍCIO: TESTE - TEST SALDO NAO MUDA COM O PAREAMENTO]
 def test_saldo_nao_muda_com_o_pareamento(db_session: Session) -> None:
     """O ponto do pareamento e o TOTAL, nao o saldo: os efeitos continuam os mesmos."""
     acc1 = _conta(db_session, "acc1")
@@ -107,8 +116,10 @@ def test_saldo_nao_muda_com_o_pareamento(db_session: Session) -> None:
     assert depois == antes  # continua saindo 100 de uma e entrando 100 na outra
     # E nao sobrou receita/despesa inflando os totais: so a transferencia.
     assert _tipos(db_session) == ["transfer"]
+# 🧪 [FIM: TESTE - TEST SALDO NAO MUDA COM O PAREAMENTO]
 
 
+# 🧪 [INÍCIO: TESTE - TEST NAO PAREIA QUANDO HA EMPATE]
 def test_nao_pareia_quando_ha_empate(db_session: Session) -> None:
     """Dois candidatos igualmente bons: o app nao escolhe — quem decide e o usuario."""
     _conta(db_session, "acc1")
@@ -121,8 +132,10 @@ def test_nao_pareia_quando_ha_empate(db_session: Session) -> None:
     assert len(candidatos_de_pareamento(db_session, saida)) == 2
     assert parear(db_session, saida) is None
     assert db_session.get(Transaction, "txSai").type == "expense"
+# 🧪 [FIM: TESTE - TEST NAO PAREIA QUANDO HA EMPATE]
 
 
+# 🧪 [INÍCIO: TESTE - TEST NAO PAREIA LANCAMENTO ASSUMIDO PELO USU]
 def test_nao_pareia_lancamento_assumido_pelo_usuario(db_session: Session) -> None:
     """§50: se o usuario assumiu a perna, o reprocesso nao mexe nela."""
     _conta(db_session, "acc1")
@@ -132,8 +145,10 @@ def test_nao_pareia_lancamento_assumido_pelo_usuario(db_session: Session) -> Non
 
     assert parear(db_session, saida) is None
     assert db_session.get(Transaction, "txEntra") is not None
+# 🧪 [FIM: TESTE - TEST NAO PAREIA LANCAMENTO ASSUMIDO PELO USU]
 
 
+# 🧪 [INÍCIO: TESTE - TEST NAO PAREIA LANCAMENTO DIGITADO A MAO]
 def test_nao_pareia_lancamento_digitado_a_mao(db_session: Session) -> None:
     """Mesmo valor, mas um lado foi digitado: nao ha relacao comprovada."""
     _conta(db_session, "acc1")
@@ -142,8 +157,10 @@ def test_nao_pareia_lancamento_digitado_a_mao(db_session: Session) -> None:
     _perna(db_session, "txEntra", kind="income", account="acc2", source="manual")
 
     assert parear(db_session, saida) is None
+# 🧪 [FIM: TESTE - TEST NAO PAREIA LANCAMENTO DIGITADO A MAO]
 
 
+# 🧪 [INÍCIO: TESTE - TEST VALOR OU DATA FORA DA JANELA NAO PAREIA]
 def test_valor_ou_data_fora_da_janela_nao_pareia(db_session: Session) -> None:
     """Valor diferente ou dias demais entre as pernas nao e a mesma transferencia."""
     _conta(db_session, "acc1")
@@ -161,8 +178,10 @@ def test_valor_ou_data_fora_da_janela_nao_pareia(db_session: Session) -> None:
 
     assert candidatos_de_pareamento(db_session, saida) == []
     assert parear(db_session, saida) is None
+# 🧪 [FIM: TESTE - TEST VALOR OU DATA FORA DA JANELA NAO PAREIA]
 
 
+# 🧪 [INÍCIO: TESTE - TEST PAREAR WORKSPACE CONTA OS PARES]
 def test_parear_workspace_conta_os_pares(db_session: Session) -> None:
     """Roda no workspace inteiro (lancamentos antigos inclusive) e devolve quantos fundiu."""
     _conta(db_session, "acc1")
@@ -173,4 +192,5 @@ def test_parear_workspace_conta_os_pares(db_session: Session) -> None:
     assert parear_workspace(db_session, "w1") == 1
     # Rodar de novo nao faz nada: o par ja virou transferencia.
     assert parear_workspace(db_session, "w1") == 0
+# 🧪 [FIM: TESTE - TEST PAREAR WORKSPACE CONTA OS PARES]
 # 🧪 [FIM: TESTE - MATCHING]

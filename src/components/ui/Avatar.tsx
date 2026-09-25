@@ -1,6 +1,7 @@
 // 🎨 [INÍCIO: COMPONENTE - AVATAR]
 import React, { useState } from 'react';
 
+// 🎨 [INÍCIO: COMPONENTE - AVATAR - AVATAR PROPS]
 export interface AvatarProps {
   /** URL da foto (o Google manda em `user_metadata.avatar_url`). */
   src?: string | null;
@@ -25,6 +26,8 @@ export interface AvatarProps {
  * `aspect-square`/`object-cover` ela podia esticar ou transbordar o círculo (o "a foto não
  * aparece direito" no celular); quem chama passa o tamanho (`w-9 h-9`) e o `rounded-full`.
  */
+// 🎨 [FIM: COMPONENTE - AVATAR - AVATAR PROPS]
+// 🎨 [INÍCIO: COMPONENTE - AVATAR - AVATAR]
 export const Avatar: React.FC<AvatarProps> = ({ src, name, fallback, className = '', title }) => {
   const [falhou, setFalhou] = useState(false);
   const foto = src && !falhou ? src : null;
@@ -45,4 +48,5 @@ export const Avatar: React.FC<AvatarProps> = ({ src, name, fallback, className =
     />
   );
 };
+// 🎨 [FIM: COMPONENTE - AVATAR - AVATAR]
 // 🎨 [FIM: COMPONENTE - AVATAR]

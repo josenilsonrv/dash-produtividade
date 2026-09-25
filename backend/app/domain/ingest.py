@@ -50,6 +50,7 @@ _STATUS_PENDENTE = frozenset(
 )
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - INGEST - SO DATA]
 def _so_data(valor: Any) -> str:
     """Qualquer data ISO (com hora/fuso) -> `YYYY-MM-DD` (string vazia se nao der)."""
     texto = str(valor or "").strip()
@@ -61,14 +62,18 @@ def _so_data(valor: Any) -> str:
         return datetime.fromisoformat(texto.replace("Z", "+00:00")).date().isoformat()
     except ValueError:
         return ""
+# ⚙️ [FIM: DOMÍNIO - INGEST - SO DATA]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - INGEST - STATUS]
 def _status(valor: Any) -> str:
     """Status do provedor/arquivo -> o nosso (`paid`/`pending`). Ausente = `paid`."""
     bruto = str(valor or "").strip().upper()
     return "pending" if bruto in _STATUS_PENDENTE else "paid"
+# ⚙️ [FIM: DOMÍNIO - INGEST - STATUS]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - INGEST - NORMALIZAR]
 def normalizar(
     item: dict[str, Any],
     *,
@@ -118,12 +123,14 @@ def normalizar(
         }
     ]
     return data
+# ⚙️ [FIM: DOMÍNIO - INGEST - NORMALIZAR]
 
 
 
 
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - INGEST - MONTAR IMPORT JOB]
 def montar_import_job(
     *,
     job_id: str,
@@ -168,6 +175,8 @@ def montar_import_job(
 
 
 @dataclass
+# ⚙️ [FIM: DOMÍNIO - INGEST - MONTAR IMPORT JOB]
+# ⚙️ [INÍCIO: DOMÍNIO - INGEST - RESULTADO INGESTAO]
 class ResultadoIngestao:
     """O que o FLUXO devolve, para o adaptador montar a resposta da propria rota."""
 
@@ -178,8 +187,10 @@ class ResultadoIngestao:
     possiveis: int = 0
     erros: int = 0
     pareados: int = 0
+# ⚙️ [FIM: DOMÍNIO - INGEST - RESULTADO INGESTAO]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - INGEST - IDS EXISTENTES]
 def ids_existentes(db: Session, workspace_id: str | None) -> set[str]:
     """Ids externos que JA existem no workspace — inclusive os ABSORVIDOS pelo pareamento (§52).
 
@@ -199,9 +210,11 @@ def ids_existentes(db: Session, workspace_id: str | None) -> set[str]:
             ids.add(str(externo))
         ids.update(str(valor) for valor in (absorvidos or []) if valor)
     return ids
+# ⚙️ [FIM: DOMÍNIO - INGEST - IDS EXISTENTES]
 
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - INGEST - INGERIR CANDIDATOS]
 def ingerir_candidatos(
     db: Session,
     candidatos: list[dict[str, Any]],
@@ -385,10 +398,12 @@ def ingerir_candidatos(
     db.refresh(job)
     resultado.job = job
     return resultado
+# ⚙️ [FIM: DOMÍNIO - INGEST - INGERIR CANDIDATOS]
 
 
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - INGEST - INGERIR LOTE]
 def ingerir_lote(
     db: Session,
     lote: dict[str, Any],
@@ -435,5 +450,6 @@ def ingerir_lote(
         # o efeito no saldo e do proprio app.
         deduplicar=True,
     )
+# ⚙️ [FIM: DOMÍNIO - INGEST - INGERIR LOTE]
 
 # ⚙️ [FIM: DOMÍNIO - INGEST]

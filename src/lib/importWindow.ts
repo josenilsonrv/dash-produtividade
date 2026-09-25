@@ -9,6 +9,7 @@
  *
  * Módulo PURO (sem React) de propósito: é assim que a regra pode ser testada sem DOM.
  */
+// ⚙️ [INÍCIO: LIB - IMPORTWINDOW - ESTADO DO BOTAO DA IMPORTACAO]
 export interface EstadoDoBotaoDaImportacao {
   /** Há uma estrutura de colunas ainda não aplicada (o botão é "Aplicar"). */
   aguardandoAplicar: boolean;
@@ -21,6 +22,8 @@ export interface EstadoDoBotaoDaImportacao {
 }
 
 /** Rótulo do botão principal da janela de importação. */
+// ⚙️ [FIM: LIB - IMPORTWINDOW - ESTADO DO BOTAO DA IMPORTACAO]
+// ⚙️ [INÍCIO: LIB - IMPORTWINDOW - ROTULO DO BOTAO DA IMPORTACAO]
 export function rotuloDoBotaoDaImportacao(estado: EstadoDoBotaoDaImportacao): string {
   if (estado.aguardandoAplicar) {
     return estado.lendo ? ' Aplicando…' : ' Aplicar';
@@ -50,6 +53,8 @@ export const ORCAMENTO_DE_INGESTAO = 6_000_000;
  * (o resultado aparece na hora, sem tela de acompanhamento); ACIMA, o lote vai para
  * `POST /api/imports/upload` e a tela passa a mostrar o estado (`src/lib/importStatus.ts`).
  */
+// ⚙️ [FIM: LIB - IMPORTWINDOW - ROTULO DO BOTAO DA IMPORTACAO]
+// ⚙️ [INÍCIO: LIB - IMPORTWINDOW - DEVE USAR FILA ASSINCRONA]
 export function deveUsarFilaAssincrona(linhas: number, historico: number): boolean {
   if (linhas <= 0 || historico <= 0) return false;
   return linhas * historico > ORCAMENTO_DE_INGESTAO;
@@ -62,6 +67,8 @@ export function deveUsarFilaAssincrona(linhas: number, historico: number): boole
  * explica o motivo e o que fazer (importar em partes). Não bloqueia — é um aviso, porque a conta
  * é uma ESTIMATIVA a partir de medição local.
  */
+// ⚙️ [FIM: LIB - IMPORTWINDOW - DEVE USAR FILA ASSINCRONA]
+// ⚙️ [INÍCIO: LIB - IMPORTWINDOW - AVISO DE VOLUME]
 export function avisoDeVolume(linhas: number, historico: number): string | null {
   if (linhas <= 0 || historico <= 0) return null;
   if (linhas * historico <= ORCAMENTO_DE_INGESTAO) return null;
@@ -84,6 +91,8 @@ export function avisoDeVolume(linhas: number, historico: number): string | null 
  *
  * O destino CARTÃO fica de fora: a fatura tem fluxo próprio (sem análise de estrutura).
  */
+// ⚙️ [FIM: LIB - IMPORTWINDOW - AVISO DE VOLUME]
+// ⚙️ [INÍCIO: LIB - IMPORTWINDOW - MOSTRAR EDITOR DE COLUNAS]
 export function mostrarEditorDeColunas(opcoes: {
   formato: string;
   destino: string;
@@ -102,6 +111,8 @@ export function mostrarEditorDeColunas(opcoes: {
  * Texto de apoio do botão: diz o próximo passo em vez de deixar o usuário adivinhar por que o
  * botão está desabilitado.
  */
+// ⚙️ [FIM: LIB - IMPORTWINDOW - MOSTRAR EDITOR DE COLUNAS]
+// ⚙️ [INÍCIO: LIB - IMPORTWINDOW - AJUDA DO BOTAO DA IMPORTACAO]
 export function ajudaDoBotaoDaImportacao(estado: {
   aguardandoAplicar: boolean;
   pendencia: string | null;
@@ -109,4 +120,5 @@ export function ajudaDoBotaoDaImportacao(estado: {
   if (!estado.aguardandoAplicar) return null;
   return estado.pendencia ?? 'Confira as colunas e clique em Aplicar para reler o arquivo.';
 }
+// ⚙️ [FIM: LIB - IMPORTWINDOW - AJUDA DO BOTAO DA IMPORTACAO]
 // ⚙️ [FIM: LIB - IMPORTWINDOW]

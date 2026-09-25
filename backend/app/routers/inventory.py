@@ -28,14 +28,17 @@ router = APIRouter(prefix="/api/inventory", tags=["estoque"])
 SCHEMA_TRANSACTION = SCHEMAS_BY_TABLE["transactions"]
 
 
+# 🔄 [INÍCIO: ROTA - INVENTORY - VALIDATE TRANSACTION]
 def _validate_transaction(payload: dict[str, Any]) -> dict[str, Any]:
     """Valida o lancamento gerado com a mesma regra do CRUD de transacoes."""
     try:
         return SCHEMA_TRANSACTION(**payload).model_dump(exclude_unset=True)
     except ValidationError as exc:
         raise HTTPException(422, exc.errors()) from exc
+# 🔄 [FIM: ROTA - INVENTORY - VALIDATE TRANSACTION]
 
 
+# 🔄 [INÍCIO: ROTA - INVENTORY - TOTAL POR NATUREZA]
 def _total_por_natureza(itens: list[dict[str, Any]]) -> dict[str, float]:
     """Soma dos lancamentos por natureza (`expense`/`income`) — o resumo que a previa mostra."""
     total: dict[str, float] = {}
@@ -43,8 +46,10 @@ def _total_por_natureza(itens: list[dict[str, Any]]) -> dict[str, float]:
         natureza = str(item.get("type") or "")
         total[natureza] = round(total.get(natureza, 0.0) + float(item.get("amount") or 0), 2)
     return total
+# 🔄 [FIM: ROTA - INVENTORY - TOTAL POR NATUREZA]
 
 
+# 🔄 [INÍCIO: ROTA - INVENTORY - CHECK]
 def _check(user_id: str | None, db: Session, workspace_id: str | None) -> None:
     if user_id is not None and workspace_id and workspace_id not in owned_workspace_ids(db, user_id):
         raise HTTPException(403, "Acesso negado.")
@@ -52,6 +57,8 @@ def _check(user_id: str | None, db: Session, workspace_id: str | None) -> None:
 
 
 @router.post("/movements", status_code=201)
+# 🔄 [FIM: ROTA - INVENTORY - CHECK]
+# 🔄 [INÍCIO: ROTA - INVENTORY - CREATE MOVEMENT]
 def create_movement(
     payload: dict[str, Any] = Body(...),
     db: Session = Depends(get_db),
@@ -98,6 +105,8 @@ def create_movement(
 
 
 @router.post("/movements/financeiro/lote")
+# 🔄 [FIM: ROTA - INVENTORY - CREATE MOVEMENT]
+# 🔄 [INÍCIO: ROTA - INVENTORY - LANCAR MOVIMENTOS EM LOTE]
 def lancar_movimentos_em_lote(
     payload: dict[str, Any] = Body(...),
     db: Session = Depends(get_db),
@@ -216,6 +225,8 @@ def lancar_movimentos_em_lote(
 
 
 @router.delete("/movements/{movement_id}")
+# 🔄 [FIM: ROTA - INVENTORY - LANCAR MOVIMENTOS EM LOTE]
+# 🔄 [INÍCIO: ROTA - INVENTORY - DELETE MOVEMENT]
 def delete_movement(
     movement_id: str,
     db: Session = Depends(get_db),
@@ -242,4 +253,5 @@ def delete_movement(
     db.delete(movement)
     db.commit()
     return {"ok": True, "product": product.to_dict() if product else None}
+# 🔄 [FIM: ROTA - INVENTORY - DELETE MOVEMENT]
 # 🔄 [FIM: ROTA - INVENTORY]

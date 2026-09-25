@@ -8,9 +8,12 @@ import type { ImportBatchItem } from '../types/index.ts';
  * pagamento (`POST /api/statements/pay`). Este módulo é PURO para poder ser testado sem DOM e
  * concentra a regra num só lugar (o `ImportFileModal` só renderiza).
  */
+// ⚙️ [INÍCIO: LIB - IMPORTDESTINATION - DESTINO DO LOTE]
 export type DestinoDoLote = 'account' | 'card';
 
 /** Linha já coletada (OFX/PDF) ou montada no mapeamento — o que a prévia mostra. */
+// ⚙️ [FIM: LIB - IMPORTDESTINATION - DESTINO DO LOTE]
+// ⚙️ [INÍCIO: LIB - IMPORTDESTINATION - LINHA DA PREVIA]
 export interface LinhaDaPrevia {
   type: 'income' | 'expense';
   description: string;
@@ -67,4 +70,5 @@ export const montarItensDoLote = (
     else item.accountId = accountId || undefined;
     return item;
   });
+// ⚙️ [FIM: LIB - IMPORTDESTINATION - LINHA DA PREVIA]
 // ⚙️ [FIM: LIB - IMPORTDESTINATION]

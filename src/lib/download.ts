@@ -1,6 +1,7 @@
 // ⚙️ [INÍCIO: LIB - DOWNLOAD]
 /** Utilitários de exportação de arquivos (download no navegador). */
 
+// ⚙️ [INÍCIO: LIB - DOWNLOAD - DOWNLOAD TEXT]
 export function downloadText(filename: string, text: string, mime = 'text/plain;charset=utf-8'): void {
   const blob = new Blob([text], { type: mime });
   const url = URL.createObjectURL(blob);
@@ -12,12 +13,16 @@ export function downloadText(filename: string, text: string, mime = 'text/plain;
   document.body.removeChild(link);
   URL.revokeObjectURL(url);
 }
+// ⚙️ [FIM: LIB - DOWNLOAD - DOWNLOAD TEXT]
 
+// ⚙️ [INÍCIO: LIB - DOWNLOAD - DOWNLOAD JSON]
 export function downloadJson(filename: string, data: unknown): void {
   downloadText(filename, JSON.stringify(data, null, 2), 'application/json;charset=utf-8');
 }
 
 /** Gera CSV usando `;` (padrão pt-BR) e escapando aspas. */
+// ⚙️ [FIM: LIB - DOWNLOAD - DOWNLOAD JSON]
+// ⚙️ [INÍCIO: LIB - DOWNLOAD - TO CSV]
 export function toCsv(rows: (string | number)[][]): string {
   return rows
     .map((row) =>
@@ -31,6 +36,8 @@ export function toCsv(rows: (string | number)[][]): string {
 }
 
 /** Abre uma janela com HTML formatado e dispara a impressão (permite salvar em PDF). */
+// ⚙️ [FIM: LIB - DOWNLOAD - TO CSV]
+// ⚙️ [INÍCIO: LIB - DOWNLOAD - OPEN PRINTABLE HTML]
 export function openPrintableHtml(title: string, bodyHtml: string): void {
   const win = window.open('', '_blank', 'width=900,height=1000');
   if (!win) return;
@@ -48,4 +55,5 @@ export function openPrintableHtml(title: string, bodyHtml: string): void {
   win.focus();
   win.print();
 }
+// ⚙️ [FIM: LIB - DOWNLOAD - OPEN PRINTABLE HTML]
 // ⚙️ [FIM: LIB - DOWNLOAD]

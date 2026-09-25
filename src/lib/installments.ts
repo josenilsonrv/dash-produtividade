@@ -13,6 +13,7 @@ import { referenceMonthForDate } from './creditCardStatements.ts';
  * Parcelamentos e os indicadores do Dashboard não podem ter duas contas diferentes.
  */
 
+// ⚙️ [INÍCIO: LIB - INSTALLMENTS - INSTALLMENT GROUP]
 export interface InstallmentGroup {
   id: string;
   title: string;
@@ -30,6 +31,8 @@ export interface InstallmentGroup {
 }
 
 /** Contexto de CARTÃO: sem os cartões/pagamentos não há como saber se o ciclo foi quitado. */
+// ⚙️ [FIM: LIB - INSTALLMENTS - INSTALLMENT GROUP]
+// ⚙️ [INÍCIO: LIB - INSTALLMENTS - INSTALLMENT CONTEXT]
 export interface InstallmentContext {
   cards?: CreditCard[];
   payments?: CardStatementPayment[];
@@ -48,6 +51,8 @@ export interface InstallmentContext {
  * Antecipação (Modelo 1): a parcela antecipada passa a estar no ciclo da quitação, então é este
  * mesmo cálculo que a considera quitada NAQUELE ciclo.
  */
+// ⚙️ [FIM: LIB - INSTALLMENTS - INSTALLMENT CONTEXT]
+// ⚙️ [INÍCIO: LIB - INSTALLMENTS - PARCELA QUITADA NO CICLO]
 export function parcelaQuitadaNoCiclo(t: Transaction, context: InstallmentContext): boolean {
   if (!t.cardId) return parcelaQuitada(t, false);
   const card = context.cards?.find((c) => c.id === t.cardId);
@@ -60,6 +65,8 @@ export function parcelaQuitadaNoCiclo(t: Transaction, context: InstallmentContex
 }
 
 /** Agrupa por `installmentGroup`, do maior saldo devedor para o menor. */
+// ⚙️ [FIM: LIB - INSTALLMENTS - PARCELA QUITADA NO CICLO]
+// ⚙️ [INÍCIO: LIB - INSTALLMENTS - BUILD INSTALLMENT GROUPS]
 export function buildInstallmentGroups(
   transactions: Transaction[],
   context: InstallmentContext = {},
@@ -104,6 +111,8 @@ export function buildInstallmentGroups(
  * É a soma das parcelas EM ABERTO (nenhum valor fixo, nenhuma média): com tudo quitado ou
  * sem nenhum parcelamento o resultado é `0`.
  */
+// ⚙️ [FIM: LIB - INSTALLMENTS - BUILD INSTALLMENT GROUPS]
+// ⚙️ [INÍCIO: LIB - INSTALLMENTS - INSTALLMENTS REMAINING]
 export function installmentsRemaining(
   transactions: Transaction[],
   context: InstallmentContext = {},
@@ -115,6 +124,8 @@ export function installmentsRemaining(
  * Comprometimento mensal dos parcelamentos ainda ativos (soma do valor da parcela de cada
  * grupo com parcela em aberto).
  */
+// ⚙️ [FIM: LIB - INSTALLMENTS - INSTALLMENTS REMAINING]
+// ⚙️ [INÍCIO: LIB - INSTALLMENTS - INSTALLMENTS MONTHLY COMMITTED]
 export function installmentsMonthlyCommitted(
   transactions: Transaction[],
   context: InstallmentContext = {},
@@ -123,4 +134,5 @@ export function installmentsMonthlyCommitted(
     .filter((grupo) => grupo.remaining > 0)
     .reduce((soma, grupo) => soma + grupo.monthly, 0);
 }
+// ⚙️ [FIM: LIB - INSTALLMENTS - INSTALLMENTS MONTHLY COMMITTED]
 // ⚙️ [FIM: LIB - INSTALLMENTS]

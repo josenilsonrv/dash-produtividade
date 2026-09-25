@@ -13,6 +13,7 @@ import {
  * O editor de colunas não pode sumir por conta própria: já houve a queixa de "a seleção das
  * colunas não está aparecendo" porque a regra exigia colunas de data/valor na análise.
  */
+// 🧪 [INÍCIO: TESTE - MOSTRAR EDITOR DE COLUNAS]
 describe('mostrarEditorDeColunas', () => {
   it('aparece no PDF de extrato com análise e modelo', () => {
     expect(
@@ -81,6 +82,8 @@ describe('mostrarEditorDeColunas', () => {
  * Volume: a gravação do lote cresce com `linhas × histórico` (medido). O aviso existe para o
  * usuário não esperar os 300 s e receber um "tempo esgotado" sem explicação.
  */
+// 🧪 [FIM: TESTE - MOSTRAR EDITOR DE COLUNAS]
+// 🧪 [INÍCIO: TESTE - AVISO DE VOLUME]
 describe('avisoDeVolume', () => {
   it('não avisa dentro do orçamento', () => {
     expect(avisoDeVolume(166, 5_000)).toBeNull();
@@ -105,6 +108,8 @@ describe('avisoDeVolume', () => {
  * Decisão 10A (P3): lote pequeno continua no `POST` síncrono; lote grande vai para a fila. O
  * limite é o MESMO orçamento do aviso de volume — assim as duas regras nunca discordam.
  */
+// 🧪 [FIM: TESTE - AVISO DE VOLUME]
+// 🧪 [INÍCIO: TESTE - DEVE USAR FILA ASSINCRONA F2]
 describe('deveUsarFilaAssincrona (F2)', () => {
   it('mantém o lote pequeno no caminho síncrono', () => {
     expect(deveUsarFilaAssincrona(166, 5_000)).toBe(false); // 830 mil
@@ -129,6 +134,8 @@ describe('deveUsarFilaAssincrona (F2)', () => {
  * começa em "Aplicar" (relê o arquivo com as colunas) e, depois de aplicado, vira "Importar"
  * (grava o lote). Antes havia uma janela separada com o botão "Salvar", que confundia.
  */
+// 🧪 [FIM: TESTE - DEVE USAR FILA ASSINCRONA F2]
+// 🧪 [INÍCIO: TESTE - ROTULO DO BOTAO DA IMPORTACAO U X]
 describe('rotuloDoBotaoDaImportacao (§UX)', () => {
   it('começa em "Aplicar" quando a estrutura ainda não foi aplicada', () => {
     expect(
@@ -171,7 +178,9 @@ describe('rotuloDoBotaoDaImportacao (§UX)', () => {
     ).toBe(' Importando…');
   });
 });
+// 🧪 [FIM: TESTE - ROTULO DO BOTAO DA IMPORTACAO U X]
 
+// 🧪 [INÍCIO: TESTE - AJUDA DO BOTAO DA IMPORTACAO U X]
 describe('ajudaDoBotaoDaImportacao (§UX)', () => {
   it('explica o passo quando falta aplicar', () => {
     expect(ajudaDoBotaoDaImportacao({ aguardandoAplicar: true, pendencia: null })).toBe(
@@ -189,4 +198,5 @@ describe('ajudaDoBotaoDaImportacao (§UX)', () => {
     expect(ajudaDoBotaoDaImportacao({ aguardandoAplicar: false, pendencia: null })).toBeNull();
   });
 });
+// 🧪 [FIM: TESTE - AJUDA DO BOTAO DA IMPORTACAO U X]
 // ⚙️ [FIM: LIB - IMPORTWINDOW]

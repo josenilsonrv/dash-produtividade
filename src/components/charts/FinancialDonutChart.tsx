@@ -4,13 +4,16 @@ import { Card } from '../ui/Card.tsx';
 import { EmptyState } from '../ui/EmptyState.tsx';
 import { formatCurrency } from '../../lib/format.ts';
 
+// 🎨 [INÍCIO: COMPONENTE - FINANCIALDONUTCHART - DONUT DATUM]
 export interface DonutDatum {
   name: string;
   value: number;
   /** Cor específica do item; sem ela, usa a paleta do tema. */
   color?: string;
 }
+// 🎨 [FIM: COMPONENTE - FINANCIALDONUTCHART - DONUT DATUM]
 
+// 🎨 [INÍCIO: COMPONENTE - FINANCIALDONUTCHART - FINANCIAL DONUT CHART PROPS]
 export interface FinancialDonutChartProps {
   data: DonutDatum[];
   title?: string;
@@ -37,6 +40,8 @@ export const OUTROS_COLOR = '#64748b';
  * exibida não somava o total. Agora a soma é preservada: o que não cabe na legenda entra em
  * "Outros", com cor neutra e sempre como último item. Com `legendLimit = 0` tudo vira "Outros".
  */
+// 🎨 [FIM: COMPONENTE - FINANCIALDONUTCHART - FINANCIAL DONUT CHART PROPS]
+// 🎨 [INÍCIO: COMPONENTE - FINANCIALDONUTCHART - VISIBLE DONUT DATA]
 export function visibleDonutData(data: DonutDatum[], legendLimit: number): DonutDatum[] {
   const positives = data.filter((d) => d.value > 0);
   if (positives.length <= legendLimit) return positives;
@@ -52,6 +57,8 @@ export function visibleDonutData(data: DonutDatum[], legendLimit: number): Donut
  * Gráfico de distribuição (rosca) do FinControl — mesma aparência em qualquer tela.
  * Substitui as pizzas legadas e reaproveita os tokens de tema dos demais gráficos.
  */
+// 🎨 [FIM: COMPONENTE - FINANCIALDONUTCHART - VISIBLE DONUT DATA]
+// 🎨 [INÍCIO: COMPONENTE - FINANCIALDONUTCHART - FINANCIAL DONUT CHART]
 export const FinancialDonutChart: React.FC<FinancialDonutChartProps> = ({
   data,
   title,
@@ -122,4 +129,5 @@ export const FinancialDonutChart: React.FC<FinancialDonutChartProps> = ({
     </Card>
   );
 };
+// 🎨 [FIM: COMPONENTE - FINANCIALDONUTCHART - FINANCIAL DONUT CHART]
 // 🎨 [FIM: COMPONENTE - FINANCIALDONUTCHART]

@@ -12,6 +12,7 @@
  */
 import { apiBaseUrl, getAuthToken } from './api.ts';
 
+// 🔄 [INÍCIO: SERVIÇO - REALTIME - EVENTO TEMPO REAL]
 export interface EventoTempoReal {
   type: string;
   /** De onde veio a mudança (`mercadopago`, `openfinance`, ...). Útil para log/telemetria. */
@@ -47,10 +48,14 @@ const INTERVALO_DO_PING = 25000;
  * Cada coleção do app se inscreve com o PRÓPRIO nome (`Collection.resource`), então o aviso
  * chega só em quem precisa recarregar — e uma coleção nova já participa, sem tocar no canal.
  */
+// 🔄 [FIM: SERVIÇO - REALTIME - EVENTO TEMPO REAL]
+// 🔄 [INÍCIO: SERVIÇO - REALTIME - OUVINTE]
 type Ouvinte = () => void;
 const ouvintes = new Map<string, Set<Ouvinte>>();
 
 /** Assina as mudanças de um recurso. Devolve a função para cancelar. */
+// 🔄 [FIM: SERVIÇO - REALTIME - OUVINTE]
+// 🔄 [INÍCIO: SERVIÇO - REALTIME - ASSINAR MUDANCA]
 export function assinarMudanca(recurso: string, ouvinte: Ouvinte): () => void {
   const conjunto = ouvintes.get(recurso) ?? new Set<Ouvinte>();
   conjunto.add(ouvinte);
@@ -69,11 +74,15 @@ export function assinarMudanca(recurso: string, ouvinte: Ouvinte): () => void {
  * sendo só um aviso, e o contrato do frontend é `type` + `resources`. Um cliente antigo segue
  * funcionando com um servidor novo — é isso que este teste guarda.
  */
+// 🔄 [FIM: SERVIÇO - REALTIME - ASSINAR MUDANCA]
+// 🔄 [INÍCIO: SERVIÇO - REALTIME - EH MUDANCA DE DADOS]
 export function ehMudancaDeDados(evento: EventoTempoReal | null | undefined): boolean {
   return evento?.type === 'data.changed';
 }
 
 /** Entrega o aviso aos inscritos dos recursos afetados (`["*"]` = todos). */
+// 🔄 [FIM: SERVIÇO - REALTIME - EH MUDANCA DE DADOS]
+// 🔄 [INÍCIO: SERVIÇO - REALTIME - NOTIFICAR]
 function notificar(resources: string[] | undefined): void {
   const tudo = !resources || resources.length === 0 || resources.includes('*');
   const alvos = new Set<Ouvinte>();
@@ -95,6 +104,8 @@ function notificar(resources: string[] | undefined): void {
  * Usado quando uma ação do próprio app já mudou os dados e quer que as telas recarreguem pela
  * via normal (ex.: restaurar as categorias padrão) — assim o caminho de atualização é um só.
  */
+// 🔄 [FIM: SERVIÇO - REALTIME - NOTIFICAR]
+// 🔄 [INÍCIO: SERVIÇO - REALTIME - AVISAR MUDANCA LOCAL]
 export function avisarMudancaLocal(resources: string[]): void {
   notificar(resources);
 }
@@ -107,6 +118,8 @@ export function avisarMudancaLocal(resources: string[]): void {
  * `apiBaseUrl()`, que trata valor vazio e barra no fim — antes um `?`/`??` deixava passar
  * `''` e o canal apontava para a origem do site.
  */
+// 🔄 [FIM: SERVIÇO - REALTIME - AVISAR MUDANCA LOCAL]
+// 🔄 [INÍCIO: SERVIÇO - REALTIME - URL DO TEMPO REAL]
 export function urlDoTempoReal(): string {
   const base = apiBaseUrl();
   const absoluta = base.startsWith('http') ? base : `${window.location.origin}${base}`;
@@ -119,6 +132,8 @@ export function urlDoTempoReal(): string {
 }
 
 /** Abre o canal e devolve a função que o fecha. Reconecta sozinho até ser fechado. */
+// 🔄 [FIM: SERVIÇO - REALTIME - URL DO TEMPO REAL]
+// 🔄 [INÍCIO: SERVIÇO - REALTIME - CONECTAR TEMPO REAL]
 export function conectarTempoReal(): () => void {
   let socket: WebSocket | null = null;
   let tentativa = 0;
@@ -175,4 +190,5 @@ export function conectarTempoReal(): () => void {
     socket?.close();
   };
 }
+// 🔄 [FIM: SERVIÇO - REALTIME - CONECTAR TEMPO REAL]
 // 🔄 [FIM: SERVIÇO - REALTIME]

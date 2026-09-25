@@ -18,6 +18,7 @@ from backend.app.domain.system_categories import (
 from backend.app.models import Category
 
 
+# 🧪 [INÍCIO: TESTE - TEST CRIA NA PRIMEIRA CHAMADA E DEVOLVE A ME]
 def test_cria_na_primeira_chamada_e_devolve_a_mesma_na_segunda(db_session: Session) -> None:
     """Idempotente: a segunda chamada nao cria uma segunda categoria."""
     primeira = garantir_categoria_estoque(db_session, user_id=None)
@@ -29,8 +30,10 @@ def test_cria_na_primeira_chamada_e_devolve_a_mesma_na_segunda(db_session: Sessi
     assert primeira.name == "Estoque"
     assert primeira.type == "expense"
     assert db_session.query(Category).filter(Category.categoryKey == CHAVE_ESTOQUE).count() == 1
+# 🧪 [FIM: TESTE - TEST CRIA NA PRIMEIRA CHAMADA E DEVOLVE A ME]
 
 
+# 🧪 [INÍCIO: TESTE - TEST NAO CONFUNDE COM CATEGORIA DO USUARIO D]
 def test_nao_confunde_com_categoria_do_usuario_de_nome_parecido(db_session: Session) -> None:
     """Categoria do usuario chamada "Estoque" (sem chave) NAO e a de sistema."""
     do_usuario = Category(
@@ -52,8 +55,10 @@ def test_nao_confunde_com_categoria_do_usuario_de_nome_parecido(db_session: Sess
     assert criada.categoryKey == CHAVE_ESTOQUE
     # A do usuario segue intacta.
     assert db_session.get(Category, "catDoUsuario").categoryKey == ""
+# 🧪 [FIM: TESTE - TEST NAO CONFUNDE COM CATEGORIA DO USUARIO D]
 
 
+# 🧪 [INÍCIO: TESTE - TEST USUARIOS DIFERENTES TEM CATEGORIAS DIST]
 def test_usuarios_diferentes_tem_categorias_distintas(db_session: Session) -> None:
     """Categorias sao PER-USER: cada um tem a sua, com a mesma chave estavel."""
     uma = garantir_categoria_folha(db_session, user_id="u1")
@@ -68,8 +73,10 @@ def test_usuarios_diferentes_tem_categorias_distintas(db_session: Session) -> No
             .filter(Category.categoryKey == CHAVE_FOLHA, Category.userId == user_id)
             .one()
         )
+# 🧪 [FIM: TESTE - TEST USUARIOS DIFERENTES TEM CATEGORIAS DIST]
 
 
+# 🧪 [INÍCIO: TESTE - TEST CHAVE CUSTOMIZADA RESPEITA TIPO E NOME]
 def test_chave_customizada_respeita_tipo_e_nome(db_session: Session) -> None:
     """A funcao generica cria com os atributos pedidos (nomes/ícones vem do chamador)."""
     categoria = garantir_categoria_sistema(
@@ -87,4 +94,5 @@ def test_chave_customizada_respeita_tipo_e_nome(db_session: Session) -> None:
     assert categoria.name == "Minha categoria"
     assert categoria.type == "income"
     assert categoria.userId == "u1"
+# 🧪 [FIM: TESTE - TEST CHAVE CUSTOMIZADA RESPEITA TIPO E NOME]
 # 🧪 [FIM: TESTE - SYSTEM_CATEGORIES]

@@ -33,6 +33,7 @@ const tx = (overrides: Partial<Transaction> = {}): Transaction => ({
  * Os valores esperados foram escritos a partir do CONTRATO (não da implementação), para o teste
  * pegar qualquer divergência entre os dois.
  */
+// 🧪 [INÍCIO: TESTE - ROW]
 interface Row {
   type: Transaction['type'];
   status: Transaction['status'];
@@ -74,7 +75,9 @@ const matrix: Row[] = [
   { type: 'transfer', status: 'cancelled', card: false, receita: false, despesa: false, caixa: 0, previsto: false, fatura: false },
   { type: 'transfer', status: 'cancelled', card: true, receita: false, despesa: false, caixa: 0, previsto: false, fatura: false },
 ];
+// 🧪 [FIM: TESTE - ROW]
 
+// 🧪 [INÍCIO: TESTE - FINANCE RULES TABELA VERDADE DO CONTRATO 3]
 describe('financeRules — tabela-verdade do contrato (§3)', () => {
   it('cobre TODAS as combinações de type × status × cartão', () => {
     const tipos: Transaction['type'][] = ['income', 'expense', 'transfer'];
@@ -110,7 +113,9 @@ describe('financeRules — tabela-verdade do contrato (§3)', () => {
     expect(mesDeCompetencia(tx({ date: '2027-01-01' }))).toBe('2027-01');
   });
 });
+// 🧪 [FIM: TESTE - FINANCE RULES TABELA VERDADE DO CONTRATO 3]
 
+// 🧪 [INÍCIO: TESTE - FINANCE RULES PARCELA QUITADA 9 A ANTECIPA O]
 describe('financeRules — parcela quitada (§9/A + antecipação Modelo 1)', () => {
   it('parcela de cartão é quitada pelo CICLO, não pelo status do provedor', () => {
     const compra = tx({ type: 'expense', cardId: CARD, status: 'pending' });
@@ -133,4 +138,5 @@ describe('financeRules — parcela quitada (§9/A + antecipação Modelo 1)', ()
     expect(parcelaQuitada(tx({ type: 'expense', status: 'cancelled' }), false)).toBe(false);
   });
 });
+// 🧪 [FIM: TESTE - FINANCE RULES PARCELA QUITADA 9 A ANTECIPA O]
 // ⚙️ [FIM: LIB - FINANCERULES]

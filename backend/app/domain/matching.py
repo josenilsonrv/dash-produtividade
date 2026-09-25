@@ -46,14 +46,17 @@ JANELA_DE_DIAS = 3
 OPOSTO = {"expense": "income", "income": "expense"}
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - MATCHING - DISTANCIA EM DIAS]
 def _distancia_em_dias(uma: str, outra: str) -> int | None:
     """Diferenca em dias entre duas datas ISO (absoluta). `None` se alguma for invalida."""
     try:
         return abs((date.fromisoformat(uma) - date.fromisoformat(outra)).days)
     except (TypeError, ValueError):
         return None
+# ⚙️ [FIM: DOMÍNIO - MATCHING - DISTANCIA EM DIAS]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - MATCHING - E PERNA PAREAVEL]
 def _e_perna_pareavel(leg: Transaction) -> bool:
     """So sai/entrada paga, importada, sem par e nao assumida pelo usuario."""
     if leg.type not in OPOSTO:
@@ -65,8 +68,10 @@ def _e_perna_pareavel(leg: Transaction) -> bool:
     if leg.userEdited:
         return False
     return is_imported(leg)
+# ⚙️ [FIM: DOMÍNIO - MATCHING - E PERNA PAREAVEL]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - MATCHING - CANDIDATOS DE PAREAMENTO]
 def candidatos_de_pareamento(db: Session, leg: Transaction) -> list[Transaction]:
     """Pernas do OUTRO lado que podem ser o par desta, da mais proxima para a mais distante."""
     if not _e_perna_pareavel(leg):
@@ -92,8 +97,10 @@ def candidatos_de_pareamento(db: Session, leg: Transaction) -> list[Transaction]
             continue
         candidatos.append((distancia, outro))
     return [outro for _, outro in sorted(candidatos, key=lambda par: par[0])]
+# ⚙️ [FIM: DOMÍNIO - MATCHING - CANDIDATOS DE PAREAMENTO]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - MATCHING - PAREAR]
 def parear(db: Session, leg: Transaction) -> Transaction | None:
     """Funde o par desta perna em um lancamento `transfer` e devolve a linha canonica.
 
@@ -124,8 +131,10 @@ def parear(db: Session, leg: Transaction) -> Transaction | None:
     db.delete(entrada)
     db.flush()
     return saida
+# ⚙️ [FIM: DOMÍNIO - MATCHING - PAREAR]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - MATCHING - PAREAR WORKSPACE]
 def parear_workspace(db: Session, workspace_id: str) -> int:
     """Pareia o que da para pareiar no workspace inteiro (inclusive lancamentos antigos).
 
@@ -148,4 +157,5 @@ def parear_workspace(db: Session, workspace_id: str) -> int:
         if parear(db, leg) is not None:
             fundidos += 1
     return fundidos
+# ⚙️ [FIM: DOMÍNIO - MATCHING - PAREAR WORKSPACE]
 # ⚙️ [FIM: DOMÍNIO - MATCHING]

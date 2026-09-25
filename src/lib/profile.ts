@@ -7,6 +7,7 @@
  * identidade vem do Supabase (Google/e-mail) até a pessoa salvar a própria.
  */
 
+// ⚙️ [INÍCIO: LIB - PROFILE - NOME PARTIDO]
 export interface NomePartido {
   name: string;
   surname: string;
@@ -19,6 +20,8 @@ export interface NomePartido {
  * `AuthContext.toAuthUser` cai no e-mail quando o provedor não manda nome — por isso um
  * valor com `@` é tratado como "sem nome", e não vira nome de perfil.
  */
+// ⚙️ [FIM: LIB - PROFILE - NOME PARTIDO]
+// ⚙️ [INÍCIO: LIB - PROFILE - PARTES DO NOME]
 export function partesDoNome(
   nomeCompleto: string | null | undefined,
   email = '',
@@ -29,4 +32,5 @@ export function partesDoNome(
   const primeiro = partes.shift() ?? '';
   return { name: primeiro, surname: partes.join(' '), email: (email ?? '').trim() };
 }
+// ⚙️ [FIM: LIB - PROFILE - PARTES DO NOME]
 // ⚙️ [FIM: LIB - PROFILE]

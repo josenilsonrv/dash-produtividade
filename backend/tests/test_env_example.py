@@ -26,10 +26,13 @@ ARQUIVOS = [
 MARCADORES = ("KEY", "SECRET", "TOKEN", "PASSWORD", "SENHA", "CLIENT_ID")
 
 
+# 🧪 [INÍCIO: TESTE - E SENSIVEL]
 def _e_sensivel(nome: str) -> bool:
     return any(marcador in nome.upper() for marcador in MARCADORES)
+# 🧪 [FIM: TESTE - E SENSIVEL]
 
 
+# 🧪 [INÍCIO: TESTE - E PLACEHOLDER]
 def _e_placeholder(valor: str) -> bool:
     if not valor:
         return True
@@ -37,6 +40,8 @@ def _e_placeholder(valor: str) -> bool:
 
 
 @pytest.mark.parametrize("arquivo", ARQUIVOS, ids=lambda item: item.name)
+# 🧪 [FIM: TESTE - E PLACEHOLDER]
+# 🧪 [INÍCIO: TESTE - TEST ENV EXAMPLE NAO TEM CREDENCIAL PREENCHI]
 def test_env_example_nao_tem_credencial_preenchida(arquivo: Path) -> None:
     if not arquivo.exists():
         pytest.skip(f"{arquivo.name} nao existe")
@@ -55,4 +60,5 @@ def test_env_example_nao_tem_credencial_preenchida(arquivo: Path) -> None:
         "Segredo em arquivo VERSIONADO (deve ir para o .env, que é ignorado):\n  "
         + "\n  ".join(problemas)
     )
+# 🧪 [FIM: TESTE - TEST ENV EXAMPLE NAO TEM CREDENCIAL PREENCHI]
 # 🧪 [FIM: TESTE - ENV_EXAMPLE]

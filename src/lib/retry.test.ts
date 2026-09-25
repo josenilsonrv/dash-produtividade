@@ -2,6 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { ESPERAS_DE_RETENTATIVA, pareceColdStart, valeTentarDeNovo } from './retry.ts';
 
+// 🧪 [INÍCIO: TESTE - VALE TENTAR DE NOVO]
 describe('valeTentarDeNovo', () => {
   it('tenta de novo quando o servidor está dormindo (fetch rejeitou)', () => {
     expect(valeTentarDeNovo(new TypeError('Failed to fetch'))).toBe(true);
@@ -36,7 +37,9 @@ describe('valeTentarDeNovo', () => {
     }
   });
 });
+// 🧪 [FIM: TESTE - VALE TENTAR DE NOVO]
 
+// 🧪 [INÍCIO: TESTE - PARECE COLD START]
 describe('pareceColdStart', () => {
   it('rede e cold start entram como "acordando o servidor"', () => {
     expect(pareceColdStart(new TypeError('Failed to fetch'))).toBe(true);
@@ -57,4 +60,5 @@ describe('pareceColdStart', () => {
     expect(pareceColdStart({ status: 403 })).toBe(false);
   });
 });
+// 🧪 [FIM: TESTE - PARECE COLD START]
 // ⚙️ [FIM: LIB - RETRY]

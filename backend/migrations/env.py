@@ -27,6 +27,7 @@ if config.config_file_name is not None:
 target_metadata = Base.metadata
 
 
+# 🚀 [INÍCIO: ENV - DATABASE URL]
 def _database_url() -> str:
     url = settings.migration_database_url
     if not url:
@@ -35,8 +36,10 @@ def _database_url() -> str:
             "backend/.env antes de rodar as migracoes."
         )
     return url
+# 🚀 [FIM: ENV - DATABASE URL]
 
 
+# 🚀 [INÍCIO: ENV - RUN MIGRATIONS OFFLINE]
 def run_migrations_offline() -> None:
     """Gera o SQL das migracoes sem conectar (`alembic upgrade head --sql`)."""
     context.configure(
@@ -50,8 +53,10 @@ def run_migrations_offline() -> None:
 
     with context.begin_transaction():
         context.run_migrations()
+# 🚀 [FIM: ENV - RUN MIGRATIONS OFFLINE]
 
 
+# 🚀 [INÍCIO: ENV - RUN MIGRATIONS ONLINE]
 def run_migrations_online() -> None:
     """Aplica as migracoes conectando no banco."""
     configuration = config.get_section(config.config_ini_section, {})
@@ -79,4 +84,5 @@ if context.is_offline_mode():
     run_migrations_offline()
 else:
     run_migrations_online()
+# 🚀 [FIM: ENV - RUN MIGRATIONS ONLINE]
 # 💾 [FIM: MIGRAÇÃO - ENV]

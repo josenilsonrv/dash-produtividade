@@ -24,6 +24,7 @@ JsonType = JSON().with_variant(JSONB(), "postgresql")
 Money = Numeric(14, 2, asdecimal=False)
 
 
+# 🚀 [INÍCIO: BACKEND - MODELS - WORKSPACE]
 class Workspace(Base):
     __tablename__ = "workspaces"
 
@@ -32,8 +33,10 @@ class Workspace(Base):
     type: Mapped[str] = mapped_column(String(32), nullable=False, default="personal")
     # Dono do workspace quando o Supabase Auth esta habilitado.
     userId: Mapped[str | None] = mapped_column("userId", String(64), nullable=True, index=True)
+# 🚀 [FIM: BACKEND - MODELS - WORKSPACE]
 
 
+# 🚀 [INÍCIO: BACKEND - MODELS - ACCOUNT]
 class Account(Base):
     __tablename__ = "accounts"
 
@@ -72,8 +75,10 @@ class Account(Base):
     balanceDivergence: Mapped[float | None] = mapped_column(
         "balanceDivergence", Money, nullable=True
     )
+# 🚀 [FIM: BACKEND - MODELS - ACCOUNT]
 
 
+# 🚀 [INÍCIO: BACKEND - MODELS - CREDIT CARD]
 class CreditCard(Base):
     __tablename__ = "cards"
 
@@ -90,8 +95,10 @@ class CreditCard(Base):
     accountId: Mapped[str] = mapped_column("accountId", String(64), nullable=False, default="")
     # Id na instituicao de origem (Open Finance) — idempotencia da sincronizacao.
     externalId: Mapped[str | None] = mapped_column("externalId", String(128), nullable=True, index=True)
+# 🚀 [FIM: BACKEND - MODELS - CREDIT CARD]
 
 
+# 🚀 [INÍCIO: BACKEND - MODELS - CARD STATEMENT PAYMENT]
 class CardStatementPayment(Base):
     """Registro do PAGAMENTO de uma fatura (as compras seguem sendo as despesas)."""
 
@@ -104,8 +111,10 @@ class CardStatementPayment(Base):
     paidAt: Mapped[str] = mapped_column("paidAt", String(10), nullable=False, default="")
     amount: Mapped[float] = mapped_column(Money, nullable=False, default=0)
     accountId: Mapped[str | None] = mapped_column("accountId", String(64), nullable=True)
+# 🚀 [FIM: BACKEND - MODELS - CARD STATEMENT PAYMENT]
 
 
+# 🚀 [INÍCIO: BACKEND - MODELS - CATEGORY]
 class Category(Base):
     __tablename__ = "categories"
 
@@ -122,8 +131,10 @@ class Category(Base):
         "categoryKey", String(32), nullable=False, default=""
     )
     subcategories: Mapped[list[dict[str, Any]]] = mapped_column(JsonType, nullable=False, default=list)
+# 🚀 [FIM: BACKEND - MODELS - CATEGORY]
 
 
+# 🚀 [INÍCIO: BACKEND - MODELS - CATEGORY RULE]
 class CategoryRule(Base):
     """Regra de categorizacao PERSISTENTE por contraparte (§45).
 
@@ -160,8 +171,10 @@ class CategoryRule(Base):
     active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     createdAt: Mapped[str] = mapped_column("createdAt", String(30), nullable=False, default="")
     updatedAt: Mapped[str] = mapped_column("updatedAt", String(30), nullable=False, default="")
+# 🚀 [FIM: BACKEND - MODELS - CATEGORY RULE]
 
 
+# 🚀 [INÍCIO: BACKEND - MODELS - COST CENTER]
 class CostCenter(Base):
     __tablename__ = "costCenters"
 
@@ -170,8 +183,10 @@ class CostCenter(Base):
     name: Mapped[str] = mapped_column(String(255), nullable=False, default="")
     color: Mapped[str | None] = mapped_column(String(32), nullable=True)
     icon: Mapped[str | None] = mapped_column(String(64), nullable=True)
+# 🚀 [FIM: BACKEND - MODELS - COST CENTER]
 
 
+# 🚀 [INÍCIO: BACKEND - MODELS - RECURRENCE RULE]
 class RecurrenceRule(Base):
     __tablename__ = "recurrenceRules"
 
@@ -185,8 +200,10 @@ class RecurrenceRule(Base):
     dueDay: Mapped[int | None] = mapped_column("dueDay", Integer, nullable=True)
     active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     lastGeneratedDate: Mapped[str | None] = mapped_column("lastGeneratedDate", String(10), nullable=True)
+# 🚀 [FIM: BACKEND - MODELS - RECURRENCE RULE]
 
 
+# 🚀 [INÍCIO: BACKEND - MODELS - PATRIMONY ITEM]
 class PatrimonyItem(Base):
     __tablename__ = "patrimonyItems"
 
@@ -197,8 +214,10 @@ class PatrimonyItem(Base):
     category: Mapped[str] = mapped_column(String(32), nullable=False, default="otherAsset")
     amount: Mapped[float] = mapped_column(Money, nullable=False, default=0)
     notes: Mapped[str | None] = mapped_column(String(1000), nullable=True)
+# 🚀 [FIM: BACKEND - MODELS - PATRIMONY ITEM]
 
 
+# 🚀 [INÍCIO: BACKEND - MODELS - EMPLOYEE]
 class Employee(Base):
     __tablename__ = "employees"
 
@@ -211,8 +230,10 @@ class Employee(Base):
     costCenterId: Mapped[str | None] = mapped_column("costCenterId", String(64), nullable=True)
     startDate: Mapped[str] = mapped_column("startDate", String(10), nullable=False, default="")
     active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+# 🚀 [FIM: BACKEND - MODELS - EMPLOYEE]
 
 
+# 🚀 [INÍCIO: BACKEND - MODELS - PRO LABORE]
 class ProLabore(Base):
     __tablename__ = "proLabore"
 
@@ -226,8 +247,10 @@ class ProLabore(Base):
     costCenterId: Mapped[str | None] = mapped_column("costCenterId", String(64), nullable=True)
     includeInCosts: Mapped[bool] = mapped_column("includeInCosts", Boolean, nullable=False, default=False)
     active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+# 🚀 [FIM: BACKEND - MODELS - PRO LABORE]
 
 
+# 🚀 [INÍCIO: BACKEND - MODELS - INVENTORY PRODUCT]
 class InventoryProduct(Base):
     __tablename__ = "inventoryProducts"
 
@@ -240,8 +263,10 @@ class InventoryProduct(Base):
     price: Mapped[float] = mapped_column(Money, nullable=False, default=0)
     quantity: Mapped[float] = mapped_column(Money, nullable=False, default=0)
     minStock: Mapped[float] = mapped_column("minStock", Money, nullable=False, default=0)
+# 🚀 [FIM: BACKEND - MODELS - INVENTORY PRODUCT]
 
 
+# 🚀 [INÍCIO: BACKEND - MODELS - INVENTORY MOVEMENT]
 class InventoryMovement(Base):
     __tablename__ = "inventoryMovements"
 
@@ -253,8 +278,10 @@ class InventoryMovement(Base):
     date: Mapped[str] = mapped_column(String(10), nullable=False, default="")
     unitCost: Mapped[float | None] = mapped_column("unitCost", Money, nullable=True)
     notes: Mapped[str | None] = mapped_column(String(1000), nullable=True)
+# 🚀 [FIM: BACKEND - MODELS - INVENTORY MOVEMENT]
 
 
+# 🚀 [INÍCIO: BACKEND - MODELS - PROFIT DISTRIBUTION]
 class ProfitDistribution(Base):
     __tablename__ = "profitDistributions"
 
@@ -264,8 +291,10 @@ class ProfitDistribution(Base):
     amount: Mapped[float] = mapped_column(Money, nullable=False, default=0)
     date: Mapped[str] = mapped_column(String(10), nullable=False, default="")
     competence: Mapped[str] = mapped_column(String(7), nullable=False, default="")
+# 🚀 [FIM: BACKEND - MODELS - PROFIT DISTRIBUTION]
 
 
+# 🚀 [INÍCIO: BACKEND - MODELS - TAX PROFILE]
 class TaxProfile(Base):
     __tablename__ = "taxProfiles"
 
@@ -281,8 +310,10 @@ class TaxProfile(Base):
     meiMonthlyAmount: Mapped[float] = mapped_column("meiMonthlyAmount", Money, nullable=False, default=0)
     notes: Mapped[str | None] = mapped_column(String(2000), nullable=True)
     updatedAt: Mapped[str] = mapped_column("updatedAt", String(30), nullable=False, default="")
+# 🚀 [FIM: BACKEND - MODELS - TAX PROFILE]
 
 
+# 🚀 [INÍCIO: BACKEND - MODELS - BUDGET]
 class Budget(Base):
     __tablename__ = "budgets"
 
@@ -291,8 +322,10 @@ class Budget(Base):
     categoryId: Mapped[str] = mapped_column("categoryId", String(64), nullable=False, default="")
     amount: Mapped[float] = mapped_column(Money, nullable=False, default=0)
     period: Mapped[str] = mapped_column(String(16), nullable=False, default="monthly")
+# 🚀 [FIM: BACKEND - MODELS - BUDGET]
 
 
+# 🚀 [INÍCIO: BACKEND - MODELS - GOAL]
 class Goal(Base):
     __tablename__ = "goals"
 
@@ -306,8 +339,10 @@ class Goal(Base):
     priority: Mapped[str] = mapped_column(String(16), nullable=False, default="medium")
     icon: Mapped[str] = mapped_column(String(64), nullable=False, default="target")
     color: Mapped[str] = mapped_column(String(32), nullable=False, default="#6366f1")
+# 🚀 [FIM: BACKEND - MODELS - GOAL]
 
 
+# 🚀 [INÍCIO: BACKEND - MODELS - GOAL MOVEMENT]
 class GoalMovement(Base):
     __tablename__ = "goalMovements"
 
@@ -318,8 +353,10 @@ class GoalMovement(Base):
     amount: Mapped[float] = mapped_column(Money, nullable=False, default=0)
     date: Mapped[str] = mapped_column(String(10), nullable=False, default="")
     accountId: Mapped[str | None] = mapped_column("accountId", String(64), nullable=True)
+# 🚀 [FIM: BACKEND - MODELS - GOAL MOVEMENT]
 
 
+# 🚀 [INÍCIO: BACKEND - MODELS - TRANSACTION]
 class Transaction(Base):
     __tablename__ = "transactions"
 
@@ -397,8 +434,10 @@ class Transaction(Base):
     source: Mapped[str] = mapped_column(
         String(16), nullable=False, default="manual", index=True
     )
+# 🚀 [FIM: BACKEND - MODELS - TRANSACTION]
 
 
+# 🚀 [INÍCIO: BACKEND - MODELS - INVESTMENT]
 class Investment(Base):
     __tablename__ = "investments"
 
@@ -410,8 +449,10 @@ class Investment(Base):
     amount: Mapped[float] = mapped_column(Money, nullable=False, default=0)
     currentValue: Mapped[float] = mapped_column("currentValue", Money, nullable=False, default=0)
     date: Mapped[str] = mapped_column(String(10), nullable=False, default="")
+# 🚀 [FIM: BACKEND - MODELS - INVESTMENT]
 
 
+# 🚀 [INÍCIO: BACKEND - MODELS - NOTIFICATION]
 class Notification(Base):
     __tablename__ = "notifications"
 
@@ -422,8 +463,10 @@ class Notification(Base):
     type: Mapped[str] = mapped_column(String(16), nullable=False, default="info")
     read: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     date: Mapped[str] = mapped_column(String(10), nullable=False, default="")
+# 🚀 [FIM: BACKEND - MODELS - NOTIFICATION]
 
 
+# 🚀 [INÍCIO: BACKEND - MODELS - CLIENT]
 class Client(Base):
     __tablename__ = "clients"
 
@@ -434,8 +477,10 @@ class Client(Base):
     phone: Mapped[str] = mapped_column(String(64), nullable=False, default="")
     type: Mapped[str] = mapped_column(String(8), nullable=False, default="pf")
     document: Mapped[str | None] = mapped_column(String(32), nullable=True)
+# 🚀 [FIM: BACKEND - MODELS - CLIENT]
 
 
+# 🚀 [INÍCIO: BACKEND - MODELS - RECEIVABLE]
 class Receivable(Base):
     __tablename__ = "receivables"
 
@@ -446,8 +491,10 @@ class Receivable(Base):
     amount: Mapped[float] = mapped_column(Money, nullable=False, default=0)
     dueDate: Mapped[str] = mapped_column("dueDate", String(10), nullable=False, default="")
     status: Mapped[str] = mapped_column(String(16), nullable=False, default="open")
+# 🚀 [FIM: BACKEND - MODELS - RECEIVABLE]
 
 
+# 🚀 [INÍCIO: BACKEND - MODELS - INSTITUTION]
 class Institution(Base):
     __tablename__ = "institutions"
 
@@ -456,8 +503,10 @@ class Institution(Base):
     logoKey: Mapped[str] = mapped_column("logoKey", String(64), nullable=False, default="landmark")
     color: Mapped[str] = mapped_column(String(32), nullable=False, default="#6366f1")
     provider: Mapped[str] = mapped_column(String(16), nullable=False, default="sandbox")
+# 🚀 [FIM: BACKEND - MODELS - INSTITUTION]
 
 
+# 🚀 [INÍCIO: BACKEND - MODELS - CATEGORY KEYWORD]
 class CategoryKeyword(Base):
     """DICIONARIO de palavras-chave (descricao -> categoria), como DADO (§P12).
 
@@ -487,8 +536,10 @@ class CategoryKeyword(Base):
     priority: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     type: Mapped[str] = mapped_column(String(16), nullable=False, default="both")
     active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+# 🚀 [FIM: BACKEND - MODELS - CATEGORY KEYWORD]
 
 
+# 🚀 [INÍCIO: BACKEND - MODELS - IMPORT JOB]
 class ImportJob(Base):
     __tablename__ = "importJobs"
 
@@ -522,8 +573,10 @@ class ImportJob(Base):
     finishedAt: Mapped[str | None] = mapped_column("finishedAt", String(32), nullable=True)
     # Tentativas do worker (falha reagenda com backoff; a tela mostra o estado real).
     attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+# 🚀 [FIM: BACKEND - MODELS - IMPORT JOB]
 
 
+# 🚀 [INÍCIO: BACKEND - MODELS - IMPORT QUEUE]
 class ImportQueue(Base):
     """Fila de importacao (F1): a UNIDADE DE TRABALHO, separada do recibo (`ImportJob`).
 
@@ -556,8 +609,10 @@ class ImportQueue(Base):
     # (`storagePath`), para nao duplicar coluna aqui.
     payloadPath: Mapped[str | None] = mapped_column("payloadPath", String(500), nullable=True)
     createdAt: Mapped[str] = mapped_column("createdAt", String(32), nullable=False, default="")
+# 🚀 [FIM: BACKEND - MODELS - IMPORT QUEUE]
 
 
+# 🚀 [INÍCIO: BACKEND - MODELS - AUDIT LOG]
 class AuditLog(Base):
     """Trilha de AUDITORIA de alteracoes em dados financeiros (F3, decisao 11B).
 
@@ -593,8 +648,10 @@ class AuditLog(Base):
     source: Mapped[str] = mapped_column(String(255), nullable=False, default="")
     # `ok` = escrita bem-sucedida; `error` = tentativa de usuario AUTENTICADO que falhou.
     result: Mapped[str] = mapped_column(String(16), nullable=False, default="ok")
+# 🚀 [FIM: BACKEND - MODELS - AUDIT LOG]
 
 
+# 🚀 [INÍCIO: BACKEND - MODELS - OPEN FINANCE CONNECTION]
 class OpenFinanceConnection(Base):
     __tablename__ = "openFinanceConnections"
 
@@ -611,8 +668,10 @@ class OpenFinanceConnection(Base):
     # Id do item na Pluggy: e por ele que a sincronizacao busca contas e transacoes.
     itemId: Mapped[str | None] = mapped_column("itemId", String(64), nullable=True, index=True)
     provider: Mapped[str] = mapped_column(String(16), nullable=False, default="pluggy")
+# 🚀 [FIM: BACKEND - MODELS - OPEN FINANCE CONNECTION]
 
 
+# 🚀 [INÍCIO: BACKEND - MODELS - IMPORT TEMPLATE]
 class ImportTemplate(Base):
     __tablename__ = "importTemplates"
 
@@ -623,8 +682,10 @@ class ImportTemplate(Base):
     dateColumn: Mapped[str] = mapped_column("dateColumn", String(255), nullable=False, default="")
     amountColumn: Mapped[str] = mapped_column("amountColumn", String(255), nullable=False, default="")
     descriptionColumn: Mapped[str] = mapped_column("descriptionColumn", String(255), nullable=False, default="")
+# 🚀 [FIM: BACKEND - MODELS - IMPORT TEMPLATE]
 
 
+# 🚀 [INÍCIO: BACKEND - MODELS - USER PROFILE]
 class UserProfile(Base):
     __tablename__ = "userProfile"
 
@@ -639,8 +700,10 @@ class UserProfile(Base):
     defaultAccountId: Mapped[str | None] = mapped_column(
         "defaultAccountId", String(64), nullable=True
     )
+# 🚀 [FIM: BACKEND - MODELS - USER PROFILE]
 
 
+# 🚀 [INÍCIO: BACKEND - MODELS - IGNORED MOVEMENT]
 class IgnoredMovement(Base):
     """Movimento de provedor que o usuario DESFEZ — a sincronizacao nao o traz de volta.
 
@@ -668,6 +731,7 @@ class IgnoredMovement(Base):
         "kind", String(16), nullable=False, default="undone", server_default="undone"
     )
     createdAt: Mapped[str] = mapped_column("createdAt", String(30), nullable=False, default="")
+# 🚀 [FIM: BACKEND - MODELS - IGNORED MOVEMENT]
 
 
 

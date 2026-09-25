@@ -17,12 +17,15 @@ from ..security import get_current_user_id, owned_workspace_ids
 router = APIRouter(prefix="/api/goals", tags=["metas"])
 
 
+# 🔄 [INÍCIO: ROTA - GOALS - CHECK]
 def _check(user_id: str | None, db: Session, workspace_id: str | None) -> None:
     if user_id is not None and workspace_id and workspace_id not in owned_workspace_ids(db, user_id):
         raise HTTPException(403, "Acesso negado.")
 
 
 @router.post("/movements", status_code=201)
+# 🔄 [FIM: ROTA - GOALS - CHECK]
+# 🔄 [INÍCIO: ROTA - GOALS - CREATE MOVEMENT]
 def create_movement(
     payload: dict[str, Any] = Body(...),
     db: Session = Depends(get_db),
@@ -67,6 +70,8 @@ def create_movement(
 
 
 @router.delete("/movements/{movement_id}")
+# 🔄 [FIM: ROTA - GOALS - CREATE MOVEMENT]
+# 🔄 [INÍCIO: ROTA - GOALS - DELETE MOVEMENT]
 def delete_movement(
     movement_id: str,
     db: Session = Depends(get_db),
@@ -93,4 +98,5 @@ def delete_movement(
     db.delete(movement)
     db.commit()
     return {"ok": True, "goal": goal.to_dict() if goal else None}
+# 🔄 [FIM: ROTA - GOALS - DELETE MOVEMENT]
 # 🔄 [FIM: ROTA - GOALS]

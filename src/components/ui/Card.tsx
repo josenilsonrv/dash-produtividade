@@ -2,12 +2,15 @@
 import type { ReactNode } from 'react';
 import { Icon, resolveIcon } from '../../lib/icons.tsx';
 
+// 🎨 [INÍCIO: COMPONENTE - CARD - CARD PROPS]
 export interface CardProps {
   children: ReactNode;
   className?: string;
   onClick?: () => void;
 }
+// 🎨 [FIM: COMPONENTE - CARD - CARD PROPS]
 
+// 🎨 [INÍCIO: COMPONENTE - CARD - CARD]
 export const Card: React.FC<CardProps> = ({ children, className = '', onClick }) => (
   <div
     onClick={onClick}
@@ -16,7 +19,9 @@ export const Card: React.FC<CardProps> = ({ children, className = '', onClick })
     {children}
   </div>
 );
+// 🎨 [FIM: COMPONENTE - CARD - CARD]
 
+// 🎨 [INÍCIO: COMPONENTE - CARD - METRIC CARD PROPS]
 export interface MetricCardProps {
   title: string;
   value: string;
@@ -26,7 +31,9 @@ export interface MetricCardProps {
   color: string;
   trend?: { value: number; positive: boolean };
 }
+// 🎨 [FIM: COMPONENTE - CARD - METRIC CARD PROPS]
 
+// 🎨 [INÍCIO: COMPONENTE - CARD - METRIC CARD]
 export const MetricCard: React.FC<MetricCardProps> = ({ title, value, subtitle, icon, color, trend }) => (
   <Card className="p-4 card-hover hover:-translate-y-0.5">
     <div className="flex items-center justify-between gap-3">
@@ -60,4 +67,5 @@ export const MetricCard: React.FC<MetricCardProps> = ({ title, value, subtitle, 
     </div>
   </Card>
 );
+// 🎨 [FIM: COMPONENTE - CARD - METRIC CARD]
 // 🎨 [FIM: COMPONENTE - CARD]

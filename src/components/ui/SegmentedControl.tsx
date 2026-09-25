@@ -2,6 +2,7 @@
 import { Icon } from '../../lib/icons.tsx';
 import type { IconName } from '../../lib/icons.tsx';
 
+// 🎨 [INÍCIO: COMPONENTE - SEGMENTEDCONTROL - SEGMENTED OPTION]
 export interface SegmentedOption<T extends string> {
   value: T;
   label: string;
@@ -9,7 +10,9 @@ export interface SegmentedOption<T extends string> {
   /** Contador opcional exibido ao lado do rótulo (ex.: nº de registros). */
   count?: number;
 }
+// 🎨 [FIM: COMPONENTE - SEGMENTEDCONTROL - SEGMENTED OPTION]
 
+// 🎨 [INÍCIO: COMPONENTE - SEGMENTEDCONTROL - SEGMENTED CONTROL PROPS]
 export interface SegmentedControlProps<T extends string> {
   options: SegmentedOption<T>[];
   value: T;
@@ -31,6 +34,8 @@ const sizes = {
  * Abas/segmentos reutilizáveis (`[ Todas | Fixas | Variáveis ]`).
  * Usado por Despesas/Custos, Faturas e Cartões — mesma aparência, sem duplicar markup.
  */
+// 🎨 [FIM: COMPONENTE - SEGMENTEDCONTROL - SEGMENTED CONTROL PROPS]
+// 🎨 [INÍCIO: COMPONENTE - SEGMENTEDCONTROL - SEGMENTED CONTROL]
 export function SegmentedControl<T extends string>({
   options,
   value,
@@ -72,4 +77,5 @@ export function SegmentedControl<T extends string>({
     </div>
   );
 }
+// 🎨 [FIM: COMPONENTE - SEGMENTEDCONTROL - SEGMENTED CONTROL]
 // 🎨 [FIM: COMPONENTE - SEGMENTEDCONTROL]

@@ -3,6 +3,7 @@ import { Modal } from './Modal.tsx';
 import { Button } from './Button.tsx';
 import { Icon } from '../../lib/icons.tsx';
 
+// 🎨 [INÍCIO: COMPONENTE - CONFIRMDIALOG - CONFIRM DIALOG PROPS]
 export interface ConfirmDialogProps {
   isOpen: boolean;
   title?: string;
@@ -12,7 +13,9 @@ export interface ConfirmDialogProps {
   onConfirm: () => void;
   onClose: () => void;
 }
+// 🎨 [FIM: COMPONENTE - CONFIRMDIALOG - CONFIRM DIALOG PROPS]
 
+// 🎨 [INÍCIO: COMPONENTE - CONFIRMDIALOG - CONFIRM DIALOG]
 export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
   isOpen,
   title = 'Confirmar',
@@ -45,4 +48,5 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
     </div>
   </Modal>
 );
+// 🎨 [FIM: COMPONENTE - CONFIRMDIALOG - CONFIRM DIALOG]
 // 🎨 [FIM: COMPONENTE - CONFIRMDIALOG]

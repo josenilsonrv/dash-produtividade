@@ -43,20 +43,25 @@ router = APIRouter(prefix="/api/transactions", tags=["transactions"])
 SCHEMA = SCHEMAS_BY_TABLE["transactions"]
 
 
+# 🔄 [INÍCIO: ROTA - TRANSACTIONS - VALIDATE]
 def _validate(payload: dict[str, Any]) -> dict[str, Any]:
     try:
         return SCHEMA(**payload).model_dump(exclude_unset=True)
     except ValidationError as exc:
         raise HTTPException(422, exc.errors()) from exc
+# 🔄 [FIM: ROTA - TRANSACTIONS - VALIDATE]
 
 
+# 🔄 [INÍCIO: ROTA - TRANSACTIONS - SCOPED]
 def _scoped(db: Session, user_id: str | None):
     statement = select(Transaction)
     if user_id is not None:
         statement = statement.where(Transaction.workspaceId.in_(owned_workspace_ids(db, user_id)))
     return statement
+# 🔄 [FIM: ROTA - TRANSACTIONS - SCOPED]
 
 
+# 🔄 [INÍCIO: ROTA - TRANSACTIONS - CATEGORIA CHAVE]
 def _categoria_chave(db: Session, row: Transaction) -> str:
     """Chave ESTAVEL (§48) da categoria do lancamento — `""` quando nao ha categoria.
 
@@ -71,12 +76,16 @@ def _categoria_chave(db: Session, row: Transaction) -> str:
 
 
 @router.get("/today")
+# 🔄 [FIM: ROTA - TRANSACTIONS - CATEGORIA CHAVE]
+# 🔄 [INÍCIO: ROTA - TRANSACTIONS - TODAY]
 def today() -> dict[str, str]:
     """Data de hoje do servidor (usada como referencia para gerar ocorrencias)."""
     return {"today": today_iso()}
 
 
 @router.get("")
+# 🔄 [FIM: ROTA - TRANSACTIONS - TODAY]
+# 🔄 [INÍCIO: ROTA - TRANSACTIONS - LIST TRANSACTIONS]
 def list_transactions(
     type: str | None = None,
     categoryId: str | None = Query(None, alias="categoryId"),
@@ -116,6 +125,8 @@ def list_transactions(
 
 
 @router.post("", status_code=201)
+# 🔄 [FIM: ROTA - TRANSACTIONS - LIST TRANSACTIONS]
+# 🔄 [INÍCIO: ROTA - TRANSACTIONS - CREATE TRANSACTION]
 def create_transaction(
     payload: dict[str, Any] = Body(...),
     db: Session = Depends(get_db),
@@ -147,6 +158,8 @@ def create_transaction(
 
 
 @router.put("/{transaction_id}")
+# 🔄 [FIM: ROTA - TRANSACTIONS - CREATE TRANSACTION]
+# 🔄 [INÍCIO: ROTA - TRANSACTIONS - UPDATE TRANSACTION]
 def update_transaction(
     transaction_id: str,
     payload: dict[str, Any] = Body(...),
@@ -187,6 +200,8 @@ def update_transaction(
 
 
 @router.delete("/{transaction_id}")
+# 🔄 [FIM: ROTA - TRANSACTIONS - UPDATE TRANSACTION]
+# 🔄 [INÍCIO: ROTA - TRANSACTIONS - DELETE TRANSACTION]
 def delete_transaction(
     transaction_id: str,
     db: Session = Depends(get_db),
@@ -204,6 +219,8 @@ def delete_transaction(
 
 
 @router.patch("/{transaction_id}/reconciliation")
+# 🔄 [FIM: ROTA - TRANSACTIONS - DELETE TRANSACTION]
+# 🔄 [INÍCIO: ROTA - TRANSACTIONS - SET RECONCILIATION]
 def set_reconciliation(
     transaction_id: str,
     reconciled: bool = Body(..., embed=True),
@@ -223,6 +240,8 @@ def set_reconciliation(
 
 
 @router.post("/reconcile/pending")
+# 🔄 [FIM: ROTA - TRANSACTIONS - SET RECONCILIATION]
+# 🔄 [INÍCIO: ROTA - TRANSACTIONS - MARK PENDING AS RECONCILED]
 def mark_pending_as_reconciled(
     db: Session = Depends(get_db),
     user_id: str | None = Depends(get_current_user_id),
@@ -236,6 +255,8 @@ def mark_pending_as_reconciled(
 
 
 @router.post("/from-inventory/{movement_id}")
+# 🔄 [FIM: ROTA - TRANSACTIONS - MARK PENDING AS RECONCILED]
+# 🔄 [INÍCIO: ROTA - TRANSACTIONS - LANCAR MOVIMENTACAO DE ESTOQUE]
 def lancar_movimentacao_de_estoque(
     movement_id: str,
     payload: dict[str, Any] = Body(...),
@@ -315,6 +336,8 @@ def lancar_movimentacao_de_estoque(
 
 
 @router.post("/anticipate")
+# 🔄 [FIM: ROTA - TRANSACTIONS - LANCAR MOVIMENTACAO DE ESTOQUE]
+# 🔄 [INÍCIO: ROTA - TRANSACTIONS - ANTECIPAR PARCELAS]
 def antecipar_parcelas(
     payload: dict[str, Any] = Body(...),
     db: Session = Depends(get_db),
@@ -350,6 +373,8 @@ def antecipar_parcelas(
 
 
 @router.post("/installments/cancel")
+# 🔄 [FIM: ROTA - TRANSACTIONS - ANTECIPAR PARCELAS]
+# 🔄 [INÍCIO: ROTA - TRANSACTIONS - CANCELAR PARCELAS]
 def cancelar_parcelas(
     payload: dict[str, Any] = Body(...),
     db: Session = Depends(get_db),
@@ -376,6 +401,8 @@ def cancelar_parcelas(
 
 
 @router.post("/installments/edit")
+# 🔄 [FIM: ROTA - TRANSACTIONS - CANCELAR PARCELAS]
+# 🔄 [INÍCIO: ROTA - TRANSACTIONS - EDITAR PARCELAS]
 def editar_parcelas(
     payload: dict[str, Any] = Body(...),
     db: Session = Depends(get_db),
@@ -403,5 +430,6 @@ def editar_parcelas(
         raise HTTPException(422, str(exc)) from exc
     db.commit()
     return resultado
+# 🔄 [FIM: ROTA - TRANSACTIONS - EDITAR PARCELAS]
 
 # 🔄 [FIM: ROTA - TRANSACTIONS]

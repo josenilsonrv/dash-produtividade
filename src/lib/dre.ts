@@ -16,6 +16,7 @@ import { contaComoDespesa, contaComoReceita } from './financeRules.ts';
  * contabilizar o mesmo tributo duas vezes.
  */
 
+// ⚙️ [INÍCIO: LIB - DRE - DRE LINE]
 export interface DreLine {
   label: string;
   value: number;
@@ -26,6 +27,8 @@ export interface DreLine {
 }
 
 /** Os mesmos números das linhas, em campos — evita ler valores pelo TEXTO do rótulo. */
+// ⚙️ [FIM: LIB - DRE - DRE LINE]
+// ⚙️ [INÍCIO: LIB - DRE - DRE TOTALS]
 export interface DreTotals {
   grossRevenue: number;
   deductions: number;
@@ -39,12 +42,16 @@ export interface DreTotals {
 }
 
 /** Despesa do mês por centro de custo (§49) — visão GERENCIAL, fora do resultado. */
+// ⚙️ [FIM: LIB - DRE - DRE TOTALS]
+// ⚙️ [INÍCIO: LIB - DRE - DRE COST CENTER LINE]
 export interface DreCostCenterLine {
   costCenterId: string;
   name: string;
   expenses: number;
 }
+// ⚙️ [FIM: LIB - DRE - DRE COST CENTER LINE]
 
+// ⚙️ [INÍCIO: LIB - DRE - DRE RESULT]
 export interface DreResult {
   month: string;
   lines: DreLine[];
@@ -94,6 +101,8 @@ const sumExpenses = (monthTx: Transaction[], predicate: (t: Transaction) => bool
   monthTx.filter((t) => contaComoDespesa(t) && predicate(t)).reduce((s, t) => s + t.amount, 0);
 
 /** Monta a DRE de um mês (`YYYY-MM`). */
+// ⚙️ [FIM: LIB - DRE - DRE RESULT]
+// ⚙️ [INÍCIO: LIB - DRE - BUILD DRE]
 export function buildDre(
   month: string,
   transactions: Transaction[],
@@ -162,4 +171,5 @@ export function buildDre(
 
   return { month, lines, netResult, hasData: monthTx.length > 0, totals, costCenters: costCenterLines };
 }
+// ⚙️ [FIM: LIB - DRE - BUILD DRE]
 // ⚙️ [FIM: LIB - DRE]

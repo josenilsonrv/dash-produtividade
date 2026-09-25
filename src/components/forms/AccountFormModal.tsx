@@ -7,12 +7,15 @@ import type { IconName } from '../../lib/icons.tsx';
 import { useApp } from '../../context/AppContext.tsx';
 import type { Account } from '../../types/index.ts';
 
+// 🎨 [INÍCIO: COMPONENTE - ACCOUNTFORMMODAL - ACCOUNT FORM MODAL PROPS]
 export interface AccountFormModalProps {
   isOpen: boolean;
   onClose: () => void;
   editing?: Account | null;
 }
+// 🎨 [FIM: COMPONENTE - ACCOUNTFORMMODAL - ACCOUNT FORM MODAL PROPS]
 
+// 🎨 [INÍCIO: COMPONENTE - ACCOUNTFORMMODAL - FORM STATE]
 interface FormState {
   name: string;
   institution: string;
@@ -34,7 +37,9 @@ const emptyForm = (): FormState => ({
   icon: 'wallet',
   currency: 'BRL',
 });
+// 🎨 [FIM: COMPONENTE - ACCOUNTFORMMODAL - FORM STATE]
 
+// 🎨 [INÍCIO: COMPONENTE - ACCOUNTFORMMODAL - ACCOUNT FORM MODAL]
 export const AccountFormModal: React.FC<AccountFormModalProps> = ({ isOpen, onClose, editing }) => {
   const { addAccount, updateAccount } = useApp();
   const [form, setForm] = useState<FormState>(emptyForm);
@@ -146,4 +151,5 @@ export const AccountFormModal: React.FC<AccountFormModalProps> = ({ isOpen, onCl
     </FormModal>
   );
 };
+// 🎨 [FIM: COMPONENTE - ACCOUNTFORMMODAL - ACCOUNT FORM MODAL]
 // 🎨 [FIM: COMPONENTE - ACCOUNTFORMMODAL]

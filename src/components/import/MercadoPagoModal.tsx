@@ -8,6 +8,7 @@ import { useApp } from '../../context/AppContext.tsx';
 import { describeMercadoPagoError, importarDoMercadoPago, syncMudouAlgo } from '../../services/mercadoPago.ts';
 import type { MercadoPagoStatus, MercadoPagoSyncSummary, MercadoPagoWindow } from '../../services/mercadoPago.ts';
 
+// 🎨 [INÍCIO: COMPONENTE - MERCADOPAGOMODAL - MERCADO PAGO MODAL PROPS]
 export interface MercadoPagoModalProps {
   isOpen: boolean;
   onClose: () => void;
@@ -79,6 +80,8 @@ const PERIODO_PADRAO = PERIODOS.findIndex((periodo) => periodo.janela.days === 9
  * não expõe o saldo da carteira. Compra parcelada entra como um lançamento por parcela (as
  * futuras ficam pendentes e aparecem em Parcelamentos).
  */
+// 🎨 [FIM: COMPONENTE - MERCADOPAGOMODAL - MERCADO PAGO MODAL PROPS]
+// 🎨 [INÍCIO: COMPONENTE - MERCADOPAGOMODAL - MERCADO PAGO MODAL]
 export const MercadoPagoModal: React.FC<MercadoPagoModalProps> = ({ isOpen, onClose, status }) => {
   const { currentWorkspace, pushToast, refreshAfterSync } = useApp();
   const [ocupado, setOcupado] = useState(false);
@@ -295,4 +298,5 @@ export const MercadoPagoModal: React.FC<MercadoPagoModalProps> = ({ isOpen, onCl
     </>
   );
 };
+// 🎨 [FIM: COMPONENTE - MERCADOPAGOMODAL - MERCADO PAGO MODAL]
 // 🎨 [FIM: COMPONENTE - MERCADOPAGOMODAL]

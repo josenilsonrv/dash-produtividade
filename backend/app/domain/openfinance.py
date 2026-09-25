@@ -63,17 +63,22 @@ STATUS_DA_TRANSACAO = {"POSTED": "paid", "PENDING": "pending"}
 PALETA = ["#8b5cf6", "#f97316", "#22c55e", "#06b6d4", "#ec4899", "#facc15"]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - OPENFINANCE - VALOR E TIPO]
 def valor_e_tipo(amount: float | None) -> tuple[float, str]:
     """A Pluggy manda o valor com sinal; o nosso contrato usa tipo + valor positivo."""
     valor = float(amount or 0)
     return (abs(valor), "expense" if valor < 0 else "income")
+# ⚙️ [FIM: DOMÍNIO - OPENFINANCE - VALOR E TIPO]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - OPENFINANCE - DATA ISO PARA DATE]
 def data_iso_para_date(valor: str | None) -> str:
     """`2026-07-23T00:00:00.000Z` -> `2026-07-23` (o nosso contrato guarda so a data)."""
     return (valor or "")[:10]
+# ⚙️ [FIM: DOMÍNIO - OPENFINANCE - DATA ISO PARA DATE]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - OPENFINANCE - DIA DE]
 def dia_de(data_iso: str | None) -> int:
     """Dia do mes de uma data ISO (fechamento/vencimento do cartao)."""
     texto = data_iso_para_date(data_iso)
@@ -81,24 +86,34 @@ def dia_de(data_iso: str | None) -> int:
         return int(texto[8:10])
     except ValueError:
         return 0
+# ⚙️ [FIM: DOMÍNIO - OPENFINANCE - DIA DE]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - OPENFINANCE - TIPO DA CONTA]
 def tipo_da_conta(subtype: str | None) -> str:
     return TIPOS_DE_CONTA.get((subtype or "").upper(), "checking")
+# ⚙️ [FIM: DOMÍNIO - OPENFINANCE - TIPO DA CONTA]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - OPENFINANCE - STATUS DA CONEXAO]
 def status_da_conexao(status: str | None) -> str:
     return STATUS_DA_CONEXAO.get((status or "").upper(), "connecting")
+# ⚙️ [FIM: DOMÍNIO - OPENFINANCE - STATUS DA CONEXAO]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - OPENFINANCE - NOME DA CONTA]
 def nome_da_conta(conta: dict[str, Any]) -> str:
     return str(conta.get("marketingName") or conta.get("name") or "Conta")
+# ⚙️ [FIM: DOMÍNIO - OPENFINANCE - NOME DA CONTA]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - OPENFINANCE - COR PARA]
 def cor_para(chave: str) -> str:
     return PALETA[sum(ord(caractere) for caractere in chave) % len(PALETA)]
+# ⚙️ [FIM: DOMÍNIO - OPENFINANCE - COR PARA]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - OPENFINANCE - CATEGORIA POR NOME]
 def categoria_por_nome(
     categoria: str | None,
     tipo: str,
@@ -120,8 +135,10 @@ def categoria_por_nome(
             return str(item.get("id") or "")
 
     return ""
+# ⚙️ [FIM: DOMÍNIO - OPENFINANCE - CATEGORIA POR NOME]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - OPENFINANCE - MAPEAR CONTA]
 def mapear_conta(
     conta: dict[str, Any],
     workspace_id: str,
@@ -142,8 +159,10 @@ def mapear_conta(
         # §48: o saldo desta conta vem da INSTITUICAO — o app nao soma lancamentos nela.
         "balanceSource": "institution",
     }
+# ⚙️ [FIM: DOMÍNIO - OPENFINANCE - MAPEAR CONTA]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - OPENFINANCE - MAPEAR CARTAO]
 def mapear_cartao(
     conta: dict[str, Any],
     workspace_id: str,
@@ -169,8 +188,10 @@ def mapear_cartao(
         "color": cor_para(instituicao or external_id),
         "externalId": external_id,
     }
+# ⚙️ [FIM: DOMÍNIO - OPENFINANCE - MAPEAR CARTAO]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - OPENFINANCE - MAPEAR TRANSACAO]
 def mapear_transacao(
     transacao: dict[str, Any],
     *,
@@ -226,29 +247,37 @@ def mapear_transacao(
         "source": "openfinance",
         "reconciled": False,
     }
+# ⚙️ [FIM: DOMÍNIO - OPENFINANCE - MAPEAR TRANSACAO]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - OPENFINANCE - NOME DO ESTABELECIMENTO]
 def nome_do_estabelecimento(transacao: dict[str, Any]) -> str:
     """Nome do estabelecimento (`merchant`), quando o provedor manda o objeto."""
     merchant = transacao.get("merchant")
     if not isinstance(merchant, dict):
         return ""
     return texto_limpo(merchant.get("name") or merchant.get("businessName"))
+# ⚙️ [FIM: DOMÍNIO - OPENFINANCE - NOME DO ESTABELECIMENTO]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - OPENFINANCE - IDENTIDADE DO ESTABELECIMENTO]
 def _identidade_do_estabelecimento(transacao: dict[str, Any]) -> str:
     """CNPJ do estabelecimento — identidade estavel, quando existe."""
     merchant = transacao.get("merchant")
     if not isinstance(merchant, dict):
         return ""
     return str(merchant.get("cnpj") or merchant.get("document") or "").strip()
+# ⚙️ [FIM: DOMÍNIO - OPENFINANCE - IDENTIDADE DO ESTABELECIMENTO]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - OPENFINANCE - DADOS DE PAGAMENTO]
 def _dados_de_pagamento(transacao: dict[str, Any]) -> dict[str, Any]:
     dados = transacao.get("paymentData")
     return dados if isinstance(dados, dict) else {}
+# ⚙️ [FIM: DOMÍNIO - OPENFINANCE - DADOS DE PAGAMENTO]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - OPENFINANCE - ROTULO DO MEIO]
 def _rotulo_do_meio(transacao: dict[str, Any]) -> str:
     """Rotulo curto do meio de pagamento, a partir do `paymentData` da Pluggy."""
     dados = _dados_de_pagamento(transacao)
@@ -257,8 +286,10 @@ def _rotulo_do_meio(transacao: dict[str, Any]) -> str:
         if rotulo:
             return rotulo
     return ""
+# ⚙️ [FIM: DOMÍNIO - OPENFINANCE - ROTULO DO MEIO]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - OPENFINANCE - DESCRICAO DA TRANSACAO]
 def descricao_da_transacao(transacao: dict[str, Any], instituicao: str = "") -> str:
     """Nome do lancamento, do mais informativo para o mais generico (igual ao Mercado Pago).
 
@@ -275,19 +306,25 @@ def descricao_da_transacao(transacao: dict[str, Any], instituicao: str = "") -> 
         or _rotulo_do_meio(transacao)
     )
     return texto or texto_limpo(instituicao) or "Lançamento"
+# ⚙️ [FIM: DOMÍNIO - OPENFINANCE - DESCRICAO DA TRANSACAO]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - OPENFINANCE - DOCUMENTO DE]
 def _documento_de(lado: dict[str, Any]) -> str:
     documento = lado.get("documentNumber")
     if isinstance(documento, dict):
         return str(documento.get("value") or "").strip()
     return str(documento or "").strip()
+# ⚙️ [FIM: DOMÍNIO - OPENFINANCE - DOCUMENTO DE]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - OPENFINANCE - NOME DE]
 def _nome_de(lado: dict[str, Any]) -> str:
     return texto_limpo(lado.get("name"))
+# ⚙️ [FIM: DOMÍNIO - OPENFINANCE - NOME DE]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - OPENFINANCE - MESMO TITULAR]
 def _mesmo_titular(dados: dict[str, Any]) -> bool:
     """Pagador e recebedor sao a MESMA pessoa (transferencia entre contas proprias)."""
     pagador = dados.get("payer")
@@ -301,16 +338,20 @@ def _mesmo_titular(dados: dict[str, Any]) -> bool:
     nome_pagador = _nome_de(pagador)
     nome_recebedor = _nome_de(recebedor)
     return bool(nome_pagador) and nome_pagador == nome_recebedor
+# ⚙️ [FIM: DOMÍNIO - OPENFINANCE - MESMO TITULAR]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - OPENFINANCE - LADO CONTRARIO]
 def _lado_contrario(transacao: dict[str, Any]) -> dict[str, Any]:
     """Lado que NAO e a nossa conta: quem recebeu (saida) ou quem pagou (entrada)."""
     dados = _dados_de_pagamento(transacao)
     tipo = str(transacao.get("type") or "").upper()
     lado = dados.get("receiver") if tipo == "DEBIT" else dados.get("payer")
     return lado if isinstance(lado, dict) else {}
+# ⚙️ [FIM: DOMÍNIO - OPENFINANCE - LADO CONTRARIO]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - OPENFINANCE - EH TRANSFERENCIA PROPRIA]
 def eh_transferencia_propria(transacao: dict[str, Any]) -> bool:
     """Movimentacao entre contas do PROPRIO titular (§47).
 
@@ -320,8 +361,10 @@ def eh_transferencia_propria(transacao: dict[str, Any]) -> bool:
     marcacao, uma transferencia entre contas proprias inflaria receita e despesa.
     """
     return _mesmo_titular(_dados_de_pagamento(transacao))
+# ⚙️ [FIM: DOMÍNIO - OPENFINANCE - EH TRANSFERENCIA PROPRIA]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - OPENFINANCE - CONTRAPARTES DA TRANSACAO]
 def contrapartes_da_transacao(
     transacao: dict[str, Any], instituicao: str = ""
 ) -> list[dict[str, Any]]:
@@ -388,8 +431,10 @@ def contrapartes_da_transacao(
             )
         ]
     )
+# ⚙️ [FIM: DOMÍNIO - OPENFINANCE - CONTRAPARTES DA TRANSACAO]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - OPENFINANCE - CATEGORIA DO BANCO]
 def categoria_do_banco(
     categoria: str | None,
     tipo: str,
@@ -404,5 +449,6 @@ def categoria_do_banco(
     if alvo:
         return id_da_categoria(alvo, categorias)
     return ""
+# ⚙️ [FIM: DOMÍNIO - OPENFINANCE - CATEGORIA DO BANCO]
 
 # ⚙️ [FIM: DOMÍNIO - OPENFINANCE]

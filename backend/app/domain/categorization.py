@@ -45,6 +45,7 @@ LIMITE_DE_ALIASES = 20
 TAMANHO_MINIMO_PARA_CONTER = 4
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - CATEGORIZATION - CHAVE]
 def chave(nome: Any) -> str:
     """Forma canonica do nome de uma contraparte (usada em `matchKey` e `aliases`)."""
     return normalizar(nome)
@@ -55,8 +56,10 @@ def chave(nome: Any) -> str:
 # nome registrado na importacao — o banco de dados aceitaria (a coluna tem 255), mas o
 # resultado seria "nao pega nada". O limite existe para a INTERFACE dizer isso na hora.
 LIMITE_DA_CHAVE = LIMITE_DA_DESCRICAO
+# ⚙️ [FIM: DOMÍNIO - CATEGORIZATION - CHAVE]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - CATEGORIZATION - TEXTO DA CHAVE]
 def texto_da_chave(valor: Any) -> str:
     """Palavra da regra como o usuario digitou, so limpa (uma linha, sem espacos repetidos).
 
@@ -64,8 +67,10 @@ def texto_da_chave(valor: Any) -> str:
     escolha dele. O tamanho e cobrado por `validar_chave`.
     """
     return " ".join(str(valor or "").split())
+# ⚙️ [FIM: DOMÍNIO - CATEGORIZATION - TEXTO DA CHAVE]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - CATEGORIZATION - VALIDAR CHAVE]
 def validar_chave(valor: Any) -> str:
     """Palavra da regra pronta para gravar. Levanta `ValueError` quando nao serve.
 
@@ -81,8 +86,10 @@ def validar_chave(valor: Any) -> str:
             "(o mesmo teto da legenda que o provedor envia)."
         )
     return texto
+# ⚙️ [FIM: DOMÍNIO - CATEGORIZATION - VALIDAR CHAVE]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - CATEGORIZATION - CONTRAPARTE]
 def contraparte(
     kind: str,
     nome: Any,
@@ -99,8 +106,10 @@ def contraparte(
     if id not in (None, ""):
         item["id"] = str(id)
     return item
+# ⚙️ [FIM: DOMÍNIO - CATEGORIZATION - CONTRAPARTE]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - CATEGORIZATION - CONTRAPARTES UNICAS]
 def contrapartes_unicas(itens: list[dict[str, Any] | None]) -> list[dict[str, Any]]:
     """Remove fatores repetidos (mesmo `kind` e mesma forma canonica)."""
     vistos: set[tuple[str, str]] = set()
@@ -114,8 +123,10 @@ def contrapartes_unicas(itens: list[dict[str, Any] | None]) -> list[dict[str, An
         vistos.add(marca)
         saida.append(item)
     return saida
+# ⚙️ [FIM: DOMÍNIO - CATEGORIZATION - CONTRAPARTES UNICAS]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - CATEGORIZATION - CASA]
 def _casa(regra: dict[str, Any], fator: dict[str, Any]) -> bool:
     alvo_id = str(regra.get("counterpartyId") or "")
     if alvo_id and str(fator.get("id") or "") == alvo_id:
@@ -134,8 +145,10 @@ def _casa(regra: dict[str, Any], fator: dict[str, Any]) -> bool:
         ):
             return True
     return similaridade(alvo, atual) >= SIMILARIDADE_MINIMA
+# ⚙️ [FIM: DOMÍNIO - CATEGORIZATION - CASA]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - CATEGORIZATION - REGRAS ORDENADAS]
 def regras_ordenadas(regras: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Regras ativas, da mais especifica para a mais generica (matchKey maior desempata)."""
     ativas = [
@@ -150,15 +163,19 @@ def regras_ordenadas(regras: list[dict[str, Any]]) -> list[dict[str, Any]]:
             -len(str(regra.get("matchKey") or "")),
         ),
     )
+# ⚙️ [FIM: DOMÍNIO - CATEGORIZATION - REGRAS ORDENADAS]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - CATEGORIZATION - COMPATIVEL]
 def _compativel(regra: dict[str, Any], tipo: str, source: str) -> bool:
     if str(regra.get("type") or "both") not in (tipo, "both"):
         return False
     origem = str(regra.get("source") or "")
     return not origem or not source or origem == source
+# ⚙️ [FIM: DOMÍNIO - CATEGORIZATION - COMPATIVEL]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - CATEGORIZATION - CATEGORIA POR REGRA]
 def categoria_por_regra(
     regras: list[dict[str, Any]],
     contrapartes: list[dict[str, Any]],
@@ -180,8 +197,10 @@ def categoria_por_regra(
             if _casa(regra, fator):
                 return str(regra["categoryId"]), regra
     return "", None
+# ⚙️ [FIM: DOMÍNIO - CATEGORIZATION - CATEGORIA POR REGRA]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - CATEGORIZATION - APRENDER ALIAS]
 def aprender_alias(regra: dict[str, Any], nomes: list[Any]) -> list[str]:
     """Variantes normalizadas ja vistas para a regra (limitado) — o "aprendizado" do match."""
     aliases = [str(a) for a in (regra.get("aliases") or []) if a]
@@ -190,8 +209,10 @@ def aprender_alias(regra: dict[str, Any], nomes: list[Any]) -> list[str]:
         if valor and valor not in aliases and valor != str(regra.get("matchKey") or ""):
             aliases.append(valor)
     return aliases[:LIMITE_DE_ALIASES]
+# ⚙️ [FIM: DOMÍNIO - CATEGORIZATION - APRENDER ALIAS]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - CATEGORIZATION - REGISTRAR ALIASES]
 def registrar_aliases(
     db: Session, regra: dict[str, Any], contrapartes: list[dict[str, Any]]
 ) -> bool:
@@ -223,8 +244,10 @@ def registrar_aliases(
     # Mantem a lista em memoria coerente para os proximos pagamentos do mesmo lote.
     regra["aliases"] = novos
     return True
+# ⚙️ [FIM: DOMÍNIO - CATEGORIZATION - REGISTRAR ALIASES]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - CATEGORIZATION - REGRAS DO USUARIO]
 def regras_do_usuario(db: Session, user_id: str | None) -> list[dict[str, Any]]:
     """Regras do usuario (base da categorizacao automatica na sincronizacao)."""
     consulta = select(CategoryRule)
@@ -240,8 +263,10 @@ def regras_do_usuario(db: Session, user_id: str | None) -> list[dict[str, Any]]:
 # provedor × descrição do lançamento); a função não.
 
 SIMBOLO_SISTEMA = "system"
+# ⚙️ [FIM: DOMÍNIO - CATEGORIZATION - REGRAS DO USUARIO]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - CATEGORIZATION - DECISAO NAO SOBRESCRIVIVEL]
 def decisao_nao_sobrescrivivel(category_source: Any) -> bool:
     """A categoria foi decidida pelo USUARIO (`manual`) ou por uma ACAO DE SISTEMA (`system`)?
 
@@ -249,24 +274,30 @@ def decisao_nao_sobrescrivivel(category_source: Any) -> bool:
     daqui, quem decide de novo sao `rule`/`provider`/`learned`/`keyword`/`fallback`.
     """
     return str(category_source or "") in ("manual", SIMBOLO_SISTEMA)
+# ⚙️ [FIM: DOMÍNIO - CATEGORIZATION - DECISAO NAO SOBRESCRIVIVEL]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - CATEGORIZATION - CATEGORIAS DO USUARIO]
 def categorias_do_usuario(db: Session, user_id: str | None) -> list[dict[str, Any]]:
     """Categorias do usuário (base de `learned`/`keyword`/`fallback`)."""
     consulta = select(Category)
     if user_id is not None:
         consulta = consulta.where(Category.userId == user_id)
     return [linha.to_dict() for linha in db.execute(consulta).scalars().all()]
+# ⚙️ [FIM: DOMÍNIO - CATEGORIZATION - CATEGORIAS DO USUARIO]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - CATEGORIZATION - CHAVE DE APRENDIZADO]
 def chave_de_aprendizado(descricao: Any, tipo: Any) -> tuple[str, str] | None:
     """Chave do APRENDIZADO: descrição normalizada + tipo (descrição igual e mesmo tipo)."""
     texto = normalizar(descricao)
     if not texto:
         return None
     return (texto, str(tipo or ""))
+# ⚙️ [FIM: DOMÍNIO - CATEGORIZATION - CHAVE DE APRENDIZADO]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - CATEGORIZATION - HISTORICO DE CATEGORIAS]
 def historico_de_categorias(
     db: Session, workspace_id: str | None
 ) -> dict[tuple[str, str], str]:
@@ -290,8 +321,10 @@ def historico_de_categorias(
         if anterior is None or data >= anterior[0]:
             recentes[chave_do_aprendizado] = (data, categoria)
     return {chave_do_aprendizado: categoria for chave_do_aprendizado, (_, categoria) in recentes.items()}
+# ⚙️ [FIM: DOMÍNIO - CATEGORIZATION - HISTORICO DE CATEGORIAS]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - CATEGORIZATION - LEMBRAR]
 def _lembrar(historico: dict[tuple[str, str], str], candidate: dict[str, Any]) -> None:
     """Guarda a decisão para os PRÓXIMOS do mesmo lote (aprendizado imediato)."""
     chave_do_aprendizado = chave_de_aprendizado(candidate.get("description"), candidate.get("type"))
@@ -301,6 +334,8 @@ def _lembrar(historico: dict[tuple[str, str], str], candidate: dict[str, Any]) -
 
 
 @dataclass
+# ⚙️ [FIM: DOMÍNIO - CATEGORIZATION - LEMBRAR]
+# ⚙️ [INÍCIO: DOMÍNIO - CATEGORIZATION - CATEGORIA CONTEXTO]
 class CategoriaContexto:
     """O que a cadeia precisa — lido UMA vez por lote (ou uma vez por lançamento)."""
 
@@ -308,8 +343,10 @@ class CategoriaContexto:
     categorias: list[dict[str, Any]] = field(default_factory=list)
     palavras: list[dict[str, Any]] = field(default_factory=list)
     historico: dict[tuple[str, str], str] = field(default_factory=dict)
+# ⚙️ [FIM: DOMÍNIO - CATEGORIZATION - CATEGORIA CONTEXTO]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - CATEGORIZATION - CARREGAR CONTEXTO]
 def carregar_contexto(
     db: Session, *, user_id: str | None, workspace_id: str | None
 ) -> CategoriaContexto:
@@ -320,8 +357,10 @@ def carregar_contexto(
         palavras=palavras_chave(db),
         historico=historico_de_categorias(db, workspace_id),
     )
+# ⚙️ [FIM: DOMÍNIO - CATEGORIZATION - CARREGAR CONTEXTO]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - CATEGORIZATION - CATEGORIZAR]
 def categorizar(db: Session, candidate: dict[str, Any], *, contexto: CategoriaContexto) -> None:
     """Ordem ÚNICA de categorização (§M9):
 
@@ -379,4 +418,5 @@ def categorizar(db: Session, candidate: dict[str, Any], *, contexto: CategoriaCo
         candidate["categoryId"] = primeira_do_tipo(tipo, contexto.categorias)
         candidate["categorySource"] = "fallback"
     _lembrar(contexto.historico, candidate)
+# ⚙️ [FIM: DOMÍNIO - CATEGORIZATION - CATEGORIZAR]
 # ⚙️ [FIM: DOMÍNIO - CATEGORIZATION]

@@ -41,6 +41,7 @@ const purchase = (overrides: Partial<Transaction> = {}): Transaction => ({
   ...overrides,
 });
 
+// 🧪 [INÍCIO: TESTE - CREDIT CARD STATEMENTS CICLO DA FATURA]
 describe('creditCardStatements — ciclo da fatura', () => {
   it('referenceMonthForDate considera o dia de fechamento', () => {
     expect(referenceMonthForDate('2025-01-22', 22)).toBe('2025-01');
@@ -72,7 +73,9 @@ describe('creditCardStatements — ciclo da fatura', () => {
     expect(statementLabel('2025-09')).toBe('Setembro 2025');
   });
 });
+// 🧪 [FIM: TESTE - CREDIT CARD STATEMENTS CICLO DA FATURA]
 
+// 🧪 [INÍCIO: TESTE - CREDIT CARD STATEMENTS COMPRAS E VALOR EM AB]
 describe('creditCardStatements — compras e valor em aberto', () => {
   it('cardPurchases filtra por cartão, tipo e ignora canceladas', () => {
     const transactions = [
@@ -144,4 +147,5 @@ describe('creditCardStatements — compras e valor em aberto', () => {
     expect(pago.openAmount).toBe(0);
   });
 });
+// 🧪 [FIM: TESTE - CREDIT CARD STATEMENTS COMPRAS E VALOR EM AB]
 // ⚙️ [FIM: LIB - CREDITCARDSTATEMENTS]

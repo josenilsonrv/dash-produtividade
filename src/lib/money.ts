@@ -16,6 +16,7 @@
  */
 
 /** Só os dígitos do texto — a base da máscara. */
+// ⚙️ [INÍCIO: LIB - MONEY - SO DIGITOS]
 export function soDigitos(texto: string): string {
   return String(texto ?? '').replace(/\D/g, '');
 }
@@ -30,6 +31,8 @@ const MAX_DIGITOS = 15;
  * Máscara de CENTAVOS: o que o usuário digita vira reais.
  * `"1000"` -> `"10,00"`; vazio/`"0"` -> `"0,00"`; sinal negativo preservado.
  */
+// ⚙️ [FIM: LIB - MONEY - SO DIGITOS]
+// ⚙️ [INÍCIO: LIB - MONEY - MASCARAR CENTAVOS]
 export function mascararCentavos(texto: string): string {
   const digitos = soDigitos(texto).slice(0, MAX_DIGITOS) || '0';
   const centavos = Number.parseInt(digitos, 10) || 0;
@@ -44,6 +47,8 @@ export function mascararCentavos(texto: string): string {
  * Como decidir: se já tem vírgula, está mascarado (os dígitos são centavos); se não tem, é um
  * número em reais (vem de um lançamento existente) — a máscara SEMPRE devolve com vírgula.
  */
+// ⚙️ [FIM: LIB - MONEY - MASCARAR CENTAVOS]
+// ⚙️ [INÍCIO: LIB - MONEY - FORMATAR MOEDA]
 export function formatarMoeda(valor: string | number): string {
   if (valor === '' || valor === null || valor === undefined) return '0,00';
   if (typeof valor === 'number') {
@@ -61,6 +66,8 @@ export function formatarMoeda(valor: string | number): string {
  * Lê um valor em reais de um texto (`"10,00"`, `"1.234,56"`, `"1234.56"`, `"-50,00"`).
  * Tolerante ao formato: usa a mesma regra do parser de extratos (`lib/csv.ts::parseAmount`).
  */
+// ⚙️ [FIM: LIB - MONEY - FORMATAR MOEDA]
+// ⚙️ [INÍCIO: LIB - MONEY - VALOR DA MOEDA]
 export function valorDaMoeda(texto: string): number {
   const limpo = String(texto ?? '').replace(/[^\d,.-]/g, '').trim();
   if (!limpo) return 0;
@@ -76,4 +83,5 @@ export function valorDaMoeda(texto: string): number {
   const valor = Number(normalizado);
   return Number.isFinite(valor) ? valor : 0;
 }
+// ⚙️ [FIM: LIB - MONEY - VALOR DA MOEDA]
 // ⚙️ [FIM: LIB - MONEY]

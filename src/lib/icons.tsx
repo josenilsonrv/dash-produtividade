@@ -28,6 +28,7 @@ import {
  * Todos os ícones são referenciados por CHAVE textual, nunca por emoji, para
  * permitir colorir, alinhar e trocar o conjunto sem tocar no restante do código.
  */
+// ⚙️ [INÍCIO: LIB - ICONS - ICON NAME]
 export type IconName =
   | 'home' | 'utensils' | 'car' | 'heart' | 'graduation' | 'gamepad' | 'repeat'
   | 'wallet' | 'laptop' | 'trendingUp' | 'trendingDown' | 'shoppingBag' | 'receipt'
@@ -54,7 +55,9 @@ export type IconName =
   | 'fileCheck' | 'userPlus' | 'handshake' | 'handHeart' | 'accessibility' | 'footprints'
   | 'baby' | 'dog' | 'cat' | 'paw' | 'trees' | 'leaf' | 'flower' | 'umbrella' | 'church'
   | 'cigarette' | 'smile';
+// ⚙️ [FIM: LIB - ICONS - ICON NAME]
 
+// ⚙️ [INÍCIO: LIB - ICONS - ICON PROPS]
 export interface IconProps {
   className?: string;
   size?: number | string;
@@ -367,6 +370,8 @@ export const iconOptions: { name: IconName; label: string }[] = [
 ];
 
 /** Componente único para renderizar qualquer ícone do sistema. */
+// ⚙️ [FIM: LIB - ICONS - ICON PROPS]
+// ⚙️ [INÍCIO: LIB - ICONS - ICON]
 export const Icon: ComponentType<IconProps & { name: IconName }> = ({
   name,
   className = '',
@@ -380,5 +385,6 @@ export const Icon: ComponentType<IconProps & { name: IconName }> = ({
 /** Garante que o valor seja uma chave de ícone válida (fallback: pasta). */
 export const resolveIcon = (value: string): IconName =>
   (value in iconRegistry ? (value as IconName) : 'folder');
+// ⚙️ [FIM: LIB - ICONS - ICON]
 
 // ⚙️ [FIM: LIB - ICONS]

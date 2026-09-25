@@ -7,12 +7,15 @@ import type { IconName } from '../../lib/icons.tsx';
 import { useApp } from '../../context/AppContext.tsx';
 import type { Goal } from '../../types/index.ts';
 
+// 🎨 [INÍCIO: COMPONENTE - GOALFORMMODAL - GOAL FORM MODAL PROPS]
 export interface GoalFormModalProps {
   isOpen: boolean;
   onClose: () => void;
   editing?: Goal | null;
 }
+// 🎨 [FIM: COMPONENTE - GOALFORMMODAL - GOAL FORM MODAL PROPS]
 
+// 🎨 [INÍCIO: COMPONENTE - GOALFORMMODAL - FORM STATE]
 interface FormState {
   name: string;
   targetAmount: string;
@@ -36,7 +39,9 @@ const emptyForm = (): FormState => ({
   icon: 'target',
   color: '#3b82f6',
 });
+// 🎨 [FIM: COMPONENTE - GOALFORMMODAL - FORM STATE]
 
+// 🎨 [INÍCIO: COMPONENTE - GOALFORMMODAL - GOAL FORM MODAL]
 export const GoalFormModal: React.FC<GoalFormModalProps> = ({ isOpen, onClose, editing }) => {
   const { accounts, addGoal, updateGoal } = useApp();
   const [form, setForm] = useState<FormState>(emptyForm);
@@ -149,4 +154,5 @@ export const GoalFormModal: React.FC<GoalFormModalProps> = ({ isOpen, onClose, e
     </FormModal>
   );
 };
+// 🎨 [FIM: COMPONENTE - GOALFORMMODAL - GOAL FORM MODAL]
 // 🎨 [FIM: COMPONENTE - GOALFORMMODAL]

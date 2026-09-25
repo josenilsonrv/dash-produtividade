@@ -5,17 +5,22 @@ import { Field, MoneyInput, Select } from '../ui/Field.tsx';
 import { useApp } from '../../context/AppContext.tsx';
 import type { Budget } from '../../types/index.ts';
 
+// 🎨 [INÍCIO: COMPONENTE - BUDGETFORMMODAL - BUDGET FORM MODAL PROPS]
 export interface BudgetFormModalProps {
   isOpen: boolean;
   onClose: () => void;
   editing?: Budget | null;
 }
+// 🎨 [FIM: COMPONENTE - BUDGETFORMMODAL - BUDGET FORM MODAL PROPS]
 
+// 🎨 [INÍCIO: COMPONENTE - BUDGETFORMMODAL - FORM STATE]
 interface FormState {
   categoryId: string;
   amount: string;
 }
+// 🎨 [FIM: COMPONENTE - BUDGETFORMMODAL - FORM STATE]
 
+// 🎨 [INÍCIO: COMPONENTE - BUDGETFORMMODAL - BUDGET FORM MODAL]
 export const BudgetFormModal: React.FC<BudgetFormModalProps> = ({ isOpen, onClose, editing }) => {
   const { categories, addBudget, updateBudget } = useApp();
   const [form, setForm] = useState<FormState>({ categoryId: '', amount: '0,00' });
@@ -66,4 +71,5 @@ export const BudgetFormModal: React.FC<BudgetFormModalProps> = ({ isOpen, onClos
     </FormModal>
   );
 };
+// 🎨 [FIM: COMPONENTE - BUDGETFORMMODAL - BUDGET FORM MODAL]
 // 🎨 [FIM: COMPONENTE - BUDGETFORMMODAL]

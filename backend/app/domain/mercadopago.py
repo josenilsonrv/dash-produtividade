@@ -27,6 +27,7 @@ from .provenance import TAG_TRANSFERENCIA_INTERNA
 PALETA = ["#0ea5e9", "#22c55e", "#f97316", "#8b5cf6", "#ec4899", "#facc15"]
 COR_MERCADO_PAGO = "#0ea5e9"
 
+# ⚙️ [INÍCIO: DOMÍNIO - MERCADOPAGO - NOME DO ITEM]
 def nome_do_item(pagamento: dict[str, Any]) -> str:
     """Nome do item/estabelecimento de `additional_info`, quando o provedor manda.
 
@@ -46,8 +47,10 @@ def nome_do_item(pagamento: dict[str, Any]) -> str:
                 if texto:
                     return texto
     return ""
+# ⚙️ [FIM: DOMÍNIO - MERCADOPAGO - NOME DO ITEM]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - MERCADOPAGO - NOME DE PESSOA]
 def _nome_de_pessoa(objeto: Any) -> str:
     """Nome de pessoa do pagador/recebedor, quando o provedor manda o objeto inteiro."""
     if not isinstance(objeto, dict):
@@ -61,8 +64,10 @@ def _nome_de_pessoa(objeto: Any) -> str:
         if parte
     )
     return _texto_limpo(completo or objeto.get("name") or objeto.get("email") or "")
+# ⚙️ [FIM: DOMÍNIO - MERCADOPAGO - NOME DE PESSOA]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - MERCADOPAGO - INSTITUICAO DO PAGAMENTO]
 def _instituicao_do_pagamento(pagamento: dict[str, Any]) -> str:
     """Nome do banco da contraparte, quando o Mercado Pago expoe (Pix/transferencia)."""
     interacao = pagamento.get("point_of_interaction")
@@ -83,8 +88,10 @@ def _instituicao_do_pagamento(pagamento: dict[str, Any]) -> str:
             if nome:
                 return nome
     return ""
+# ⚙️ [FIM: DOMÍNIO - MERCADOPAGO - INSTITUICAO DO PAGAMENTO]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - MERCADOPAGO - CONTRAPARTES DO PAGAMENTO]
 def contrapartes_do_pagamento(
     pagamento: dict[str, Any], user_id: str
 ) -> list[dict[str, Any]]:
@@ -159,13 +166,17 @@ STATUS_DO_PAGAMENTO = {
 
 # Pagamentos que NAO entram no extrato: nao aconteceram, foram desfeitos ou estao em disputa.
 STATUS_IGNORADOS = {"rejected", "cancelled", "refunded", "charged_back", "in_mediation"}
+# ⚙️ [FIM: DOMÍNIO - MERCADOPAGO - CONTRAPARTES DO PAGAMENTO]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - MERCADOPAGO - DATA ISO PARA DATE]
 def data_iso_para_date(valor: str | None) -> str:
     """`2026-07-23T00:00:00.000-03:00` -> `2026-07-23` (o nosso contrato guarda so a data)."""
     return (valor or "")[:10]
+# ⚙️ [FIM: DOMÍNIO - MERCADOPAGO - DATA ISO PARA DATE]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - MERCADOPAGO - INSTANTE DO PAGAMENTO]
 def instante_do_pagamento(pagamento: dict[str, Any]) -> str:
     """ISO do momento da transacao: aprovacao, criacao ou ultima atualizacao.
 
@@ -179,8 +190,10 @@ def instante_do_pagamento(pagamento: dict[str, Any]) -> str:
         or pagamento.get("date_last_updated")
         or ""
     ).strip()
+# ⚙️ [FIM: DOMÍNIO - MERCADOPAGO - INSTANTE DO PAGAMENTO]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - MERCADOPAGO - DATA ISO PARA OCORRENCIA]
 def data_iso_para_ocorrencia(valor: str | None) -> str:
     """ISO original do provedor, **preservando a hora** (`occurredAt` do lancamento).
 
@@ -188,36 +201,46 @@ def data_iso_para_ocorrencia(valor: str | None) -> str:
     de Importacoes mostrar o instante exato. Ausente/vazio -> `""` (a tela mostra "—").
     """
     return str(valor or "").strip()[:32]
+# ⚙️ [FIM: DOMÍNIO - MERCADOPAGO - DATA ISO PARA OCORRENCIA]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - MERCADOPAGO - EXTERNAL ID DO USUARIO]
 def external_id_do_usuario(user_id: str) -> str:
     """Id da conta sincronizada: `mp:<id do usuario no Mercado Pago>`.
 
     O prefixo evita colisao com ids de outros provedores de sincronizacao (ex.: Pluggy).
     """
     return f"mp:{user_id}"
+# ⚙️ [FIM: DOMÍNIO - MERCADOPAGO - EXTERNAL ID DO USUARIO]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - MERCADOPAGO - EXTERNAL ID DO PAGAMENTO]
 def external_id_do_pagamento(pagamento: dict[str, Any]) -> str:
     """Id do pagamento no nosso banco: `mp-<id>` (o id do Mercado Pago e numerico)."""
     return f"mp-{pagamento.get('id')}"
+# ⚙️ [FIM: DOMÍNIO - MERCADOPAGO - EXTERNAL ID DO PAGAMENTO]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - MERCADOPAGO - VALOR DO PAGAMENTO]
 def valor_do_pagamento(pagamento: dict[str, Any]) -> float:
     """Valor liquido do pagamento (bruto menos estornado), sempre positivo."""
     bruto = float(pagamento.get("transaction_amount") or 0)
     estornado = float(pagamento.get("transaction_amount_refunded") or 0)
     return round(bruto - estornado, 2)
+# ⚙️ [FIM: DOMÍNIO - MERCADOPAGO - VALOR DO PAGAMENTO]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - MERCADOPAGO - STATUS DO PAGAMENTO]
 def status_do_pagamento(status: str | None) -> str | None:
     """Status do nosso `Transaction` — ou `None` quando o pagamento NAO deve ser importado."""
     chave = (status or "").strip().lower()
     if chave in STATUS_IGNORADOS:
         return None
     return STATUS_DO_PAGAMENTO.get(chave, "paid")
+# ⚙️ [FIM: DOMÍNIO - MERCADOPAGO - STATUS DO PAGAMENTO]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - MERCADOPAGO - DESCRICAO DO PAGAMENTO]
 def descricao_do_pagamento(pagamento: dict[str, Any]) -> str:
     """Nome do lancamento, do mais informativo para o mais generico.
 
@@ -239,8 +262,10 @@ def descricao_do_pagamento(pagamento: dict[str, Any]) -> str:
 
     tipo = TIPOS_DE_PAGAMENTO.get(str(pagamento.get("payment_type_id") or "").strip().lower())
     return tipo or "Mercado Pago"
+# ⚙️ [FIM: DOMÍNIO - MERCADOPAGO - DESCRICAO DO PAGAMENTO]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - MERCADOPAGO - ID DO COLETOR]
 def id_do_coletor(pagamento: dict[str, Any]) -> str:
     """Id de quem RECEBEU o pagamento.
 
@@ -254,8 +279,10 @@ def id_do_coletor(pagamento: dict[str, Any]) -> str:
     if coletor not in (None, ""):
         return str(coletor)
     return str(pagamento.get("collector_id") or "")
+# ⚙️ [FIM: DOMÍNIO - MERCADOPAGO - ID DO COLETOR]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - MERCADOPAGO - ID DO PAGADOR]
 def id_do_pagador(pagamento: dict[str, Any]) -> str:
     """Id de quem PAGOU.
 
@@ -270,8 +297,10 @@ def id_do_pagador(pagamento: dict[str, Any]) -> str:
     if isinstance(pagador, dict):
         return str(pagador.get("id") or "")
     return str(pagador or "")
+# ⚙️ [FIM: DOMÍNIO - MERCADOPAGO - ID DO PAGADOR]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - MERCADOPAGO - DIRECAO DO PAGAMENTO]
 def direcao_do_pagamento(pagamento: dict[str, Any], user_id: str) -> str:
     """Receita ou despesa: compara o pagador e o recebedor com o NOSSO usuario.
 
@@ -292,12 +321,16 @@ def direcao_do_pagamento(pagamento: dict[str, Any], user_id: str) -> str:
     if pagador and pagador != user_id:
         return "income"
     return "expense"
+# ⚙️ [FIM: DOMÍNIO - MERCADOPAGO - DIRECAO DO PAGAMENTO]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - MERCADOPAGO - COR PARA]
 def cor_para(chave: str) -> str:
     return PALETA[sum(ord(caractere) for caractere in chave) % len(PALETA)]
+# ⚙️ [FIM: DOMÍNIO - MERCADOPAGO - COR PARA]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - MERCADOPAGO - CATEGORIA POR NOME]
 def categoria_por_nome(
     palavras: list[dict[str, Any]],
     descricao: str | None,
@@ -318,8 +351,10 @@ def categoria_por_nome(
 # NORMAL (pode ser renomeada/reclassificada/excluida) — existe para marcar a transferencia sem
 # inventar um tipo novo, deixando o usuario reclassificar depois.
 CATEGORIA_TRANSFERENCIA = "Transferências"
+# ⚙️ [FIM: DOMÍNIO - MERCADOPAGO - CATEGORIA POR NOME]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - MERCADOPAGO - EH TRANSFERENCIA INTERNA]
 def eh_transferencia_interna(pagamento: dict[str, Any], user_id: str) -> bool:
     """Movimentacao entre contas do proprio usuario (nao e receita nem despesa).
 
@@ -335,8 +370,10 @@ def eh_transferencia_interna(pagamento: dict[str, Any], user_id: str) -> bool:
         return True
     tipo = str(pagamento.get("payment_type_id") or "").strip().lower()
     return tipo == "bank_transfer" and direcao_do_pagamento(pagamento, user_id) == "income"
+# ⚙️ [FIM: DOMÍNIO - MERCADOPAGO - EH TRANSFERENCIA INTERNA]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - MERCADOPAGO - MAPEAR CONTA]
 def mapear_conta(user_id: str, workspace_id: str) -> dict[str, Any]:
     """Conta do Mercado Pago -> campos do nosso `Account` (sem `id` e **sem saldo**).
 
@@ -359,8 +396,10 @@ def mapear_conta(user_id: str, workspace_id: str) -> dict[str, Any]:
         "currency": "BRL",
         "externalId": external_id_do_usuario(user_id),
     }
+# ⚙️ [FIM: DOMÍNIO - MERCADOPAGO - MAPEAR CONTA]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - MERCADOPAGO - MAPEAR PAGAMENTO]
 def mapear_pagamento(
     pagamento: dict[str, Any],
     *,
@@ -415,8 +454,10 @@ def mapear_pagamento(
         "source": "mercadopago",
         "reconciled": False,
     }
+# ⚙️ [FIM: DOMÍNIO - MERCADOPAGO - MAPEAR PAGAMENTO]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - MERCADOPAGO - PARCELAS DO PAGAMENTO]
 def parcelas_do_pagamento(pagamento: dict[str, Any], data_base: str) -> list[dict[str, Any]]:
     """Divide um pagamento parcelado em parcelas (compra em 12x -> 12 lancamentos).
 
@@ -467,8 +508,10 @@ def parcelas_do_pagamento(pagamento: dict[str, Any], data_base: str) -> list[dic
             }
         )
     return parcelas
+# ⚙️ [FIM: DOMÍNIO - MERCADOPAGO - PARCELAS DO PAGAMENTO]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - MERCADOPAGO - TRANSACOES DO PAGAMENTO]
 def transacoes_do_pagamento(
     pagamento: dict[str, Any],
     *,
@@ -518,4 +561,5 @@ def transacoes_do_pagamento(
         }
         for parcela in parcelas
     ]
+# ⚙️ [FIM: DOMÍNIO - MERCADOPAGO - TRANSACOES DO PAGAMENTO]
 # ⚙️ [FIM: DOMÍNIO - MERCADOPAGO]

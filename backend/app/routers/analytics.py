@@ -42,18 +42,23 @@ MESES_MAXIMO = 24
 TIPOS = ("income", "expense")
 
 
+# 🔄 [INÍCIO: ROTA - ANALYTICS - MES ATUAL]
 def mes_atual() -> str:
     """Mes corrente no formato `YYYY-MM` (fallback quando nao ha dado nenhum)."""
     return date.today().isoformat()[:7]
+# 🔄 [FIM: ROTA - ANALYTICS - MES ATUAL]
 
 
+# 🔄 [INÍCIO: ROTA - ANALYTICS - DESLOCAR MES]
 def deslocar_mes(mes: str, delta: int) -> str:
     """Soma `delta` meses a uma chave `YYYY-MM` (delta negativo volta no tempo)."""
     ano, _, numero = mes.partition("-")
     total = int(ano) * 12 + (int(numero) - 1) + delta
     return f"{total // 12:04d}-{total % 12 + 1:02d}"
+# 🔄 [FIM: ROTA - ANALYTICS - DESLOCAR MES]
 
 
+# 🔄 [INÍCIO: ROTA - ANALYTICS - MES ANCORA]
 def mes_ancora(transactions: list[dict[str, Any]]) -> str:
     """Mes mais recente com movimento REALIZADO; senao o mais recente; senao o mes atual.
 
@@ -75,8 +80,10 @@ def mes_ancora(transactions: list[dict[str, Any]]) -> str:
         if str(transacao.get("date") or "")
     )
     return todos[-1] if todos else mes_atual()
+# 🔄 [FIM: ROTA - ANALYTICS - MES ANCORA]
 
 
+# 🔄 [INÍCIO: ROTA - ANALYTICS - LANCAMENTOS]
 def _lancamentos(db: Session, user_id: str | None, workspace_id: str | None) -> list[dict[str, Any]]:
     """Lancamentos autorizados: workspace do dono (403 se nao for) ou todos os do dono.
 
@@ -94,6 +101,8 @@ def _lancamentos(db: Session, user_id: str | None, workspace_id: str | None) -> 
 
 
 @router.get("/monthly")
+# 🔄 [FIM: ROTA - ANALYTICS - LANCAMENTOS]
+# 🔄 [INÍCIO: ROTA - ANALYTICS - MONTHLY]
 def monthly(
     workspaceId: str | None = Query(default=None),
     months: int = Query(default=MESES_PADRAO),
@@ -130,6 +139,8 @@ def monthly(
 
 
 @router.get("/by-category")
+# 🔄 [FIM: ROTA - ANALYTICS - MONTHLY]
+# 🔄 [INÍCIO: ROTA - ANALYTICS - BY CATEGORY]
 def by_category(
     workspaceId: str | None = Query(default=None),
     type: str = Query(default="expense"),
@@ -172,6 +183,8 @@ def by_category(
 
 
 @router.get("/previsto")
+# 🔄 [FIM: ROTA - ANALYTICS - BY CATEGORY]
+# 🔄 [INÍCIO: ROTA - ANALYTICS - PREVISTO]
 def previsto(
     workspaceId: str | None = Query(default=None),
     month: str | None = Query(default=None),
@@ -201,5 +214,6 @@ def previsto(
         if transacao.get("type") == "expense"
     )
     return {"income": income, "expense": expense, "net": income - expense}
+# 🔄 [FIM: ROTA - ANALYTICS - PREVISTO]
 
 # 🔄 [FIM: ROTA - ANALYTICS]

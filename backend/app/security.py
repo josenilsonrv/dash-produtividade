@@ -31,6 +31,7 @@ ALGORITHMS = ["RS256", "ES256"]
 
 
 @lru_cache(maxsize=1)
+# 🚀 [INÍCIO: BACKEND - SECURITY - JWKS CLIENT]
 def _jwks_client() -> PyJWKClient:
     if not settings.supabase_url:
         raise HTTPException(
@@ -41,8 +42,10 @@ def _jwks_client() -> PyJWKClient:
     # Timeout curto: o default de 30 s ja e metade do que o navegador tolera antes de
     # desistir, e uma oscilacao do Cloudflare (HTTP 525) travaria a requisicao inteira.
     return PyJWKClient(url, timeout=10)
+# 🚀 [FIM: BACKEND - SECURITY - JWKS CLIENT]
 
 
+# 🚀 [INÍCIO: BACKEND - SECURITY - DECODE TOKEN]
 def decode_token(token: str) -> dict:
     """Decodifica e valida o JWT do Supabase Auth (assinatura, emissor, publico e exp)."""
     try:
@@ -75,6 +78,8 @@ def decode_token(token: str) -> dict:
 
 
 @dataclass(frozen=True)
+# 🚀 [FIM: BACKEND - SECURITY - DECODE TOKEN]
+# 🚀 [INÍCIO: BACKEND - SECURITY - CURRENT USER]
 class CurrentUser:
     """Identidade do usuario autenticado, com o nome de exibicao quando houver.
 
@@ -86,8 +91,10 @@ class CurrentUser:
     id: str
     email: str
     name: str
+# 🚀 [FIM: BACKEND - SECURITY - CURRENT USER]
 
 
+# 🚀 [INÍCIO: BACKEND - SECURITY - NOME DO USUARIO]
 def _nome_do_usuario(claims: dict) -> str:
     """Nome de exibicao a partir dos claims do provedor.
 
@@ -100,8 +107,10 @@ def _nome_do_usuario(claims: dict) -> str:
         if nome:
             return str(nome).strip()
     return ""
+# 🚀 [FIM: BACKEND - SECURITY - NOME DO USUARIO]
 
 
+# 🚀 [INÍCIO: BACKEND - SECURITY - IDENTIDADE]
 def _identidade(claims: dict) -> CurrentUser:
     """Identidade a partir dos claims JA validados (mesmas regras em HTTP e WebSocket)."""
     subject = claims.get("sub")
@@ -123,8 +132,10 @@ def _identidade(claims: dict) -> CurrentUser:
         email=str(claims.get("email") or ""),
         name=_nome_do_usuario(claims),
     )
+# 🚀 [FIM: BACKEND - SECURITY - IDENTIDADE]
 
 
+# 🚀 [INÍCIO: BACKEND - SECURITY - USER FROM TOKEN]
 def user_from_token(token: str) -> CurrentUser:
     """Identidade a partir do JWT cru — usado pelo WebSocket.
 
@@ -135,8 +146,10 @@ def user_from_token(token: str) -> CurrentUser:
     if not token.strip():
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Token ausente.")
     return _identidade(decode_token(token.strip()))
+# 🚀 [FIM: BACKEND - SECURITY - USER FROM TOKEN]
 
 
+# 🚀 [INÍCIO: BACKEND - SECURITY - GET CURRENT USER]
 def get_current_user(
     request: Request,
     authorization: Annotated[str | None, Header()] = None,
@@ -164,15 +177,19 @@ def get_current_user(
     # dependencias e precisa saber para QUEM avisar quando uma escrita acontece.
     request.state.user_id = usuario.id if usuario else None
     return usuario
+# 🚀 [FIM: BACKEND - SECURITY - GET CURRENT USER]
 
 
+# 🚀 [INÍCIO: BACKEND - SECURITY - GET CURRENT USER ID]
 def get_current_user_id(
     user: CurrentUser | None = Depends(get_current_user),
 ) -> str | None:
     """Dependencia do FastAPI: devolve o id do usuario autenticado (ou None)."""
     return user.id if user else None
+# 🚀 [FIM: BACKEND - SECURITY - GET CURRENT USER ID]
 
 
+# 🚀 [INÍCIO: BACKEND - SECURITY - USER ID OR ANONYMOUS]
 def user_id_or_anonymous(user_id: str | None) -> str | None:
     """Exige usuario autenticado quando a app roda em producao.
 
@@ -186,8 +203,10 @@ def user_id_or_anonymous(user_id: str | None) -> str | None:
             "Autenticacao obrigatoria: esta rota nao aceita chamada anonima em producao.",
         )
     return user_id
+# 🚀 [FIM: BACKEND - SECURITY - USER ID OR ANONYMOUS]
 
 
+# 🚀 [INÍCIO: BACKEND - SECURITY - REQUIRE OPERATOR KEY]
 def require_operator_key(x_admin_key: Annotated[str | None, Header()] = None) -> None:
     """Exige a chave de operador (`X-Admin-Key`) nas rotas de infraestrutura.
 
@@ -207,10 +226,13 @@ def require_operator_key(x_admin_key: Annotated[str | None, Header()] = None) ->
     provided = (x_admin_key or "").strip()
     if not provided or not secrets.compare_digest(provided, expected):
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Chave de operador ausente ou invalida.")
+# 🚀 [FIM: BACKEND - SECURITY - REQUIRE OPERATOR KEY]
 
 
+# 🚀 [INÍCIO: BACKEND - SECURITY - OWNED WORKSPACE IDS]
 def owned_workspace_ids(db: Session, user_id: str) -> list[str]:
     """Ids dos workspaces pertencentes ao usuario autenticado."""
     rows = db.execute(select(Workspace.id).where(Workspace.userId == user_id)).scalars().all()
     return list(rows)
+# 🚀 [FIM: BACKEND - SECURITY - OWNED WORKSPACE IDS]
 # 🚀 [FIM: BACKEND - SECURITY]

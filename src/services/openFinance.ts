@@ -14,6 +14,7 @@ import { api } from './api.ts';
 import { db, refreshAfterSync } from './db.ts';
 import type { OpenFinanceConnection } from '../types/index.ts';
 
+// 🔄 [INÍCIO: SERVIÇO - OPENFINANCE - CONNECT TOKEN]
 export interface ConnectToken {
   /** Token do widget Pluggy Connect — vale 30 minutos e serve para UMA conexão. */
   connectToken: string;
@@ -28,6 +29,8 @@ export interface ConnectToken {
 }
 
 /** O que a sincronização criou/atualizou — usado para dizer ao usuário o que aconteceu. */
+// 🔄 [FIM: SERVIÇO - OPENFINANCE - CONNECT TOKEN]
+// 🔄 [INÍCIO: SERVIÇO - OPENFINANCE - SYNC SUMMARY]
 export interface SyncSummary {
   accountsCreated: number;
   accountsUpdated: number;
@@ -36,7 +39,9 @@ export interface SyncSummary {
   transactionsCreated: number;
   transactionsSkipped: number;
 }
+// 🔄 [FIM: SERVIÇO - OPENFINANCE - SYNC SUMMARY]
 
+// 🔄 [INÍCIO: SERVIÇO - OPENFINANCE - LIST CONNECTIONS]
 export function listConnections(): OpenFinanceConnection[] {
   return db.openFinanceConnections.all();
 }
@@ -48,12 +53,16 @@ export function listConnections(): OpenFinanceConnection[] {
  * criada nesse intervalo ficava mostrando "Conectando…" para sempre — o status só era atualizado
  * ao sincronizar. Best-effort: quem chama pode ignorar a falha (a tela não depende disso).
  */
+// 🔄 [FIM: SERVIÇO - OPENFINANCE - LIST CONNECTIONS]
+// 🔄 [INÍCIO: SERVIÇO - OPENFINANCE - REFRESH CONNECTIONS]
 export async function refreshConnections(): Promise<void> {
   await api.post('/openfinance/connections/refresh');
   await db.openFinanceConnections.sync();
 }
 
 /** Pede ao backend o token do widget Pluggy Connect. */
+// 🔄 [FIM: SERVIÇO - OPENFINANCE - REFRESH CONNECTIONS]
+// 🔄 [INÍCIO: SERVIÇO - OPENFINANCE - CREATE CONNECT TOKEN]
 export function createConnectToken(workspaceId?: string): Promise<ConnectToken> {
   return api.post<ConnectToken>(
     '/openfinance/connect-token',
@@ -62,6 +71,8 @@ export function createConnectToken(workspaceId?: string): Promise<ConnectToken> 
 }
 
 /** Registra a conexão criada pelo widget (`itemId`) e devolve o registro local. */
+// 🔄 [FIM: SERVIÇO - OPENFINANCE - CREATE CONNECT TOKEN]
+// 🔄 [INÍCIO: SERVIÇO - OPENFINANCE - REGISTER CONNECTION]
 export async function registerConnection(
   itemId: string,
   workspaceId: string,
@@ -75,6 +86,8 @@ export async function registerConnection(
 }
 
 /** Traz contas, cartões e lançamentos da instituição para o workspace (idempotente). */
+// 🔄 [FIM: SERVIÇO - OPENFINANCE - REGISTER CONNECTION]
+// 🔄 [INÍCIO: SERVIÇO - OPENFINANCE - SYNC CONNECTION]
 export async function syncConnection(
   connectionId: string,
   workspaceId: string,
@@ -88,13 +101,18 @@ export async function syncConnection(
 }
 
 /** Revoga a conexão na Pluggy e remove o registro local (os lançamentos ficam). */
+// 🔄 [FIM: SERVIÇO - OPENFINANCE - SYNC CONNECTION]
+// 🔄 [INÍCIO: SERVIÇO - OPENFINANCE - REVOKE CONNECTION]
 export async function revokeConnection(connectionId: string): Promise<void> {
   await api.delete(`/openfinance/connections/${encodeURIComponent(connectionId)}`);
   await db.openFinanceConnections.sync();
 }
 
 /** Texto legível para a falha, venha ela do backend ou da própria Pluggy. */
+// 🔄 [FIM: SERVIÇO - OPENFINANCE - REVOKE CONNECTION]
+// 🔄 [INÍCIO: SERVIÇO - OPENFINANCE - DESCRIBE OPEN FINANCE ERROR]
 export function describeOpenFinanceError(falha: unknown): string {
   return falha instanceof Error ? falha.message : String(falha);
 }
+// 🔄 [FIM: SERVIÇO - OPENFINANCE - DESCRIBE OPEN FINANCE ERROR]
 // 🔄 [FIM: SERVIÇO - OPENFINANCE]

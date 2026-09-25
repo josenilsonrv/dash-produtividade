@@ -5,14 +5,17 @@ from __future__ import annotations
 from fastapi.testclient import TestClient
 
 
+# 🧪 [INÍCIO: TESTE - ACCOUNT]
 def _account(client: TestClient, account_id: str, balance: float, workspace: str = "w1") -> None:
     response = client.post(
         "/api/accounts",
         json={"id": account_id, "workspaceId": workspace, "name": account_id, "balance": balance},
     )
     assert response.status_code == 201, response.text
+# 🧪 [FIM: TESTE - ACCOUNT]
 
 
+# 🧪 [INÍCIO: TESTE - CARD]
 def _card(client: TestClient, card_id: str = "card1", closing_day: int = 22, due_day: int = 5) -> None:
     response = client.post(
         "/api/cards",
@@ -30,8 +33,10 @@ def _card(client: TestClient, card_id: str = "card1", closing_day: int = 22, due
         },
     )
     assert response.status_code == 201, response.text
+# 🧪 [FIM: TESTE - CARD]
 
 
+# 🧪 [INÍCIO: TESTE - IMPORT]
 def _import(client: TestClient, items: list[dict], file_name: str = "extrato.ofx") -> dict:
     response = client.post(
         "/api/imports",
@@ -42,8 +47,10 @@ def _import(client: TestClient, items: list[dict], file_name: str = "extrato.ofx
 
 
 # ============ IMPORTACAO / DEDUPLICACAO ============
+# 🧪 [FIM: TESTE - IMPORT]
 
 
+# 🧪 [INÍCIO: TESTE - TEST IMPORTACAO DEDUPLICA O MESMO ARQUIVO]
 def test_importacao_deduplica_o_mesmo_arquivo(client: TestClient) -> None:
     items = [
         {"type": "expense", "description": "Supermercado", "amount": 100, "date": "2025-01-10", "accountId": "acc1", "status": "paid", "tags": []},
@@ -62,8 +69,10 @@ def test_importacao_deduplica_o_mesmo_arquivo(client: TestClient) -> None:
     assert again["levels"]["hash"] == 2
 
     assert len(client.get("/api/transactions?workspaceId=w1").json()) == 2
+# 🧪 [FIM: TESTE - TEST IMPORTACAO DEDUPLICA O MESMO ARQUIVO]
 
 
+# 🧪 [INÍCIO: TESTE - TEST IMPORTACAO POR FITID E POSSIVEIS CORRES]
 def test_importacao_por_fitid_e_possiveis_correspondencias(client: TestClient) -> None:
     original = {"type": "expense", "description": "Supermercado Pão de Açúcar", "amount": 10, "date": "2025-01-10", "accountId": "acc1", "status": "paid", "tags": [], "fitid": "FIT-1"}
     _import(client, [original])
@@ -86,8 +95,10 @@ def test_importacao_por_fitid_e_possiveis_correspondencias(client: TestClient) -
     assert confirmed.status_code == 200
     assert confirmed.json()["job"]["possible"] == 0
     assert len(client.get("/api/transactions?workspaceId=w1").json()) == 2
+# 🧪 [FIM: TESTE - TEST IMPORTACAO POR FITID E POSSIVEIS CORRES]
 
 
+# 🧪 [INÍCIO: TESTE - TEST DESCARTAR POSSIVEL CORRESPONDENCIA]
 def test_descartar_possivel_correspondencia(client: TestClient) -> None:
     _import(client, [{"type": "expense", "description": "Supermercado Pão de Açúcar", "amount": 10, "date": "2025-01-10", "accountId": "acc1", "status": "paid", "tags": []}])
     similar = _import(
@@ -102,8 +113,10 @@ def test_descartar_possivel_correspondencia(client: TestClient) -> None:
     assert dismissed.json()["possible"] == 0
     assert dismissed.json()["duplicates"] == 1
     assert len(client.get("/api/transactions?workspaceId=w1").json()) == 1
+# 🧪 [FIM: TESTE - TEST DESCARTAR POSSIVEL CORRESPONDENCIA]
 
 
+# 🧪 [INÍCIO: TESTE - TEST DESFAZER IMPORTACAO REVERTE SALDOS]
 def test_desfazer_importacao_reverte_saldos(client: TestClient) -> None:
     _account(client, "acc1", 1000)
     job = _import(client, [{"type": "expense", "description": "Mercado", "amount": 200, "date": "2025-01-10", "accountId": "acc1", "status": "paid", "tags": []}])
@@ -116,8 +129,10 @@ def test_desfazer_importacao_reverte_saldos(client: TestClient) -> None:
 
 
 # ============ FATURAS ============
+# 🧪 [FIM: TESTE - TEST DESFAZER IMPORTACAO REVERTE SALDOS]
 
 
+# 🧪 [INÍCIO: TESTE - TEST PAGAR FATURA QUITA COMPRAS E DEBITA A C]
 def test_pagar_fatura_quita_compras_e_debita_a_conta(client: TestClient) -> None:
     _account(client, "acc1", 1000)
     _card(client)
@@ -164,8 +179,10 @@ def test_pagar_fatura_quita_compras_e_debita_a_conta(client: TestClient) -> None
 
 
 # ============ RECORRENCIAS ============
+# 🧪 [FIM: TESTE - TEST PAGAR FATURA QUITA COMPRAS E DEBITA A C]
 
 
+# 🧪 [INÍCIO: TESTE - TEST RECORRENCIAS SAO IDEMPOTENTES]
 def test_recorrencias_sao_idempotentes(client: TestClient) -> None:
     rule = {
         "id": "rule1",
@@ -200,8 +217,10 @@ def test_recorrencias_sao_idempotentes(client: TestClient) -> None:
 
     # Ocorrências nascem pendentes, então não alteram saldo nem geram receita/despesa paga.
     assert all(item["recurrenceId"] == "rule1" for item in generated)
+# 🧪 [FIM: TESTE - TEST RECORRENCIAS SAO IDEMPOTENTES]
 
 
+# 🧪 [INÍCIO: TESTE - TEST PREVISAO DE RECORRENCIAS PENDENTES]
 def test_previsao_de_recorrencias_pendentes(client: TestClient) -> None:
     client.post(
         "/api/recurrenceRules",
@@ -226,8 +245,10 @@ def test_previsao_de_recorrencias_pendentes(client: TestClient) -> None:
 
 
 # ============ METAS / ESTOQUE ============
+# 🧪 [FIM: TESTE - TEST PREVISAO DE RECORRENCIAS PENDENTES]
 
 
+# 🧪 [INÍCIO: TESTE - TEST MOVIMENTACAO DE META NAO GERA DESPESA]
 def test_movimentacao_de_meta_nao_gera_despesa(client: TestClient) -> None:
     _account(client, "acc1", 1000)
     client.post(
@@ -258,8 +279,10 @@ def test_movimentacao_de_meta_nao_gera_despesa(client: TestClient) -> None:
     assert client.delete(f"/api/goals/movements/{movement_id}").status_code == 200
     assert client.get("/api/accounts/acc1").json()["balance"] == 1000
     assert client.get("/api/goals/g1").json()["currentAmount"] == 0
+# 🧪 [FIM: TESTE - TEST MOVIMENTACAO DE META NAO GERA DESPESA]
 
 
+# 🧪 [INÍCIO: TESTE - TEST MOVIMENTOS DE ESTOQUE RECALCULAM O SALD]
 def test_movimentos_de_estoque_recalculam_o_saldo(client: TestClient) -> None:
     client.post(
         "/api/inventoryProducts",
@@ -294,8 +317,10 @@ def test_movimentos_de_estoque_recalculam_o_saldo(client: TestClient) -> None:
 
 
 # ============ WORKSPACES / ADMIN ============
+# 🧪 [FIM: TESTE - TEST MOVIMENTOS DE ESTOQUE RECALCULAM O SALD]
 
 
+# 🧪 [INÍCIO: TESTE - TEST REMOVER WORKSPACE APAGA OS DADOS VINCUL]
 def test_remover_workspace_apaga_os_dados_vinculados(client: TestClient) -> None:
     assert client.post("/api/workspaces", json={"id": "w9", "name": "Teste", "type": "business"}).status_code == 201
     _account(client, "acc9", 0, workspace="w9")
@@ -306,15 +331,19 @@ def test_remover_workspace_apaga_os_dados_vinculados(client: TestClient) -> None
     assert removed.json()["purged"]["accounts"] == 1
     assert client.get("/api/accounts/acc9").status_code == 404
     assert client.get("/api/workspaces/w9").status_code == 404
+# 🧪 [FIM: TESTE - TEST REMOVER WORKSPACE APAGA OS DADOS VINCUL]
 
 
+# 🧪 [INÍCIO: TESTE - TEST ATUALIZAR WORKSPACE]
 def test_atualizar_workspace(client: TestClient) -> None:
     client.post("/api/workspaces", json={"id": "w9", "name": "Antigo", "type": "personal"})
     updated = client.put("/api/workspaces/w9", json={"name": "Novo"})
     assert updated.status_code == 200
     assert updated.json()["name"] == "Novo"
+# 🧪 [FIM: TESTE - TEST ATUALIZAR WORKSPACE]
 
 
+# 🧪 [INÍCIO: TESTE - TEST SEED DE DEMONSTRACAO E IDEMPOTENTE]
 def test_seed_de_demonstracao_e_idempotente(client: TestClient) -> None:
     inserted = client.post("/api/admin/seed", json={"demo": True}).json()
     assert inserted["transactions"] == 39
@@ -325,8 +354,10 @@ def test_seed_de_demonstracao_e_idempotente(client: TestClient) -> None:
 
     # Segunda chamada não insere nada (tabelas já têm dados).
     assert client.post("/api/admin/seed", json={"demo": True}).json() == {}
+# 🧪 [FIM: TESTE - TEST SEED DE DEMONSTRACAO E IDEMPOTENTE]
 
 
+# 🧪 [INÍCIO: TESTE - TEST MIGRACAO DO LOCALSTORAGE VIA IMPORT ALL]
 def test_migracao_do_localstorage_via_import_all(client: TestClient) -> None:
     payload = {
         "exportedAt": "2025-01-01T00:00:00.000Z",
@@ -340,15 +371,19 @@ def test_migracao_do_localstorage_via_import_all(client: TestClient) -> None:
     imported = client.post("/api/admin/import-all", json=payload).json()
     assert imported == {"workspaces": 1, "accounts": 1, "transactions": 1}
     assert client.get("/api/accounts/acc1").json()["balance"] == 123.45
+# 🧪 [FIM: TESTE - TEST MIGRACAO DO LOCALSTORAGE VIA IMPORT ALL]
 
 
+# 🧪 [INÍCIO: TESTE - TEST RECURSOS SEM WORKSPACE SAO GLOBAIS]
 def test_recursos_sem_workspace_sao_globais(client: TestClient) -> None:
     client.post("/api/categories", json={"id": "cat1", "name": "Moradia", "type": "expense", "subcategories": [{"id": "s1", "name": "Aluguel"}]})
     categories = client.get("/api/categories").json()
     assert categories[0]["subcategories"] == [{"id": "s1", "name": "Aluguel"}]
     assert categories[0]["workspaceId"] if "workspaceId" in categories[0] else True
+# 🧪 [FIM: TESTE - TEST RECURSOS SEM WORKSPACE SAO GLOBAIS]
 
 
+# 🧪 [INÍCIO: TESTE - TEST DASHBOARD SUMMARY]
 def test_dashboard_summary(client: TestClient) -> None:
     """Paridade com `src/lib/totals.ts`: receita PAGA; despesa PAGA ou compra de CARTAO (§D7)."""
     _account(client, "acc1", 1000)
@@ -433,8 +468,10 @@ def test_dashboard_summary(client: TestClient) -> None:
     vazio = client.get("/api/dashboard/summary?workspaceId=w1&month=2024-12").json()
     assert vazio["income"] == 0
     assert vazio["expense"] == 0
+# 🧪 [FIM: TESTE - TEST DASHBOARD SUMMARY]
 
 
+# 🧪 [INÍCIO: TESTE - TEST RECURSOS GLOBAIS AGORA SAO POR USUARIO]
 def test_recursos_globais_agora_sao_por_usuario(client: TestClient) -> None:
     """Categorias/notificacoes/modelos passaram a ter dono (userId)."""
     client.post("/api/categories", json={"id": "c1", "name": "Moradia"}, headers={"X-User-Id": "user-a"})
@@ -453,8 +490,10 @@ def test_recursos_globais_agora_sao_por_usuario(client: TestClient) -> None:
 
     # `institutions` continua sendo dado de referencia compartilhado.
     assert client.get("/api/institutions", headers={"X-User-Id": "user-b"}).json()[0]["id"] == "i1"
+# 🧪 [FIM: TESTE - TEST RECURSOS GLOBAIS AGORA SAO POR USUARIO]
 
 
+# 🧪 [INÍCIO: TESTE - TEST RESET APAGA TODOS OS DADOS]
 def test_reset_apaga_todos_os_dados(client: TestClient) -> None:
     """`POST /api/admin/reset` zera o banco (sem autenticacao = tudo)."""
     client.post("/api/admin/seed", json={"demo": True})
@@ -470,8 +509,10 @@ def test_reset_apaga_todos_os_dados(client: TestClient) -> None:
     assert client.get("/api/accounts").json() == []
     assert client.get("/api/workspaces").json() == []
     assert client.get("/api/categories").json() == []
+# 🧪 [FIM: TESTE - TEST RESET APAGA TODOS OS DADOS]
 
 
+# 🧪 [INÍCIO: TESTE - TEST RESET ESCOPADO POR USUARIO PRESERVA OS ]
 def test_reset_escopado_por_usuario_preserva_os_demais(client: TestClient) -> None:
     """Com autenticacao, o reset apaga so os dados do usuario — e nao os globais."""
     client.post("/api/workspaces", json={"id": "wA", "name": "A", "type": "personal"}, headers={"X-User-Id": "user-a"})
@@ -489,8 +530,10 @@ def test_reset_escopado_por_usuario_preserva_os_demais(client: TestClient) -> No
     assert client.get("/api/accounts", headers={"X-User-Id": "user-b"}).json()[0]["id"] == "accB"
     assert client.get("/api/accounts", headers={"X-User-Id": "user-a"}).json() == []
     assert client.get("/api/institutions").json()[0]["id"] == "inst1"
+# 🧪 [FIM: TESTE - TEST RESET ESCOPADO POR USUARIO PRESERVA OS ]
 
 
+# 🧪 [INÍCIO: TESTE - TEST CRIAR MOVIMENTACAO DE META PELO CRUD GE]
 def test_criar_movimentacao_de_meta_pelo_crud_generico_e_405(client: TestClient) -> None:
     """O "Depositar" da meta falhava por escrever AQUI.
 
@@ -502,8 +545,10 @@ def test_criar_movimentacao_de_meta_pelo_crud_generico_e_405(client: TestClient)
         "/api/goalMovements", json={"goalId": "g1", "type": "deposit", "amount": 10}
     )
     assert resposta.status_code == 405, resposta.text
+# 🧪 [FIM: TESTE - TEST CRIAR MOVIMENTACAO DE META PELO CRUD GE]
 
 
+# 🧪 [INÍCIO: TESTE - TEST REPLACE EM MASSA E 405 PARA RECURSOS DE]
 def test_replace_em_massa_e_405_para_recursos_de_dominio(client: TestClient) -> None:
     """`PUT /api/<recurso>` responde 405 onde ha regra de negocio (comportamento do README)."""
     for resource in (
@@ -521,6 +566,7 @@ def test_replace_em_massa_e_405_para_recursos_de_dominio(client: TestClient) -> 
     assert replaced.status_code == 200
     assert replaced.json() == {"replaced": 1}
     assert [item["id"] for item in client.get("/api/accounts").json()] == ["acc1"]
+# 🧪 [FIM: TESTE - TEST REPLACE EM MASSA E 405 PARA RECURSOS DE]
 
 
 # 🧪 [FIM: TESTE - API_DOMAIN]

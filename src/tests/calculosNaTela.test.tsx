@@ -49,13 +49,16 @@ const LANCAMENTOS: Transaction[] = [
   tx({ id: 'd', amount: 999, status: 'cancelled', categoryId: 'cat1' }),
 ];
 
+// 🧪 [INÍCIO: TESTE - CALCULOS NA TELA FORMATACAO PT B R]
 describe('calculos na tela - formatacao pt-BR', () => {
   it('formatCurrency usa o padrao brasileiro (separador de milhar e virgula)', () => {
     expect(formatCurrency(1234.56)).toContain('1.234,56');
     expect(formatCurrency(0)).toContain('0,00');
   });
 });
+// 🧪 [FIM: TESTE - CALCULOS NA TELA FORMATACAO PT B R]
 
+// 🧪 [INÍCIO: TESTE - CALCULOS NA TELA O VALOR EXIBIDO E O VALOR C]
 describe('calculos na tela - o valor exibido e o valor calculado', () => {
   const despesa = monthTotals(LANCAMENTOS).despesas;
 
@@ -86,7 +89,9 @@ describe('calculos na tela - o valor exibido e o valor calculado', () => {
     expect(fixedExpensesTotal(LANCAMENTOS)).toBe(0);
   });
 });
+// 🧪 [FIM: TESTE - CALCULOS NA TELA O VALOR EXIBIDO E O VALOR C]
 
+// 🧪 [INÍCIO: TESTE - CALCULOS NA TELA ESTADO VAZIO NAO IMPRIME LI]
 describe('calculos na tela - estado vazio nao imprime lixo', () => {
   it('InvestmentsPage vazia mostra 0,00% (com virgula) e nenhum NaN', () => {
     const html = renderToString(
@@ -100,4 +105,5 @@ describe('calculos na tela - estado vazio nao imprime lixo', () => {
     expect(html).not.toContain('NaN');
   });
 });
+// 🧪 [FIM: TESTE - CALCULOS NA TELA ESTADO VAZIO NAO IMPRIME LI]
 // 🧪 [FIM: TESTE - CALCULOSNATELA]

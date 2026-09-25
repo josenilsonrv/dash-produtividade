@@ -20,6 +20,7 @@ const ITEM = {
   accountId: 'a1',
 };
 
+// 🧪 [INÍCIO: TESTE - IMPORT TRANSACTIONS REQUEST]
 describe('importTransactionsRequest', () => {
   afterEach(() => {
     vi.restoreAllMocks();
@@ -90,6 +91,8 @@ describe('importTransactionsRequest', () => {
  * A FILA (F2): lote grande vai por `POST /imports/upload` (multipart com o arquivo ORIGINAL + os
  * itens já coletados) e a tela acompanha o estado até ele sair de `pending`/`processing`.
  */
+// 🧪 [FIM: TESTE - IMPORT TRANSACTIONS REQUEST]
+// 🧪 [INÍCIO: TESTE - UPLOAD IMPORT REQUEST F2]
 describe('uploadImportRequest (F2)', () => {
   afterEach(() => {
     vi.restoreAllMocks();
@@ -147,7 +150,9 @@ describe('uploadImportRequest (F2)', () => {
     expect(corpos[0].get('workspaceId')).toBeNull();
   });
 });
+// 🧪 [FIM: TESTE - UPLOAD IMPORT REQUEST F2]
 
+// 🧪 [INÍCIO: TESTE - AGUARDAR IMPORTACAO F2]
 describe('aguardarImportacao (F2)', () => {
   afterEach(() => {
     vi.restoreAllMocks();
@@ -225,4 +230,5 @@ describe('aguardarImportacao (F2)', () => {
     expect(final.error).toContain('indisponivel');
   });
 });
+// 🧪 [FIM: TESTE - AGUARDAR IMPORTACAO F2]
 // 🧪 [FIM: TESTE - IMPORTS]

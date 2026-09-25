@@ -20,6 +20,7 @@ import type {
  * O backend também registra o que foi desfeito (`ignoredMovements`), para a sincronização do
  * provedor não recriar o extrato apagado.
  */
+// 🔄 [INÍCIO: SERVIÇO - IMPORTS - UNDO IMPORT RESULT]
 export interface UndoImportResult {
   /** Quantos lançamentos foram removidos junto com o lote. */
   removed: number;
@@ -29,6 +30,8 @@ export interface UndoImportResult {
  * Importa o lote pelo SERVIDOR (`POST /api/imports`): o tratamento é único para toda origem
  * (§1). Devolve o `ImportJob` criado.
  */
+// 🔄 [FIM: SERVIÇO - IMPORTS - UNDO IMPORT RESULT]
+// 🔄 [INÍCIO: SERVIÇO - IMPORTS - IMPORT TRANSACTIONS REQUEST]
 export function importTransactionsRequest(payload: {
   workspaceId?: string;
   /** Cartão de destino (§I1): presente quando o lote é uma fatura de cartão. */
@@ -43,6 +46,8 @@ export function importTransactionsRequest(payload: {
 }
 
 /** Desfaz um lote de importação no servidor (idempotente e atômico). */
+// 🔄 [FIM: SERVIÇO - IMPORTS - IMPORT TRANSACTIONS REQUEST]
+// 🔄 [INÍCIO: SERVIÇO - IMPORTS - UNDO IMPORT JOB]
 export function undoImportJob(jobId: string): Promise<UndoImportResult> {
   return api.post<UndoImportResult>(`/imports/${encodeURIComponent(jobId)}/undo`);
 }
@@ -53,6 +58,8 @@ export function undoImportJob(jobId: string): Promise<UndoImportResult> {
  * Precisa ser o servidor porque a decisão tem de ser durável: sem ela, a varredura seguinte
  * voltaria a perguntar a mesma coisa.
  */
+// 🔄 [FIM: SERVIÇO - IMPORTS - UNDO IMPORT JOB]
+// 🔄 [INÍCIO: SERVIÇO - IMPORTS - CONFIRM POSSIBLE ITEM REQUEST]
 export function confirmPossibleItemRequest(jobId: string, index: number): Promise<unknown> {
   return api.post(`/imports/${encodeURIComponent(jobId)}/confirm/${index}`);
 }
@@ -63,11 +70,15 @@ export function confirmPossibleItemRequest(jobId: string, index: number): Promis
  * A linha separada nunca foi importada, então não há efeito no saldo — o que fica é a garantia
  * de que aquele movimento externo não volta.
  */
+// 🔄 [FIM: SERVIÇO - IMPORTS - CONFIRM POSSIBLE ITEM REQUEST]
+// 🔄 [INÍCIO: SERVIÇO - IMPORTS - DISMISS POSSIBLE ITEM REQUEST]
 export function dismissPossibleItemRequest(jobId: string, index: number): Promise<unknown> {
   return api.post(`/imports/${encodeURIComponent(jobId)}/dismiss/${index}`);
 }
 
 /** Recibo devolvido pelo upload da fila: o `jobId` que a tela acompanha. */
+// 🔄 [FIM: SERVIÇO - IMPORTS - DISMISS POSSIBLE ITEM REQUEST]
+// 🔄 [INÍCIO: SERVIÇO - IMPORTS - RESUMO DO UPLOAD]
 export interface ResumoDoUpload {
   jobId: string;
   status: ImportJobStatus;
@@ -81,6 +92,8 @@ export interface ResumoDoUpload {
  * servidor, é o payload dos itens que o worker realmente processa — a leitura de OFX/CSV/Excel é
  * do navegador (não existe parser server-side), então a coleta continua sendo do cliente.
  */
+// 🔄 [FIM: SERVIÇO - IMPORTS - RESUMO DO UPLOAD]
+// 🔄 [INÍCIO: SERVIÇO - IMPORTS - UPLOAD IMPORT REQUEST]
 export function uploadImportRequest(payload: {
   workspaceId?: string;
   cardId?: string;
@@ -102,6 +115,8 @@ export function uploadImportRequest(payload: {
 }
 
 /** Estado de um lote assíncrono (`GET /api/imports/{jobId}/status`). */
+// 🔄 [FIM: SERVIÇO - IMPORTS - UPLOAD IMPORT REQUEST]
+// 🔄 [INÍCIO: SERVIÇO - IMPORTS - IMPORT STATUS REQUEST]
 export function importStatusRequest(jobId: string): Promise<ImportJobStatusResposta> {
   return api.get<ImportJobStatusResposta>(`/imports/${encodeURIComponent(jobId)}/status`);
 }
@@ -117,6 +132,8 @@ export const ESPERA_MAXIMA_DO_ACOMPANHAMENTO_MS = 15_000;
  * servidor a cada segundo não acelera nada. `aoProgredir` recebe cada leitura — é o que a tela usa
  * para mostrar em que ponto está. Devolve o estado FINAL (`completed`/`partial`/`failed`).
  */
+// 🔄 [FIM: SERVIÇO - IMPORTS - IMPORT STATUS REQUEST]
+// 🔄 [INÍCIO: SERVIÇO - IMPORTS - AGUARDAR IMPORTACAO]
 export async function aguardarImportacao(
   jobId: string,
   aoProgredir?: (estado: ImportJobStatusResposta) => void,
@@ -132,4 +149,5 @@ export async function aguardarImportacao(
     espera = Math.min(Math.round(espera * 1.5), ESPERA_MAXIMA_DO_ACOMPANHAMENTO_MS);
   }
 }
+// 🔄 [FIM: SERVIÇO - IMPORTS - AGUARDAR IMPORTACAO]
 // 🔄 [FIM: SERVIÇO - IMPORTS]

@@ -53,10 +53,13 @@ DOMAIN_READ = {"transactions", "workspaces"}
 router = APIRouter(prefix="/api", tags=["recursos"])
 
 
+# 🔄 [INÍCIO: ROTA - GENERIC - MODEL HAS]
 def model_has(model: type, column: str) -> bool:
     return column in {info.name for info in model.__table__.columns}
+# 🔄 [FIM: ROTA - GENERIC - MODEL HAS]
 
 
+# 🔄 [INÍCIO: ROTA - GENERIC - VALIDATE PAYLOAD]
 def validate_payload(name: str, model: type, payload: dict[str, Any]) -> dict[str, Any]:
     """Valida o corpo com o schema gerado e devolve apenas os campos enviados."""
     schema = SCHEMAS_BY_TABLE[model.__tablename__]
@@ -76,8 +79,10 @@ def validate_payload(name: str, model: type, payload: dict[str, Any]) -> dict[st
         for key, value in data.items()
         if not (value is None and not columns[key].nullable)
     }
+# 🔄 [FIM: ROTA - GENERIC - VALIDATE PAYLOAD]
 
 
+# 🔄 [INÍCIO: ROTA - GENERIC - CHECK OWNERSHIP]
 def check_ownership(db: Session, model: type, user_id: str | None, payload: dict[str, Any]) -> None:
     """Garante que o registro pertence a um workspace do usuario autenticado."""
     if user_id is None or not model_has(model, "workspaceId"):
@@ -85,15 +90,19 @@ def check_ownership(db: Session, model: type, user_id: str | None, payload: dict
     workspace_id = payload.get("workspaceId")
     if workspace_id and workspace_id not in owned_workspace_ids(db, user_id):
         raise HTTPException(403, "Workspace nao pertence ao usuario autenticado.")
+# 🔄 [FIM: ROTA - GENERIC - CHECK OWNERSHIP]
 
 
+# 🔄 [INÍCIO: ROTA - GENERIC - STAMP OWNER]
 def stamp_owner(model: type, user_id: str | None, payload: dict[str, Any]) -> dict[str, Any]:
     """Marca o dono quando o modelo tem coluna `userId` (caso de `Workspace`)."""
     if user_id and model_has(model, "userId"):
         payload["userId"] = user_id
     return payload
+# 🔄 [FIM: ROTA - GENERIC - STAMP OWNER]
 
 
+# 🔄 [INÍCIO: ROTA - GENERIC - OWNS ROW]
 def owns_row(db: Session, model: type, row: Any, user_id: str | None) -> bool:
     """O registro pertence ao usuario autenticado?
 
@@ -107,8 +116,10 @@ def owns_row(db: Session, model: type, row: Any, user_id: str | None) -> bool:
     if model_has(model, "workspaceId"):
         return getattr(row, "workspaceId", None) in owned_workspace_ids(db, user_id)
     return True
+# 🔄 [FIM: ROTA - GENERIC - OWNS ROW]
 
 
+# 🔄 [INÍCIO: ROTA - GENERIC - REGISTER]
 def _register(name: str, model: type) -> None:
     read_only = name in DOMAIN_MANAGED
 
@@ -227,6 +238,7 @@ def _register(name: str, model: type) -> None:
 
 for _name, _model in RESOURCES.items():
     _register(_name, _model)
+# 🔄 [FIM: ROTA - GENERIC - REGISTER]
 
 
 # 🔄 [FIM: ROTA - GENERIC]

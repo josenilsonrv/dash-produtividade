@@ -26,17 +26,22 @@ logger = logging.getLogger(__name__)
 _ativo = False
 
 
+# 🔄 [INÍCIO: SERVIÇO - OBSERVABILITY - ATIVO]
 def ativo() -> bool:
     """O Sentry esta ligado de verdade? (usado pelo handler e pelos testes)."""
     return _ativo
+# 🔄 [FIM: SERVIÇO - OBSERVABILITY - ATIVO]
 
 
+# 🔄 [INÍCIO: SERVIÇO - OBSERVABILITY - DESLIGAR]
 def desligar() -> None:
     """Marca o Sentry como desligado (os testes usam; nao chama `sentry_sdk`)."""
     global _ativo
     _ativo = False
+# 🔄 [FIM: SERVIÇO - OBSERVABILITY - DESLIGAR]
 
 
+# 🔄 [INÍCIO: SERVIÇO - OBSERVABILITY - REDIGIR]
 def _redigir(valor: Any) -> Any:
     """Aplica `sem_segredo` recursivamente em strings de um evento do Sentry."""
     if isinstance(valor, str):
@@ -46,16 +51,20 @@ def _redigir(valor: Any) -> Any:
     if isinstance(valor, (list, tuple)):
         return [_redigir(item) for item in valor]
     return valor
+# 🔄 [FIM: SERVIÇO - OBSERVABILITY - REDIGIR]
 
 
+# 🔄 [INÍCIO: SERVIÇO - OBSERVABILITY - SEM SEGREDOS NO EVENTO]
 def sem_segredos_no_evento(evento: dict[str, Any], _hint: Any) -> dict[str, Any]:
     """`before_send`: limpa o evento inteiro antes de ele sair do processo.
 
     Assinatura exigida pelo `sentry_sdk` (`(event, hint) -> event`).
     """
     return _redigir(evento)
+# 🔄 [FIM: SERVIÇO - OBSERVABILITY - SEM SEGREDOS NO EVENTO]
 
 
+# 🔄 [INÍCIO: SERVIÇO - OBSERVABILITY - INICIAR SENTRY]
 def iniciar_sentry() -> bool:
     """Liga o Sentry se houver DSN E o pacote. Nunca levanta — devolve se ligou.
 
@@ -96,8 +105,10 @@ def iniciar_sentry() -> bool:
         "Sentry iniciado (traces_sample_rate=%.2f).", settings.sentry_traces_sample_rate
     )
     return True
+# 🔄 [FIM: SERVIÇO - OBSERVABILITY - INICIAR SENTRY]
 
 
+# 🔄 [INÍCIO: SERVIÇO - OBSERVABILITY - CAPTURAR EXCECAO]
 def capturar_excecao(exc: BaseException) -> bool:
     """Envia a excecao ao Sentry, se estiver ligado. Devolve se enviou.
 
@@ -122,4 +133,5 @@ __all__ = [
     "iniciar_sentry",
     "sem_segredos_no_evento",
 ]
+# 🔄 [FIM: SERVIÇO - OBSERVABILITY - CAPTURAR EXCECAO]
 # 🔄 [FIM: SERVIÇO - OBSERVABILITY]

@@ -16,6 +16,7 @@ from fastapi.testclient import TestClient
 _CATEGORIAS = (("cat1", "Transporte"), ("cat2", "Alimentação"), ("cat3", "Folha de pagamento"))
 
 
+# 🧪 [INÍCIO: TESTE - PREPARAR]
 def _preparar(client: TestClient) -> None:
     client.post("/api/workspaces", json={"id": "w1", "name": "Pessoal", "type": "personal"})
     for cid, nome in _CATEGORIAS:
@@ -24,8 +25,10 @@ def _preparar(client: TestClient) -> None:
             json={"id": cid, "name": nome, "type": "expense", "subcategories": []},
         )
         assert resposta.status_code in (200, 201), resposta.text
+# 🧪 [FIM: TESTE - PREPARAR]
 
 
+# 🧪 [INÍCIO: TESTE - REGRA]
 def _regra(client: TestClient, **campos: object) -> dict:
     payload: dict[str, object] = {
         "kind": "merchant",
@@ -37,8 +40,10 @@ def _regra(client: TestClient, **campos: object) -> dict:
     resposta = client.post("/api/categoryRules", json=payload)
     assert resposta.status_code in (200, 201), resposta.text
     return resposta.json()
+# 🧪 [FIM: TESTE - REGRA]
 
 
+# 🧪 [INÍCIO: TESTE - LANCAMENTO]
 def _lancamento(client: TestClient, **campos: object) -> dict:
     payload: dict[str, object] = {
         "workspaceId": "w1",
@@ -54,13 +59,17 @@ def _lancamento(client: TestClient, **campos: object) -> dict:
     resposta = client.post("/api/transactions", json=payload)
     assert resposta.status_code == 201, resposta.text
     return resposta.json()
+# 🧪 [FIM: TESTE - LANCAMENTO]
 
 
+# 🧪 [INÍCIO: TESTE - POR ID]
 def _por_id(client: TestClient, identificador: str) -> dict:
     linhas = client.get("/api/transactions?workspaceId=w1").json()
     return next(linha for linha in linhas if linha["id"] == identificador)
+# 🧪 [FIM: TESTE - POR ID]
 
 
+# 🧪 [INÍCIO: TESTE - TEST CATEGORIA PRESENTE SEM SOURCE VIRA MANU]
 def test_categoria_presente_sem_source_vira_manual_e_nao_e_reclassificada(client: TestClient) -> None:
     """A TRAVA (§D3): categoria presente = decisão. Mesmo sem rótulo, a escolha é do usuário."""
     _preparar(client)
@@ -70,16 +79,20 @@ def test_categoria_presente_sem_source_vira_manual_e_nao_e_reclassificada(client
     criado = _lancamento(client, categoryId="cat2")
     assert criado["categoryId"] == "cat2"
     assert criado["categorySource"] == "manual"
+# 🧪 [FIM: TESTE - TEST CATEGORIA PRESENTE SEM SOURCE VIRA MANU]
 
 
+# 🧪 [INÍCIO: TESTE - TEST DECISAO MANUAL EXPLICITA E PRESERVADA]
 def test_decisao_manual_explicita_e_preservada(client: TestClient) -> None:
     _preparar(client)
     _regra(client)
     criado = _lancamento(client, categoryId="cat2", categorySource="manual")
     assert criado["categoryId"] == "cat2"
     assert criado["categorySource"] == "manual"
+# 🧪 [FIM: TESTE - TEST DECISAO MANUAL EXPLICITA E PRESERVADA]
 
 
+# 🧪 [INÍCIO: TESTE - TEST DECISAO DE SISTEMA E PRESERVADA]
 def test_decisao_de_sistema_e_preservada(client: TestClient) -> None:
     """Folha/estoque/lucros/recebíveis: a categoria de SISTEMA é intocável (§D1/D4)."""
     _preparar(client)
@@ -92,8 +105,10 @@ def test_decisao_de_sistema_e_preservada(client: TestClient) -> None:
     )
     assert criado["categoryId"] == "cat3"
     assert criado["categorySource"] == "system"
+# 🧪 [FIM: TESTE - TEST DECISAO DE SISTEMA E PRESERVADA]
 
 
+# 🧪 [INÍCIO: TESTE - TEST IMPORTADO SEM DECISAO CONTINUA SENDO CA]
 def test_importado_sem_decisao_continua_sendo_categorizado(client: TestClient) -> None:
     """O que NÃO pode quebrar: quem chega sem decisão passa pela cadeia normalmente."""
     _preparar(client)
@@ -114,8 +129,10 @@ def test_importado_sem_decisao_continua_sendo_categorizado(client: TestClient) -
     do_arquivo = _lancamento(client, source="ofx")
     assert do_arquivo["categoryId"] == "cat1"
     assert do_arquivo["categorySource"] == "rule"
+# 🧪 [FIM: TESTE - TEST IMPORTADO SEM DECISAO CONTINUA SENDO CA]
 
 
+# 🧪 [INÍCIO: TESTE - TEST REGRA RETROATIVA NAO SOBRESCREVE MANUAL]
 def test_regra_retroativa_nao_sobrescreve_manual_nem_system(client: TestClient) -> None:
     """Criar a regra com `applyNow` reclassifica o AUTOMÁTICO — nunca a decisão já tomada."""
     _preparar(client)
@@ -128,8 +145,10 @@ def test_regra_retroativa_nao_sobrescreve_manual_nem_system(client: TestClient) 
     assert _por_id(client, manual["id"])["categoryId"] == "cat2"
     assert _por_id(client, sistema["id"])["categoryId"] == "cat3"
     assert _por_id(client, automatico["id"])["categoryId"] == "cat1"
+# 🧪 [FIM: TESTE - TEST REGRA RETROATIVA NAO SOBRESCREVE MANUAL]
 
 
+# 🧪 [INÍCIO: TESTE - TEST REPROCESSAR NAO TOCA DECISOES DE MANUAL]
 def test_reprocessar_nao_toca_decisoes_de_manual_e_system(client: TestClient) -> None:
     """O mesmo vale no "Reprocessar lançamentos" (§D4)."""
     _preparar(client)
@@ -144,15 +163,19 @@ def test_reprocessar_nao_toca_decisoes_de_manual_e_system(client: TestClient) ->
     assert _por_id(client, manual["id"])["categoryId"] == "cat2"
     assert _por_id(client, sistema["id"])["categoryId"] == "cat3"
     assert _por_id(client, automatico["id"])["categoryId"] == "cat1"
+# 🧪 [FIM: TESTE - TEST REPROCESSAR NAO TOCA DECISOES DE MANUAL]
 
 
+# 🧪 [INÍCIO: TESTE - EDITAR TITULO]
 def _editar_titulo(client: TestClient, identificador: str, titulo: str) -> dict:
     """Edita SÓ o título (§50 permite) — isso liga `userEdited` sem mexer na categoria."""
     resposta = client.put(f"/api/transactions/{identificador}", json={"description": titulo})
     assert resposta.status_code == 200, resposta.text
     return resposta.json()
+# 🧪 [FIM: TESTE - EDITAR TITULO]
 
 
+# 🧪 [INÍCIO: TESTE - TEST REGRA RETROATIVA PULA O EDITADO E RECLA]
 def test_regra_retroativa_pula_o_editado_e_reclassifica_o_resto(client: TestClient) -> None:
     """§50: o que o usuário ASSUMIU vence a regra; o resto continua sendo reclassificado.
 
@@ -174,8 +197,10 @@ def test_regra_retroativa_pula_o_editado_e_reclassifica_o_resto(client: TestClie
 
     assert _por_id(client, editado["id"])["categoryId"] == "cat2"  # respeitado
     assert _por_id(client, intocado["id"])["categoryId"] == "cat1"  # reclassificado
+# 🧪 [FIM: TESTE - TEST REGRA RETROATIVA PULA O EDITADO E RECLA]
 
 
+# 🧪 [INÍCIO: TESTE - TEST REPROCESSAR PULA O ASSUMIDO E RECLASSIF]
 def test_reprocessar_pula_o_assumido_e_reclassifica_o_resto(client: TestClient) -> None:
     """Mesmo critério no "Reprocessar": `userEdited` vence, e os antigos (`False`) são elegíveis."""
     _preparar(client)
@@ -193,4 +218,5 @@ def test_reprocessar_pula_o_assumido_e_reclassifica_o_resto(client: TestClient) 
     assert _por_id(client, editado["id"])["categoryId"] == "cat2"
     # `userEdited` é NOT NULL com default False (migração) → o "antigo" é elegível, como o usuário quer.
     assert _por_id(client, antigo["id"])["categoryId"] == "cat1"
+# 🧪 [FIM: TESTE - TEST REPROCESSAR PULA O ASSUMIDO E RECLASSIF]
 # 🧪 [FIM: TESTE - CATEGORIZACAO_FLUXO]

@@ -61,6 +61,7 @@ const pagamento = (referenceMonth: string, cardId = 'card1'): CardStatementPayme
     accountId: 'acc1',
   }) as CardStatementPayment;
 
+// 🧪 [INÍCIO: TESTE - INSTALLMENTS AGRUPAMENTO FONTE NICA]
 describe('installments — agrupamento (fonte única)', () => {
   it('agrupa por `installmentGroup` e calcula o progresso', () => {
     // Parcelas SEM cartão: a quitação é pelo status (realização real).
@@ -108,7 +109,9 @@ describe('installments — agrupamento (fonte única)', () => {
     expect(buildInstallmentGroups([parcela({ installmentGroup: undefined })])).toEqual([]);
   });
 });
+// 🧪 [FIM: TESTE - INSTALLMENTS AGRUPAMENTO FONTE NICA]
 
+// 🧪 [INÍCIO: TESTE - INSTALLMENTS INDICADORES DO DASHBOARD]
 describe('installments — indicadores do Dashboard', () => {
   it('sem parcelamento o previsto é ZERO (nada de valor fixo)', () => {
     expect(installmentsRemaining([])).toBe(0);
@@ -137,7 +140,9 @@ describe('installments — indicadores do Dashboard', () => {
     expect(installmentsMonthlyCommitted(lancamentos)).toBe(450);
   });
 });
+// 🧪 [FIM: TESTE - INSTALLMENTS INDICADORES DO DASHBOARD]
 
+// 🧪 [INÍCIO: TESTE - INSTALLMENTS QUITA O PELO C I C L O DA FATUR]
 describe('installments — quitação pelo CICLO da fatura (§9/A)', () => {
   it('a parcela do cartão só é quitada quando o CICLO dela foi pago', () => {
     const grupos = buildInstallmentGroups(
@@ -183,4 +188,5 @@ describe('installments — quitação pelo CICLO da fatura (§9/A)', () => {
     expect(grupos[0].remaining).toBe(300);
   });
 });
+// 🧪 [FIM: TESTE - INSTALLMENTS QUITA O PELO C I C L O DA FATUR]
 // ⚙️ [FIM: LIB - INSTALLMENTS]

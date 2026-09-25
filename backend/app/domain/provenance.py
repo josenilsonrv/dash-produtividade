@@ -110,6 +110,7 @@ USER_OWNED_FIELDS = frozenset(
 )
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - PROVENANCE - IS IMPORTED]
 def is_imported(transaction: Any) -> bool:
     """O lancamento veio de fora (importado/sincronizado)? Porta de `lib/transactionSource.ts`."""
     source = getattr(transaction, "source", "") or ""
@@ -117,15 +118,19 @@ def is_imported(transaction: Any) -> bool:
         return source not in INTERNAL_SOURCES
     # Lancamentos anteriores a coluna `source` tinham a tag `importado`.
     return "importado" in (getattr(transaction, "tags", None) or [])
+# ⚙️ [FIM: DOMÍNIO - PROVENANCE - IS IMPORTED]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - PROVENANCE - SAME VALUE]
 def _same_value(current: Any, incoming: Any) -> bool:
     """`None` e string vazia significam "sem valor" — nao sao uma mudanca de fato."""
     if current == incoming:
         return True
     return current in (None, "") and incoming in (None, "")
+# ⚙️ [FIM: DOMÍNIO - PROVENANCE - SAME VALUE]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - PROVENANCE - FACT CHANGES]
 def fact_changes(transaction: Any, payload: dict[str, Any]) -> list[str]:
     """Campos-FATO presentes no payload com valor DIFERENTE do atual (ordem estavel)."""
     return sorted(
@@ -133,13 +138,17 @@ def fact_changes(transaction: Any, payload: dict[str, Any]) -> list[str]:
         for key, value in payload.items()
         if key in FACT_FIELDS and not _same_value(getattr(transaction, key, None), value)
     )
+# ⚙️ [FIM: DOMÍNIO - PROVENANCE - FACT CHANGES]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - PROVENANCE - EH TRANSFERENCIA INTERNA]
 def eh_transferencia_interna(transaction: Any) -> bool:
     """O lancamento traz a MARCA de movimentacao entre contas do proprio titular (§47)?"""
     return TAG_TRANSFERENCIA_INTERNA in (getattr(transaction, "tags", None) or [])
+# ⚙️ [FIM: DOMÍNIO - PROVENANCE - EH TRANSFERENCIA INTERNA]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - PROVENANCE - FATOS LIBERADOS]
 def fatos_liberados(transaction: Any, *, categoria_chave: str = "") -> frozenset[str]:
     """Fatos que ESTE lancamento admite ajustar (vazio = nenhum).
 
@@ -152,8 +161,10 @@ def fatos_liberados(transaction: Any, *, categoria_chave: str = "") -> frozenset
     if eh_transferencia_interna(transaction) or categoria_chave == CHAVE_DA_TRANSFERENCIA:
         return FATOS_DA_TRANSFERENCIA_INTERNA
     return frozenset()
+# ⚙️ [FIM: DOMÍNIO - PROVENANCE - FATOS LIBERADOS]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - PROVENANCE - ASSERT EDITABLE]
 def assert_editable(
     transaction: Any,
     payload: dict[str, Any],
@@ -173,8 +184,10 @@ def assert_editable(
             + ", ".join(fatos)
             + ". Somente o titulo e a categorizacao podem ser ajustados."
         )
+# ⚙️ [FIM: DOMÍNIO - PROVENANCE - ASSERT EDITABLE]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - PROVENANCE - MARK USER EDITED]
 def mark_user_edited(transaction: Any, payload: dict[str, Any]) -> bool:
     """Marca `userEdited` quando o usuario mexeu no que e DELE (§50).
 
@@ -189,4 +202,5 @@ def mark_user_edited(transaction: Any, payload: dict[str, Any]) -> bool:
         transaction.userEdited = True
         return True
     return False
+# ⚙️ [FIM: DOMÍNIO - PROVENANCE - MARK USER EDITED]
 # ⚙️ [FIM: DOMÍNIO - PROVENANCE]

@@ -33,6 +33,7 @@ MARGEM_DE_RENOVACAO = timedelta(minutes=5)
 TAMANHO_DA_PAGINA = 50
 
 
+# 🔄 [INÍCIO: SERVIÇO - MERCADOPAGO - MERCADO PAGO ERROR]
 class MercadoPagoError(RuntimeError):
     """Erro do Mercado Pago com mensagem ja pronta para mostrar ao usuario.
 
@@ -48,6 +49,8 @@ class MercadoPagoError(RuntimeError):
 
 
 @dataclass
+# 🔄 [FIM: SERVIÇO - MERCADOPAGO - MERCADO PAGO ERROR]
+# 🔄 [INÍCIO: SERVIÇO - MERCADOPAGO - ULTIMO AVISO]
 class UltimoAviso:
     """Ultimo aviso ACEITO do webhook — o diagnostico do TEMPO REAL.
 
@@ -62,8 +65,10 @@ class UltimoAviso:
 
 
 ultimo_aviso = UltimoAviso()
+# 🔄 [FIM: SERVIÇO - MERCADOPAGO - ULTIMO AVISO]
 
 
+# 🔄 [INÍCIO: SERVIÇO - MERCADOPAGO - REGISTRAR AVISO]
 def registrar_aviso(resultado: str) -> None:
     """Guarda o instante e o resultado do ultimo aviso do webhook."""
     ultimo_aviso.em = datetime.now(timezone.utc).isoformat()
@@ -71,11 +76,15 @@ def registrar_aviso(resultado: str) -> None:
 
 
 @dataclass
+# 🔄 [FIM: SERVIÇO - MERCADOPAGO - REGISTRAR AVISO]
+# 🔄 [INÍCIO: SERVIÇO - MERCADOPAGO - TOKEN]
 class _Token:
     valor: str
     expira_em: datetime
+# 🔄 [FIM: SERVIÇO - MERCADOPAGO - TOKEN]
 
 
+# 🔄 [INÍCIO: SERVIÇO - MERCADOPAGO - MERCADO PAGO CLIENT]
 class MercadoPagoClient:
     def __init__(
         self,
@@ -285,8 +294,10 @@ class MercadoPagoClient:
         if isinstance(dados, list):
             return {"ok": True, "itens": len(dados), "campos": sorted(dados[0].keys()) if dados else []}
         return {"ok": True}
+# 🔄 [FIM: SERVIÇO - MERCADOPAGO - MERCADO PAGO CLIENT]
 
 
+# 🔄 [INÍCIO: SERVIÇO - MERCADOPAGO - FORMATO DATA]
 def formato_data(valor: str, fim_do_dia: bool = False) -> str:
     """Data ISO do Mercado Pago para os filtros de busca de pagamentos.
 
@@ -306,8 +317,10 @@ def formato_data(valor: str, fim_do_dia: bool = False) -> str:
         return _instante_com_milissegundos(texto)
     hora = "23:59:59.999" if fim_do_dia else "00:00:00.000"
     return f"{texto}T{hora}-03:00"
+# 🔄 [FIM: SERVIÇO - MERCADOPAGO - FORMATO DATA]
 
 
+# 🔄 [INÍCIO: SERVIÇO - MERCADOPAGO - INSTANTE COM MILISSEGUNDOS]
 def _instante_com_milissegundos(texto: str) -> str:
     """Normaliza um ISO para `YYYY-MM-DDTHH:MM:SS.mmm±HH:MM` — o formato que a API aceita.
 
@@ -322,8 +335,10 @@ def _instante_com_milissegundos(texto: str) -> str:
     fuso = instante.strftime("%z")
     fuso = f"{fuso[:3]}:{fuso[3:]}" if len(fuso) == 5 else "-03:00"
     return f"{instante:%Y-%m-%dT%H:%M:%S}.{instante.microsecond // 1000:03d}{fuso}"
+# 🔄 [FIM: SERVIÇO - MERCADOPAGO - INSTANTE COM MILISSEGUNDOS]
 
 
+# 🔄 [INÍCIO: SERVIÇO - MERCADOPAGO - MERCADOPAGO CLIENT]
 def mercadopago_client() -> MercadoPagoClient:
     """Cliente configurado pelo ambiente. Levanta se nao houver como autenticar."""
     if not settings.mercadopago_configured:
@@ -337,4 +352,5 @@ def mercadopago_client() -> MercadoPagoClient:
         client_secret=settings.mercadopago_client_secret,
         access_token=settings.mercadopago_access_token,
     )
+# 🔄 [FIM: SERVIÇO - MERCADOPAGO - MERCADOPAGO CLIENT]
 # 🔄 [FIM: SERVIÇO - MERCADOPAGO]

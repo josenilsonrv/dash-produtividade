@@ -12,6 +12,7 @@ import type { CategoryRule, CategoryRuleInput } from '../types/index.ts';
  * usam a coleção, que já cuida do cache e da fila de escrita.
  */
 
+// 🔄 [INÍCIO: SERVIÇO - CATEGORYRULES - CATEGORY RULE RESULT]
 export interface CategoryRuleResult {
   rule: CategoryRule;
   created: boolean;
@@ -25,6 +26,8 @@ export interface CategoryRuleResult {
 }
 
 /** Cria a regra aprendida uma vez e recarrega o cache local. */
+// 🔄 [FIM: SERVIÇO - CATEGORYRULES - CATEGORY RULE RESULT]
+// 🔄 [INÍCIO: SERVIÇO - CATEGORYRULES - CREATE CATEGORY RULE]
 export async function createCategoryRule(input: CategoryRuleInput): Promise<CategoryRuleResult> {
   const resposta = await api.post<CategoryRuleResult>('/categoryRules', input);
   await db.categoryRules.sync();
@@ -37,12 +40,17 @@ export async function createCategoryRule(input: CategoryRuleInput): Promise<Cate
  * Usada para mudar a categoria, o tipo, a origem ou o estado ativa/pausada. Note que editar
  * NÃO reaplica a regra ao histórico: os lançamentos já categorizados ficam como estão.
  */
+// 🔄 [FIM: SERVIÇO - CATEGORYRULES - CREATE CATEGORY RULE]
+// 🔄 [INÍCIO: SERVIÇO - CATEGORYRULES - UPDATE CATEGORY RULE]
 export function updateCategoryRule(rule: CategoryRule): void {
   db.categoryRules.update(rule.id, rule);
 }
 
 /** Remove a regra (não mexe na categoria nem nos lançamentos já feitos). */
+// 🔄 [FIM: SERVIÇO - CATEGORYRULES - UPDATE CATEGORY RULE]
+// 🔄 [INÍCIO: SERVIÇO - CATEGORYRULES - REMOVE CATEGORY RULE]
 export function removeCategoryRule(id: string): void {
   db.categoryRules.remove(id);
 }
+// 🔄 [FIM: SERVIÇO - CATEGORYRULES - REMOVE CATEGORY RULE]
 // 🔄 [FIM: SERVIÇO - CATEGORYRULES]

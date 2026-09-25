@@ -12,6 +12,7 @@ import type { ImportJobStatusResposta } from '../../types/index.ts';
  *
  * Não usa contexto nem `useEffect` de propósito: assim renderiza em Node (SSR) sem stub algum.
  */
+// 🎨 [INÍCIO: COMPONENTE - STATUSDOLOTE - STATUS DO LOTE PROPS]
 export interface StatusDoLoteProps {
   /** Envio do lote ao servidor em andamento. */
   enviando: boolean;
@@ -20,7 +21,9 @@ export interface StatusDoLoteProps {
   /** Última leitura de `GET /api/imports/{jobId}/status`; `null` = arquivo ainda subindo. */
   processando: ImportJobStatusResposta | null;
 }
+// 🎨 [FIM: COMPONENTE - STATUSDOLOTE - STATUS DO LOTE PROPS]
 
+// 🎨 [INÍCIO: COMPONENTE - STATUSDOLOTE - STATUS DO LOTE]
 export function StatusDoLote({ enviando, vaiParaAFila, processando }: StatusDoLoteProps) {
   if (!enviando || !vaiParaAFila) return null;
 
@@ -35,4 +38,5 @@ export function StatusDoLote({ enviando, vaiParaAFila, processando }: StatusDoLo
     </div>
   );
 }
+// 🎨 [FIM: COMPONENTE - STATUSDOLOTE - STATUS DO LOTE]
 // 🎨 [FIM: COMPONENTE - STATUSDOLOTE]

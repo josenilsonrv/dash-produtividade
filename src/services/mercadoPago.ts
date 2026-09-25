@@ -21,6 +21,7 @@
 import { api } from './api.ts';
 import { refreshAfterSync } from './db.ts';
 
+// 🔄 [INÍCIO: SERVIÇO - MERCADOPAGO - MERCADO PAGO STATUS]
 export interface MercadoPagoStatus {
   enabled: boolean;
   configured: boolean;
@@ -37,6 +38,8 @@ export interface MercadoPagoStatus {
 }
 
 /** O que a importação criou/atualizou — usado para dizer ao usuário o que aconteceu. */
+// 🔄 [FIM: SERVIÇO - MERCADOPAGO - MERCADO PAGO STATUS]
+// 🔄 [INÍCIO: SERVIÇO - MERCADOPAGO - MERCADO PAGO SYNC SUMMARY]
 export interface MercadoPagoSyncSummary {
   accountId: string;
   accountsCreated: number;
@@ -76,12 +79,16 @@ export interface MercadoPagoSyncSummary {
  * prioridade a ele; o dia inteiro seria grosseiro demais para conferir um Pix recém-caído.
  * `days` cobre o histórico (último mês, 3 meses, 1 ano...).
  */
+// 🔄 [FIM: SERVIÇO - MERCADOPAGO - MERCADO PAGO SYNC SUMMARY]
+// 🔄 [INÍCIO: SERVIÇO - MERCADOPAGO - MERCADO PAGO WINDOW]
 export interface MercadoPagoWindow {
   hours?: number;
   days?: number;
 }
 
 /** O que a atualização do Histórico documentou (lote criado, se houve pendentes). */
+// 🔄 [FIM: SERVIÇO - MERCADOPAGO - MERCADO PAGO WINDOW]
+// 🔄 [INÍCIO: SERVIÇO - MERCADOPAGO - MERCADO PAGO HISTORY SUMMARY]
 export interface MercadoPagoHistorySummary {
   /** Quantos lançamentos foram documentados nesta linha. */
   documented: number;
@@ -100,6 +107,8 @@ export interface MercadoPagoHistorySummary {
  * `accountsUpdated`/`cardsUpdated` **não** entram: o backend marca "1" sempre que o registro já
  * existia (é contador de "confirmou", não de mudança), então usá-los nunca interromperia nada.
  */
+// 🔄 [FIM: SERVIÇO - MERCADOPAGO - MERCADO PAGO HISTORY SUMMARY]
+// 🔄 [INÍCIO: SERVIÇO - MERCADOPAGO - SYNC MUDOU ALGO]
 export function syncMudouAlgo(resumo: MercadoPagoSyncSummary): boolean {
   return (
     resumo.accountsCreated > 0 ||
@@ -111,6 +120,8 @@ export function syncMudouAlgo(resumo: MercadoPagoSyncSummary): boolean {
 }
 
 /** Estado da integração para o usuário atual (decide se o card aparece). */
+// 🔄 [FIM: SERVIÇO - MERCADOPAGO - SYNC MUDOU ALGO]
+// 🔄 [INÍCIO: SERVIÇO - MERCADOPAGO - STATUS]
 export function status(): Promise<MercadoPagoStatus> {
   return api.get<MercadoPagoStatus>('/mercadopago/status');
 }
@@ -126,6 +137,8 @@ export function status(): Promise<MercadoPagoStatus> {
  * reverte o "o desfazer prevalece". Sem ele (e é assim que o cron chama), os `externalId`
  * desfeitos continuam sendo pulados.
  */
+// 🔄 [FIM: SERVIÇO - MERCADOPAGO - STATUS]
+// 🔄 [INÍCIO: SERVIÇO - MERCADOPAGO - IMPORTAR DO MERCADO PAGO]
 export async function importarDoMercadoPago(
   workspaceId: string,
   janela: MercadoPagoWindow = {},
@@ -149,6 +162,8 @@ export async function importarDoMercadoPago(
  * A linha criada é o próprio recibo: expandida, mostra as transações (nome de origem, data e
  * hora) no padrão das demais origens. Sem pendentes, nada é criado.
  */
+// 🔄 [FIM: SERVIÇO - MERCADOPAGO - IMPORTAR DO MERCADO PAGO]
+// 🔄 [INÍCIO: SERVIÇO - MERCADOPAGO - ATUALIZAR HISTORICO]
 export async function atualizarHistorico(
   workspaceId: string,
 ): Promise<MercadoPagoHistorySummary> {
@@ -162,7 +177,10 @@ export async function atualizarHistorico(
 }
 
 /** Texto legível para a falha, venha ela do backend ou do próprio Mercado Pago. */
+// 🔄 [FIM: SERVIÇO - MERCADOPAGO - ATUALIZAR HISTORICO]
+// 🔄 [INÍCIO: SERVIÇO - MERCADOPAGO - DESCRIBE MERCADO PAGO ERROR]
 export function describeMercadoPagoError(falha: unknown): string {
   return falha instanceof Error ? falha.message : String(falha);
 }
+// 🔄 [FIM: SERVIÇO - MERCADOPAGO - DESCRIBE MERCADO PAGO ERROR]
 // 🔄 [FIM: SERVIÇO - MERCADOPAGO]

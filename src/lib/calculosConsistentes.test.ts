@@ -75,6 +75,7 @@ const expectMesmoTotal = (lancamentos: Transaction[], esperado: number): void =>
   expect(despesaDoGrafico(lancamentos)).toBe(esperado); // Gráfico
 };
 
+// 🧪 [INÍCIO: TESTE - FONTE NICA DASHBOARD DESPESAS OR AMENTO D R ]
 describe('fonte única — Dashboard = Despesas = Orçamento = DRE = Relatórios (§3)', () => {
   it('a compra de CARTÃO (pendente e paga) entra no MESMO total em todas as telas', () => {
     expectMesmoTotal(
@@ -119,7 +120,9 @@ describe('fonte única — Dashboard = Despesas = Orçamento = DRE = Relatórios
     expect(totalByType(lancamentos, 'expense')).toBe(340);
   });
 });
+// 🧪 [FIM: TESTE - FONTE NICA DASHBOARD DESPESAS OR AMENTO D R ]
 
+// 🧪 [INÍCIO: TESTE - ROSCA POR CATEGORIA P2 B E A]
 describe('rosca por categoria (§P2 — B e A)', () => {
   it('a soma das fatias é o total do tipo, inclusive com id órfão ("Sem categoria")', () => {
     const lancamentos = [
@@ -161,7 +164,9 @@ describe('rosca por categoria (§P2 — B e A)', () => {
     expect(depois.find((item) => item.id === 'cat1')?.color).toBe('#22c55e');
   });
 });
+// 🧪 [FIM: TESTE - ROSCA POR CATEGORIA P2 B E A]
 
+// 🧪 [INÍCIO: TESTE - INVARIANTES DA FATURA 6]
 describe('invariantes da fatura (§6)', () => {
   const cartao = {
     id: 'card1',
@@ -214,4 +219,5 @@ describe('invariantes da fatura (§6)', () => {
     expect(openCardAmount(cartao, compras, [pagamento(ciclo, 150)])).toBe(0);
   });
 });
+// 🧪 [FIM: TESTE - INVARIANTES DA FATURA 6]
 // ⚙️ [FIM: LIB - CALCULOSCONSISTENTES]

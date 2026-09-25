@@ -51,19 +51,26 @@ TIMEOUT_DO_LOCK_S = 600
 _ID_DO_PROCESSO = f"{socket.gethostname()}:{uuid.uuid4().hex[:8]}"
 
 
+# 🔄 [INÍCIO: SERVIÇO - IMPORT WORKER - AGORA]
 def _agora() -> datetime:
     return datetime.now(timezone.utc)
+# 🔄 [FIM: SERVIÇO - IMPORT WORKER - AGORA]
 
 
+# 🔄 [INÍCIO: SERVIÇO - IMPORT WORKER - ISO]
 def _iso(momento: datetime | None = None) -> str:
     return (momento or _agora()).isoformat()
+# 🔄 [FIM: SERVIÇO - IMPORT WORKER - ISO]
 
 
+# 🔄 [INÍCIO: SERVIÇO - IMPORT WORKER - MENSAGEM DO ERRO]
 def _mensagem_do_erro(erro: BaseException) -> str:
     """Mensagem curta para a tela. O `logs` ja censura credencial no log; aqui vai para o banco."""
     return (str(erro).strip() or erro.__class__.__name__)[:1000]
+# 🔄 [FIM: SERVIÇO - IMPORT WORKER - MENSAGEM DO ERRO]
 
 
+# 🔄 [INÍCIO: SERVIÇO - IMPORT WORKER - COM LOCK]
 def _com_lock(consulta: Any, db: Session) -> ImportQueue | None:
     """`FOR UPDATE SKIP LOCKED` no Postgres; `LIMIT 1` puro no SQLite (testes).
 
@@ -74,8 +81,10 @@ def _com_lock(consulta: Any, db: Session) -> ImportQueue | None:
     if bind is not None and bind.dialect.name == "postgresql":
         consulta = consulta.with_for_update(skip_locked=True)
     return db.execute(consulta).scalars().first()
+# 🔄 [FIM: SERVIÇO - IMPORT WORKER - COM LOCK]
 
 
+# 🔄 [INÍCIO: SERVIÇO - IMPORT WORKER - REIVINDICAR]
 def _reivindicar(db: Session) -> ImportQueue | None:
     """Pega UM job elegivel e o marca como `processing` (com backoff e retomada de orfao)."""
     agora = _iso()
@@ -110,8 +119,10 @@ def _reivindicar(db: Session) -> ImportQueue | None:
     item.lockedAt = agora
     db.commit()
     return item
+# 🔄 [FIM: SERVIÇO - IMPORT WORKER - REIVINDICAR]
 
 
+# 🔄 [INÍCIO: SERVIÇO - IMPORT WORKER - REGISTRAR FALHA]
 def _registrar_falha(
     db: Session, item: ImportQueue, erro: BaseException, *, nome: str, formato: str
 ) -> None:
@@ -152,8 +163,10 @@ def _registrar_falha(
         )
 
     db.commit()
+# 🔄 [FIM: SERVIÇO - IMPORT WORKER - REGISTRAR FALHA]
 
 
+# 🔄 [INÍCIO: SERVIÇO - IMPORT WORKER - PROCESSAR ITEM]
 def processar_item(db: Session, item: ImportQueue) -> None:
     """Processa UM job da fila usando o FLUXO UNICO e marca o resultado no recibo.
 
@@ -195,8 +208,10 @@ def processar_item(db: Session, item: ImportQueue) -> None:
     item.lockedBy = None
     item.lockedAt = None
     db.commit()
+# 🔄 [FIM: SERVIÇO - IMPORT WORKER - PROCESSAR ITEM]
 
 
+# 🔄 [INÍCIO: SERVIÇO - IMPORT WORKER - PROCESSAR UM]
 def processar_um(session_factory: Callable[[], Session] | None = None) -> bool:
     """Processa no maximo UM job. `False` = fila vazia (nada foi feito).
 
@@ -216,8 +231,10 @@ def processar_um(session_factory: Callable[[], Session] | None = None) -> bool:
         return True
     finally:
         db.close()
+# 🔄 [FIM: SERVIÇO - IMPORT WORKER - PROCESSAR UM]
 
 
+# 🔄 [INÍCIO: SERVIÇO - IMPORT WORKER - EXECUTAR WORKER]
 async def executar_worker() -> None:
     """Loop do worker, iniciado no `lifespan` quando `IMPORT_WORKER_ENABLED` (main.py)."""
     intervalo = max(200, int(settings.import_worker_interval_ms)) / 1000
@@ -232,4 +249,5 @@ async def executar_worker() -> None:
         except Exception:  # noqa: BLE001 - um ciclo que falha nao pode matar o loop
             logger.exception("Fila de importacao: falha inesperada no ciclo do worker.")
         await asyncio.sleep(intervalo)
+# 🔄 [FIM: SERVIÇO - IMPORT WORKER - EXECUTAR WORKER]
 # 🔄 [FIM: SERVIÇO - IMPORT WORKER]

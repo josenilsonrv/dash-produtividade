@@ -25,6 +25,7 @@ import type {
  * resposta final: nada é gravado.
  */
 
+// ⚙️ [INÍCIO: LIB - INVENTORYLAUNCH - DECISAO DE LANCAMENTO]
 export interface DecisaoDeLancamento {
   created: boolean;
   reason: string;
@@ -33,7 +34,9 @@ export interface DecisaoDeLancamento {
 
 export const PRECISA_CONTA = 'precisa_conta';
 export const PRECISA_CATEGORIA = 'precisa_categoria';
+// ⚙️ [FIM: LIB - INVENTORYLAUNCH - DECISAO DE LANCAMENTO]
 
+// ⚙️ [INÍCIO: LIB - INVENTORYLAUNCH - DECIDIR LANCAMENTO DE ESTOQUE]
 export function decidirLancamentoDeEstoque(
   produto: ProdutoDeEstoque | undefined,
   movimentacao: MovimentoDeEstoque,
@@ -58,4 +61,5 @@ export function decidirLancamentoDeEstoque(
   if (!transaction) return { created: false, reason: 'movimento_sem_dinheiro' };
   return { created: true, reason: '', transaction };
 }
+// ⚙️ [FIM: LIB - INVENTORYLAUNCH - DECIDIR LANCAMENTO DE ESTOQUE]
 // ⚙️ [FIM: LIB - INVENTORYLAUNCH]

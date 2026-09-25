@@ -9,6 +9,7 @@ import { useWorkspaceConfig } from '../../hooks/useWorkspaceConfig.ts';
 import { tipoEscolhido } from '../../lib/categoryForm.ts';
 import type { Category } from '../../types/index.ts';
 
+// 🎨 [INÍCIO: COMPONENTE - CATEGORYFORMMODAL - CATEGORY FORM MODAL PROPS]
 export interface CategoryFormModalProps {
   isOpen: boolean;
   onClose: () => void;
@@ -24,7 +25,9 @@ export interface CategoryFormModalProps {
   /** Rótulo usado no título (ex.: "custo" na Empresa, "despesa" no Pessoal). */
   noun?: string;
 }
+// 🎨 [FIM: COMPONENTE - CATEGORYFORMMODAL - CATEGORY FORM MODAL PROPS]
 
+// 🎨 [INÍCIO: COMPONENTE - CATEGORYFORMMODAL - FORM STATE]
 interface FormState {
   name: string;
   icon: IconName;
@@ -45,7 +48,9 @@ const emptyForm = (): FormState => ({
   type: 'expense',
   subcategories: '',
 });
+// 🎨 [FIM: COMPONENTE - CATEGORYFORMMODAL - FORM STATE]
 
+// 🎨 [INÍCIO: COMPONENTE - CATEGORYFORMMODAL - CATEGORY FORM MODAL]
 export const CategoryFormModal: React.FC<CategoryFormModalProps> = ({ isOpen, onClose, editing, fixedType, defaultType, noun }) => {
   const { addCategory, updateCategory } = useApp();
   const { type: workspaceType } = useWorkspaceConfig();
@@ -152,4 +157,5 @@ export const CategoryFormModal: React.FC<CategoryFormModalProps> = ({ isOpen, on
     </FormModal>
   );
 };
+// 🎨 [FIM: COMPONENTE - CATEGORYFORMMODAL - CATEGORY FORM MODAL]
 // 🎨 [FIM: COMPONENTE - CATEGORYFORMMODAL]

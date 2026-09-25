@@ -29,22 +29,29 @@ MOTIVOS_SEM_DINHEIRO = frozenset({"perda", "quebra", "ajuste", "inventario", "in
 NATUREZA_POR_TIPO: dict[str, str] = {"in": "expense", "out": "income"}
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - INVENTORY - QUANTIDADE]
 def _quantidade(movimentacao: Any) -> float:
     return abs(float(getattr(movimentacao, "quantity", 0) or 0))
+# ⚙️ [FIM: DOMÍNIO - INVENTORY - QUANTIDADE]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - INVENTORY - MOTIVO]
 def _motivo(movimentacao: Any) -> str:
     texto = str(getattr(movimentacao, "notes", "") or "").strip().lower()
     return texto.split()[0] if texto else ""
+# ⚙️ [FIM: DOMÍNIO - INVENTORY - MOTIVO]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - INVENTORY - NATUREZA DO MOVIMENTO]
 def natureza_do_movimento(movimentacao: Any) -> str | None:
     """`expense`/`income` — ou `None` quando o dinheiro não andou (perda, quebra, ajuste)."""
     if _motivo(movimentacao) in MOTIVOS_SEM_DINHEIRO:
         return None
     return NATUREZA_POR_TIPO.get(str(getattr(movimentacao, "type", "")))
+# ⚙️ [FIM: DOMÍNIO - INVENTORY - NATUREZA DO MOVIMENTO]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - INVENTORY - VALOR DO MOVIMENTO]
 def valor_do_movimento(produto: Any, movimentacao: Any) -> float:
     """Quanto a movimentação vale em dinheiro.
 
@@ -54,13 +61,17 @@ def valor_do_movimento(produto: Any, movimentacao: Any) -> float:
     tipo = str(getattr(movimentacao, "type", ""))
     unitario = float(getattr(produto, "price" if tipo == "out" else "cost", 0) or 0)
     return round(unitario * quantidade, 2)
+# ⚙️ [FIM: DOMÍNIO - INVENTORY - VALOR DO MOVIMENTO]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - INVENTORY - CHAVE DO LANCAMENTO]
 def chave_do_lancamento(movimentacao: Any) -> str:
     """Chave de idempotência: registrar a mesma movimentação duas vezes não duplica o lançamento."""
     return f"estoque:{getattr(movimentacao, 'id', '')}"
+# ⚙️ [FIM: DOMÍNIO - INVENTORY - CHAVE DO LANCAMENTO]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - INVENTORY - LANCAMENTO DO MOVIMENTO]
 def lancamento_do_movimento(
     produto: Any,
     movimentacao: Any,
@@ -103,4 +114,5 @@ def lancamento_do_movimento(
         "externalId": chave_do_lancamento(movimentacao),
         "reconciled": True,
     }
+# ⚙️ [FIM: DOMÍNIO - INVENTORY - LANCAMENTO DO MOVIMENTO]
 # ⚙️ [FIM: DOMÍNIO - INVENTORY]

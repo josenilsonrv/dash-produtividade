@@ -8,13 +8,16 @@
  * errado. Aqui o motivo real vai para a tela, e "sem conexão" fica reservado ao que é de fato
  * falta de rede (o `fetch` rejeitou: sem resposta, CORS, tempo esgotado).
  */
+// ⚙️ [INÍCIO: LIB - SYNCMESSAGES - SYNC ERROR INFO]
 export interface SyncErrorInfo {
   /** `true` quando o `fetch` rejeitou (rede, CORS, tempo esgotado). */
   rede: boolean;
   titulo: string;
   detalhe: string;
 }
+// ⚙️ [FIM: LIB - SYNCMESSAGES - SYNC ERROR INFO]
 
+// ⚙️ [INÍCIO: LIB - SYNCMESSAGES - DESCRIBE SYNC ERROR]
 export function describeSyncError(
   status: number | null,
   operacao: string | null,
@@ -72,4 +75,5 @@ export function describeSyncError(
     detalhe: `${mensagem}${onde}`,
   };
 }
+// ⚙️ [FIM: LIB - SYNCMESSAGES - DESCRIBE SYNC ERROR]
 // ⚙️ [FIM: LIB - SYNCMESSAGES]

@@ -12,6 +12,7 @@ import { ROTULO_DO_FATOR } from '../../lib/categorizer.ts';
 import { CategoryFormModal } from './CategoryFormModal.tsx';
 import type { Category, CategoryRule } from '../../types/index.ts';
 
+// 🎨 [INÍCIO: COMPONENTE - CATEGORYMANAGERMODAL - CATEGORY MANAGER MODAL PROPS]
 export interface CategoryManagerModalProps {
   isOpen: boolean;
   onClose: () => void;
@@ -30,6 +31,8 @@ const rotuloDoFator = (kind: CategoryRule['kind']): string =>
  * Mostra também as REGRAS de categorização permanente (§45) daquelas categorias, para o
  * usuário ver o que foi aprendido (e poder pausar/excluir).
  */
+// 🎨 [FIM: COMPONENTE - CATEGORYMANAGERMODAL - CATEGORY MANAGER MODAL PROPS]
+// 🎨 [INÍCIO: COMPONENTE - CATEGORYMANAGERMODAL - CATEGORY MANAGER MODAL]
 export const CategoryManagerModal: React.FC<CategoryManagerModalProps> = ({ isOpen, onClose, type }) => {
   const { categories, categoryRules, deleteCategory, updateCategoryRule, deleteCategoryRule } = useApp();
   const { type: workspaceType } = useWorkspaceConfig();
@@ -163,4 +166,5 @@ export const CategoryManagerModal: React.FC<CategoryManagerModalProps> = ({ isOp
     </>
   );
 };
+// 🎨 [FIM: COMPONENTE - CATEGORYMANAGERMODAL - CATEGORY MANAGER MODAL]
 // 🎨 [FIM: COMPONENTE - CATEGORYMANAGERMODAL]

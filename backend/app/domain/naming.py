@@ -32,18 +32,23 @@ from .dedup import description_similarity, normalize_text
 LIMITE_DA_DESCRICAO = 120
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - NAMING - TEXTO LIMPO]
 def texto_limpo(valor: Any) -> str:
     """Texto de uma linha so, sem espacos repetidos e com tamanho controlado."""
     if valor in (None, ""):
         return ""
     return " ".join(str(valor).split())[:LIMITE_DA_DESCRICAO].strip()
+# ⚙️ [FIM: DOMÍNIO - NAMING - TEXTO LIMPO]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - NAMING - NORMALIZAR]
 def normalizar(valor: Any) -> str:
     """Forma canonica para comparar nomes: minusculo, sem acento, sem pontuacao."""
     return normalize_text(texto_limpo(valor))
+# ⚙️ [FIM: DOMÍNIO - NAMING - NORMALIZAR]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - NAMING - SIMILARIDADE]
 def similaridade(a: Any, b: Any) -> float:
     """Similaridade de Jaccard entre dois nomes (0 a 1), ja usada no dedup."""
     return description_similarity(str(a or ""), str(b or ""))
@@ -149,16 +154,20 @@ BANCOS_POR_CODIGO = {
     "751": "Scotiabank",
     "756": "Sicoob",
 }
+# ⚙️ [FIM: DOMÍNIO - NAMING - SIMILARIDADE]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - NAMING - INSTITUICAO POR CODIGO]
 def instituicao_por_codigo(codigo: Any) -> str:
     """Codigo do banco -> nome conhecido (ou `""` quando nao esta no de/para)."""
     chave = str(codigo or "").strip()
     if not chave:
         return ""
     return BANCOS_POR_CODIGO.get(chave.zfill(3), "")
+# ⚙️ [FIM: DOMÍNIO - NAMING - INSTITUICAO POR CODIGO]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - NAMING - ROTULO DO METODO]
 def rotulo_do_metodo(metodo: Any) -> str:
     """Meio de pagamento -> rotulo curto ("Pix", "TED", "Cartao Visa")."""
     return ROTULOS_DE_METODO.get(str(metodo or "").strip().lower(), "")
@@ -184,8 +193,10 @@ CHAVE_POR_NOME = {
     "Impostos": "impostos",
     "Transferências": "transferencias",
 }
+# ⚙️ [FIM: DOMÍNIO - NAMING - ROTULO DO METODO]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - NAMING - ID DA CATEGORIA]
 def id_da_categoria(nome: str, categorias: list[dict[str, Any]]) -> str:
     """Nome canonico -> id da nossa categoria, preferindo a CHAVE estavel (§48)."""
     chave = CHAVE_POR_NOME.get(nome)
@@ -203,8 +214,10 @@ def id_da_categoria(nome: str, categorias: list[dict[str, Any]]) -> str:
 # `categoryKey` (sem chave): o dicionario aponta para a CHAVE, e a resolucao ainda encontra a
 # categoria pelo NOME canonico.
 NOME_POR_CHAVE = {chave: nome for nome, chave in CHAVE_POR_NOME.items()}
+# ⚙️ [FIM: DOMÍNIO - NAMING - ID DA CATEGORIA]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - NAMING - ID POR CHAVE]
 def id_por_chave(chave: str, categorias: list[dict[str, Any]]) -> str:
     """Chave estavel da categoria -> `id` do usuario (ou `""`).
 
@@ -222,13 +235,17 @@ def id_por_chave(chave: str, categorias: list[dict[str, Any]]) -> str:
             if str(item.get("name")) == nome:
                 return str(item.get("id") or "")
     return ""
+# ⚙️ [FIM: DOMÍNIO - NAMING - ID POR CHAVE]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - NAMING - TIPO COMPATIVEL]
 def _tipo_compativel(valor: Any, tipo: str) -> bool:
     """O tipo da palavra/categoria vale para o lancamento? (`both` vale para os dois.)"""
     return str(valor or "both") in (tipo, "both")
+# ⚙️ [FIM: DOMÍNIO - NAMING - TIPO COMPATIVEL]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - NAMING - TERMO CASA]
 def _termo_casa(termo: str, texto: str) -> bool:
     """O termo aparece no texto como PALAVRA (fronteira), nao no meio de outra palavra.
 
@@ -239,14 +256,18 @@ def _termo_casa(termo: str, texto: str) -> bool:
         return False
     padrao = rf"(?<![a-z0-9]){re.escape(termo)}(?![a-z0-9])"
     return re.search(padrao, texto) is not None
+# ⚙️ [FIM: DOMÍNIO - NAMING - TERMO CASA]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - NAMING - PALAVRAS CHAVE]
 def palavras_chave(db: Session) -> list[dict[str, Any]]:
     """Dicionario do banco, ordenado por `priority` (menor primeiro = mais prioritario)."""
     consulta = select(CategoryKeyword).order_by(CategoryKeyword.priority)
     return [linha.to_dict() for linha in db.execute(consulta).scalars().all()]
+# ⚙️ [FIM: DOMÍNIO - NAMING - PALAVRAS CHAVE]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - NAMING - CATEGORIA POR PALAVRA CHAVE]
 def categoria_por_palavra_chave(
     palavras: list[dict[str, Any]],
     descricao: str | None,
@@ -279,16 +300,20 @@ def categoria_por_palavra_chave(
             continue
         return alvo
     return ""
+# ⚙️ [FIM: DOMÍNIO - NAMING - CATEGORIA POR PALAVRA CHAVE]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - NAMING - PRIMEIRA DO TIPO]
 def primeira_do_tipo(tipo: str, categorias: list[dict[str, Any]]) -> str:
     """Primeira categoria compativel com o tipo — `categoryId` e obrigatorio no banco."""
     for item in categorias:
         if str(item.get("type")) in (tipo, "both"):
             return str(item.get("id") or "")
     return ""
+# ⚙️ [FIM: DOMÍNIO - NAMING - PRIMEIRA DO TIPO]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - NAMING - CATEGORIA DE FALLBACK]
 def categoria_de_fallback(
     palavras: list[dict[str, Any]],
     descricao: str | None,
@@ -299,6 +324,7 @@ def categoria_de_fallback(
     return categoria_por_palavra_chave(palavras, descricao, tipo, categorias) or primeira_do_tipo(
         tipo, categorias
     )
+# ⚙️ [FIM: DOMÍNIO - NAMING - CATEGORIA DE FALLBACK]
 
 
 

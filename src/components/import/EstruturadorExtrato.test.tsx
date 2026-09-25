@@ -92,6 +92,7 @@ const render = (): string =>
     />,
   );
 
+// 🧪 [INÍCIO: TESTE - ESTRUTURADOR EXTRATO 6]
 describe('EstruturadorExtrato (§6)', () => {
   it('mostra as legendas na horizontal, uma coluna por legenda', () => {
     const html = render();
@@ -129,6 +130,8 @@ describe('EstruturadorExtrato (§6)', () => {
  * coluna é o que permite ao usuário decidir qual é a movimentação — antes a tela só dizia
  * "alguns valores são incertos" e não mostrava com o que comparar.
  */
+// 🧪 [FIM: TESTE - ESTRUTURADOR EXTRATO 6]
+// 🧪 [INÍCIO: TESTE - ESTRUTURADOR EXTRATO COLUNAS DE DINHEIRO AMB]
 describe('EstruturadorExtrato — colunas de dinheiro ambíguas (§T7)', () => {
   const COLUNAS_AMBIGUAS: PdfAnalise['columns'] = [
     {
@@ -203,4 +206,5 @@ describe('EstruturadorExtrato — colunas de dinheiro ambíguas (§T7)', () => {
     expect(html).toContain('compare os valores de cada coluna');
   });
 });
+// 🧪 [FIM: TESTE - ESTRUTURADOR EXTRATO COLUNAS DE DINHEIRO AMB]
 // 🧪 [FIM: TESTE - ESTRUTURADOREXTRATO]

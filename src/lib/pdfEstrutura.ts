@@ -36,6 +36,7 @@ export const ROTULO_CURTO_DO_PAPEL: Record<PapelDoElemento, string> = {
   ignore: 'Ignorar',
 };
 
+// ⚙️ [INÍCIO: LIB - PDFESTRUTURA - COLUNA DO MODELO]
 export interface ColunaDoModelo {
   index: number;
   role: PapelDoElemento;
@@ -43,13 +44,17 @@ export interface ColunaDoModelo {
   tipo?: string;
   ordinal?: number;
 }
+// ⚙️ [FIM: LIB - PDFESTRUTURA - COLUNA DO MODELO]
 
+// ⚙️ [INÍCIO: LIB - PDFESTRUTURA - ELEMENTO DO MODELO]
 export interface ElementoDoModelo {
   order: number;
   role: PapelDoElemento;
 }
 
 /** O modelo em edição no configurador (colunas OU linhas/elementos). */
+// ⚙️ [FIM: LIB - PDFESTRUTURA - ELEMENTO DO MODELO]
+// ⚙️ [INÍCIO: LIB - PDFESTRUTURA - MODELO ESTRUTURA]
 export interface ModeloEstrutura {
   mode: 'columns' | 'lines';
   columns: ColunaDoModelo[];
@@ -60,6 +65,8 @@ export interface ModeloEstrutura {
 }
 
 /** Modelo a partir das colunas detectadas, usando o papel SUGERIDO pelo servidor (§6/§9). */
+// ⚙️ [FIM: LIB - PDFESTRUTURA - MODELO ESTRUTURA]
+// ⚙️ [INÍCIO: LIB - PDFESTRUTURA - MODELO DE COLUNAS]
 export function modeloDeColunas(
   colunas: ColunaDoPdf[],
   extras: { organization?: OrganizacaoDoExtrato; signature?: string; groupDate?: boolean } = {},
@@ -81,6 +88,8 @@ export function modeloDeColunas(
 }
 
 /** Modelo a partir dos elementos detectados (leitura vertical, §10). */
+// ⚙️ [FIM: LIB - PDFESTRUTURA - MODELO DE COLUNAS]
+// ⚙️ [INÍCIO: LIB - PDFESTRUTURA - MODELO DE LINHAS]
 export function modeloDeLinhas(
   elementos: ElementoDoPdf[],
   extras: { organization?: OrganizacaoDoExtrato; signature?: string; groupDate?: boolean } = {},
@@ -97,6 +106,8 @@ export function modeloDeLinhas(
 
 
 /** Troca o papel de UMA coluna (o configurador chama a cada `<select>`). */
+// ⚙️ [FIM: LIB - PDFESTRUTURA - MODELO DE LINHAS]
+// ⚙️ [INÍCIO: LIB - PDFESTRUTURA - TROCAR PAPEL COLUNA]
 export function trocarPapelColuna(
   modelo: ModeloEstrutura,
   index: number,
@@ -111,6 +122,8 @@ export function trocarPapelColuna(
 }
 
 /** Troca o papel de UM elemento da leitura vertical. */
+// ⚙️ [FIM: LIB - PDFESTRUTURA - TROCAR PAPEL COLUNA]
+// ⚙️ [INÍCIO: LIB - PDFESTRUTURA - TROCAR PAPEL LINHA]
 export function trocarPapelLinha(
   modelo: ModeloEstrutura,
   order: number,
@@ -126,6 +139,8 @@ export function trocarPapelLinha(
  * O modelo fecha o contrato? Exatamente UMA data, ao menos UMA descrição e ao menos UM valor
  * (§1/§33). Devolve `null` quando está tudo certo e a mensagem quando falta algo.
  */
+// ⚙️ [FIM: LIB - PDFESTRUTURA - TROCAR PAPEL LINHA]
+// ⚙️ [INÍCIO: LIB - PDFESTRUTURA - PENDENCIAS DO MODELO]
 export function pendenciasDoModelo(modelo: ModeloEstrutura): string | null {
   const papeis =
     modelo.mode === 'lines'
@@ -142,6 +157,8 @@ export function pendenciasDoModelo(modelo: ModeloEstrutura): string | null {
 }
 
 /** O modelo no formato que o servidor consome (`POST /api/imports/pdf`, campo `config`). */
+// ⚙️ [FIM: LIB - PDFESTRUTURA - PENDENCIAS DO MODELO]
+// ⚙️ [INÍCIO: LIB - PDFESTRUTURA - CONFIG DO MODELO]
 export function configDoModelo(modelo: ModeloEstrutura): PdfConfig {
   return {
     version: 1,
@@ -177,6 +194,8 @@ const normalizarCabecalho = (valor?: string): string =>
  * cabeçalhos reconhecidos é aceitável. Nunca se aplica um modelo só porque o arquivo veio da
  * mesma instituição.
  */
+// ⚙️ [FIM: LIB - PDFESTRUTURA - CONFIG DO MODELO]
+// ⚙️ [INÍCIO: LIB - PDFESTRUTURA - MODELO COMPATIVEL]
 export function modeloCompativel(
   modelo: { signature?: string; organization?: string; columns?: { header?: string }[] },
   analise: { signature: string; organization: OrganizacaoDoExtrato; columns: ColunaDoPdf[] },
@@ -201,7 +220,9 @@ export function modeloCompativel(
  * completa: nada muda fora do PDF Extrato.
  */
 export const COLUNAS_DO_CONTRATO = ['Data', 'Descrição', 'Valor'] as const;
+// ⚙️ [FIM: LIB - PDFESTRUTURA - MODELO COMPATIVEL]
 
+// ⚙️ [INÍCIO: LIB - PDFESTRUTURA - ESTRUTURA DO LOTE]
 export function estruturaDoLote(
   job: { id?: string; format?: string },
   modelosPorLote: Record<string, unknown>,
@@ -209,5 +230,6 @@ export function estruturaDoLote(
   const id = job.id ?? '';
   return job.format === 'PDF' && id && modelosPorLote[id] ? 'contrato' : 'completa';
 }
+// ⚙️ [FIM: LIB - PDFESTRUTURA - ESTRUTURA DO LOTE]
 
 // ⚙️ [FIM: LIB - PDFESTRUTURA]

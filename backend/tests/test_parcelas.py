@@ -12,6 +12,7 @@ from backend.app.domain.dates import today_iso
 from backend.app.domain.statements import reference_month_for_date
 
 
+# 🧪 [INÍCIO: TESTE - ACCOUNT]
 def _account(client: TestClient, balance: float = 1000.0) -> None:
     resposta = client.post(
         "/api/accounts",
@@ -28,8 +29,10 @@ def _account(client: TestClient, balance: float = 1000.0) -> None:
         },
     )
     assert resposta.status_code == 201, resposta.text
+# 🧪 [FIM: TESTE - ACCOUNT]
 
 
+# 🧪 [INÍCIO: TESTE - CARD]
 def _card(client: TestClient, closing_day: int = 22) -> None:
     resposta = client.post(
         "/api/cards",
@@ -48,8 +51,10 @@ def _card(client: TestClient, closing_day: int = 22) -> None:
         },
     )
     assert resposta.status_code == 201, resposta.text
+# 🧪 [FIM: TESTE - CARD]
 
 
+# 🧪 [INÍCIO: TESTE - PARCELA]
 def _parcela(client: TestClient, **campos: object) -> dict:
     payload = {
         "id": "p1",
@@ -72,21 +77,29 @@ def _parcela(client: TestClient, **campos: object) -> dict:
     resposta = client.post("/api/transactions", json=payload)
     assert resposta.status_code == 201, resposta.text
     return resposta.json()
+# 🧪 [FIM: TESTE - PARCELA]
 
 
+# 🧪 [INÍCIO: TESTE - POR ID]
 def _por_id(client: TestClient, identificador: str) -> dict:
     linhas = client.get("/api/transactions?workspaceId=w1").json()
     return next(linha for linha in linhas if linha["id"] == identificador)
+# 🧪 [FIM: TESTE - POR ID]
 
 
+# 🧪 [INÍCIO: TESTE - CICLO]
 def _ciclo() -> str:
     return reference_month_for_date(today_iso(), 22)
+# 🧪 [FIM: TESTE - CICLO]
 
 
+# 🧪 [INÍCIO: TESTE - FATURA]
 def _fatura(client: TestClient, referencia: str | None = None) -> dict:
     return client.get(f"/api/statements/card1?referenceMonth={referencia or _ciclo()}").json()
+# 🧪 [FIM: TESTE - FATURA]
 
 
+# 🧪 [INÍCIO: TESTE - TEST CANCELAR PARCELA IMPORTADA TIRA DO CICL]
 def test_cancelar_parcela_importada_tira_do_ciclo_e_nao_mexe_no_caixa(client: TestClient) -> None:
     """Cancelar parcela de cartão em aberto: sai da fatura, limite cai, conta intacta."""
     _account(client)
@@ -108,8 +121,10 @@ def test_cancelar_parcela_importada_tira_do_ciclo_e_nao_mexe_no_caixa(client: Te
     assert fatura["purchases"] == []
     # Compra de cartão nunca mexe na conta (§D2).
     assert client.get("/api/accounts/acc1").json()["balance"] == 1000
+# 🧪 [FIM: TESTE - TEST CANCELAR PARCELA IMPORTADA TIRA DO CICL]
 
 
+# 🧪 [INÍCIO: TESTE - TEST PARCELA QUITADA NAO PODE SER CANCELADA ]
 def test_parcela_quitada_nao_pode_ser_cancelada_nem_editada(client: TestClient) -> None:
     """Parcela paga (sem cartão) e parcela de CICLO PAGO não são alvo de cancelar/editar."""
     _account(client)
@@ -136,8 +151,10 @@ def test_parcela_quitada_nao_pode_ser_cancelada_nem_editada(client: TestClient) 
     assert _por_id(client, "cartao")["status"] == "pending"
     assert _fatura(client)["total"] == 300
     assert _fatura(client)["openAmount"] == 0
+# 🧪 [FIM: TESTE - TEST PARCELA QUITADA NAO PODE SER CANCELADA ]
 
 
+# 🧪 [INÍCIO: TESTE - TEST EDITAR PARCELA IMPORTADA EM ABERTO AJUS]
 def test_editar_parcela_importada_em_aberto_ajusta_texto_e_valor(client: TestClient) -> None:
     """Editar parcela em aberto: descrição composta no servidor, valor no ciclo, original (§53) fica."""
     _account(client)
@@ -163,8 +180,10 @@ def test_editar_parcela_importada_em_aberto_ajusta_texto_e_valor(client: TestCli
     assert linha["userEdited"] is True  # o usuário assumiu o título
     # O novo valor entra no ciclo.
     assert _fatura(client)["total"] == 150
+# 🧪 [FIM: TESTE - TEST EDITAR PARCELA IMPORTADA EM ABERTO AJUS]
 
 
+# 🧪 [INÍCIO: TESTE - TEST PARCELA SEM CARTAO EM ABERTO E EDITADA ]
 def test_parcela_sem_cartao_em_aberto_e_editada_sem_mexer_no_caixa(client: TestClient) -> None:
     """Sem cartão, editar parcela pendente muda o previsto — e não o saldo."""
     _account(client, balance=0)
@@ -178,8 +197,10 @@ def test_parcela_sem_cartao_em_aberto_e_editada_sem_mexer_no_caixa(client: TestC
 
     assert _por_id(client, "p1")["amount"] == 250
     assert client.get("/api/accounts/acc1").json()["balance"] == 0
+# 🧪 [FIM: TESTE - TEST PARCELA SEM CARTAO EM ABERTO E EDITADA ]
 
 
+# 🧪 [INÍCIO: TESTE - TEST ACOES DE PARCELA VALIDAM PAYLOAD]
 def test_acoes_de_parcela_validam_payload(client: TestClient) -> None:
     """Sem ids, sem campo para editar ou valor inválido → 422 (nada é gravado)."""
     _account(client, balance=0)
@@ -200,4 +221,5 @@ def test_acoes_de_parcela_validam_payload(client: TestClient) -> None:
     )
     assert valor_invalido.status_code == 422
     assert _por_id(client, "p1")["amount"] == 300
+# 🧪 [FIM: TESTE - TEST ACOES DE PARCELA VALIDAM PAYLOAD]
 # 🧪 [FIM: TESTE - PARCELAS]

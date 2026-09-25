@@ -21,6 +21,7 @@ const dentroDeTemplate = (texto: string, indice: number): boolean =>
 
 const temOverflow = (trecho: string): boolean => /overflow-(x-)?auto/.test(trecho);
 
+// 🧪 [INÍCIO: TESTE - LAYOUT MOBILE NADA VAZA PARA OS LADOS]
 describe('layout mobile - nada vaza para os lados', () => {
   it('nenhuma tela usa largura de viewport em classe (w-screen/min-w-screen/100vw)', () => {
     const infratores: string[] = [];
@@ -49,7 +50,9 @@ describe('layout mobile - nada vaza para os lados', () => {
     expect(infratores, `Largura minima fixa sem rolagem: ${infratores.join(', ')}`).toEqual([]);
   });
 });
+// 🧪 [FIM: TESTE - LAYOUT MOBILE NADA VAZA PARA OS LADOS]
 
+// 🧪 [INÍCIO: TESTE - LAYOUT MOBILE COLUNAS]
 describe('layout mobile - colunas', () => {
   it('grade de 3 ou mais colunas so existe a partir de um breakpoint (mobile fica 1 ou 2)', () => {
     const infratores: string[] = [];
@@ -66,7 +69,9 @@ describe('layout mobile - colunas', () => {
     expect(infratores, `Grade sem breakpoint: ${infratores.join(', ')}`).toEqual([]);
   });
 });
+// 🧪 [FIM: TESTE - LAYOUT MOBILE COLUNAS]
 
+// 🧪 [INÍCIO: TESTE - LAYOUT MOBILE CONTEUDO LARGO ROLA DENTRO DO ]
 describe('layout mobile - conteudo largo rola dentro do proprio container', () => {
   it('toda tabela RENDERIZADA esta dentro de um container que rola', () => {
     const infratores: string[] = [];
@@ -84,7 +89,9 @@ describe('layout mobile - conteudo largo rola dentro do proprio container', () =
     expect(infratores, `Tabela sem rolagem propria: ${infratores.join(', ')}`).toEqual([]);
   });
 });
+// 🧪 [FIM: TESTE - LAYOUT MOBILE CONTEUDO LARGO ROLA DENTRO DO ]
 
+// 🧪 [INÍCIO: TESTE - LAYOUT MOBILE SHELL MENU INFERIOR E AREA SEG]
 describe('layout mobile - shell (menu inferior e area segura)', () => {
   const shell = (): string => ARQUIVOS()['../components/layout/MainLayout.tsx'] ?? '';
 
@@ -98,7 +105,9 @@ describe('layout mobile - shell (menu inferior e area segura)', () => {
     expect(shell(), 'o rotulo do item deve ter truncate').toMatch(/text-\[11px\][^`]*truncate/);
   });
 });
+// 🧪 [FIM: TESTE - LAYOUT MOBILE SHELL MENU INFERIOR E AREA SEG]
 
+// 🧪 [INÍCIO: TESTE - LAYOUT MOBILE CADASTRO NO CELULAR]
 describe('layout mobile - cadastro no celular', () => {
   it('toda tela com cadastro lateral oferece o botao que abre a janela no celular', () => {
     const infratores: string[] = [];
@@ -119,7 +128,9 @@ describe('layout mobile - cadastro no celular', () => {
     expect(layout).toContain('hidden lg:block');
   });
 });
+// 🧪 [FIM: TESTE - LAYOUT MOBILE CADASTRO NO CELULAR]
 
+// 🧪 [INÍCIO: TESTE - LAYOUT MOBILE LEITURA DOS NOMES DE CONTA]
 describe('layout mobile - leitura dos nomes de conta', () => {
   it('o nome da conta NAO e truncado e os valores do mes saem da linha no celular', () => {
     const contas = ARQUIVOS()['../pages/AccountsPage.tsx'] ?? '';
@@ -130,6 +141,8 @@ describe('layout mobile - leitura dos nomes de conta', () => {
     expect(contas).toContain('whitespace-nowrap hidden sm:block');
   });
 });
+// 🧪 [FIM: TESTE - LAYOUT MOBILE LEITURA DOS NOMES DE CONTA]
+// 🧪 [INÍCIO: TESTE - LAYOUT MOBILE PADROES QUE NAO PODEM REGREDIR]
 describe('layout mobile - padroes que nao podem regredir', () => {
   const fonte = (caminho: string): string => ARQUIVOS()[caminho] ?? '';
 
@@ -168,6 +181,8 @@ describe('layout mobile - padroes que nao podem regredir', () => {
     expect(investimentos).toContain('actions={');
   });
 });
+// 🧪 [FIM: TESTE - LAYOUT MOBILE PADROES QUE NAO PODEM REGREDIR]
+// 🧪 [INÍCIO: TESTE - LAYOUT MOBILE AJUSTES FINOS DE U X]
 describe('layout mobile - ajustes finos de UX', () => {
   const fonte = (caminho: string): string => ARQUIVOS()[caminho] ?? '';
 
@@ -205,4 +220,5 @@ describe('layout mobile - ajustes finos de UX', () => {
     expect(investimentos).toContain('className="w-full sm:w-auto"');
   });
 });
+// 🧪 [FIM: TESTE - LAYOUT MOBILE AJUSTES FINOS DE U X]
 // 🧪 [FIM: TESTE - LAYOUTMOBILE]

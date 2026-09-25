@@ -5,6 +5,7 @@ import { Icon, resolveIcon } from '../../lib/icons.tsx';
 import { formatCurrency, formatDate } from '../../lib/format.ts';
 import type { Goal } from '../../types/index.ts';
 
+// 🎨 [INÍCIO: COMPONENTE - GOALSUMMARY - GOAL SUMMARY PROPS]
 export interface GoalSummaryProps {
   goal: Goal;
   expanded: boolean;
@@ -18,6 +19,8 @@ export interface GoalSummaryProps {
  * Card resumido da meta/cofrinho — mesmo conceito da seção de Cartões.
  * O botão "Detalhes" abre o painel inline, sem trocar de página nem abrir modal.
  */
+// 🎨 [FIM: COMPONENTE - GOALSUMMARY - GOAL SUMMARY PROPS]
+// 🎨 [INÍCIO: COMPONENTE - GOALSUMMARY - GOAL SUMMARY]
 export const GoalSummary: React.FC<GoalSummaryProps> = ({
   goal,
   expanded,
@@ -86,4 +89,5 @@ export const GoalSummary: React.FC<GoalSummaryProps> = ({
     </Card>
   );
 };
+// 🎨 [FIM: COMPONENTE - GOALSUMMARY - GOAL SUMMARY]
 // 🎨 [FIM: COMPONENTE - GOALSUMMARY]

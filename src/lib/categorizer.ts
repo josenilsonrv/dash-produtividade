@@ -51,6 +51,7 @@ const idPorChave = (chave: string, categories: Category[]): string | undefined =
 };
 
 /** Aprendizado: reaproveita a categoria de uma transação anterior com a mesma descrição. */
+// ⚙️ [INÍCIO: LIB - CATEGORIZER - LEARN CATEGORY ID]
 export function learnCategoryId(
   description: string,
   type: Transaction['type'],
@@ -71,6 +72,8 @@ export function learnCategoryId(
  * e a categoria precisam ser compatíveis com o tipo. Sem `keywords` (ainda não hidratado), não
  * sugere nada — o chamador cai no fallback.
  */
+// ⚙️ [FIM: LIB - CATEGORIZER - LEARN CATEGORY ID]
+// ⚙️ [INÍCIO: LIB - CATEGORIZER - SUGGEST CATEGORY ID]
 export function suggestCategoryId(
   description: string,
   type: Transaction['type'],
@@ -102,6 +105,8 @@ export function suggestCategoryId(
  * ("sempre categorizar este estabelecimento/pessoa"); `rules` é opcional para os fluxos
  * que não têm as regras em mãos.
  */
+// ⚙️ [FIM: LIB - CATEGORIZER - SUGGEST CATEGORY ID]
+// ⚙️ [INÍCIO: LIB - CATEGORIZER - BEST CATEGORY ID]
 export function bestCategoryId(
   description: string,
   type: Transaction['type'],
@@ -120,8 +125,12 @@ export function bestCategoryId(
  * `learned` é o reaproveitamento por descrição idêntica (exclusivo do import por arquivo);
  * `fallback` é a última opção (primeira categoria do tipo).
  */
+// ⚙️ [FIM: LIB - CATEGORIZER - BEST CATEGORY ID]
+// ⚙️ [INÍCIO: LIB - CATEGORIZER - CATEGORY DECISION SOURCE]
 export type CategoryDecisionSource = 'rule' | 'learned' | 'keyword' | 'fallback';
+// ⚙️ [FIM: LIB - CATEGORIZER - CATEGORY DECISION SOURCE]
 
+// ⚙️ [INÍCIO: LIB - CATEGORIZER - CATEGORY DECISION]
 export interface CategoryDecision {
   categoryId: string;
   source: CategoryDecisionSource;
@@ -134,6 +143,8 @@ export interface CategoryDecision {
  * sincronizacao (`rule`/`keyword`) — sem isso, o lançamento por arquivo ficava sem
  * "de onde veio a categoria".
  */
+// ⚙️ [FIM: LIB - CATEGORIZER - CATEGORY DECISION]
+// ⚙️ [INÍCIO: LIB - CATEGORIZER - RESOLVE CATEGORY]
 export function resolveCategory(
   description: string,
   type: Transaction['type'],
@@ -176,6 +187,8 @@ export const ROTULO_DO_FATOR: Record<Counterparty['kind'], string> = {
 };
 
 /** Fator preferencial entre os detectados pela sincronização. */
+// ⚙️ [FIM: LIB - CATEGORIZER - RESOLVE CATEGORY]
+// ⚙️ [INÍCIO: LIB - CATEGORIZER - FATOR PREFERENCIAL]
 export function fatorPreferencial(counterparties?: Counterparty[]): Counterparty | undefined {
   const lista = (counterparties ?? []).filter((fator) => fator.name?.trim());
   for (const kind of ORDEM_DOS_FATORES) {
@@ -199,6 +212,8 @@ const tokensDoTexto = (value: string): Set<string> =>
   new Set(normalizarNome(value).split(' ').filter((word) => word.length > 2));
 
 /** Similaridade de Jaccard entre dois nomes (0 a 1) — a mesma do backend. */
+// ⚙️ [FIM: LIB - CATEGORIZER - FATOR PREFERENCIAL]
+// ⚙️ [INÍCIO: LIB - CATEGORIZER - SIMILARIDADE DE NOMES]
 function similaridadeDeNomes(a: string, b: string): number {
   const ta = tokensDoTexto(a);
   const tb = tokensDoTexto(b);
@@ -217,6 +232,8 @@ function similaridadeDeNomes(a: string, b: string): number {
  * servidor (`categorization._casa`) — a prévia de alcance na tela usa este núcleo para mostrar
  * exatamente o que a regra pegaria.
  */
+// ⚙️ [FIM: LIB - CATEGORIZER - SIMILARIDADE DE NOMES]
+// ⚙️ [INÍCIO: LIB - CATEGORIZER - CHAVE CASA]
 export function chaveCasa(chave: string, texto: string, aliases: string[] = []): boolean {
   const alvo = normalizarNome(chave);
   if (!alvo || !texto) return false;
@@ -227,7 +244,9 @@ export function chaveCasa(chave: string, texto: string, aliases: string[] = []):
   }
   return similaridadeDeNomes(alvo, texto) >= 0.6;
 }
+// ⚙️ [FIM: LIB - CATEGORIZER - CHAVE CASA]
 
+// ⚙️ [INÍCIO: LIB - CATEGORIZER - CASA TEXTO]
 function casaTexto(regra: CategoryRule, texto: string): boolean {
   return chaveCasa(regra.matchKey || regra.pattern, texto, regra.aliases ?? []);
 }
@@ -250,6 +269,8 @@ export const textoDaChave = (valor: string): string =>
  * Aceita palavra simples ou frase: o que se cobra é o teto de caracteres. NÃO truncamos —
  * cortar em silêncio mudaria a chave que o usuário escolheu.
  */
+// ⚙️ [FIM: LIB - CATEGORIZER - CASA TEXTO]
+// ⚙️ [INÍCIO: LIB - CATEGORIZER - VALIDAR CHAVE DA REGRA]
 export function validarChaveDaRegra(valor: string): string | undefined {
   const texto = textoDaChave(valor);
   if (!texto) return 'Informe a palavra da regra.';
@@ -300,7 +321,9 @@ const ROTULOS_ESTRUTURAIS = new Set([
 /** A palavra escolhida é um rótulo de instrumento (aviso, nunca bloqueio)? */
 export const ehRotuloEstrutural = (texto: string): boolean =>
   ROTULOS_ESTRUTURAIS.has(normalizarNome(texto));
+// ⚙️ [FIM: LIB - CATEGORIZER - VALIDAR CHAVE DA REGRA]
 
+// ⚙️ [INÍCIO: LIB - CATEGORIZER - ALCANCE DA REGRA]
 export interface AlcanceDaRegra {
   total: number;
   despesas: number;
@@ -317,6 +340,8 @@ export interface AlcanceDaRegra {
  * fator de contraparte, com a descrição como reserva. É a informação que substitui o antigo
  * bloqueio de "nome genérico": o usuário decide com o número na mão.
  */
+// ⚙️ [FIM: LIB - CATEGORIZER - ALCANCE DA REGRA]
+// ⚙️ [INÍCIO: LIB - CATEGORIZER - ALCANCE DA REGRA]
 export function alcanceDaRegra(
   chave: string,
   transactions: Transaction[],
@@ -349,6 +374,8 @@ export function alcanceDaRegra(
  * Categoria sugerida por uma regra persistida para um texto (mesma ideia do backend:
  * sobrevive à evolução da legenda). Usado no preview de importações por arquivo.
  */
+// ⚙️ [FIM: LIB - CATEGORIZER - ALCANCE DA REGRA]
+// ⚙️ [INÍCIO: LIB - CATEGORIZER - RULE CATEGORY ID]
 export function ruleCategoryId(
   description: string,
   type: Transaction['type'],
@@ -373,5 +400,6 @@ export function ruleCategoryId(
   }
   return undefined;
 }
+// ⚙️ [FIM: LIB - CATEGORIZER - RULE CATEGORY ID]
 
 // ⚙️ [FIM: LIB - CATEGORIZER]

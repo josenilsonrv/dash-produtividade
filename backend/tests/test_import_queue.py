@@ -28,12 +28,15 @@ from backend.app.models import ImportJob, ImportQueue, Transaction
 from backend.app.services import import_worker, storage
 
 
+# 🧪 [INÍCIO: TESTE - CONFIGURAR STORAGE]
 def _configurar_storage(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(settings, "supabase_url", "https://fake.supabase.co")
     monkeypatch.setattr(settings, "supabase_service_role_key", "service-role-de-teste")
     monkeypatch.setattr(settings, "supabase_storage_bucket", "imports")
+# 🧪 [FIM: TESTE - CONFIGURAR STORAGE]
 
 
+# 🧪 [INÍCIO: TESTE - FAKES DE STORAGE]
 def _fakes_de_storage(monkeypatch: pytest.MonkeyPatch) -> dict[str, bytes]:
     """Storage em memoria (o teste nao sai para a rede). Devolve os objetos gravados."""
     objetos: dict[str, bytes] = {}
@@ -56,8 +59,10 @@ def _fakes_de_storage(monkeypatch: pytest.MonkeyPatch) -> dict[str, bytes]:
     monkeypatch.setattr(storage, "salvar_payload", salvar_payload)
     monkeypatch.setattr(storage, "baixar_payload", baixar_payload)
     return objetos
+# 🧪 [FIM: TESTE - FAKES DE STORAGE]
 
 
+# 🧪 [INÍCIO: TESTE - ITEM]
 def _item(external_id: str = "x1", descricao: str = "Mercado") -> dict[str, Any]:
     return {
         "type": "expense",
@@ -69,8 +74,10 @@ def _item(external_id: str = "x1", descricao: str = "Mercado") -> dict[str, Any]
         "tags": [],
         "externalId": external_id,
     }
+# 🧪 [FIM: TESTE - ITEM]
 
 
+# 🧪 [INÍCIO: TESTE - UPLOAD]
 def _upload(client: TestClient, items: list[dict[str, Any]]) -> dict[str, Any]:
     resposta = client.post(
         "/api/imports/upload",
@@ -82,8 +89,10 @@ def _upload(client: TestClient, items: list[dict[str, Any]]) -> dict[str, Any]:
 
 
 # ============ Storage (baixo nivel) ============
+# 🧪 [FIM: TESTE - UPLOAD]
 
 
+# 🧪 [INÍCIO: TESTE - TEST SALVAR ARQUIVO USA O CAMINHO DO WORKSPA]
 def test_salvar_arquivo_usa_o_caminho_do_workspace(monkeypatch: pytest.MonkeyPatch) -> None:
     """O caminho DENTRO do bucket e hierarquico e a credencial vai no header, nao na URL."""
     _configurar_storage(monkeypatch)
@@ -114,8 +123,10 @@ def test_salvar_arquivo_usa_o_caminho_do_workspace(monkeypatch: pytest.MonkeyPat
     assert capturado["url"] == f"https://fake.supabase.co/storage/v1/object/imports/{caminho}"
     assert capturado["authorization"] == "Bearer service-role-de-teste"
     assert capturado["conteudo"] == b"OFXHEADER"
+# 🧪 [FIM: TESTE - TEST SALVAR ARQUIVO USA O CAMINHO DO WORKSPA]
 
 
+# 🧪 [INÍCIO: TESTE - TEST STORAGE SEM CONFIGURACAO E RECUSADO]
 def test_storage_sem_configuracao_e_recusado(monkeypatch: pytest.MonkeyPatch) -> None:
     """Sem URL/service_role/bucket o erro e explicito (vira 503 no endpoint), nunca um 500."""
     monkeypatch.setattr(settings, "supabase_url", "")
@@ -126,8 +137,10 @@ def test_storage_sem_configuracao_e_recusado(monkeypatch: pytest.MonkeyPatch) ->
 
 
 # ============ Upload (o que a requisicao NAO faz) ============
+# 🧪 [FIM: TESTE - TEST STORAGE SEM CONFIGURACAO E RECUSADO]
 
 
+# 🧪 [INÍCIO: TESTE - TEST UPLOAD ENFILEIRA E RESPONDE PENDENTE]
 def test_upload_enfileira_e_responde_pendente(
     client: TestClient, db_session: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -150,8 +163,10 @@ def test_upload_enfileira_e_responde_pendente(
     status = client.get(f"/api/imports/{corpo['jobId']}/status")
     assert status.status_code == 200
     assert status.json()["status"] == "pending"
+# 🧪 [FIM: TESTE - TEST UPLOAD ENFILEIRA E RESPONDE PENDENTE]
 
 
+# 🧪 [INÍCIO: TESTE - TEST UPLOAD RECUSA ARQUIVO ACIMA DO LIMITE]
 def test_upload_recusa_arquivo_acima_do_limite(
     client: TestClient, db_session: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -168,8 +183,10 @@ def test_upload_recusa_arquivo_acima_do_limite(
     assert resposta.status_code == 413, resposta.text
     assert objetos == {}  # nada foi gravado no Storage
     assert db_session.execute(select(ImportQueue)).scalars().all() == []
+# 🧪 [FIM: TESTE - TEST UPLOAD RECUSA ARQUIVO ACIMA DO LIMITE]
 
 
+# 🧪 [INÍCIO: TESTE - TEST UPLOAD EXIGE DESTINO]
 def test_upload_exige_destino(
     client: TestClient, db_session: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -185,8 +202,10 @@ def test_upload_exige_destino(
 
     assert resposta.status_code == 422, resposta.text
     assert db_session.execute(select(ImportQueue)).scalars().all() == []
+# 🧪 [FIM: TESTE - TEST UPLOAD EXIGE DESTINO]
 
 
+# 🧪 [INÍCIO: TESTE - TEST UPLOAD SEM STORAGE CONFIGURADO RESPONDE]
 def test_upload_sem_storage_configurado_responde_503(
     client: TestClient, db_session: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -205,8 +224,10 @@ def test_upload_sem_storage_configurado_responde_503(
 
 
 # ============ Worker (o que ele faz, e o que ele NAO duplica) ============
+# 🧪 [FIM: TESTE - TEST UPLOAD SEM STORAGE CONFIGURADO RESPONDE]
 
 
+# 🧪 [INÍCIO: TESTE - PREPARAR UPLOAD]
 def _preparar_upload(
     client: TestClient,
     db_session: Session,
@@ -222,8 +243,10 @@ def _preparar_upload(
     assert criada.status_code == 201, criada.text
     _upload(client, items)
     return db_session.execute(select(ImportQueue)).scalars().one()
+# 🧪 [FIM: TESTE - PREPARAR UPLOAD]
 
 
+# 🧪 [INÍCIO: TESTE - TEST WORKER PROCESSA O LOTE E FECHA O RECIBO]
 def test_worker_processa_o_lote_e_fecha_o_recibo(
     client: TestClient, db_session: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -248,8 +271,10 @@ def test_worker_processa_o_lote_e_fecha_o_recibo(
     status = client.get(f"/api/imports/{job_id}/status").json()
     assert status["status"] == "completed"
     assert status["imported"] == 1
+# 🧪 [FIM: TESTE - TEST WORKER PROCESSA O LOTE E FECHA O RECIBO]
 
 
+# 🧪 [INÍCIO: TESTE - TEST WORKER NAO DUPLICA A MESMA CARGA]
 def test_worker_nao_duplica_a_mesma_carga(
     client: TestClient, db_session: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -281,8 +306,10 @@ def test_worker_nao_duplica_a_mesma_carga(
     assert segundo_recibo is not None
     assert segundo_recibo.imported == 0
     assert segundo_recibo.duplicates == 1
+# 🧪 [FIM: TESTE - TEST WORKER NAO DUPLICA A MESMA CARGA]
 
 
+# 🧪 [INÍCIO: TESTE - TEST WORKER REAGENDA E MARCA FALHA APOS ESGO]
 def test_worker_reagenda_e_marca_falha_apos_esgotar(
     client: TestClient, db_session: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -312,4 +339,5 @@ def test_worker_reagenda_e_marca_falha_apos_esgotar(
     assert job.error and "indisponivel" in job.error
     # Um lote que falhou nao pode ter criado lancamento.
     assert db_session.execute(select(Transaction)).scalars().all() == []
+# 🧪 [FIM: TESTE - TEST WORKER REAGENDA E MARCA FALHA APOS ESGO]
 # 🧪 [FIM: TESTE - IMPORT_QUEUE]

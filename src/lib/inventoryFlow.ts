@@ -25,6 +25,7 @@ const NATUREZA_POR_TIPO: Record<string, 'income' | 'expense'> = {
   out: 'income', // saiu mercadoria, entrou dinheiro
 };
 
+// ⚙️ [INÍCIO: LIB - INVENTORYFLOW - MOVIMENTO DE ESTOQUE]
 export interface MovimentoDeEstoque {
   id: string;
   type: string;
@@ -32,13 +33,17 @@ export interface MovimentoDeEstoque {
   date?: string;
   notes?: string | null;
 }
+// ⚙️ [FIM: LIB - INVENTORYFLOW - MOVIMENTO DE ESTOQUE]
 
+// ⚙️ [INÍCIO: LIB - INVENTORYFLOW - PRODUTO DE ESTOQUE]
 export interface ProdutoDeEstoque {
   name?: string;
   cost?: number;
   price?: number;
 }
+// ⚙️ [FIM: LIB - INVENTORYFLOW - PRODUTO DE ESTOQUE]
 
+// ⚙️ [INÍCIO: LIB - INVENTORYFLOW - CONTEXTO DO LANCAMENTO]
 export interface ContextoDoLancamento {
   workspaceId: string;
   accountId: string;
@@ -52,12 +57,16 @@ const motivoDe = (movimentacao: MovimentoDeEstoque): string =>
   String(movimentacao.notes ?? '').trim().toLowerCase().split(/\s+/)[0] ?? '';
 
 /** `expense`/`income` — ou `null` quando a movimentação não mexeu no dinheiro. */
+// ⚙️ [FIM: LIB - INVENTORYFLOW - CONTEXTO DO LANCAMENTO]
+// ⚙️ [INÍCIO: LIB - INVENTORYFLOW - NATUREZA DO MOVIMENTO]
 export function naturezaDoMovimento(movimentacao: MovimentoDeEstoque): 'income' | 'expense' | null {
   if ((MOTIVOS_SEM_DINHEIRO as readonly string[]).includes(motivoDe(movimentacao))) return null;
   return NATUREZA_POR_TIPO[movimentacao.type] ?? null;
 }
 
 /** Quanto vale em dinheiro: custo de aquisição na entrada, preço de venda na saída. */
+// ⚙️ [FIM: LIB - INVENTORYFLOW - NATUREZA DO MOVIMENTO]
+// ⚙️ [INÍCIO: LIB - INVENTORYFLOW - VALOR DO MOVIMENTO]
 export function valorDoMovimento(produto: ProdutoDeEstoque, movimentacao: MovimentoDeEstoque): number {
   const quantidade = Math.abs(Number(movimentacao.quantity) || 0);
   const unitario = Number((movimentacao.type === 'out' ? produto.price : produto.cost) ?? 0) || 0;
@@ -72,6 +81,8 @@ export const chaveDoLancamento = (movimentacao: MovimentoDeEstoque): string =>
  * O lançamento que a movimentação gera — ou `null` quando ela não mexe no caixa (ou quando falta
  * conta/categoria: melhor não gravar do que gravar errado).
  */
+// ⚙️ [FIM: LIB - INVENTORYFLOW - VALOR DO MOVIMENTO]
+// ⚙️ [INÍCIO: LIB - INVENTORYFLOW - LANCAMENTO DO MOVIMENTO]
 export function lancamentoDoMovimento(
   produto: ProdutoDeEstoque,
   movimentacao: MovimentoDeEstoque,
@@ -109,4 +120,5 @@ export function lancamentoDoMovimento(
     reconciled: true,
   };
 }
+// ⚙️ [FIM: LIB - INVENTORYFLOW - LANCAMENTO DO MOVIMENTO]
 // ⚙️ [FIM: LIB - INVENTORYFLOW]

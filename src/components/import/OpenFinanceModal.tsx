@@ -20,6 +20,7 @@ import { pareceChunkDesatualizado } from '../../lib/chunkLoad.ts';
 import { formatDate } from '../../lib/format.ts';
 import type { OpenFinanceConnection } from '../../types/index.ts';
 
+// 🎨 [INÍCIO: COMPONENTE - OPENFINANCEMODAL - OPEN FINANCE MODAL PROPS]
 export interface OpenFinanceModalProps {
   isOpen: boolean;
   onClose: () => void;
@@ -29,6 +30,8 @@ export interface OpenFinanceModalProps {
 const MARCA_DE_RECARGA = 'fincontrol:recarga-por-chunk';
 
 /** Recarrega a página UMA vez (retorna `true` se o reload foi disparado). */
+// 🎨 [FIM: COMPONENTE - OPENFINANCEMODAL - OPEN FINANCE MODAL PROPS]
+// 🎨 [INÍCIO: COMPONENTE - OPENFINANCEMODAL - RECARREGAR UMA VEZ]
 function recarregarUmaVez(): boolean {
   try {
     if (sessionStorage.getItem(MARCA_DE_RECARGA)) return false;
@@ -41,6 +44,8 @@ function recarregarUmaVez(): boolean {
 }
 
 /** O import deu certo: o bundle atual está completo, então a marca pode sair. */
+// 🎨 [FIM: COMPONENTE - OPENFINANCEMODAL - RECARREGAR UMA VEZ]
+// 🎨 [INÍCIO: COMPONENTE - OPENFINANCEMODAL - LIMPAR MARCA DE RECARGA]
 function limparMarcaDeRecarga(): void {
   try {
     sessionStorage.removeItem(MARCA_DE_RECARGA);
@@ -57,6 +62,8 @@ function limparMarcaDeRecarga(): void {
  * tipo precisa estar disponível sem carregar o módulo.
  */
 /** Item do Pluggy como o widget o devolve (só o que usamos). */
+// 🎨 [FIM: COMPONENTE - OPENFINANCEMODAL - LIMPAR MARCA DE RECARGA]
+// 🎨 [INÍCIO: COMPONENTE - OPENFINANCEMODAL - PLUGGY ITEM]
 interface PluggyItem {
   id: string;
   status?: string;
@@ -64,7 +71,9 @@ interface PluggyItem {
   error?: unknown;
   connector?: { id?: number; name?: string } | null;
 }
+// 🎨 [FIM: COMPONENTE - OPENFINANCEMODAL - PLUGGY ITEM]
 
+// 🎨 [INÍCIO: COMPONENTE - OPENFINANCEMODAL - PLUGGY CONNECT PROPS]
 interface PluggyConnectProps {
   connectToken: string;
   includeSandbox?: boolean;
@@ -84,7 +93,9 @@ interface PluggyConnectProps {
     connector?: { id?: number; name?: string } | null;
   }) => void;
 }
+// 🎨 [FIM: COMPONENTE - OPENFINANCEMODAL - PLUGGY CONNECT PROPS]
 
+// 🎨 [INÍCIO: COMPONENTE - OPENFINANCEMODAL - PLUGGY CONNECT COMPONENT]
 type PluggyConnectComponent = ComponentType<PluggyConnectProps>;
 
 const STATUS: Record<OpenFinanceConnection['status'], { rotulo: string; classe: string }> = {
@@ -102,6 +113,8 @@ const STATUS: Record<OpenFinanceConnection['status'], { rotulo: string; classe: 
  * instituição, validar credenciais e pedir o MFA. O app nunca vê senha de banco: recebe só
  * o `itemId` no fim e pede ao backend para sincronizar.
  */
+// 🎨 [FIM: COMPONENTE - OPENFINANCEMODAL - PLUGGY CONNECT COMPONENT]
+// 🎨 [INÍCIO: COMPONENTE - OPENFINANCEMODAL - OPEN FINANCE MODAL]
 export const OpenFinanceModal: React.FC<OpenFinanceModalProps> = ({ isOpen, onClose }) => {
   const { currentWorkspace, pushToast, refreshAfterSync } = useApp();
   const [connections, setConnections] = useState<OpenFinanceConnection[]>([]);
@@ -397,4 +410,5 @@ export const OpenFinanceModal: React.FC<OpenFinanceModalProps> = ({ isOpen, onCl
     </>
   );
 };
+// 🎨 [FIM: COMPONENTE - OPENFINANCEMODAL - OPEN FINANCE MODAL]
 // 🎨 [FIM: COMPONENTE - OPENFINANCEMODAL]

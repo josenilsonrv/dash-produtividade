@@ -54,13 +54,16 @@ _SEM_LANCAMENTOS = (
 )
 
 
+# 🔄 [INÍCIO: ROTA - IMPORTS - WORKSPACE OF]
 def _workspace_of(payload: dict[str, Any], user_id: str | None, db: Session) -> str | None:
     workspace_id = payload.get("workspaceId")
     if user_id is not None and workspace_id and workspace_id not in owned_workspace_ids(db, user_id):
         raise HTTPException(403, "Workspace nao pertence ao usuario autenticado.")
     return workspace_id
+# 🔄 [FIM: ROTA - IMPORTS - WORKSPACE OF]
 
 
+# 🔄 [INÍCIO: ROTA - IMPORTS - CLEAN ROW]
 def _clean_row(candidate: dict[str, Any]) -> dict[str, Any]:
     """Valida e normaliza UMA linha do extrato com a mesma regra do CRUD generico.
 
@@ -72,8 +75,10 @@ def _clean_row(candidate: dict[str, Any]) -> dict[str, Any]:
     data.pop("id", None)
     data.pop("workspaceId", None)
     return data
+# 🔄 [FIM: ROTA - IMPORTS - CLEAN ROW]
 
 
+# 🔄 [INÍCIO: ROTA - IMPORTS - CHAVE DO ITEM]
 def _chave_do_item(item: dict[str, Any]) -> str:
     """Chave durável de uma linha separada (§R4): o `externalId`, quando existe.
 
@@ -84,6 +89,8 @@ def _chave_do_item(item: dict[str, Any]) -> str:
 
 
 @router.post("", status_code=201)
+# 🔄 [FIM: ROTA - IMPORTS - CHAVE DO ITEM]
+# 🔄 [INÍCIO: ROTA - IMPORTS - IMPORT TRANSACTIONS]
 def import_transactions(
     payload: dict[str, Any] = Body(...),
     db: Session = Depends(get_db),
@@ -130,8 +137,10 @@ def import_transactions(
     if job.job is None:  # nunca acontece com `items` preenchido; rede de seguranca
         raise HTTPException(422, "Nenhum lançamento pôde ser importado.")
     return job.job.to_dict()
+# 🔄 [FIM: ROTA - IMPORTS - IMPORT TRANSACTIONS]
 
 
+# 🔄 [INÍCIO: ROTA - IMPORTS - CONTAGENS DE LINHAS]
 def _contagens_de_linhas(ignoradas: int, diagnostico: dict[str, Any]) -> dict[str, Any]:
     """Linhas que ficaram de fora, com os DOIS significados SEPARADOS (§T5).
 
@@ -154,8 +163,10 @@ def _contagens_de_linhas(ignoradas: int, diagnostico: dict[str, Any]) -> dict[st
         "naoReconhecidas": nao,
         "motivos": motivos,
     }
+# 🔄 [FIM: ROTA - IMPORTS - CONTAGENS DE LINHAS]
 
 
+# 🔄 [INÍCIO: ROTA - IMPORTS - CONFIG DO FORMULARIO]
 def _config_do_formulario(config: str) -> dict[str, Any] | None:
     """`config` (JSON do formulario) -> configuracao VALIDADA. `None` quando nao foi enviada."""
     texto = (config or "").strip()
@@ -169,8 +180,10 @@ def _config_do_formulario(config: str) -> dict[str, Any] | None:
         return normalizar_config(bruto)
     except ConfiguracaoInvalida as erro:
         raise HTTPException(422, str(erro)) from erro
+# 🔄 [FIM: ROTA - IMPORTS - CONFIG DO FORMULARIO]
 
 
+# 🔄 [INÍCIO: ROTA - IMPORTS - LER PDF]
 async def _ler_pdf(file: UploadFile) -> tuple[str, str, list[dict[str, Any]], list[dict[str, Any]]]:
     """Texto simples, texto em MODO LAYOUT, LINHAS POSICIONADAS (x/y) e REGUAS do PDF.
 
@@ -214,6 +227,8 @@ async def _ler_pdf(file: UploadFile) -> tuple[str, str, list[dict[str, Any]], li
 
 
 @router.post("/pdf/analisar")
+# 🔄 [FIM: ROTA - IMPORTS - LER PDF]
+# 🔄 [INÍCIO: ROTA - IMPORTS - ANALISAR PDF]
 async def analisar_pdf(
     file: UploadFile = File(...),
     workspaceId: str = Form(default=""),
@@ -247,6 +262,8 @@ async def analisar_pdf(
 
 
 @router.post("/pdf")
+# 🔄 [FIM: ROTA - IMPORTS - ANALISAR PDF]
+# 🔄 [INÍCIO: ROTA - IMPORTS - PREVIEW PDF]
 async def preview_pdf(
     file: UploadFile = File(...),
     workspaceId: str = Form(default=""),
@@ -362,8 +379,10 @@ async def preview_pdf(
 # `ingest.ingerir_lote` — mesmo FLUXO unico, nenhuma regra nova (§4.1).
 
 _FORMATOS_ASSINCRONOS = ("OFX", "CSV", "Excel", "PDF")
+# 🔄 [FIM: ROTA - IMPORTS - PREVIEW PDF]
 
 
+# 🔄 [INÍCIO: ROTA - IMPORTS - ITENS DO FORMULARIO]
 def _itens_do_formulario(bruto: str) -> list[dict[str, Any]]:
     """`items` do multipart (JSON) -> lista de candidatos. Falha = 422 legivel."""
     try:
@@ -373,13 +392,17 @@ def _itens_do_formulario(bruto: str) -> list[dict[str, Any]]:
     if not isinstance(dados, list) or not dados:
         raise HTTPException(422, "Envie `items` com os lancamentos do extrato.")
     return [item for item in dados if isinstance(item, dict)]
+# 🔄 [FIM: ROTA - IMPORTS - ITENS DO FORMULARIO]
 
 
+# 🔄 [INÍCIO: ROTA - IMPORTS - MENSAGEM ARQUIVO GRANDE]
 def _mensagem_arquivo_grande() -> str:
     limite_mb = settings.max_import_bytes / (1024 * 1024)
     return f"Arquivo maior que o limite de {limite_mb:.0f} MB para a importacao assincrona."
+# 🔄 [FIM: ROTA - IMPORTS - MENSAGEM ARQUIVO GRANDE]
 
 
+# 🔄 [INÍCIO: ROTA - IMPORTS - LER UPLOAD]
 async def _ler_upload(file: UploadFile) -> bytes:
     """Le o upload RESPEITANDO o teto de tamanho — o excedente nunca e materializado (F6.2).
 
@@ -408,6 +431,8 @@ async def _ler_upload(file: UploadFile) -> bytes:
 
 
 @router.post("/upload", status_code=202)
+# 🔄 [FIM: ROTA - IMPORTS - LER UPLOAD]
+# 🔄 [INÍCIO: ROTA - IMPORTS - UPLOAD IMPORT]
 async def upload_import(
     file: UploadFile = File(...),
     items: str = Form(...),
@@ -485,6 +510,8 @@ async def upload_import(
 
 
 @router.get("/{job_id}/status")
+# 🔄 [FIM: ROTA - IMPORTS - UPLOAD IMPORT]
+# 🔄 [INÍCIO: ROTA - IMPORTS - IMPORT STATUS]
 def import_status(
     job_id: str,
     db: Session = Depends(get_db),
@@ -531,6 +558,8 @@ def import_status(
 
 
 @router.post("/{job_id}/confirm/{index}")
+# 🔄 [FIM: ROTA - IMPORTS - IMPORT STATUS]
+# 🔄 [INÍCIO: ROTA - IMPORTS - CONFIRM POSSIBLE ITEM]
 def confirm_possible_item(
     job_id: str,
     index: int,
@@ -583,6 +612,8 @@ def confirm_possible_item(
 
 
 @router.post("/{job_id}/dismiss/{index}")
+# 🔄 [FIM: ROTA - IMPORTS - CONFIRM POSSIBLE ITEM]
+# 🔄 [INÍCIO: ROTA - IMPORTS - DISMISS POSSIBLE ITEM]
 def dismiss_possible_item(
     job_id: str,
     index: int,
@@ -621,6 +652,8 @@ def dismiss_possible_item(
 
 
 @router.post("/{job_id}/undo")
+# 🔄 [FIM: ROTA - IMPORTS - DISMISS POSSIBLE ITEM]
+# 🔄 [INÍCIO: ROTA - IMPORTS - UNDO IMPORT]
 def undo_import(
     job_id: str,
     db: Session = Depends(get_db),
@@ -668,4 +701,5 @@ def undo_import(
     db.delete(job)
     db.commit()
     return {"removed": removed}
+# 🔄 [FIM: ROTA - IMPORTS - UNDO IMPORT]
 # 🔄 [FIM: ROTA - IMPORTS]

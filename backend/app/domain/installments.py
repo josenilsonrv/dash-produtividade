@@ -28,17 +28,22 @@ from .lancamentos import atualizar as atualizar_lancamento
 from .statements import cycle_for_month, reference_month_for_date
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - INSTALLMENTS - CICLO ALVO]
 def _ciclo_alvo(card: CreditCard, target_month: str | None) -> str:
     """Ciclo em que a quitação acontece (padrão: o ciclo ATUAL do cartão)."""
     return target_month or reference_month_for_date(today_iso(), int(card.closingDay or 1))
+# ⚙️ [FIM: DOMÍNIO - INSTALLMENTS - CICLO ALVO]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - INSTALLMENTS - DATA NO CICLO]
 def _data_no_ciclo(card: CreditCard, reference_month: str) -> str:
     """Data dentro do ciclo alvo (a de fechamento mapeia de volta para o mesmo mês)."""
     ciclo = cycle_for_month(reference_month, int(card.closingDay or 1), int(card.dueDay or 1))
     return str(ciclo["closingDate"])
+# ⚙️ [FIM: DOMÍNIO - INSTALLMENTS - DATA NO CICLO]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - INSTALLMENTS - PAGAR CICLO]
 def _pagar_ciclo(
     db: Session, card: CreditCard, reference_month: str, account_id: str | None
 ) -> dict[str, Any] | None:
@@ -80,8 +85,10 @@ def _pagar_ciclo(
     )
     db.add(pagamento)
     return pagamento.to_dict()
+# ⚙️ [FIM: DOMÍNIO - INSTALLMENTS - PAGAR CICLO]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - INSTALLMENTS - ANTECIPAR]
 def antecipar(
     db: Session,
     *,
@@ -125,8 +132,10 @@ def antecipar(
                 pagamentos.append(registro)
 
     return {"moved": len(movidas), "transactionIds": movidas, "payments": pagamentos}
+# ⚙️ [FIM: DOMÍNIO - INSTALLMENTS - ANTECIPAR]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - INSTALLMENTS - CICLO PAGO]
 def _ciclo_pago(db: Session, row: Transaction) -> bool:
     """O ciclo da parcela de cartão já tem `CardStatementPayment`? (§D1=A)"""
     if not row.cardId:
@@ -141,20 +150,26 @@ def _ciclo_pago(db: Session, row: Transaction) -> bool:
             CardStatementPayment.referenceMonth == reference_month,
         )
     ).scalars().first() is not None
+# ⚙️ [FIM: DOMÍNIO - INSTALLMENTS - CICLO PAGO]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - INSTALLMENTS - PARCELA ESTA QUITADA]
 def parcela_esta_quitada(db: Session, row: Transaction) -> bool:
     """Quitada = cartão com o CICLO pago; sem cartão com `status='paid'` (contrato §3)."""
     if not row.cardId:
         return row.status == "paid"
     return _ciclo_pago(db, row)
+# ⚙️ [FIM: DOMÍNIO - INSTALLMENTS - PARCELA ESTA QUITADA]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - INSTALLMENTS - PARCELA ESTA EM ABERTO]
 def parcela_esta_em_aberto(db: Session, row: Transaction) -> bool:
     """Em aberto = não cancelada e não quitada — o único alvo de cancelar/editar."""
     return row.status != "cancelled" and not parcela_esta_quitada(db, row)
+# ⚙️ [FIM: DOMÍNIO - INSTALLMENTS - PARCELA ESTA EM ABERTO]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - INSTALLMENTS - RESOLVER]
 def _resolver(
     db: Session, transaction_ids: list[str], workspace_id: str | None
 ) -> list[Transaction]:
@@ -164,8 +179,10 @@ def _resolver(
     if not linhas:
         raise ValueError("Nenhuma parcela encontrada.")
     return linhas
+# ⚙️ [FIM: DOMÍNIO - INSTALLMENTS - RESOLVER]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - INSTALLMENTS - CANCELAR]
 def cancelar(
     db: Session,
     *,
@@ -194,8 +211,10 @@ def cancelar(
 
     ignoradas = [row.id for row in linhas if row not in abertas]
     return {"cancelled": len(abertas), "transactionIds": [row.id for row in abertas], "ignored": ignoradas}
+# ⚙️ [FIM: DOMÍNIO - INSTALLMENTS - CANCELAR]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - INSTALLMENTS - EDITAR]
 def editar(
     db: Session,
     *,
@@ -239,4 +258,5 @@ def editar(
 
     ignoradas = [row.id for row in linhas if row not in abertas]
     return {"edited": len(abertas), "transactionIds": [row.id for row in abertas], "ignored": ignoradas}
+# ⚙️ [FIM: DOMÍNIO - INSTALLMENTS - EDITAR]
 # ⚙️ [FIM: DOMÍNIO - INSTALLMENTS]

@@ -3,8 +3,11 @@ import type { ReactNode } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Icon } from '../../lib/icons.tsx';
 
+// 🎨 [INÍCIO: COMPONENTE - MODAL - MODAL SIZE]
 export type ModalSize = 'sm' | 'md' | 'lg' | 'xl';
+// 🎨 [FIM: COMPONENTE - MODAL - MODAL SIZE]
 
+// 🎨 [INÍCIO: COMPONENTE - MODAL - MODAL PROPS]
 export interface ModalProps {
   isOpen: boolean;
   onClose: () => void;
@@ -19,7 +22,9 @@ const sizes: Record<ModalSize, string> = {
   lg: 'max-w-2xl',
   xl: 'max-w-4xl',
 };
+// 🎨 [FIM: COMPONENTE - MODAL - MODAL PROPS]
 
+// 🎨 [INÍCIO: COMPONENTE - MODAL - MODAL]
 export const Modal: React.FC<ModalProps> = ({ isOpen, onClose, title, children, size = 'md' }) => {
   if (!isOpen) return null;
 
@@ -62,4 +67,5 @@ export const Modal: React.FC<ModalProps> = ({ isOpen, onClose, title, children, 
     </AnimatePresence>
   );
 };
+// 🎨 [FIM: COMPONENTE - MODAL - MODAL]
 // 🎨 [FIM: COMPONENTE - MODAL]

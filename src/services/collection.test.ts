@@ -35,6 +35,7 @@ import {
   escritasPendentes,
 } from './collection.ts';
 
+// 🧪 [INÍCIO: TESTE - CONTA]
 interface Conta {
   id: string;
   nome: string;
@@ -44,7 +45,9 @@ const get = vi.mocked(api.get);
 const del = vi.mocked(api.delete);
 
 const criarColecao = () => createRemoteCollection<Conta>('accounts');
+// 🧪 [FIM: TESTE - CONTA]
 
+// 🧪 [INÍCIO: TESTE - COLLECTION FILA DUR VEL DE ESCRITAS]
 describe('collection — fila durável de escritas', () => {
   beforeEach(() => {
     vi.useRealTimers();
@@ -129,4 +132,5 @@ describe('collection — fila durável de escritas', () => {
     expect(contas.all().map((item) => item.id)).toEqual(['a']);
   });
 });
+// 🧪 [FIM: TESTE - COLLECTION FILA DUR VEL DE ESCRITAS]
 // 🧪 [FIM: TESTE - COLLECTION]

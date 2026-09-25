@@ -35,6 +35,7 @@ URL = f"postgresql+psycopg://postgres.projeto:{SEGREDO}@db.projeto.supabase.co:5
 
 
 @pytest.fixture(autouse=True)
+# 🧪 [INÍCIO: TESTE - SENTRY DESLIGADO]
 def sentry_desligado():
     """Cada teste decide o estado; ao final o processo volta a ficar com o Sentry desligado."""
     observability.desligar()
@@ -43,8 +44,10 @@ def sentry_desligado():
 
 
 # ============ boot sem DSN ============
+# 🧪 [FIM: TESTE - SENTRY DESLIGADO]
 
 
+# 🧪 [INÍCIO: TESTE - TEST SEM DSN O SENTRY FICA DESLIGADO E O BOO]
 def test_sem_dsn_o_sentry_fica_desligado_e_o_boot_e_normal(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -53,8 +56,10 @@ def test_sem_dsn_o_sentry_fica_desligado_e_o_boot_e_normal(
     assert observability.iniciar_sentry() is False
     assert observability.ativo() is False
     assert client.get("/api/health").status_code == 200
+# 🧪 [FIM: TESTE - TEST SEM DSN O SENTRY FICA DESLIGADO E O BOO]
 
 
+# 🧪 [INÍCIO: TESTE - TEST DSN PREENCHIDO SEM O PACOTE NAO DERRUBA]
 def test_dsn_preenchido_sem_o_pacote_nao_derruba_o_boot(monkeypatch: pytest.MonkeyPatch) -> None:
     """Pacote ausente = segue sem Sentry (os logs JSON continuam)."""
     monkeypatch.setattr(settings, "sentry_dsn", "https://chave@exemplo.ingest.sentry.io/1")
@@ -65,8 +70,10 @@ def test_dsn_preenchido_sem_o_pacote_nao_derruba_o_boot(monkeypatch: pytest.Monk
 
 
 # ============ redacao (before_send) ============
+# 🧪 [FIM: TESTE - TEST DSN PREENCHIDO SEM O PACOTE NAO DERRUBA]
 
 
+# 🧪 [INÍCIO: TESTE - TEST BEFORE SEND REDIGE CREDENCIAIS EM TODO ]
 def test_before_send_redige_credenciais_em_todo_o_evento() -> None:
     evento = {
         "message": f"falha em {URL}",
@@ -86,8 +93,10 @@ def test_before_send_redige_credenciais_em_todo_o_evento() -> None:
     assert "token=***" in texto
     # O que nao e segredo continua legivel (o log precisa diagnosticar).
     assert "db.projeto.supabase.co:5432/postgres" in texto
+# 🧪 [FIM: TESTE - TEST BEFORE SEND REDIGE CREDENCIAIS EM TODO ]
 
 
+# 🧪 [INÍCIO: TESTE - TEST CAPTURAR EXCECAO USA O SDK QUANDO ATIVO]
 def test_capturar_excecao_usa_o_sdk_quando_ativo(monkeypatch: pytest.MonkeyPatch) -> None:
     capturadas: list[BaseException] = []
     falso = types.ModuleType("sentry_sdk")
@@ -99,16 +108,20 @@ def test_capturar_excecao_usa_o_sdk_quando_ativo(monkeypatch: pytest.MonkeyPatch
 
     assert observability.capturar_excecao(erro) is True
     assert capturadas == [erro]
+# 🧪 [FIM: TESTE - TEST CAPTURAR EXCECAO USA O SDK QUANDO ATIVO]
 
 
+# 🧪 [INÍCIO: TESTE - TEST CAPTURAR EXCECAO DESLIGADO E NO OP]
 def test_capturar_excecao_desligado_e_no_op() -> None:
     observability.desligar()
     assert observability.capturar_excecao(RuntimeError("x")) is False
 
 
 # ============ o 500 de teste chega (integracao) ============
+# 🧪 [FIM: TESTE - TEST CAPTURAR EXCECAO DESLIGADO E NO OP]
 
 
+# 🧪 [INÍCIO: TESTE - TEST ERRO 500 ACIONA A CAPTURA E O EVENTO NA]
 def test_erro_500_aciona_a_captura_e_o_evento_nao_carrega_credencial(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -144,8 +157,10 @@ def test_erro_500_aciona_a_captura_e_o_evento_nao_carrega_credencial(
 
 
 # ============ logs estruturados ============
+# 🧪 [FIM: TESTE - TEST ERRO 500 ACIONA A CAPTURA E O EVENTO NA]
 
 
+# 🧪 [INÍCIO: TESTE - TEST LOG JSON TEM OS CAMPOS E NAO VAZA SEGRE]
 def test_log_json_tem_os_campos_e_nao_vaza_segredo() -> None:
     formatador = FormatadorJson()
     registro = logging.LogRecord(
@@ -177,8 +192,10 @@ def test_log_json_tem_os_campos_e_nao_vaza_segredo() -> None:
     # A mensagem foi montada a partir da URL: sai mascarada, nunca crua.
     assert SEGREDO not in json.dumps(evento)
     assert "***:***@" in evento["message"]
+# 🧪 [FIM: TESTE - TEST LOG JSON TEM OS CAMPOS E NAO VAZA SEGRE]
 
 
+# 🧪 [INÍCIO: TESTE - TEST LOG JSON REDIGE O TRACEBACK]
 def test_log_json_redige_o_traceback() -> None:
     formatador = FormatadorJson()
     erro: BaseException | None = None
@@ -201,8 +218,10 @@ def test_log_json_redige_o_traceback() -> None:
 
     assert SEGREDO not in json.dumps(evento)
     assert "Traceback" in evento["excecao"]
+# 🧪 [FIM: TESTE - TEST LOG JSON REDIGE O TRACEBACK]
 
 
+# 🧪 [INÍCIO: TESTE - TEST PSEUDONIMIZAR E ESTAVEL E NAO DEVOLVE O]
 def test_pseudonimizar_e_estavel_e_nao_devolve_o_id() -> None:
     assert pseudonimizar(None) == ""
     assert pseudonimizar("") == ""
@@ -212,8 +231,10 @@ def test_pseudonimizar_e_estavel_e_nao_devolve_o_id() -> None:
     assert primeiro != pseudonimizar("outro")
     assert "usuario-123" not in primeiro
     assert len(primeiro) == 12
+# 🧪 [FIM: TESTE - TEST PSEUDONIMIZAR E ESTAVEL E NAO DEVOLVE O]
 
 
+# 🧪 [INÍCIO: TESTE - TEST INSTALAR LOGS ESTRUTURADOS E IDEMPOTENT]
 def test_instalar_logs_estruturados_e_idempotente() -> None:
     instalar_logs_estruturados()
     instalar_logs_estruturados()
@@ -222,10 +243,13 @@ def test_instalar_logs_estruturados_e_idempotente() -> None:
     handlers_json = [h for h in raiz.handlers if getattr(h, "_logs_json", False)]
 
     assert len(handlers_json) == 1, "o handler JSON nao pode ser empilhado a cada chamada"
+# 🧪 [FIM: TESTE - TEST INSTALAR LOGS ESTRUTURADOS E IDEMPOTENT]
 
 
+# 🧪 [INÍCIO: TESTE - TEST SEM SEGREDO SEGUE VALENDO NOS LOGS]
 def test_sem_segredo_segue_valendo_nos_logs() -> None:
     """Guarda de coerencia com o modulo de redacao (F5 nao afrouxa nada)."""
     assert sem_segredo(URL) != URL
+# 🧪 [FIM: TESTE - TEST SEM SEGREDO SEGUE VALENDO NOS LOGS]
 
 # 🧪 [FIM: TESTE - OBSERVABILITY]

@@ -37,13 +37,16 @@ GRUPO_LEITURA = "leitura"
 METODOS_DE_ESCRITA = frozenset({"POST", "PUT", "PATCH", "DELETE"})
 
 
+# 🔄 [INÍCIO: SERVIÇO - RATE LIMIT - CAMINHO ISENTO]
 def caminho_isento(caminho: str) -> bool:
     """Fora de `/api` (docs, raiz) ou nos caminhos explicitamente isentos."""
     if any(caminho == isento or caminho.startswith(isento + "/") for isento in CAMINHOS_ISENTOS):
         return True
     return not caminho.startswith("/api")
+# 🔄 [FIM: SERVIÇO - RATE LIMIT - CAMINHO ISENTO]
 
 
+# 🔄 [INÍCIO: SERVIÇO - RATE LIMIT - CLASSIFICAR]
 def classificar(metodo: str, caminho: str) -> tuple[str, int] | None:
     """Grupo e teto (por minuto) de uma requisicao. `None` = isenta (nao conta)."""
     if caminho_isento(caminho):
@@ -53,8 +56,10 @@ def classificar(metodo: str, caminho: str) -> tuple[str, int] | None:
     if metodo.upper() in METODOS_DE_ESCRITA:
         return GRUPO_ESCRITA, settings.rate_limit_writes_per_minute
     return GRUPO_LEITURA, settings.rate_limit_reads_per_minute
+# 🔄 [FIM: SERVIÇO - RATE LIMIT - CLASSIFICAR]
 
 
+# 🔄 [INÍCIO: SERVIÇO - RATE LIMIT - CHAVE DA REQUISICAO]
 def chave_da_requisicao(request: Request) -> str:
     """Identidade para contar: usuario (dev), token (pseudonimo) ou IP.
 
@@ -74,8 +79,10 @@ def chave_da_requisicao(request: Request) -> str:
 
     host = request.client.host if request.client else "desconhecido"
     return f"ip:{host}"
+# 🔄 [FIM: SERVIÇO - RATE LIMIT - CHAVE DA REQUISICAO]
 
 
+# 🔄 [INÍCIO: SERVIÇO - RATE LIMIT - JANELA DESLIZANTE]
 class _JanelaDeslizante:
     """Contagem por chave+grupo numa janela de 60 s, segura entre threads.
 
@@ -117,8 +124,10 @@ class _JanelaDeslizante:
 
 # Instancia unica do processo (mesmo espirito do `gerenciador` do tempo real).
 janela = _JanelaDeslizante()
+# 🔄 [FIM: SERVIÇO - RATE LIMIT - JANELA DESLIZANTE]
 
 
+# 🔄 [INÍCIO: SERVIÇO - RATE LIMIT - VERIFICAR]
 def verificar(request: Request) -> float | None:
     """`None` = segue; numero = `Retry-After` em segundos (a resposta deve ser `429`).
 
@@ -146,4 +155,5 @@ __all__ = [
     "janela",
     "verificar",
 ]
+# 🔄 [FIM: SERVIÇO - RATE LIMIT - VERIFICAR]
 # 🔄 [FIM: SERVIÇO - RATE LIMIT]

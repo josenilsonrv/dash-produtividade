@@ -24,6 +24,7 @@ RECURRENCE_LABEL = {
 }
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - RECURRENCE - NEXT OCCURRENCE DATE]
 def next_occurrence_date(rule: Mapping[str, Any], from_date: str) -> str:
     """Proxima data APOS `from_date`, conforme a frequencia da regra."""
     frequency = rule.get("frequency")
@@ -42,8 +43,10 @@ def next_occurrence_date(rule: Mapping[str, Any], from_date: str) -> str:
     if frequency == "custom":
         return add_days_iso(from_date, max(int(rule.get("intervalDays") or 30), 1))
     return add_months_iso(from_date, 1, due_day)
+# ⚙️ [FIM: DOMÍNIO - RECURRENCE - NEXT OCCURRENCE DATE]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - RECURRENCE - DUE OCCURRENCES]
 def due_occurrences(rule: Mapping[str, Any], until: str) -> list[str]:
     """Todas as datas da regra ate `until` (respeitando `endDate`)."""
     dates: list[str] = []
@@ -57,13 +60,17 @@ def due_occurrences(rule: Mapping[str, Any], until: str) -> list[str]:
         cursor = next_occurrence_date(rule, cursor)
         guard += 1
     return dates
+# ⚙️ [FIM: DOMÍNIO - RECURRENCE - DUE OCCURRENCES]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - RECURRENCE - OCCURRENCE KEY]
 def occurrence_key(rule_id: str, date: str) -> str:
     """Chave deterministica de uma ocorrencia — garante a idempotencia."""
     return f"{rule_id}:{date}"
+# ⚙️ [FIM: DOMÍNIO - RECURRENCE - OCCURRENCE KEY]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - RECURRENCE - NEXT DUE DATE]
 def next_due_date(rule: Mapping[str, Any], from_date: str | None = None) -> str | None:
     """Proxima data da regra a partir de `from_date`."""
     reference = from_date or today_iso()
@@ -76,8 +83,10 @@ def next_due_date(rule: Mapping[str, Any], from_date: str | None = None) -> str 
     if end_date and cursor > end_date:
         return None
     return cursor
+# ⚙️ [FIM: DOMÍNIO - RECURRENCE - NEXT DUE DATE]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - RECURRENCE - MONTHLY EQUIVALENT]
 def monthly_equivalent(rule: Mapping[str, Any]) -> float:
     """Equivalente mensal aproximado (para medir o comprometimento da regra)."""
     amount = float((rule.get("template") or {}).get("amount") or 0)
@@ -95,8 +104,10 @@ def monthly_equivalent(rule: Mapping[str, Any]) -> float:
     if frequency == "custom":
         return (amount * 30) / max(int(rule.get("intervalDays") or 30), 1)
     return amount
+# ⚙️ [FIM: DOMÍNIO - RECURRENCE - MONTHLY EQUIVALENT]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - RECURRENCE - PENDING OCCURRENCES]
 def pending_occurrences(
     rules: Sequence[Mapping[str, Any]],
     transactions: Sequence[Mapping[str, Any]],
@@ -121,8 +132,10 @@ def pending_occurrences(
             existing.add(key)  # evita duplicar dentro da propria execucao
             pending.append((rule, date))
     return pending
+# ⚙️ [FIM: DOMÍNIO - RECURRENCE - PENDING OCCURRENCES]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - RECURRENCE - OCCURRENCE TO TRANSACTION]
 def occurrence_to_transaction(rule: Mapping[str, Any], date: str) -> dict[str, Any]:
     """Converte uma ocorrencia em lancamento PENDENTE."""
     template = rule.get("template") or {}
@@ -144,4 +157,5 @@ def occurrence_to_transaction(rule: Mapping[str, Any], date: str) -> dict[str, A
         "recurrenceId": rule.get("id"),
         "occurrenceDate": date,
     }
+# ⚙️ [FIM: DOMÍNIO - RECURRENCE - OCCURRENCE TO TRANSACTION]
 # ⚙️ [FIM: DOMÍNIO - RECURRENCE]

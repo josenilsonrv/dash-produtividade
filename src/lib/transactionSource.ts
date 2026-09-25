@@ -75,6 +75,7 @@ export const categoriaNaoSobrescrivivel = (source?: string): boolean =>
 export const categoriaDeSistema = (source?: string): boolean => source === 'system';
 
 /** O lançamento veio de fora (importado/sincronizado), e não digitado ou gerado? */
+// ⚙️ [INÍCIO: LIB - TRANSACTIONSOURCE - IS IMPORTED]
 export function isImported(transaction: Pick<Transaction, 'source' | 'tags'>): boolean {
   if (transaction.source) {
     // `recurrence`, `receivable`, `profit`, `stock` e `payroll` são GERADOS pelo próprio app —
@@ -112,7 +113,9 @@ export const FACT_FIELDS = [
   'toAccountId',
   'cardId',
 ] as const;
+// ⚙️ [FIM: LIB - TRANSACTIONSOURCE - IS IMPORTED]
 
+// ⚙️ [INÍCIO: LIB - TRANSACTIONSOURCE - FACT FIELD]
 export type FactField = (typeof FACT_FIELDS)[number];
 
 export const FACT_LOCK_MESSAGE =
@@ -144,6 +147,8 @@ export const FATOS_DA_TRANSFERENCIA_INTERNA = ['type', 'toAccountId'] as const;
  * A marca vem da importação; a chave estável da categoria "Transferências" cobre os lançamentos
  * importados antes de a tag existir — sem migração de dados.
  */
+// ⚙️ [FIM: LIB - TRANSACTIONSOURCE - FACT FIELD]
+// ⚙️ [INÍCIO: LIB - TRANSACTIONSOURCE - PODE AJUSTAR TIPO]
 export function podeAjustarTipo(
   transaction: Pick<Transaction, 'source' | 'tags' | 'categoryId'>,
   categories: Category[] = [],
@@ -193,6 +198,8 @@ export const keepFacts = (
  * cartão de um lançamento importado — só o que é do usuário muda. Sem isso, "aplicar em lote"
  * seria um caminho paralelo de edição, fora da regra do modal.
  */
+// ⚙️ [FIM: LIB - TRANSACTIONSOURCE - PODE AJUSTAR TIPO]
+// ⚙️ [INÍCIO: LIB - TRANSACTIONSOURCE - MUDANCA EM LOTE]
 export function mudancaEmLote(
   alvos: Transaction[],
   mudanca: Partial<Transaction>,
@@ -200,4 +207,5 @@ export function mudancaEmLote(
 ): Transaction[] {
   return alvos.map((alvo) => keepFacts(alvo, { ...alvo, ...mudanca }, options));
 }
+// ⚙️ [FIM: LIB - TRANSACTIONSOURCE - MUDANCA EM LOTE]
 // ⚙️ [FIM: LIB - TRANSACTIONSOURCE]

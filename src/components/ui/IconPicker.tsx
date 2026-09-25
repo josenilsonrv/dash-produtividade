@@ -3,6 +3,7 @@ import React, { useMemo, useState } from 'react';
 import { Icon, iconOptions } from '../../lib/icons.tsx';
 import type { IconName } from '../../lib/icons.tsx';
 
+// 🎨 [INÍCIO: COMPONENTE - ICONPICKER - ICON PICKER PROPS]
 export interface IconPickerProps {
   value: IconName;
   onChange: (name: IconName) => void;
@@ -18,6 +19,8 @@ const normalizar = (valor: string): string =>
  * modal ficaria enorme. A busca casa com o rótulo em pt-BR (ignorando acentos) e também com o
  * nome técnico do ícone.
  */
+// 🎨 [FIM: COMPONENTE - ICONPICKER - ICON PICKER PROPS]
+// 🎨 [INÍCIO: COMPONENTE - ICONPICKER - ICON PICKER]
 export const IconPicker: React.FC<IconPickerProps> = ({ value, onChange }) => {
   const [busca, setBusca] = useState('');
 
@@ -66,4 +69,5 @@ export const IconPicker: React.FC<IconPickerProps> = ({ value, onChange }) => {
     </div>
   );
 };
+// 🎨 [FIM: COMPONENTE - ICONPICKER - ICON PICKER]
 // 🎨 [FIM: COMPONENTE - ICONPICKER]

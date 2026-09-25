@@ -3,11 +3,14 @@ import type { IconName } from '../lib/icons.tsx';
 import type { DuplicateLevel } from '../lib/importDedup.ts';
 // ============ DOMAIN TYPES ============
 
+// ⚙️ [INÍCIO: TIPOS - INDEX - SUBCATEGORY]
 export interface Subcategory {
   id: string;
   name: string;
 }
+// ⚙️ [FIM: TIPOS - INDEX - SUBCATEGORY]
 
+// ⚙️ [INÍCIO: TIPOS - INDEX - TRANSACTION]
 export interface Transaction {
   id: string;
   workspaceId?: string;
@@ -88,6 +91,8 @@ export interface Transaction {
 }
 
 /** Origem de um lançamento (§46). */
+// ⚙️ [FIM: TIPOS - INDEX - TRANSACTION]
+// ⚙️ [INÍCIO: TIPOS - INDEX - TRANSACTION SOURCE]
 export type TransactionSource =
   | 'manual'
   | 'ofx'
@@ -107,6 +112,8 @@ export type TransactionSource =
   | 'payroll';
 
 /** Fator de contraparte de um lançamento (contrato canônico MP ↔ Open Finance). */
+// ⚙️ [FIM: TIPOS - INDEX - TRANSACTION SOURCE]
+// ⚙️ [INÍCIO: TIPOS - INDEX - COUNTERPARTY]
 export interface Counterparty {
   kind: 'merchant' | 'person' | 'institution' | 'unknown';
   name: string;
@@ -121,6 +128,8 @@ export interface Counterparty {
  * pessoa / instituição é desta categoria". Aponta para `categoryId`, nunca para o nome da
  * categoria — renomear não quebra e excluir a categoria remove a regra em cascata.
  */
+// ⚙️ [FIM: TIPOS - INDEX - COUNTERPARTY]
+// ⚙️ [INÍCIO: TIPOS - INDEX - CATEGORY RULE]
 export interface CategoryRule {
   id: string;
   userId?: string;
@@ -138,6 +147,8 @@ export interface CategoryRule {
 }
 
 /** Entrada para criar uma regra de categorização persistente (§45). */
+// ⚙️ [FIM: TIPOS - INDEX - CATEGORY RULE]
+// ⚙️ [INÍCIO: TIPOS - INDEX - CATEGORY RULE INPUT]
 export interface CategoryRuleInput {
   kind: Counterparty['kind'] | '';
   pattern: string;
@@ -148,8 +159,10 @@ export interface CategoryRuleInput {
   /** Aplica também aos lançamentos JÁ existentes que casam com a regra. */
   applyNow?: boolean;
 }
+// ⚙️ [FIM: TIPOS - INDEX - CATEGORY RULE INPUT]
 
 
+// ⚙️ [INÍCIO: TIPOS - INDEX - ACCOUNT]
 export interface Account {
   id: string;
   workspaceId?: string;
@@ -179,7 +192,9 @@ export interface Account {
   balanceCheckedAt?: string | null;
   balanceDivergence?: number | null;
 }
+// ⚙️ [FIM: TIPOS - INDEX - ACCOUNT]
 
+// ⚙️ [INÍCIO: TIPOS - INDEX - CREDIT CARD]
 export interface CreditCard {
   id: string;
   workspaceId?: string;
@@ -198,7 +213,9 @@ export interface CreditCard {
    */
   externalId?: string;
 }
+// ⚙️ [FIM: TIPOS - INDEX - CREDIT CARD]
 
+// ⚙️ [INÍCIO: TIPOS - INDEX - CATEGORY]
 export interface Category {
   id: string;
   name: string;
@@ -229,6 +246,8 @@ export interface Category {
  * - `type` limita a palavra a receita/despesa (`both` vale para os dois);
  * - `active=false` desliga a palavra sem apagá-la.
  */
+// ⚙️ [FIM: TIPOS - INDEX - CATEGORY]
+// ⚙️ [INÍCIO: TIPOS - INDEX - CATEGORY KEYWORD]
 export interface CategoryKeyword {
   id: string;
   term: string;
@@ -239,6 +258,8 @@ export interface CategoryKeyword {
 }
 
 /** Centro de custo (Empresa): agrupador gerencial independente da categoria (§29). */
+// ⚙️ [FIM: TIPOS - INDEX - CATEGORY KEYWORD]
+// ⚙️ [INÍCIO: TIPOS - INDEX - COST CENTER]
 export interface CostCenter {
   id: string;
   workspaceId?: string;
@@ -246,7 +267,9 @@ export interface CostCenter {
   color?: string;
   icon?: IconName;
 }
+// ⚙️ [FIM: TIPOS - INDEX - COST CENTER]
 
+// ⚙️ [INÍCIO: TIPOS - INDEX - BUDGET]
 export interface Budget {
   id: string;
   workspaceId?: string;
@@ -254,7 +277,9 @@ export interface Budget {
   amount: number;
   period: 'monthly';
 }
+// ⚙️ [FIM: TIPOS - INDEX - BUDGET]
 
+// ⚙️ [INÍCIO: TIPOS - INDEX - GOAL]
 export interface Goal {
   id: string;
   workspaceId?: string;
@@ -267,13 +292,17 @@ export interface Goal {
   icon: IconName;
   color: string;
 }
+// ⚙️ [FIM: TIPOS - INDEX - GOAL]
 
+// ⚙️ [INÍCIO: TIPOS - INDEX - GOAL MOVEMENT TYPE]
 export type GoalMovementType = 'deposit' | 'withdrawal';
 
 /**
  * Movimentação de meta/cofrinho (§18).
  * NÃO é receita nem despesa: apenas move dinheiro entre a conta e a reserva.
  */
+// ⚙️ [FIM: TIPOS - INDEX - GOAL MOVEMENT TYPE]
+// ⚙️ [INÍCIO: TIPOS - INDEX - GOAL MOVEMENT]
 export interface GoalMovement {
   id: string;
   workspaceId?: string;
@@ -283,7 +312,9 @@ export interface GoalMovement {
   date: string;
   accountId?: string;
 }
+// ⚙️ [FIM: TIPOS - INDEX - GOAL MOVEMENT]
 
+// ⚙️ [INÍCIO: TIPOS - INDEX - GOAL MOVEMENT INPUT]
 export interface GoalMovementInput {
   goalId: string;
   type: GoalMovementType;
@@ -291,7 +322,9 @@ export interface GoalMovementInput {
   date?: string;
   accountId?: string;
 }
+// ⚙️ [FIM: TIPOS - INDEX - GOAL MOVEMENT INPUT]
 
+// ⚙️ [INÍCIO: TIPOS - INDEX - INVESTMENT]
 export interface Investment {
   id: string;
   workspaceId?: string;
@@ -302,7 +335,9 @@ export interface Investment {
   currentValue: number;
   date: string;
 }
+// ⚙️ [FIM: TIPOS - INDEX - INVESTMENT]
 
+// ⚙️ [INÍCIO: TIPOS - INDEX - NOTIFICATION]
 export interface Notification {
   id: string;
   title: string;
@@ -311,13 +346,17 @@ export interface Notification {
   read: boolean;
   date: string;
 }
+// ⚙️ [FIM: TIPOS - INDEX - NOTIFICATION]
 
+// ⚙️ [INÍCIO: TIPOS - INDEX - WORKSPACE]
 export interface Workspace {
   id: string;
   name: string;
   type: 'personal' | 'business';
 }
+// ⚙️ [FIM: TIPOS - INDEX - WORKSPACE]
 
+// ⚙️ [INÍCIO: TIPOS - INDEX - CLIENT]
 export interface Client {
   id: string;
   workspaceId?: string;
@@ -327,7 +366,9 @@ export interface Client {
   type: 'pf' | 'pj';
   document?: string;
 }
+// ⚙️ [FIM: TIPOS - INDEX - CLIENT]
 
+// ⚙️ [INÍCIO: TIPOS - INDEX - RECEIVABLE]
 export interface Receivable {
   id: string;
   workspaceId?: string;
@@ -343,6 +384,8 @@ export interface Receivable {
  * As compras continuam sendo as únicas despesas do cartão — ao pagar, elas passam
  * para `paid` e o limite é liberado. Este registro guarda apenas o ato do pagamento.
  */
+// ⚙️ [FIM: TIPOS - INDEX - RECEIVABLE]
+// ⚙️ [INÍCIO: TIPOS - INDEX - CARD STATEMENT PAYMENT]
 export interface CardStatementPayment {
   id: string;
   workspaceId?: string;
@@ -355,7 +398,9 @@ export interface CardStatementPayment {
 }
 
 // ============ RECORRÊNCIA (§15) ============
+// ⚙️ [FIM: TIPOS - INDEX - CARD STATEMENT PAYMENT]
 
+// ⚙️ [INÍCIO: TIPOS - INDEX - RECURRENCE FREQUENCY]
 export type RecurrenceFrequency =
   | 'weekly'
   | 'biweekly'
@@ -366,6 +411,8 @@ export type RecurrenceFrequency =
   | 'custom';
 
 /** Dados do lançamento que a regra repete. */
+// ⚙️ [FIM: TIPOS - INDEX - RECURRENCE FREQUENCY]
+// ⚙️ [INÍCIO: TIPOS - INDEX - RECURRENCE TEMPLATE]
 export interface RecurrenceTemplate {
   type: 'income' | 'expense';
   description: string;
@@ -379,7 +426,9 @@ export interface RecurrenceTemplate {
   tags: string[];
   notes?: string;
 }
+// ⚙️ [FIM: TIPOS - INDEX - RECURRENCE TEMPLATE]
 
+// ⚙️ [INÍCIO: TIPOS - INDEX - RECURRENCE RULE]
 export interface RecurrenceRule {
   id: string;
   workspaceId?: string;
@@ -397,9 +446,13 @@ export interface RecurrenceRule {
 }
 
 // ============ PATRIMÔNIO (§22) ============
+// ⚙️ [FIM: TIPOS - INDEX - RECURRENCE RULE]
 
+// ⚙️ [INÍCIO: TIPOS - INDEX - PATRIMONY KIND]
 export type PatrimonyKind = 'asset' | 'liability';
+// ⚙️ [FIM: TIPOS - INDEX - PATRIMONY KIND]
 
+// ⚙️ [INÍCIO: TIPOS - INDEX - PATRIMONY CATEGORY]
 export type PatrimonyCategory =
   | 'bank'
   | 'investment'
@@ -411,6 +464,8 @@ export type PatrimonyCategory =
   | 'debt';
 
 /** Item manual de patrimônio. Bancos e investimentos são derivados das contas/carteira. */
+// ⚙️ [FIM: TIPOS - INDEX - PATRIMONY CATEGORY]
+// ⚙️ [INÍCIO: TIPOS - INDEX - PATRIMONY ITEM]
 export interface PatrimonyItem {
   id: string;
   workspaceId?: string;
@@ -429,9 +484,13 @@ export interface PatrimonyItem {
  * `clt` é o único que paga encargo patronal; `pj`, `mei`, `autonomo` e `intern` (estágio) não
  * geram encargo — o valor pago é o do serviço/bolsa. "Outro" continua usando o encargo do perfil.
  */
+// ⚙️ [FIM: TIPOS - INDEX - PATRIMONY ITEM]
+// ⚙️ [INÍCIO: TIPOS - INDEX - EMPLOYEE TYPE]
 export type EmployeeType = 'clt' | 'pj' | 'mei' | 'autonomo' | 'intern' | 'other';
 
 /** Controle financeiro gerencial da equipe (não é folha contábil completa). */
+// ⚙️ [FIM: TIPOS - INDEX - EMPLOYEE TYPE]
+// ⚙️ [INÍCIO: TIPOS - INDEX - EMPLOYEE]
 export interface Employee {
   id: string;
   workspaceId?: string;
@@ -445,7 +504,9 @@ export interface Employee {
 }
 
 // ============ PRÓ-LABORE (§34) ============
+// ⚙️ [FIM: TIPOS - INDEX - EMPLOYEE]
 
+// ⚙️ [INÍCIO: TIPOS - INDEX - PRO LABORE]
 export interface ProLabore {
   id: string;
   workspaceId?: string;
@@ -461,7 +522,9 @@ export interface ProLabore {
 }
 
 // ============ ESTOQUE (§35) ============
+// ⚙️ [FIM: TIPOS - INDEX - PRO LABORE]
 
+// ⚙️ [INÍCIO: TIPOS - INDEX - INVENTORY PRODUCT]
 export interface InventoryProduct {
   id: string;
   workspaceId?: string;
@@ -475,9 +538,13 @@ export interface InventoryProduct {
   quantity: number;
   minStock: number;
 }
+// ⚙️ [FIM: TIPOS - INDEX - INVENTORY PRODUCT]
 
+// ⚙️ [INÍCIO: TIPOS - INDEX - INVENTORY MOVEMENT TYPE]
 export type InventoryMovementType = 'in' | 'out' | 'adjust';
+// ⚙️ [FIM: TIPOS - INDEX - INVENTORY MOVEMENT TYPE]
 
+// ⚙️ [INÍCIO: TIPOS - INDEX - INVENTORY MOVEMENT]
 export interface InventoryMovement {
   id: string;
   workspaceId?: string;
@@ -496,6 +563,8 @@ export interface InventoryMovement {
  * Mesma forma da resposta do backend: `created=false` com um `reason` explica a recusa
  * (`ja_lancado`, `movimento_sem_dinheiro`, `sem_conta`, ...) em vez de criar lançamento fantasma.
  */
+// ⚙️ [FIM: TIPOS - INDEX - INVENTORY MOVEMENT]
+// ⚙️ [INÍCIO: TIPOS - INDEX - LANCAMENTO DE ESTOQUE RESULT]
 export interface LancamentoDeEstoqueResult {
   created: boolean;
   reason: string;
@@ -503,6 +572,8 @@ export interface LancamentoDeEstoqueResult {
 }
 
 /** Entrada da geração de folha no modo local (§55/R3). */
+// ⚙️ [FIM: TIPOS - INDEX - LANCAMENTO DE ESTOQUE RESULT]
+// ⚙️ [INÍCIO: TIPOS - INDEX - GERAR FOLHA INPUT]
 export interface GerarFolhaInput {
   /** Competência `YYYY-MM`. */
   competencia: string;
@@ -513,7 +584,9 @@ export interface GerarFolhaInput {
   /** `true` devolve a prévia sem gravar nada. */
   preview?: boolean;
 }
+// ⚙️ [FIM: TIPOS - INDEX - GERAR FOLHA INPUT]
 
+// ⚙️ [INÍCIO: TIPOS - INDEX - GERAR FOLHA RESULT]
 export interface GerarFolhaResult {
   quantidade: number;
   total: number;
@@ -524,6 +597,8 @@ export interface GerarFolhaResult {
 }
 
 /** Entrada do reprocessamento de lançamentos (§R5). */
+// ⚙️ [FIM: TIPOS - INDEX - GERAR FOLHA RESULT]
+// ⚙️ [INÍCIO: TIPOS - INDEX - REPROCESSAR INPUT]
 export interface ReprocessarInput {
   /** Workspace a reprocessar; sem ele, o workspace ativo. */
   workspaceId?: string;
@@ -535,6 +610,8 @@ export interface ReprocessarInput {
  * Resultado do reprocessamento (§R5): quantos pares de transferência foram fundidos e quantos
  * lançamentos foram reclassificados pelas regras.
  */
+// ⚙️ [FIM: TIPOS - INDEX - REPROCESSAR INPUT]
+// ⚙️ [INÍCIO: TIPOS - INDEX - REPROCESSAR RESULT]
 export interface ReprocessarResult {
   pareados: number;
   recategorizados: number;
@@ -548,6 +625,8 @@ export interface ReprocessarResult {
  * Rateio do lucro entre sócios. NÃO é despesa operacional da DRE —
  * fica registrado separadamente do resultado.
  */
+// ⚙️ [FIM: TIPOS - INDEX - REPROCESSAR RESULT]
+// ⚙️ [INÍCIO: TIPOS - INDEX - PROFIT DISTRIBUTION]
 export interface ProfitDistribution {
   id: string;
   workspaceId?: string;
@@ -559,7 +638,9 @@ export interface ProfitDistribution {
 }
 
 // ============ PLANEJAMENTO TRIBUTÁRIO ============
+// ⚙️ [FIM: TIPOS - INDEX - PROFIT DISTRIBUTION]
 
+// ⚙️ [INÍCIO: TIPOS - INDEX - TAX REGIME]
 export type TaxRegime = 'mei' | 'simples' | 'presumido' | 'real';
 
 /**
@@ -569,6 +650,8 @@ export type TaxRegime = 'mei' | 'simples' | 'presumido' | 'real';
  * embute tabelas legais (que mudam por lei) nem afirma valor oficial: o que ele
  * faz é aplicar os parâmetros sobre os dados REAIS da DRE e da folha.
  */
+// ⚙️ [FIM: TIPOS - INDEX - TAX REGIME]
+// ⚙️ [INÍCIO: TIPOS - INDEX - TAX PROFILE]
 export interface TaxProfile {
   id: string;
   workspaceId?: string;
@@ -593,7 +676,9 @@ export interface TaxProfile {
 }
 
 // ============ OPEN FINANCE ============
+// ⚙️ [FIM: TIPOS - INDEX - TAX PROFILE]
 
+// ⚙️ [INÍCIO: TIPOS - INDEX - INSTITUTION]
 export interface Institution {
   id: string;
   name: string;
@@ -601,9 +686,13 @@ export interface Institution {
   color: string;
   provider: 'pluggy' | 'belvo' | 'sandbox';
 }
+// ⚙️ [FIM: TIPOS - INDEX - INSTITUTION]
 
+// ⚙️ [INÍCIO: TIPOS - INDEX - OPEN FINANCE SCOPE]
 export type OpenFinanceScope = 'accounts' | 'transactions' | 'cards';
+// ⚙️ [FIM: TIPOS - INDEX - OPEN FINANCE SCOPE]
 
+// ⚙️ [INÍCIO: TIPOS - INDEX - OPEN FINANCE CONNECTION]
 export interface OpenFinanceConnection {
   id: string;
   institutionId: string;
@@ -629,6 +718,8 @@ export interface OpenFinanceConnection {
  * `twoFactor` só será real quando o Supabase Auth entrar (Fase F); hoje a seção de
  * segurança das Configurações fica oculta.
  */
+// ⚙️ [FIM: TIPOS - INDEX - OPEN FINANCE CONNECTION]
+// ⚙️ [INÍCIO: TIPOS - INDEX - USER PROFILE]
 export interface UserProfile {
   id: string;
   name: string;
@@ -642,9 +733,13 @@ export interface UserProfile {
 // ============ IMPORT HISTORY ============
 
 /** Estado de um lote de importação ASSÍNCRONO (F1/F2). */
+// ⚙️ [FIM: TIPOS - INDEX - USER PROFILE]
+// ⚙️ [INÍCIO: TIPOS - INDEX - IMPORT JOB STATUS]
 export type ImportJobStatus = 'pending' | 'processing' | 'completed' | 'failed' | 'partial';
 
 /** Resposta de `GET /api/imports/{jobId}/status` (F1/F2). */
+// ⚙️ [FIM: TIPOS - INDEX - IMPORT JOB STATUS]
+// ⚙️ [INÍCIO: TIPOS - INDEX - IMPORT JOB STATUS RESPOSTA]
 export interface ImportJobStatusResposta {
   jobId: string;
   status: ImportJobStatus;
@@ -657,7 +752,9 @@ export interface ImportJobStatusResposta {
   /** Motivo da falha, quando `status` é `failed`. */
   error?: string | null;
 }
+// ⚙️ [FIM: TIPOS - INDEX - IMPORT JOB STATUS RESPOSTA]
 
+// ⚙️ [INÍCIO: TIPOS - INDEX - IMPORT JOB]
 export interface ImportJob {
   id: string;
   workspaceId?: string;
@@ -695,6 +792,8 @@ export interface ImportJob {
  * final, saldo, `ImportJob`, pareamento). O cliente NÃO decide duplicidade nem categoria final —
  * só pode enviar um override (`categorySource: 'manual'`).
  */
+// ⚙️ [FIM: TIPOS - INDEX - IMPORT JOB]
+// ⚙️ [INÍCIO: TIPOS - INDEX - IMPORT BATCH ITEM]
 export interface ImportBatchItem {
   type: 'income' | 'expense';
   description: string;
@@ -718,12 +817,18 @@ export interface ImportBatchItem {
 }
 
 // ============ CONTEXT ============
+// ⚙️ [FIM: TIPOS - INDEX - IMPORT BATCH ITEM]
 
+// ⚙️ [INÍCIO: TIPOS - INDEX - TOAST TYPE]
 export type ToastType = 'success' | 'error' | 'warning' | 'info';
 
 /** Modos de tema disponíveis no seletor do app. */
+// ⚙️ [FIM: TIPOS - INDEX - TOAST TYPE]
+// ⚙️ [INÍCIO: TIPOS - INDEX - THEME MODE]
 export type ThemeMode = 'light' | 'dark' | 'violet';
+// ⚙️ [FIM: TIPOS - INDEX - THEME MODE]
 
+// ⚙️ [INÍCIO: TIPOS - INDEX - APP CONTEXT TYPE]
 export interface AppContextType {
   theme: ThemeMode;
   setTheme: (theme: ThemeMode) => void;
@@ -963,5 +1068,6 @@ export interface AppContextType {
   formatCurrency: (value: number) => string;
   formatDate: (date: string) => string;
 }
+// ⚙️ [FIM: TIPOS - INDEX - APP CONTEXT TYPE]
 
 // ⚙️ [FIM: TIPOS - INDEX]

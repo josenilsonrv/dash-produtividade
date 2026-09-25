@@ -12,6 +12,7 @@ import { fixedExpensesTotal, totalByType } from './totals.ts';
  * fontes únicas (`financialSeries`, `installments`, `patrimony`, `creditCardStatements`).
  */
 
+// ⚙️ [INÍCIO: LIB - REPORTSECTIONS - REPORT KIND]
 export type ReportKind =
   | 'income'
   | 'expense'
@@ -21,7 +22,9 @@ export type ReportKind =
   | 'patrimony'
   | 'installments'
   | 'custom';
+// ⚙️ [FIM: LIB - REPORTSECTIONS - REPORT KIND]
 
+// ⚙️ [INÍCIO: LIB - REPORTSECTIONS - REPORT SECTION]
 export interface ReportSection {
   kind: ReportKind;
   title: string;
@@ -33,6 +36,8 @@ export interface ReportSection {
  * Os 8 relatórios na ordem exibida. O título de saídas muda por ambiente
  * (Pessoal = Despesas; Empresa = Custos) — mesma regra do restante do app.
  */
+// ⚙️ [FIM: LIB - REPORTSECTIONS - REPORT SECTION]
+// ⚙️ [INÍCIO: LIB - REPORTSECTIONS - REPORT SECTIONS]
 export function reportSections(context: Workspace['type']): ReportSection[] {
   const business = context === 'business';
   return [
@@ -46,7 +51,9 @@ export function reportSections(context: Workspace['type']): ReportSection[] {
     { kind: 'custom', title: 'Personalizado', icon: 'settings', desc: 'Recorte sob demanda' },
   ];
 }
+// ⚙️ [FIM: LIB - REPORTSECTIONS - REPORT SECTIONS]
 
+// ⚙️ [INÍCIO: LIB - REPORTSECTIONS - REPORT SECTION]
 export function reportSection(context: Workspace['type'], kind: ReportKind): ReportSection {
   return reportSections(context).find((section) => section.kind === kind) ?? reportSections(context)[0];
 }
@@ -59,6 +66,8 @@ export function reportSection(context: Workspace['type'], kind: ReportKind): Rep
  * o previsto de CAIXA é `ePrevisto` (`expectedTotals`, que exclui cartão). Aqui o `expected`
  * **inclui** compra de cartão pendente e nem sempre bate com o previsto de caixa.
  */
+// ⚙️ [FIM: LIB - REPORTSECTIONS - REPORT SECTION]
+// ⚙️ [INÍCIO: LIB - REPORTSECTIONS - STATUS BREAKDOWN]
 export interface StatusBreakdown {
   paid: number;
   pending: number;
@@ -67,7 +76,9 @@ export interface StatusBreakdown {
   /** Soma da SITUAÇÃO = pago + a receber/pagar + atrasado (cancelados ficam de fora). */
   expected: number;
 }
+// ⚙️ [FIM: LIB - REPORTSECTIONS - STATUS BREAKDOWN]
 
+// ⚙️ [INÍCIO: LIB - REPORTSECTIONS - STATUS BREAKDOWN]
 export function statusBreakdown(
   transactions: Transaction[],
   type: Transaction['type'],
@@ -93,6 +104,8 @@ const contaNoTipo = (t: Transaction, type: Transaction['type']): boolean =>
   type === 'income' ? contaComoReceita(t) : contaComoDespesa(t);
 
 /** Um item de composição (categoria ou centro de custo) com valor, contagem e participação. */
+// ⚙️ [FIM: LIB - REPORTSECTIONS - STATUS BREAKDOWN]
+// ⚙️ [INÍCIO: LIB - REPORTSECTIONS - BREAKDOWN ITEM]
 export interface BreakdownItem {
   id: string;
   name: string;
@@ -101,7 +114,9 @@ export interface BreakdownItem {
   /** Participação no total, em pontos percentuais (0–100). */
   share: number;
 }
+// ⚙️ [FIM: LIB - REPORTSECTIONS - BREAKDOWN ITEM]
 
+// ⚙️ [INÍCIO: LIB - REPORTSECTIONS - TO BREAKDOWN]
 function toBreakdown(
   totals: Map<string, { value: number; count: number }>,
   nameOf: (id: string) => string,
@@ -119,6 +134,8 @@ function toBreakdown(
 }
 
 /** Composição por categoria, do maior para o menor, pelo CONTRATO (§3). */
+// ⚙️ [FIM: LIB - REPORTSECTIONS - TO BREAKDOWN]
+// ⚙️ [INÍCIO: LIB - REPORTSECTIONS - CATEGORY BREAKDOWN]
 export function categoryBreakdown(
   transactions: Transaction[],
   type: Transaction['type'],
@@ -135,6 +152,8 @@ export function categoryBreakdown(
 }
 
 /** Item de composição JÁ COM A COR da categoria (§P2/5A). */
+// ⚙️ [FIM: LIB - REPORTSECTIONS - CATEGORY BREAKDOWN]
+// ⚙️ [INÍCIO: LIB - REPORTSECTIONS - CATEGORY SERIES ITEM]
 export interface CategorySeriesItem extends BreakdownItem {
   /** Cor cadastrada na categoria; ausente quando ela não tem cor própria. */
   color?: string;
@@ -147,6 +166,8 @@ export interface CategorySeriesItem extends BreakdownItem {
  * cor, a nova prevalece em TODAS as telas (Dashboard, Relatórios, Receitas, Orçamento) sem segunda
  * paleta para divergir. Sem cor cadastrada devolve `undefined` e o gráfico cai na paleta de fallback.
  */
+// ⚙️ [FIM: LIB - REPORTSECTIONS - CATEGORY SERIES ITEM]
+// ⚙️ [INÍCIO: LIB - REPORTSECTIONS - CATEGORY BREAKDOWN WITH COLOR]
 export function categoryBreakdownWithColor(
   transactions: Transaction[],
   type: Transaction['type'],
@@ -159,6 +180,8 @@ export function categoryBreakdownWithColor(
 }
 
 /** Estrutura das saídas: fixas × variáveis sobre a MESMA base (contrato, §5). */
+// ⚙️ [FIM: LIB - REPORTSECTIONS - CATEGORY BREAKDOWN WITH COLOR]
+// ⚙️ [INÍCIO: LIB - REPORTSECTIONS - EXPENSE STRUCTURE]
 export interface ExpenseStructure {
   /** Total do tipo pelo contrato (`totalByType(..., 'expense')`) — base do numerador E do denominador. */
   total: number;
@@ -172,6 +195,8 @@ export interface ExpenseStructure {
  * Fixas × Variáveis com base única (§5): o denominador é o total do tipo, não `statusBreakdown`
  * (que inclui status diferentes do contrato). Como `fixed ⊆ total`, a razão nunca passa de 100%.
  */
+// ⚙️ [FIM: LIB - REPORTSECTIONS - EXPENSE STRUCTURE]
+// ⚙️ [INÍCIO: LIB - REPORTSECTIONS - EXPENSE STRUCTURE]
 export function expenseStructure(transactions: Transaction[]): ExpenseStructure {
   const total = totalByType(transactions, 'expense');
   const fixed = fixedExpensesTotal(transactions);
@@ -184,6 +209,8 @@ export function expenseStructure(transactions: Transaction[]): ExpenseStructure 
 }
 
 /** Uma linha de composição por categoria em um grupo de centro de custo. */
+// ⚙️ [FIM: LIB - REPORTSECTIONS - EXPENSE STRUCTURE]
+// ⚙️ [INÍCIO: LIB - REPORTSECTIONS - CENTER CATEGORY LINE]
 export interface CenterCategoryLine {
   /** Id da categoria — a linha é chaveada por ID, então homônimas NÃO se misturam. */
   id: string;
@@ -192,6 +219,8 @@ export interface CenterCategoryLine {
 }
 
 /** Estrutura de UM centro de custo: composição fixas × variáveis por categoria. */
+// ⚙️ [FIM: LIB - REPORTSECTIONS - CENTER CATEGORY LINE]
+// ⚙️ [INÍCIO: LIB - REPORTSECTIONS - COST CENTER STRUCTURE]
 export interface CostCenterStructure {
   fixed: CenterCategoryLine[];
   variable: CenterCategoryLine[];
@@ -208,6 +237,8 @@ export interface CostCenterStructure {
  * entrava no total e a categoria era chaveada por NOME, então duas categorias homônimas viravam uma
  * linha. Como `fixedTotal ⊆ total`, `variableTotal` nunca fica negativo.
  */
+// ⚙️ [FIM: LIB - REPORTSECTIONS - COST CENTER STRUCTURE]
+// ⚙️ [INÍCIO: LIB - REPORTSECTIONS - COST CENTER STRUCTURE]
 export function costCenterStructure(
   transactions: Transaction[],
   categories: Category[],
@@ -232,6 +263,8 @@ export function costCenterStructure(
 }
 
 /** Composição por centro de custo (dimensão gerencial do ambiente Empresa). */
+// ⚙️ [FIM: LIB - REPORTSECTIONS - COST CENTER STRUCTURE]
+// ⚙️ [INÍCIO: LIB - REPORTSECTIONS - COST CENTER BREAKDOWN]
 export function costCenterBreakdown(
   transactions: Transaction[],
   type: Transaction['type'],
@@ -251,6 +284,8 @@ export function costCenterBreakdown(
 }
 
 /** Ticket médio dos lançamentos do tipo informado, pelo CONTRATO (§3). */
+// ⚙️ [FIM: LIB - REPORTSECTIONS - COST CENTER BREAKDOWN]
+// ⚙️ [INÍCIO: LIB - REPORTSECTIONS - AVERAGE TICKET]
 export function averageTicket(transactions: Transaction[], type: Transaction['type']): number {
   const scope = transactions.filter((t) => contaNoTipo(t, type));
   if (scope.length === 0) return 0;
@@ -264,6 +299,8 @@ const monthKey = (date: Date): string =>
  * Variação % do mês corrente contra o mês anterior para o tipo informado.
  * Sem base de comparação (mês anterior zerado) devolve `0` — nunca `Infinity`.
  */
+// ⚙️ [FIM: LIB - REPORTSECTIONS - AVERAGE TICKET]
+// ⚙️ [INÍCIO: LIB - REPORTSECTIONS - MONTH OVER MONTH VARIATION]
 export function monthOverMonthVariation(
   transactions: Transaction[],
   type: Transaction['type'],
@@ -281,9 +318,12 @@ export function monthOverMonthVariation(
 }
 
 /** Percentual de uso (0–100) de um limite; sem limite informado devolve `0`. */
+// ⚙️ [FIM: LIB - REPORTSECTIONS - MONTH OVER MONTH VARIATION]
+// ⚙️ [INÍCIO: LIB - REPORTSECTIONS - USAGE SHARE]
 export function usageShare(used: number, limit: number): number {
   if (limit <= 0) return 0;
   return Math.min((used / limit) * 100, 100);
 }
+// ⚙️ [FIM: LIB - REPORTSECTIONS - USAGE SHARE]
 
 // ⚙️ [FIM: LIB - REPORTSECTIONS]

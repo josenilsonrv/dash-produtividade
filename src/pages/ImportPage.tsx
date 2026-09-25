@@ -24,6 +24,7 @@ import { tentarAteAcordar } from '../services/collection.ts';
 import { precisaMostrarStatus, rotuloDoStatus } from '../lib/importStatus.ts';
 import type { ImportJob } from '../types/index.ts';
 
+// 🎨 [INÍCIO: PÁGINA - IMPORTPAGE - FORMAT KIND]
 type FormatKind = 'file' | 'openfinance' | 'pdf' | 'fatura' | 'mercadopago';
 
 const FORMATS: { title: string; desc: string; icon: IconName; color: string; kind: FormatKind }[] = [
@@ -37,6 +38,8 @@ const FORMATS: { title: string; desc: string; icon: IconName; color: string; kin
 ];
 
 /** Configuração de abertura do modal de arquivo: formato e destino inicial (§I1). */
+// 🎨 [FIM: PÁGINA - IMPORTPAGE - FORMAT KIND]
+// 🎨 [INÍCIO: PÁGINA - IMPORTPAGE - FILE MODAL CONFIG]
 interface FileModalConfig {
   format: ImportFormat;
   destinoPadrao: 'account' | 'card';
@@ -72,7 +75,9 @@ const avisoDoDesfazer = (job: ImportJob): string =>
   job.format === 'Open Finance' || job.format === 'Mercado Pago'
     ? ' O saldo desta conta vem da instituição/provedor: na próxima sincronização, o banco continuará considerando estas movimentações.'
     : '';
+// 🎨 [FIM: PÁGINA - IMPORTPAGE - FILE MODAL CONFIG]
 
+// 🎨 [INÍCIO: PÁGINA - IMPORTPAGE - IMPORT PAGE]
 export const ImportPage: React.FC = () => {
   const { importJobs, transactions, categories, undoImport, formatDate, currentWorkspace, pushToast, refreshAfterSync } = useApp();
   const [fileConfig, setFileConfig] = useState<FileModalConfig | null>(null);
@@ -310,4 +315,5 @@ export const ImportPage: React.FC = () => {
     </div>
   );
 };
+// 🎨 [FIM: PÁGINA - IMPORTPAGE - IMPORT PAGE]
 // 🎨 [FIM: PÁGINA - IMPORT]

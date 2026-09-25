@@ -32,6 +32,7 @@ from .provenance import mark_user_edited
 SCHEMA_TRANSACTION = SCHEMAS_BY_TABLE[Transaction.__tablename__]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - LANCAMENTOS - LIMPAR LANCAMENTO]
 def limpar_lancamento(candidate: dict[str, Any]) -> dict[str, Any]:
     """Valida pelos schemas e devolve só os campos da tabela (mesma regra do CRUD genérico).
 
@@ -47,8 +48,10 @@ def limpar_lancamento(candidate: dict[str, Any]) -> dict[str, Any]:
         for chave, valor in data.items()
         if not (valor is None and not colunas[chave].nullable)
     }
+# ⚙️ [FIM: DOMÍNIO - LANCAMENTOS - LIMPAR LANCAMENTO]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - LANCAMENTOS - COM CONTRAPARTE]
 def _com_contraparte(dados: dict[str, Any], descricao: str) -> list[dict[str, Any]]:
     """CONSTRUTOR CANÔNICO (M2b): sem contraparte estruturada, a descrição vira `unknown`."""
     existentes = dados.get("counterparties")
@@ -62,8 +65,10 @@ def _com_contraparte(dados: dict[str, Any], descricao: str) -> list[dict[str, An
             "confidence": "low",
         }
     ]
+# ⚙️ [FIM: DOMÍNIO - LANCAMENTOS - COM CONTRAPARTE]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - LANCAMENTOS - CRIAR]
 def criar(
     db: Session,
     dados: dict[str, Any],
@@ -113,8 +118,10 @@ def criar(
     if aplicar_saldo:
         apply_effect(db, row.to_dict(), 1)
     return row
+# ⚙️ [FIM: DOMÍNIO - LANCAMENTOS - CRIAR]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - LANCAMENTOS - ATUALIZAR]
 def atualizar(db: Session, row: Transaction, dados: dict[str, Any]) -> Transaction:
     """ATUALIZA pelo caminho único: reverte o efeito antigo, aplica o novo e a proveniência.
 
@@ -135,10 +142,13 @@ def atualizar(db: Session, row: Transaction, dados: dict[str, Any]) -> Transacti
     db.flush()
     apply_effect(db, row.to_dict(), 1)  # aplica o efeito novo
     return row
+# ⚙️ [FIM: DOMÍNIO - LANCAMENTOS - ATUALIZAR]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - LANCAMENTOS - REMOVER]
 def remover(db: Session, row: Transaction) -> None:
     """REMOVE pelo caminho único: reverte o efeito no saldo antes de apagar (uma vez)."""
     apply_effect(db, row.to_dict(), -1)
     db.delete(row)
+# ⚙️ [FIM: DOMÍNIO - LANCAMENTOS - REMOVER]
 # ⚙️ [FIM: DOMÍNIO - LANCAMENTOS]

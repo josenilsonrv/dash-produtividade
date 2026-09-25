@@ -13,8 +13,11 @@ import { formatCurrency, formatDate } from '../../lib/format.ts';
 import { valorDaMoeda } from '../../lib/money.ts';
 import type { Goal, GoalMovementType } from '../../types/index.ts';
 
+// 🎨 [INÍCIO: COMPONENTE - GOALEXPANDEDPANEL - GOAL TAB]
 type GoalTab = 'summary' | 'movements' | 'evolution';
+// 🎨 [FIM: COMPONENTE - GOALEXPANDEDPANEL - GOAL TAB]
 
+// 🎨 [INÍCIO: COMPONENTE - GOALEXPANDEDPANEL - GOAL EXPANDED PANEL PROPS]
 export interface GoalExpandedPanelProps {
   goal: Goal;
   onCollapse: () => void;
@@ -24,6 +27,8 @@ export interface GoalExpandedPanelProps {
  * Painel de gestão da meta/cofrinho, aberto INLINE — mesmo conceito dos Cartões:
  * ver → expandir → entender tudo → recolher (§18/§23).
  */
+// 🎨 [FIM: COMPONENTE - GOALEXPANDEDPANEL - GOAL EXPANDED PANEL PROPS]
+// 🎨 [INÍCIO: COMPONENTE - GOALEXPANDEDPANEL - GOAL EXPANDED PANEL]
 export const GoalExpandedPanel: React.FC<GoalExpandedPanelProps> = ({ goal, onCollapse }) => {
   const { accounts, goalMovements, addGoalMovement, deleteGoalMovement } = useApp();
   const [tab, setTab] = useState<GoalTab>('summary');
@@ -246,5 +251,6 @@ export const GoalExpandedPanel: React.FC<GoalExpandedPanelProps> = ({ goal, onCo
     </motion.div>
   );
 };
+// 🎨 [FIM: COMPONENTE - GOALEXPANDEDPANEL - GOAL EXPANDED PANEL]
 
 // 🎨 [FIM: COMPONENTE - GOALEXPANDEDPANEL]

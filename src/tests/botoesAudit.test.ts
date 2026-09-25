@@ -18,13 +18,16 @@ import { describe, expect, it } from 'vitest';
  * `onClick={() => ...}` com o fim da tag.
  */
 
+// 🧪 [INÍCIO: TESTE - BOTAO]
 interface Botao {
   arquivo: string;
   linha: number;
   tag: string;
   filhos: string;
 }
+// 🧪 [FIM: TESTE - BOTAO]
 
+// 🧪 [INÍCIO: TESTE - ACHAR FIM DA TAG]
 function acharFimDaTag(texto: string, inicio: number): number {
   let profundidade = 0;
   let aspas: string | null = null;
@@ -46,11 +49,15 @@ function acharFimDaTag(texto: string, inicio: number): number {
   }
   return -1;
 }
+// 🧪 [FIM: TESTE - ACHAR FIM DA TAG]
 
+// 🧪 [INÍCIO: TESTE - LINHA DE]
 function linhaDe(texto: string, indice: number): number {
   return texto.slice(0, indice).split('\n').length;
 }
+// 🧪 [FIM: TESTE - LINHA DE]
 
+// 🧪 [INÍCIO: TESTE - EXTRAIR BOTOES]
 function extrairBotoes(arquivo: string, texto: string): Botao[] {
   const botoes: Botao[] = [];
   const regex = /<(button|Button)\b/g;
@@ -107,7 +114,9 @@ const temIntencao = (botao: Botao): boolean =>
   /\bonClick\s*=/.test(botao.tag) || /\btype\s*=/.test(botao.tag) || /\bdisabled\b/.test(botao.tag);
 
 const chave = (botao: Botao): string => `${botao.arquivo}:${botao.linha}`;
+// 🧪 [FIM: TESTE - EXTRAIR BOTOES]
 
+// 🧪 [INÍCIO: TESTE - AUDITORIA DE BOTOES ROTULO ACESSIVEL]
 describe('auditoria de botoes - rotulo acessivel', () => {
   it('todo botao tem texto, expressao de rotulo ou aria-label/title', () => {
     const semRotulo = inventario()
@@ -123,7 +132,9 @@ describe('auditoria de botoes - rotulo acessivel', () => {
     expect(iconesMudos, `Botoes so com icone e sem rotulo: ${iconesMudos.join(', ')}`).toEqual([]);
   });
 });
+// 🧪 [FIM: TESTE - AUDITORIA DE BOTOES ROTULO ACESSIVEL]
 
+// 🧪 [INÍCIO: TESTE - AUDITORIA DE BOTOES INTENCAO DECLARADA]
 describe('auditoria de botoes - intencao declarada', () => {
   it('todo botao declara onClick, type ou disabled', () => {
     const inertes = inventario()
@@ -137,6 +148,8 @@ describe('auditoria de botoes - intencao declarada', () => {
     expect(botoes.length, 'esperado um conjunto grande de botoes').toBeGreaterThan(100);
   });
 });
+// 🧪 [FIM: TESTE - AUDITORIA DE BOTOES INTENCAO DECLARADA]
+// 🧪 [INÍCIO: TESTE - AUDITORIA DE BOTOES PADRAO DO BOTAO DE]
 describe('auditoria de botoes - padrao do botao de "novo" das secoes', () => {
   /**
    * Todo botao que ADICIONA registro numa secao usa a MESMA string de atributos:
@@ -165,4 +178,5 @@ describe('auditoria de botoes - padrao do botao de "novo" das secoes', () => {
     expect(infratores, `Fora do padrao ${PADRAO}: ${infratores.join(', ')}`).toEqual([]);
   });
 });
+// 🧪 [FIM: TESTE - AUDITORIA DE BOTOES PADRAO DO BOTAO DE]
 // 🧪 [FIM: TESTE - BOTOESAUDIT]

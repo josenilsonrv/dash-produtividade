@@ -12,6 +12,7 @@ import {
  * "Não foi possível importar o lote. Nada foi gravado." e a mensagem real do servidor ficava só
  * no console. Sem o motivo, não havia como corrigir a importação.
  */
+// 🧪 [INÍCIO: TESTE - MENSAGEM DA FALHA DE IMPORTACAO T1]
 describe('mensagemDaFalhaDeImportacao (§T1)', () => {
   it('usa a mensagem do SERVIDOR quando ela existe (422 de destino)', () => {
     const erro = new ApiError(422, 'Informe a conta (`accountId` do item) ou o cartao (`cardId`).');
@@ -39,7 +40,9 @@ describe('mensagemDaFalhaDeImportacao (§T1)', () => {
     );
   });
 });
+// 🧪 [FIM: TESTE - MENSAGEM DA FALHA DE IMPORTACAO T1]
 
+// 🧪 [INÍCIO: TESTE - DETALHE DA FALHA DE IMPORTACAO T1]
 describe('detalheDaFalhaDeImportacao (§T1)', () => {
   it('acrescenta o status HTTP — o primeiro dado que se procura no console', () => {
     expect(detalheDaFalhaDeImportacao(new ApiError(422, 'Estrutura invalida.'))).toBe(
@@ -51,4 +54,5 @@ describe('detalheDaFalhaDeImportacao (§T1)', () => {
     expect(detalheDaFalhaDeImportacao(new Error('Falha de rede'))).toBe('Falha de rede');
   });
 });
+// 🧪 [FIM: TESTE - DETALHE DA FALHA DE IMPORTACAO T1]
 // ⚙️ [FIM: LIB - IMPORTMESSAGES]

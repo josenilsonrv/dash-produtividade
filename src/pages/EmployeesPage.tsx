@@ -26,6 +26,7 @@ const EMPLOYEE_TYPE_LABEL: Record<EmployeeType, string> = {
   other: 'Outro',
 };
 
+// 🎨 [INÍCIO: PÁGINA - EMPLOYEESPAGE - EMPLOYEE FORM]
 interface EmployeeForm {
   name: string;
   role: string;
@@ -48,6 +49,8 @@ const emptyForm = (): EmployeeForm => ({
  * Colaboradores (§33) — controle financeiro GERENCIAL da equipe.
  * O painel da esquerda também serve como edição (sem modal).
  */
+// 🎨 [FIM: PÁGINA - EMPLOYEESPAGE - EMPLOYEE FORM]
+// 🎨 [INÍCIO: PÁGINA - EMPLOYEESPAGE - EMPLOYEES PAGE]
 export const EmployeesPage: React.FC = () => {
   const {
     employees, costCenters, addEmployee, updateEmployee, deleteEmployee, formatCurrency, formatDate,
@@ -353,5 +356,6 @@ export const EmployeesPage: React.FC = () => {
     </OperationalPageLayout>
   );
 };
+// 🎨 [FIM: PÁGINA - EMPLOYEESPAGE - EMPLOYEES PAGE]
 
 // 🎨 [FIM: PÁGINA - EMPLOYEES]

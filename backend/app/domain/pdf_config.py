@@ -47,25 +47,34 @@ MODES = (MODE_COLUMNS, MODE_LINES)
 VERSAO = 1
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - PDF CONFIG - CONFIGURACAO INVALIDA]
 class ConfiguracaoInvalida(ValueError):
     """Configuracao do usuario que nao permite extrair — vira 422 com mensagem legivel."""
+# ⚙️ [FIM: DOMÍNIO - PDF CONFIG - CONFIGURACAO INVALIDA]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - PDF CONFIG - TEXTO]
 def _texto(valor: Any) -> str:
     return str(valor or "").strip()
+# ⚙️ [FIM: DOMÍNIO - PDF CONFIG - TEXTO]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - PDF CONFIG - INTEIRO]
 def _inteiro(valor: Any, padrao: int = -1) -> int:
     try:
         return int(valor)
     except (TypeError, ValueError):
         return padrao
+# ⚙️ [FIM: DOMÍNIO - PDF CONFIG - INTEIRO]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - PDF CONFIG - ITENS]
 def _itens(valor: Any) -> list[dict[str, Any]]:
     return [dict(item) for item in valor if isinstance(item, dict)] if isinstance(valor, list) else []
+# ⚙️ [FIM: DOMÍNIO - PDF CONFIG - ITENS]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - PDF CONFIG - NORMALIZAR CONFIG]
 def normalizar_config(bruta: Any) -> dict[str, Any]:
     """Configuracao do cliente -> forma canonica VALIDADA (§5/§9/§10).
 
@@ -122,8 +131,10 @@ def normalizar_config(bruta: Any) -> dict[str, Any]:
     }
     validar_config(config)
     return config
+# ⚙️ [FIM: DOMÍNIO - PDF CONFIG - NORMALIZAR CONFIG]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - PDF CONFIG - VALIDAR CONFIG]
 def validar_config(config: dict[str, Any]) -> None:
     """Exatamente 1 DATA, >= 1 DESCRICAO e >= 1 VALOR DA MOVIMENTACAO (§5/§33)."""
     papeis = [item["role"] for item in config.get("columns") or []]
@@ -138,8 +149,10 @@ def validar_config(config: dict[str, Any]) -> None:
         raise ConfiguracaoInvalida("Marque ao menos UM elemento como DESCRICAO.")
     if ROLE_AMOUNT not in papeis:
         raise ConfiguracaoInvalida("Marque ao menos UM elemento como VALOR DA MOVIMENTACAO.")
+# ⚙️ [FIM: DOMÍNIO - PDF CONFIG - VALIDAR CONFIG]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - PDF CONFIG - ASSINATURA DO DOCUMENTO]
 def assinatura_do_documento(
     organization: str, headers: list[str], tipos: list[str] | None = None
 ) -> str:
@@ -153,8 +166,10 @@ def assinatura_do_documento(
     partes.append("|")
     partes.extend(str(tipo or "") for tipo in tipos or [])
     return hash_string("~".join(partes))
+# ⚙️ [FIM: DOMÍNIO - PDF CONFIG - ASSINATURA DO DOCUMENTO]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - PDF CONFIG - RESOLVER CONFIG]
 def resolver_config(
     colunas_detectadas: list[dict[str, Any]], config: dict[str, Any]
 ) -> dict[str, list[int]]:
@@ -213,8 +228,10 @@ def resolver_config(
         usadas.add(int(alvo["index"]))
         por_papel[papel].append(int(alvo["index"]))
     return por_papel
+# ⚙️ [FIM: DOMÍNIO - PDF CONFIG - RESOLVER CONFIG]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - PDF CONFIG - RESUMO DA CONFIG]
 def resumo_da_config(config: dict[str, Any]) -> str:
     """Descricao curta para diagnostico/log (nunca para decidir)."""
     if config.get("mode") == MODE_LINES:
@@ -222,4 +239,5 @@ def resumo_da_config(config: dict[str, Any]) -> str:
     else:
         papeis = ", ".join(f"{item['index']}:{item['role']}" for item in config.get("columns") or [])
     return f"{config.get('organization')} ({config.get('mode')}) [{papeis}]"
+# ⚙️ [FIM: DOMÍNIO - PDF CONFIG - RESUMO DA CONFIG]
 # ⚙️ [FIM: DOMÍNIO - PDF CONFIG]

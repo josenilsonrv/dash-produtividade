@@ -13,6 +13,7 @@ import type { CardStatementPayment } from '../types/index.ts';
  * `POST /api/statements/pay` é o ÚNICO caminho (§D3): debita a conta uma vez pelo valor em aberto,
  * grava o registro do ciclo e é idempotente (pagar o mesmo ciclo de novo → 409).
  */
+// 🔄 [INÍCIO: SERVIÇO - STATEMENTS - PAY STATEMENT INPUT]
 export interface PayStatementInput {
   cardId: string;
   /** Mês de referência da fatura (`YYYY-MM`). */
@@ -22,7 +23,9 @@ export interface PayStatementInput {
   amount?: number;
   workspaceId?: string;
 }
+// 🔄 [FIM: SERVIÇO - STATEMENTS - PAY STATEMENT INPUT]
 
+// 🔄 [INÍCIO: SERVIÇO - STATEMENTS - PAY STATEMENT RESULT]
 export interface PayStatementResult {
   payment: CardStatementPayment;
   /** Quantas compras do ciclo pertenciam à fatura (não muda o `status` delas). */
@@ -30,7 +33,10 @@ export interface PayStatementResult {
 }
 
 /** Paga a fatura de um ciclo (`POST /api/statements/pay`). */
+// 🔄 [FIM: SERVIÇO - STATEMENTS - PAY STATEMENT RESULT]
+// 🔄 [INÍCIO: SERVIÇO - STATEMENTS - PAY STATEMENT]
 export function payStatement(input: PayStatementInput): Promise<PayStatementResult> {
   return api.post<PayStatementResult>('/statements/pay', input);
 }
+// 🔄 [FIM: SERVIÇO - STATEMENTS - PAY STATEMENT]
 // 🔄 [FIM: SERVIÇO - STATEMENTS]

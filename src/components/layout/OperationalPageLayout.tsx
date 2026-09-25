@@ -5,6 +5,7 @@ import { Button } from '../ui/Button.tsx';
 import { Modal } from '../ui/Modal.tsx';
 import { Icon } from '../../lib/icons.tsx';
 
+// 🎨 [INÍCIO: COMPONENTE - OPERATIONALPAGELAYOUT - OPERATIONAL PAGE LAYOUT PROPS]
 export interface OperationalPageLayoutProps {
   title: string;
   description?: string;
@@ -40,6 +41,8 @@ export interface OperationalPageLayoutProps {
  * botão sob o título (`mobileEntryLabel`) — assim os dados ficam na primeira dobra. Sem `aside`, a
  * página usa **uma coluna só** (largura inteira).
  */
+// 🎨 [FIM: COMPONENTE - OPERATIONALPAGELAYOUT - OPERATIONAL PAGE LAYOUT PROPS]
+// 🎨 [INÍCIO: COMPONENTE - OPERATIONALPAGELAYOUT - OPERATIONAL PAGE LAYOUT]
 export const OperationalPageLayout: React.FC<OperationalPageLayoutProps> = ({
   title,
   description,
@@ -105,4 +108,5 @@ export const OperationalPageLayout: React.FC<OperationalPageLayoutProps> = ({
     </div>
   );
 };
+// 🎨 [FIM: COMPONENTE - OPERATIONALPAGELAYOUT - OPERATIONAL PAGE LAYOUT]
 // 🎨 [FIM: COMPONENTE - OPERATIONALPAGELAYOUT]

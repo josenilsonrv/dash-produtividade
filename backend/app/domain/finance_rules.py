@@ -18,26 +18,35 @@ from collections.abc import Mapping
 from typing import Any
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - FINANCE RULES - IS PAID]
 def is_paid(transaction: Mapping[str, Any]) -> bool:
     """Lançamento já PAGO — a definição única de "aconteceu" (§M5)."""
     return transaction.get("status") == "paid"
+# ⚙️ [FIM: DOMÍNIO - FINANCE RULES - IS PAID]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - FINANCE RULES - IS EXPECTED]
 def is_expected(transaction: Mapping[str, Any]) -> bool:
     """Lançamento que ainda não aconteceu (`pending`/`overdue`)."""
     return transaction.get("status") in ("pending", "overdue")
+# ⚙️ [FIM: DOMÍNIO - FINANCE RULES - IS EXPECTED]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - FINANCE RULES - CONTA COMO RECEITA]
 def conta_como_receita(transaction: Mapping[str, Any]) -> bool:
     return transaction.get("type") == "income" and is_paid(transaction)
+# ⚙️ [FIM: DOMÍNIO - FINANCE RULES - CONTA COMO RECEITA]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - FINANCE RULES - CONTA COMO DESPESA]
 def conta_como_despesa(transaction: Mapping[str, Any]) -> bool:
     if transaction.get("type") != "expense" or transaction.get("status") == "cancelled":
         return False
     return is_paid(transaction) or bool(transaction.get("cardId"))
+# ⚙️ [FIM: DOMÍNIO - FINANCE RULES - CONTA COMO DESPESA]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - FINANCE RULES - EFEITO NO CAIXA]
 def efeito_no_caixa(transaction: Mapping[str, Any]) -> float:
     if not is_paid(transaction) or transaction.get("cardId"):
         return 0.0
@@ -47,34 +56,44 @@ def efeito_no_caixa(transaction: Mapping[str, Any]) -> float:
     if transaction.get("type") == "expense":
         return -amount
     return 0.0
+# ⚙️ [FIM: DOMÍNIO - FINANCE RULES - EFEITO NO CAIXA]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - FINANCE RULES - E PREVISTO]
 def e_previsto(transaction: Mapping[str, Any]) -> bool:
     if transaction.get("type") == "transfer":
         return False
     return is_expected(transaction) and not transaction.get("cardId")
+# ⚙️ [FIM: DOMÍNIO - FINANCE RULES - E PREVISTO]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - FINANCE RULES - ESTA NA FATURA]
 def esta_na_fatura(transaction: Mapping[str, Any]) -> bool:
     return (
         transaction.get("type") == "expense"
         and bool(transaction.get("cardId"))
         and transaction.get("status") != "cancelled"
     )
+# ⚙️ [FIM: DOMÍNIO - FINANCE RULES - ESTA NA FATURA]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - FINANCE RULES - MES DE COMPETENCIA]
 def mes_de_competencia(transaction: Mapping[str, Any]) -> str:
     return str(transaction.get("date") or "")[:7]
+# ⚙️ [FIM: DOMÍNIO - FINANCE RULES - MES DE COMPETENCIA]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - FINANCE RULES - PARCELA QUITADA]
 def parcela_quitada(transaction: Mapping[str, Any], ciclo_pago: bool) -> bool:
     if transaction.get("status") == "cancelled":
         return False
     if transaction.get("cardId"):
         return bool(ciclo_pago)
     return is_paid(transaction)
+# ⚙️ [FIM: DOMÍNIO - FINANCE RULES - PARCELA QUITADA]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - FINANCE RULES - TOTAIS]
 def totais(transactions: list[Mapping[str, Any]]) -> dict[str, float]:
     """Receitas/despesas/saldo pelo CONTRATO — base do `dashboard_summary` (paridade de período)."""
     receitas = sum(float(t.get("amount") or 0) for t in transactions if conta_como_receita(t))
@@ -94,4 +113,5 @@ __all__ = [
     "parcela_quitada",
     "totais",
 ]
+# ⚙️ [FIM: DOMÍNIO - FINANCE RULES - TOTAIS]
 # ⚙️ [FIM: DOMÍNIO - FINANCE RULES]

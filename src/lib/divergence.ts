@@ -12,8 +12,11 @@ import type { Account } from '../types/index.ts';
 /** Centavo de folga: arredondamento não é divergência. */
 export const TOLERANCIA = 0.01;
 
+// ⚙️ [INÍCIO: LIB - DIVERGENCE - DIVERGENCE TONE]
 export type DivergenceTone = 'ok' | 'warn' | 'unknown';
+// ⚙️ [FIM: LIB - DIVERGENCE - DIVERGENCE TONE]
 
+// ⚙️ [INÍCIO: LIB - DIVERGENCE - DIVERGENCE INFO]
 export interface DivergenceInfo {
   tone: DivergenceTone;
   /** Texto curto do selo. */
@@ -32,7 +35,9 @@ const COR: Record<DivergenceTone, string> = {
   warn: 'text-amber-600 dark:text-amber-400',
   unknown: 'text-gray-400 dark:text-gray-500',
 };
+// ⚙️ [FIM: LIB - DIVERGENCE - DIVERGENCE INFO]
 
+// ⚙️ [INÍCIO: LIB - DIVERGENCE - DIVERGENCE INFO]
 export function divergenceInfo(account: Account): DivergenceInfo | null {
   // Só onde o saldo vem do banco: nas contas `app` o valor é a própria soma dos lançamentos,
   // então ela fecha por construção — conferir seria comparar o app com ele mesmo.
@@ -69,4 +74,5 @@ export function divergenceInfo(account: Account): DivergenceInfo | null {
     className: COR.warn,
   };
 }
+// ⚙️ [FIM: LIB - DIVERGENCE - DIVERGENCE INFO]
 // ⚙️ [FIM: LIB - DIVERGENCE]

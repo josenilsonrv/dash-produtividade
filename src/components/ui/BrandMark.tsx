@@ -1,6 +1,7 @@
 // 🎨 [INÍCIO: COMPONENTE - BRANDMARK]
 import React, { useId } from 'react';
 
+// 🎨 [INÍCIO: COMPONENTE - BRANDMARK - BRAND MARK PROPS]
 export interface BrandMarkProps {
   /** Classes de tamanho/arredondamento do quadrado (ex.: `w-10 h-10`). */
   className?: string;
@@ -19,6 +20,8 @@ export interface BrandMarkProps {
  * batia com o ícone instalado/favicon — no celular a marca "não aparecia direito". Agora
  * favicon, ícone do app e telas usam o MESMO desenho.
  */
+// 🎨 [FIM: COMPONENTE - BRANDMARK - BRAND MARK PROPS]
+// 🎨 [INÍCIO: COMPONENTE - BRANDMARK - BRAND MARK]
 export const BrandMark: React.FC<BrandMarkProps> = ({ className = 'w-10 h-10', title }) => {
   // `useId` evita dois `id` iguais quando a marca aparece na mesma página (login + topo).
   const gradiente = `marca-${useId().replace(/[^a-zA-Z0-9]/g, '')}`;
@@ -47,4 +50,5 @@ export const BrandMark: React.FC<BrandMarkProps> = ({ className = 'w-10 h-10', t
     </svg>
   );
 };
+// 🎨 [FIM: COMPONENTE - BRANDMARK - BRAND MARK]
 // 🎨 [FIM: COMPONENTE - BRANDMARK]

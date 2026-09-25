@@ -1,10 +1,13 @@
 // 🎨 [INÍCIO: COMPONENTE - FINANCIALCHARTTOOLTIP]
 import type { ChartModel, ChartPoint } from '../../lib/financialSeries.ts';
 
+// 🎨 [INÍCIO: COMPONENTE - FINANCIALCHARTTOOLTIP - TOOLTIP PAYLOAD ITEM]
 interface TooltipPayloadItem {
   payload?: ChartPoint;
 }
+// 🎨 [FIM: COMPONENTE - FINANCIALCHARTTOOLTIP - TOOLTIP PAYLOAD ITEM]
 
+// 🎨 [INÍCIO: COMPONENTE - FINANCIALCHARTTOOLTIP - FINANCIAL CHART TOOLTIP PROPS]
 export interface FinancialChartTooltipProps {
   model: ChartModel;
   formatValue: (value: number) => string;
@@ -27,6 +30,8 @@ const headerOf = (point: ChartPoint, fallback: string | number | undefined): str
  * Tooltip único do FinControl — mesma aparência no Pessoal e na Empresa.
  * As linhas mudam conforme o tipo de view (`simple`, `cashflow`, `projection`).
  */
+// 🎨 [FIM: COMPONENTE - FINANCIALCHARTTOOLTIP - FINANCIAL CHART TOOLTIP PROPS]
+// 🎨 [INÍCIO: COMPONENTE - FINANCIALCHARTTOOLTIP - FINANCIAL CHART TOOLTIP]
 export const FinancialChartTooltip: React.FC<FinancialChartTooltipProps> = ({
   model,
   formatValue,
@@ -93,4 +98,5 @@ export const FinancialChartTooltip: React.FC<FinancialChartTooltipProps> = ({
     </div>
   );
 };
+// 🎨 [FIM: COMPONENTE - FINANCIALCHARTTOOLTIP - FINANCIAL CHART TOOLTIP]
 // 🎨 [FIM: COMPONENTE - FINANCIALCHARTTOOLTIP]

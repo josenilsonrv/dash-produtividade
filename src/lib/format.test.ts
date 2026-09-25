@@ -2,6 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { formatPercent, formatTime, percentual } from './format.ts';
 
+// 🧪 [INÍCIO: TESTE - HORA DO LAN AMENTO HIST RICO DE IMPORTA ES]
 describe('Hora do lançamento (Histórico de Importações)', () => {
   it('mostra a hora no formato HH:MM', () => {
     // O instante chega com o fuso do provedor; a leitura é no fuso do navegador — por isso
@@ -21,6 +22,8 @@ describe('Hora do lançamento (Histórico de Importações)', () => {
  * `percentual` é a barreira contra "NaN%" na tela: o caso real foi a carteira de investimentos
  * VAZIA (`totalReturn / totalInvested` com `totalInvested = 0`).
  */
+// 🧪 [FIM: TESTE - HORA DO LAN AMENTO HIST RICO DE IMPORTA ES]
+// 🧪 [INÍCIO: TESTE - PERCENTUAL SEGURO NADA DE NA N NA TELA]
 describe('percentual seguro (nada de NaN na tela)', () => {
   it('divide normalmente quando há base', () => {
     expect(percentual(25, 100)).toBe(25);
@@ -39,4 +42,5 @@ describe('percentual seguro (nada de NaN na tela)', () => {
     expect(formatPercent(6.25)).toBe('6,3%');
   });
 });
+// 🧪 [FIM: TESTE - PERCENTUAL SEGURO NADA DE NA N NA TELA]
 // ⚙️ [FIM: LIB - FORMAT]

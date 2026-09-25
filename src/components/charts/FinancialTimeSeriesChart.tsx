@@ -12,6 +12,7 @@ import type { ChartContext, ChartView } from '../../lib/chartConfig.ts';
 import type { ChartModel } from '../../lib/financialSeries.ts';
 import { formatCurrency } from '../../lib/format.ts';
 
+// 🎨 [INÍCIO: COMPONENTE - FINANCIALTIMESERIESCHART - FINANCIAL TIME SERIES CHART PROPS]
 export interface FinancialTimeSeriesChartProps {
   /** Ambiente ativo: define as visualizações disponíveis e os cálculos. */
   context: ChartContext;
@@ -40,6 +41,8 @@ const yTickFormatter = (value: number): string =>
  * rótulos e cores). Grid horizontal, linhas finas, sem pontos permanentes, tooltip e
  * legenda próprios: a aparência é idêntica nos dois modos.
  */
+// 🎨 [FIM: COMPONENTE - FINANCIALTIMESERIESCHART - FINANCIAL TIME SERIES CHART PROPS]
+// 🎨 [INÍCIO: COMPONENTE - FINANCIALTIMESERIESCHART - FINANCIAL TIME SERIES CHART]
 export const FinancialTimeSeriesChart: React.FC<FinancialTimeSeriesChartProps> = ({
   context,
   model: modelProp,
@@ -169,4 +172,5 @@ export const FinancialTimeSeriesChart: React.FC<FinancialTimeSeriesChartProps> =
     </Card>
   );
 };
+// 🎨 [FIM: COMPONENTE - FINANCIALTIMESERIESCHART - FINANCIAL TIME SERIES CHART]
 // 🎨 [FIM: COMPONENTE - FINANCIALTIMESERIESCHART]

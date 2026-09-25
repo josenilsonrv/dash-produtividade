@@ -12,6 +12,7 @@ const PREVIA = {
   chars: 180,
 };
 
+// 🧪 [INÍCIO: TESTE - PREVIEW PDF]
 describe('previewPdf', () => {
   beforeEach(() => {
     vi.restoreAllMocks();
@@ -163,7 +164,9 @@ describe('previewPdf', () => {
     expect((chamadas[0].init.body as FormData).get('config')).toBeNull();
   });
 });
+// 🧪 [FIM: TESTE - PREVIEW PDF]
 
+// 🧪 [INÍCIO: TESTE - ANALISAR PDF]
 describe('analisarPdf', () => {
   beforeEach(() => {
     vi.restoreAllMocks();
@@ -208,5 +211,6 @@ describe('analisarPdf', () => {
     expect(corpo.get('anoPadrao')).toBe('2026');
   });
 });
+// 🧪 [FIM: TESTE - ANALISAR PDF]
 
 // 🧪 [FIM: TESTE - IMPORTPDF]

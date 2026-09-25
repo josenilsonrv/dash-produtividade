@@ -31,6 +31,7 @@ const tx = (overrides: Partial<Transaction> = {}): Transaction => ({
 });
 
 /** Linha vinda de um extrato (o que se quer importar). */
+// 🧪 [INÍCIO: TESTE - CANDIDATE]
 type Candidate = DedupSource & DedupCandidate;
 
 const row = (overrides: Partial<Candidate> = {}): Candidate => ({
@@ -47,6 +48,8 @@ const row = (overrides: Partial<Candidate> = {}): Candidate => ({
  * Os vetores do hash foram gerados executando a MESMA função no Node e são usados também
  * nos testes do Python — se os dois lados divergirem, um dos dois testes quebra.
  */
+// 🧪 [FIM: TESTE - CANDIDATE]
+// 🧪 [INÍCIO: TESTE - IMPORT DEDUP PARIDADE COM O BACKEND]
 describe('importDedup — paridade com o backend', () => {
   it('hashString (djb2) produz os vetores compartilhados com o Python', () => {
     expect(hashString('hello world')).toBe('3551c8c1');
@@ -78,7 +81,9 @@ describe('importDedup — paridade com o backend', () => {
     expect(descriptionSimilarity('', 'qualquer coisa')).toBe(0);
   });
 });
+// 🧪 [FIM: TESTE - IMPORT DEDUP PARIDADE COM O BACKEND]
 
+// 🧪 [INÍCIO: TESTE - IMPORT DEDUP PRIORIDADE DA DEDUPLICA O]
 describe('importDedup — prioridade da deduplicação', () => {
   const existing = [
     tx({ id: 't1', description: 'A', externalId: 'ext-1' }),
@@ -124,7 +129,9 @@ describe('importDedup — prioridade da deduplicação', () => {
     expect(findDuplicate(row({ date: '2025-01-06', amount: 999, description: 'Supermercado Extra' }), porSimilaridade)).toBeNull();
   });
 });
+// 🧪 [FIM: TESTE - IMPORT DEDUP PRIORIDADE DA DEDUPLICA O]
 
+// 🧪 [INÍCIO: TESTE - IMPORT DEDUP CLASSIFICA O DO LOTE]
 describe('importDedup — classificação do lote', () => {
   it('separa novas das duplicadas e resume por nível', () => {
     const existing = [tx({ id: 't1', workspaceId: 'w1', description: 'Café', fitid: 'F1' })];
@@ -164,6 +171,8 @@ describe('importDedup — classificação do lote', () => {
  * (`filter` por portador) e recalculava o hash de todos os lançamentos da conta: medido, 2.000
  * linhas contra 5.000 lançamentos levavam ~4 s e congelavam a janela.
  */
+// 🧪 [FIM: TESTE - IMPORT DEDUP CLASSIFICA O DO LOTE]
+// 🧪 [INÍCIO: TESTE - IMPORT DEDUP NDICE DOS LAN AMENTOS EXISTENTE]
 describe('importDedup — índice dos lançamentos existentes', () => {
   it('o índice devolve o mesmo resultado da busca direta (mesma evidência, mesma ordem)', () => {
     const existing = [
@@ -227,8 +236,10 @@ describe('importDedup — índice dos lançamentos existentes', () => {
     expect(decorrido).toBeLessThan(1000);
   });
 });
+// 🧪 [FIM: TESTE - IMPORT DEDUP NDICE DOS LAN AMENTOS EXISTENTE]
 
 
+// 🧪 [INÍCIO: TESTE - IMPORT DEDUP ESCOPO POR WORKSPACE]
 describe('importDedup — escopo por workspace', () => {
   it('não trata como duplicata uma linha de OUTRO workspace', () => {
     // O mesmo arquivo importado em duas empresas não pode ser descartado na segunda:
@@ -252,7 +263,9 @@ describe('importDedup — escopo por workspace', () => {
     });
   });
 });
+// 🧪 [FIM: TESTE - IMPORT DEDUP ESCOPO POR WORKSPACE]
 
+// 🧪 [INÍCIO: TESTE - IMPORT DEDUP DUPLICATA E N T R E C O N T A S]
 describe('importDedup — duplicata ENTRE CONTAS (§R4)', () => {
   const existente = tx({
     id: 't1',
@@ -320,7 +333,9 @@ describe('importDedup — duplicata ENTRE CONTAS (§R4)', () => {
     expect(resultado.duplicates).toHaveLength(1);
   });
 });
+// 🧪 [FIM: TESTE - IMPORT DEDUP DUPLICATA E N T R E C O N T A S]
 
+// 🧪 [INÍCIO: TESTE - IMPORT DEDUP PORTADOR CONTA OU CART O P2]
 describe('importDedup — portador conta ou cartão (§P2)', () => {
   it('transactionHash usa o cartão quando não há conta (paridade com o Python)', () => {
     const card1 = {
@@ -404,5 +419,6 @@ describe('importDedup — portador conta ou cartão (§P2)', () => {
     expect(findDuplicateEntreContas(candidato, [existente])).toBeNull();
   });
 });
+// 🧪 [FIM: TESTE - IMPORT DEDUP PORTADOR CONTA OU CART O P2]
 
 // ⚙️ [FIM: LIB - IMPORTDEDUP]

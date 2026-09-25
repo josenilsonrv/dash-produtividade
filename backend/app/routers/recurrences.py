@@ -21,6 +21,7 @@ router = APIRouter(prefix="/api/recurrences", tags=["recorrencias"])
 
 
 @router.post("/run")
+# 🔄 [INÍCIO: ROTA - RECURRENCES - RUN RECURRENCES]
 def run_recurrences(
     payload: dict[str, Any] | None = Body(default=None),
     db: Session = Depends(get_db),
@@ -92,6 +93,8 @@ def run_recurrences(
 
 
 @router.get("/pending")
+# 🔄 [FIM: ROTA - RECURRENCES - RUN RECURRENCES]
+# 🔄 [INÍCIO: ROTA - RECURRENCES - LIST PENDING]
 def list_pending(
     until: str | None = None,
     db: Session = Depends(get_db),
@@ -118,4 +121,5 @@ def list_pending(
         {"ruleId": rule.get("id"), "date": date, "template": rule.get("template")}
         for rule, date in pending_occurrences(rules, existing, limit)
     ]
+# 🔄 [FIM: ROTA - RECURRENCES - LIST PENDING]
 # 🔄 [FIM: ROTA - RECURRENCES]

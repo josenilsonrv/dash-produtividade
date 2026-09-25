@@ -28,6 +28,7 @@ from ..security import get_current_user_id, owned_workspace_ids
 router = APIRouter(prefix="/api/categories", tags=["categories"])
 
 
+# 🔄 [INÍCIO: ROTA - CATEGORIES - DA CATEGORIA]
 def _da_categoria(db: Session, category_id: str, user_id: str | None) -> Category:
     categoria = db.get(Category, category_id)
     if categoria is None:
@@ -38,6 +39,8 @@ def _da_categoria(db: Session, category_id: str, user_id: str | None) -> Categor
 
 
 @router.post("", status_code=201)
+# 🔄 [FIM: ROTA - CATEGORIES - DA CATEGORIA]
+# 🔄 [INÍCIO: ROTA - CATEGORIES - CREATE CATEGORY]
 def create_category(
     payload: dict[str, Any] = Body(...),
     db: Session = Depends(get_db),
@@ -63,6 +66,8 @@ def create_category(
 
 
 @router.put("/{category_id}")
+# 🔄 [FIM: ROTA - CATEGORIES - CREATE CATEGORY]
+# 🔄 [INÍCIO: ROTA - CATEGORIES - UPDATE CATEGORY]
 def update_category(
     category_id: str,
     payload: dict[str, Any] = Body(...),
@@ -93,6 +98,8 @@ def update_category(
 
 
 @router.delete("/{category_id}")
+# 🔄 [FIM: ROTA - CATEGORIES - UPDATE CATEGORY]
+# 🔄 [INÍCIO: ROTA - CATEGORIES - DELETE CATEGORY]
 def delete_category(
     category_id: str,
     db: Session = Depends(get_db),
@@ -149,4 +156,5 @@ def delete_category(
             "recurrenceRules": recorrencias,
         },
     }
+# 🔄 [FIM: ROTA - CATEGORIES - DELETE CATEGORY]
 # 🔄 [FIM: ROTA - CATEGORIES]

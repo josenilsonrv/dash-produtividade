@@ -19,8 +19,11 @@ import { categoriaDeSistema } from './transactionSource.ts';
  * Função **pura**: a tela só aplica o resultado com `updateTransaction`.
  */
 
+// ⚙️ [INÍCIO: LIB - RESTORE - RESTORE SCOPE]
 export type RestoreScope = 'categories' | 'data';
+// ⚙️ [FIM: LIB - RESTORE - RESTORE SCOPE]
 
+// ⚙️ [INÍCIO: LIB - RESTORE - RESTORE INPUT]
 export interface RestoreInput {
   transaction: Transaction;
   categories: Category[];
@@ -38,6 +41,8 @@ const nomeDeOrigem = (t: Transaction): string =>
  * O que o "Restaurar" devolve. `null` = não há o que restaurar (a tela avisa em vez de gravar
  * um valor igual ao que já estava lá).
  */
+// ⚙️ [FIM: LIB - RESTORE - RESTORE INPUT]
+// ⚙️ [INÍCIO: LIB - RESTORE - RESTORED TRANSACTION]
 export function restoredTransaction(
   scope: RestoreScope,
   { transaction, categories, transactions, rules = [], keywords = [] }: RestoreInput,
@@ -83,4 +88,5 @@ export function restoredTransaction(
     ...(podeReclassificar ? categoriaAutomatica : {}),
   };
 }
+// ⚙️ [FIM: LIB - RESTORE - RESTORED TRANSACTION]
 // ⚙️ [FIM: LIB - RESTORE]

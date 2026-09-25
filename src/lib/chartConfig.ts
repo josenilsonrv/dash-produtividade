@@ -7,10 +7,15 @@ import type { Workspace } from '../types/index.ts';
  * rótulos e cores. Nada de dois componentes com a mesma responsabilidade.
  */
 
+// ⚙️ [INÍCIO: LIB - CHARTCONFIG - CHART CONTEXT]
 export type ChartContext = Workspace['type'];
+// ⚙️ [FIM: LIB - CHARTCONFIG - CHART CONTEXT]
 
+// ⚙️ [INÍCIO: LIB - CHARTCONFIG - CHART VIEW]
 export type ChartView = 'incomeExpense' | 'balance' | 'cumulative' | 'projection' | 'fixedVariable';
+// ⚙️ [FIM: LIB - CHARTCONFIG - CHART VIEW]
 
+// ⚙️ [INÍCIO: LIB - CHARTCONFIG - CHART VIEW OPTION]
 export interface ChartViewOption {
   value: ChartView;
   label: string;
@@ -63,4 +68,5 @@ export const BALANCE_LABEL: Record<ChartContext, string> = {
 
 export const chartTitle = (context: ChartContext): string =>
   context === 'business' ? 'Fluxo Financeiro' : 'Evolução Financeira';
+// ⚙️ [FIM: LIB - CHARTCONFIG - CHART VIEW OPTION]
 // ⚙️ [FIM: LIB - CHARTCONFIG]

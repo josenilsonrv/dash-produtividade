@@ -13,6 +13,7 @@ import { load, save } from './storage.ts';
 import type { ColunaDoPdf, OrganizacaoDoExtrato, PapelDoElemento } from './importPdf.ts';
 
 /** Modelo salvo pelo usuário, reutilizável em extratos semelhantes (§18). */
+// 🔄 [INÍCIO: SERVIÇO - PDFEXTRACTMODELS - MODELO SALVO]
 export interface ModeloSalvo {
   id: string;
   nome: string;
@@ -28,6 +29,8 @@ export interface ModeloSalvo {
 }
 
 /** Qual modelo (e com que nome) foi usado num lote — para a visualização do detalhe (§D10). */
+// 🔄 [FIM: SERVIÇO - PDFEXTRACTMODELS - MODELO SALVO]
+// 🔄 [INÍCIO: SERVIÇO - PDFEXTRACTMODELS - USO DO MODELO]
 export interface UsoDoModelo {
   modeloId?: string;
   nome: string;
@@ -39,7 +42,9 @@ export interface UsoDoModelo {
 
 const CHAVE = 'pdfExtractModels';
 const CHAVE_USO = 'pdfExtractUsage';
+// 🔄 [FIM: SERVIÇO - PDFEXTRACTMODELS - USO DO MODELO]
 
+// 🔄 [INÍCIO: SERVIÇO - PDFEXTRACTMODELS - LISTAR MODELOS]
 export function listarModelos(): ModeloSalvo[] {
   const modelos = load<ModeloSalvo[]>(CHAVE, []);
   return Array.isArray(modelos) ? modelos : [];
@@ -49,6 +54,8 @@ export function listarModelos(): ModeloSalvo[] {
  * Cria ou atualiza um modelo salvo (§18). `id` presente = atualização.
  * Não vincula o modelo ao nome do arquivo: a identidade é a ASSINATURA do documento (§18).
  */
+// 🔄 [FIM: SERVIÇO - PDFEXTRACTMODELS - LISTAR MODELOS]
+// 🔄 [INÍCIO: SERVIÇO - PDFEXTRACTMODELS - SALVAR MODELO]
 export function salvarModelo(dados: {
   id?: string;
   nome: string;
@@ -77,7 +84,9 @@ export function salvarModelo(dados: {
   save(CHAVE, [modelo, ...modelos.filter((item) => item.id !== modelo.id)]);
   return modelo;
 }
+// 🔄 [FIM: SERVIÇO - PDFEXTRACTMODELS - SALVAR MODELO]
 
+// 🔄 [INÍCIO: SERVIÇO - PDFEXTRACTMODELS - REMOVER MODELO]
 export function removerModelo(id: string): void {
   save(
     CHAVE,
@@ -86,6 +95,8 @@ export function removerModelo(id: string): void {
 }
 
 /** Modelo salvo compatível com o documento analisado (§19) — `null` quando não há. */
+// 🔄 [FIM: SERVIÇO - PDFEXTRACTMODELS - REMOVER MODELO]
+// 🔄 [INÍCIO: SERVIÇO - PDFEXTRACTMODELS - MODELO RECONHECIDO]
 export function modeloReconhecido(analise: {
   signature: string;
   organization: OrganizacaoDoExtrato;
@@ -93,25 +104,34 @@ export function modeloReconhecido(analise: {
 }): ModeloSalvo | null {
   return listarModelos().find((modelo) => modeloCompativel(modelo, analise)) ?? null;
 }
+// 🔄 [FIM: SERVIÇO - PDFEXTRACTMODELS - MODELO RECONHECIDO]
 
+// 🔄 [INÍCIO: SERVIÇO - PDFEXTRACTMODELS - REGISTRAR USO DO LOTE]
 export function registrarUsoDoLote(jobId: string, uso: UsoDoModelo): void {
   if (!jobId) return;
   const usos = load<Record<string, UsoDoModelo>>(CHAVE_USO, {});
   save(CHAVE_USO, { ...(usos ?? {}), [jobId]: uso });
 }
+// 🔄 [FIM: SERVIÇO - PDFEXTRACTMODELS - REGISTRAR USO DO LOTE]
 
+// 🔄 [INÍCIO: SERVIÇO - PDFEXTRACTMODELS - USO DO LOTE]
 export function usoDoLote(jobId: string): UsoDoModelo | null {
   const usos = load<Record<string, UsoDoModelo>>(CHAVE_USO, {});
   return usos?.[jobId] ?? null;
 }
 
 /** Todos os usos registrados — o detalhe do lote consulta de uma vez (§11 do plano H). */
+// 🔄 [FIM: SERVIÇO - PDFEXTRACTMODELS - USO DO LOTE]
+// 🔄 [INÍCIO: SERVIÇO - PDFEXTRACTMODELS - USOS DOS LOTES]
 export function usosDosLotes(): Record<string, UsoDoModelo> {
   return load<Record<string, UsoDoModelo>>(CHAVE_USO, {}) ?? {};
 }
 
 /** Papel de cada coluna, quando o modelo tem colunas (usado pelo detalhe do lote). */
+// 🔄 [FIM: SERVIÇO - PDFEXTRACTMODELS - USOS DOS LOTES]
+// 🔄 [INÍCIO: SERVIÇO - PDFEXTRACTMODELS - PAPEIS DAS COLUNAS]
 export function papeisDasColunas(uso: UsoDoModelo): Record<number, PapelDoElemento> {
   return Object.fromEntries(uso.columns.map((coluna) => [coluna.index, coluna.role]));
 }
+// 🔄 [FIM: SERVIÇO - PDFEXTRACTMODELS - PAPEIS DAS COLUNAS]
 // 🔄 [FIM: SERVIÇO - PDFEXTRACTMODELS]

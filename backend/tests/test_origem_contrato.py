@@ -21,6 +21,7 @@ from backend.app.domain.ingest import ingerir_candidatos
 from backend.app.models import ImportJob, Transaction
 
 
+# 🧪 [INÍCIO: TESTE - BASE]
 def _base(client: TestClient, workspace: str, account_id: str) -> None:
     """Categoria (para a categorização automática) e conta usadas pelo lote."""
     client.post("/api/categories", json={"id": "cAli", "name": "Alimentação", "type": "expense"})
@@ -28,8 +29,10 @@ def _base(client: TestClient, workspace: str, account_id: str) -> None:
         "/api/accounts",
         json={"id": account_id, "workspaceId": workspace, "name": "Conta", "balance": 1000},
     )
+# 🧪 [FIM: TESTE - BASE]
 
 
+# 🧪 [INÍCIO: TESTE - VERIFICA RASTRO]
 def _verifica_rastro(db: Session, job_id: str, *, source: str) -> None:
     """Os cinco pontos do contrato (§5) para o lote que acabou de ser gravado."""
     job = db.get(ImportJob, job_id)
@@ -46,8 +49,10 @@ def _verifica_rastro(db: Session, job_id: str, *, source: str) -> None:
         assert tx.originalDescription == tx.description
         assert tx.categorySource, "lançamento nasceu sem `categorySource`"
         assert tx.source == source
+# 🧪 [FIM: TESTE - VERIFICA RASTRO]
 
 
+# 🧪 [INÍCIO: TESTE - CANDIDATO]
 def _candidato(tx_id: str, *, account: str, source: str, description: str = "Padaria") -> dict[str, Any]:
     """Candidato como o adaptador de um provedor entrega (campos já identificados)."""
     return {
@@ -68,8 +73,10 @@ def _candidato(tx_id: str, *, account: str, source: str, description: str = "Pad
         "categorySource": "",
         "counterparties": [],
     }
+# 🧪 [FIM: TESTE - CANDIDATO]
 
 
+# 🧪 [INÍCIO: TESTE - TEST ARQUIVO GRAVA O RASTRO DO LOTE]
 def test_arquivo_grava_o_rastro_do_lote(client: TestClient, db_session: Session) -> None:
     """`POST /api/imports` (OFX/CSV/Excel/PDF): o lote nasce consultável no Histórico."""
     _base(client, "wC", "accArq")
@@ -95,8 +102,10 @@ def test_arquivo_grava_o_rastro_do_lote(client: TestClient, db_session: Session)
 
     assert resposta.status_code == 201, resposta.text
     _verifica_rastro(db_session, resposta.json()["id"], source="ofx")
+# 🧪 [FIM: TESTE - TEST ARQUIVO GRAVA O RASTRO DO LOTE]
 
 
+# 🧪 [INÍCIO: TESTE - TEST OPENFINANCE GRAVA O RASTRO DO LOTE]
 def test_openfinance_grava_o_rastro_do_lote(client: TestClient, db_session: Session) -> None:
     """Open Finance: o mesmo rastro, para o detalhe do lote valer também na sincronização."""
     _base(client, "wC", "accOF")
@@ -114,8 +123,10 @@ def test_openfinance_grava_o_rastro_do_lote(client: TestClient, db_session: Sess
 
     assert resultado.job is not None
     _verifica_rastro(db_session, resultado.job.id, source="openfinance")
+# 🧪 [FIM: TESTE - TEST OPENFINANCE GRAVA O RASTRO DO LOTE]
 
 
+# 🧪 [INÍCIO: TESTE - TEST MERCADOPAGO GRAVA O RASTRO DO LOTE]
 def test_mercadopago_grava_o_rastro_do_lote(client: TestClient, db_session: Session) -> None:
     """Mercado Pago: idem — a tétrade de rastro não pode depender da origem."""
     _base(client, "wC", "accMP")
@@ -133,4 +144,5 @@ def test_mercadopago_grava_o_rastro_do_lote(client: TestClient, db_session: Sess
 
     assert resultado.job is not None
     _verifica_rastro(db_session, resultado.job.id, source="mercadopago")
+# 🧪 [FIM: TESTE - TEST MERCADOPAGO GRAVA O RASTRO DO LOTE]
 # 🧪 [FIM: TESTE - ORIGEM_CONTRATO]

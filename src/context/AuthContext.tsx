@@ -17,15 +17,20 @@ import { clearLocalData, prepareAccount } from '../services/db.ts';
 import { load, save } from '../services/storage.ts';
 import { supabase, supabaseConfigured } from '../services/supabase.ts';
 
+// 🔄 [INÍCIO: AUTHCONTEXT - AUTH STATE]
 export type AuthState = 'checking' | 'signedOut' | 'signedIn';
+// 🔄 [FIM: AUTHCONTEXT - AUTH STATE]
 
+// 🔄 [INÍCIO: AUTHCONTEXT - AUTH USER]
 export interface AuthUser {
   id: string;
   email: string;
   name: string;
   avatarUrl: string | null;
 }
+// 🔄 [FIM: AUTHCONTEXT - AUTH USER]
 
+// 🔄 [INÍCIO: AUTHCONTEXT - AUTH CONTEXT VALUE]
 export interface AuthContextValue {
   state: AuthState;
   user: AuthUser | null;
@@ -40,7 +45,9 @@ export interface AuthContextValue {
 
 /** Guarda de quem é o cache local, para não servir dados de um usuário a outro. */
 const CACHE_OWNER_KEY = 'cacheOwnerId';
+// 🔄 [FIM: AUTHCONTEXT - AUTH CONTEXT VALUE]
 
+// 🔄 [INÍCIO: AUTHCONTEXT - TO AUTH USER]
 function toAuthUser(session: Session): AuthUser {
   const meta = (session.user.user_metadata ?? {}) as Record<string, unknown>;
   const nome = (meta.full_name ?? meta.name ?? '') as string;
@@ -56,7 +63,9 @@ function toAuthUser(session: Session): AuthUser {
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
+// 🔄 [FIM: AUTHCONTEXT - TO AUTH USER]
 
+// 🔄 [INÍCIO: AUTHCONTEXT - AUTH PROVIDER]
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   // Sem Supabase configurado (dev, testes e smoke) o app entra direto: quem barra o
   // acesso é o backend, que recusa subir em produção com AUTH_ENABLED=false.
@@ -185,10 +194,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 };
+// 🔄 [FIM: AUTHCONTEXT - AUTH PROVIDER]
 
+// 🔄 [INÍCIO: AUTHCONTEXT - USE AUTH]
 export function useAuth(): AuthContextValue {
   const contexto = useContext(AuthContext);
   if (!contexto) throw new Error('useAuth precisa estar dentro de <AuthProvider>.');
   return contexto;
 }
+// 🔄 [FIM: AUTHCONTEXT - USE AUTH]
 // 🔄 [FIM: CONTEXTO - AUTHCONTEXT]

@@ -31,11 +31,14 @@ const AVISOS_DE_LAYOUT: { padrao: RegExp; oQueE: string }[] = [
 /** Marcas de dado quebrado que o usuario veria literalmente na tela. */
 const MARCAS_QUEBRADAS = ['NaN', 'undefined', '[object Object]', 'Infinity'];
 
+// 🧪 [INÍCIO: TESTE - RENDER]
 interface Render {
   html: string;
   avisos: string[];
 }
+// 🧪 [FIM: TESTE - RENDER]
 
+// 🧪 [INÍCIO: TESTE - RENDERIZAR]
 function renderizar(Tela: ComponentType): Render {
   const avisos: string[] = [];
   const espiao = vi.spyOn(console, 'error').mockImplementation((...args: unknown[]) => {
@@ -58,7 +61,9 @@ function renderizar(Tela: ComponentType): Render {
 
 /** Texto visivel (tags removidas): e onde um NaN/undefined apareceria para o usuario. */
 const textoVisivel = (html: string): string => html.replace(/<[^>]*>/g, ' ');
+// 🧪 [FIM: TESTE - RENDERIZAR]
 
+// 🧪 [INÍCIO: TESTE - AUDITORIA DE LAYOUT ESTRUTURA DAS TELAS S S ]
 describe('auditoria de layout - estrutura das telas (SSR)', () => {
   it('o ambiente e SSR (as telas renderizam direto, sem esperar o backend)', () => {
     expect(import.meta.env.SSR).toBe(true);
@@ -81,7 +86,9 @@ describe('auditoria de layout - estrutura das telas (SSR)', () => {
     });
   }
 });
+// 🧪 [FIM: TESTE - AUDITORIA DE LAYOUT ESTRUTURA DAS TELAS S S ]
 
+// 🧪 [INÍCIO: TESTE - AUDITORIA DE LAYOUT INVARIANTES DE H T M L T]
 describe('auditoria de layout - invariantes de HTML (todas as telas)', () => {
   for (const [nome, Tela] of Object.entries(TELAS)) {
     it(`"${nome}": sem id duplicado e sem <img> sem alt`, () => {
@@ -98,4 +105,5 @@ describe('auditoria de layout - invariantes de HTML (todas as telas)', () => {
     });
   }
 });
+// 🧪 [FIM: TESTE - AUDITORIA DE LAYOUT INVARIANTES DE H T M L T]
 // 🧪 [FIM: TESTE - LAYOUTAUDIT]

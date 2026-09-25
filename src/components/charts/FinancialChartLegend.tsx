@@ -1,6 +1,7 @@
 // 🎨 [INÍCIO: COMPONENTE - FINANCIALCHARTLEGEND]
 import type { ChartModel } from '../../lib/financialSeries.ts';
 
+// 🎨 [INÍCIO: COMPONENTE - FINANCIALCHARTLEGEND - FINANCIAL CHART LEGEND PROPS]
 export interface FinancialChartLegendProps {
   model: ChartModel;
   formatValue: (value: number) => string;
@@ -10,6 +11,8 @@ export interface FinancialChartLegendProps {
  * Legenda única: séries à esquerda e o resumo (Resultado) à direita.
  * Idêntica no Pessoal e na Empresa — só o texto do resumo/cálculo muda.
  */
+// 🎨 [FIM: COMPONENTE - FINANCIALCHARTLEGEND - FINANCIAL CHART LEGEND PROPS]
+// 🎨 [INÍCIO: COMPONENTE - FINANCIALCHARTLEGEND - FINANCIAL CHART LEGEND]
 export const FinancialChartLegend: React.FC<FinancialChartLegendProps> = ({ model, formatValue }) => {
   const last = model.points[model.points.length - 1];
   const highlight = model.highlight;
@@ -49,4 +52,5 @@ export const FinancialChartLegend: React.FC<FinancialChartLegendProps> = ({ mode
     </div>
   );
 };
+// 🎨 [FIM: COMPONENTE - FINANCIALCHARTLEGEND - FINANCIAL CHART LEGEND]
 // 🎨 [FIM: COMPONENTE - FINANCIALCHARTLEGEND]

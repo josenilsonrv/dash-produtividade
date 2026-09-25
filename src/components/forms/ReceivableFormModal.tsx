@@ -6,12 +6,15 @@ import { useApp } from '../../context/AppContext.tsx';
 import { todayISO } from '../../lib/format.ts';
 import type { Receivable } from '../../types/index.ts';
 
+// 🎨 [INÍCIO: COMPONENTE - RECEIVABLEFORMMODAL - RECEIVABLE FORM MODAL PROPS]
 export interface ReceivableFormModalProps {
   isOpen: boolean;
   onClose: () => void;
   editing?: Receivable | null;
 }
+// 🎨 [FIM: COMPONENTE - RECEIVABLEFORMMODAL - RECEIVABLE FORM MODAL PROPS]
 
+// 🎨 [INÍCIO: COMPONENTE - RECEIVABLEFORMMODAL - FORM STATE]
 interface FormState {
   clientId: string;
   description: string;
@@ -27,7 +30,9 @@ const emptyForm = (): FormState => ({
   dueDate: todayISO(),
   status: 'open',
 });
+// 🎨 [FIM: COMPONENTE - RECEIVABLEFORMMODAL - FORM STATE]
 
+// 🎨 [INÍCIO: COMPONENTE - RECEIVABLEFORMMODAL - RECEIVABLE FORM MODAL]
 export const ReceivableFormModal: React.FC<ReceivableFormModalProps> = ({ isOpen, onClose, editing }) => {
   const { clients, addReceivable, updateReceivable } = useApp();
   const [form, setForm] = useState<FormState>(emptyForm);
@@ -112,4 +117,5 @@ export const ReceivableFormModal: React.FC<ReceivableFormModalProps> = ({ isOpen
     </FormModal>
   );
 };
+// 🎨 [FIM: COMPONENTE - RECEIVABLEFORMMODAL - RECEIVABLE FORM MODAL]
 // 🎨 [FIM: COMPONENTE - RECEIVABLEFORMMODAL]

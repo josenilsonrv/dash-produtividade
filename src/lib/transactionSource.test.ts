@@ -34,6 +34,7 @@ const lancamento = (campos: Partial<Transaction> = {}): Transaction =>
     ...campos,
   }) as Transaction;
 
+// 🧪 [INÍCIO: TESTE - ORIGEM DO LAN AMENTO 46]
 describe('origem do lançamento (§46)', () => {
   it('traduz o formato do lote para a origem', () => {
     expect(sourceFromFormat('OFX')).toBe('ofx');
@@ -93,7 +94,9 @@ describe('origem do lançamento (§46)', () => {
     expect(categoriaDeSistema('manual')).toBe(false);
   });
 });
+// 🧪 [FIM: TESTE - ORIGEM DO LAN AMENTO 46]
 
+// 🧪 [INÍCIO: TESTE - TIPO AJUST VEL NA TRANSFER NCIA ENTRE CONTAS]
 describe('tipo ajustável na transferência entre contas próprias (§47)', () => {
   it('libera só quando há a MARCA da coleta', () => {
     expect(podeAjustarTipo(lancamento({ tags: ['importado'] }), CATEGORIAS)).toBe(false);
@@ -138,7 +141,9 @@ describe('tipo ajustável na transferência entre contas próprias (§47)', () =
     const editado = lancamento({ type: 'income' });
     expect(keepFacts(original, editado).type).toBe('income');
   });
+// 🧪 [FIM: TESTE - TIPO AJUST VEL NA TRANSFER NCIA ENTRE CONTAS]
 
+// 🧪 [INÍCIO: TESTE - SITUA O DO LAN AMENTO CORRIGIR O STATUS DO U]
 describe('situação do lançamento: corrigir o status é do USUÁRIO (§50)', () => {
   it('keepFacts NÃO reverte a situação — só valor, data, tipo e conta são fato', () => {
     const original = lancamento({ status: 'pending' });
@@ -183,4 +188,5 @@ describe('situação do lançamento: corrigir o status é do USUÁRIO (§50)', (
 });
 
 });
+// 🧪 [FIM: TESTE - SITUA O DO LAN AMENTO CORRIGIR O STATUS DO U]
 // ⚙️ [FIM: LIB - TRANSACTIONSOURCE]

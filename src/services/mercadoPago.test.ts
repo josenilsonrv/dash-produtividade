@@ -24,6 +24,7 @@ const resumo = (parcial: Partial<MercadoPagoSyncSummary>): MercadoPagoSyncSummar
   ...parcial,
 });
 
+// 🧪 [INÍCIO: TESTE - SYNC MUDOU ALGO]
 describe('syncMudouAlgo', () => {
   it('não considera mudança quando nada foi criado, restaurado ou reconciliado', () => {
     expect(syncMudouAlgo(resumo({}))).toBe(false);
@@ -38,7 +39,9 @@ describe('syncMudouAlgo', () => {
     expect(syncMudouAlgo(resumo({ statusUpdated: 1 }))).toBe(true);
   });
 });
+// 🧪 [FIM: TESTE - SYNC MUDOU ALGO]
 
+// 🧪 [INÍCIO: TESTE - RECARREGAMENTO DAS TELAS]
 describe('recarregamento das telas', () => {
   afterEach(() => vi.unstubAllGlobals());
 
@@ -77,4 +80,5 @@ describe('recarregamento das telas', () => {
     expect(urls[0]).toContain('/mercadopago/sync');
   });
 });
+// 🧪 [FIM: TESTE - RECARREGAMENTO DAS TELAS]
 // 🧪 [FIM: TESTE - MERCADOPAGO]

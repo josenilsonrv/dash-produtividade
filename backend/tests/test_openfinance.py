@@ -17,6 +17,7 @@ from backend.app.routers import openfinance as openfinance_router
 from backend.app.services.pluggy import PluggyClient, PluggyError
 
 
+# 🧪 [INÍCIO: TESTE - CLIENTE CAPTURANDO]
 def _cliente_capturando(
     monkeypatch: pytest.MonkeyPatch,
 ) -> tuple[dict[str, object], PluggyClient]:
@@ -39,16 +40,20 @@ def _cliente_capturando(
 
     monkeypatch.setattr(cliente, "_pedir", falso_pedir)
     return capturado, cliente
+# 🧪 [FIM: TESTE - CLIENTE CAPTURANDO]
 
 
+# 🧪 [INÍCIO: TESTE - OPCOES ENVIADAS]
 def _opcoes_enviadas(capturado: dict[str, object]) -> dict[str, object]:
     corpo = capturado["corpo"]
     assert isinstance(corpo, dict)
     opcoes = corpo["options"]
     assert isinstance(opcoes, dict)
     return opcoes
+# 🧪 [FIM: TESTE - OPCOES ENVIADAS]
 
 
+# 🧪 [INÍCIO: TESTE - TEST CONNECT TOKEN ENVIA OAUTH REDIRECT URI]
 def test_connect_token_envia_oauth_redirect_uri(monkeypatch: pytest.MonkeyPatch) -> None:
     """Sem `oauthRedirectUri` a janela do banco nao fecha/redireciona e o widget da erro.
 
@@ -64,8 +69,10 @@ def test_connect_token_envia_oauth_redirect_uri(monkeypatch: pytest.MonkeyPatch)
     opcoes = _opcoes_enviadas(capturado)
     assert opcoes["oauthRedirectUri"] == "https://meu-site.pages.dev"
     assert opcoes["clientUserId"] == "user-1"
+# 🧪 [FIM: TESTE - TEST CONNECT TOKEN ENVIA OAUTH REDIRECT URI]
 
 
+# 🧪 [INÍCIO: TESTE - TEST CONNECT TOKEN SEM OAUTH REDIRECT URI NA]
 def test_connect_token_sem_oauth_redirect_uri_nao_manda_o_campo(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -75,8 +82,10 @@ def test_connect_token_sem_oauth_redirect_uri_nao_manda_o_campo(
     cliente.create_connect_token("user-1")
 
     assert "oauthRedirectUri" not in _opcoes_enviadas(capturado)
+# 🧪 [FIM: TESTE - TEST CONNECT TOKEN SEM OAUTH REDIRECT URI NA]
 
 
+# 🧪 [INÍCIO: TESTE - TEST TRANSACOES USAM V2 COM PAGINACAO POR CU]
 def test_transacoes_usam_v2_com_paginacao_por_cursor(monkeypatch: pytest.MonkeyPatch) -> None:
     """O endpoint antigo (`/transactions`) foi descontinuado pela Pluggy (410).
 
@@ -114,40 +123,52 @@ def test_transacoes_usam_v2_com_paginacao_por_cursor(monkeypatch: pytest.MonkeyP
 
 
 # ============ mapeamento (puro) ============
+# 🧪 [FIM: TESTE - TEST TRANSACOES USAM V2 COM PAGINACAO POR CU]
 
 
+# 🧪 [INÍCIO: TESTE - TEST VALOR COM SINAL VIRA TIPO E VALOR POSIT]
 def test_valor_com_sinal_vira_tipo_e_valor_positivo() -> None:
     """A Pluggy manda debito negativo; o nosso contrato usa `type` + valor positivo."""
     assert openfinance.valor_e_tipo(-100.5) == (100.5, "expense")
     assert openfinance.valor_e_tipo(8500) == (8500.0, "income")
     assert openfinance.valor_e_tipo(None) == (0.0, "income")
+# 🧪 [FIM: TESTE - TEST VALOR COM SINAL VIRA TIPO E VALOR POSIT]
 
 
+# 🧪 [INÍCIO: TESTE - TEST DATA ISO VIRA DATA SIMPLES]
 def test_data_iso_vira_data_simples() -> None:
     assert openfinance.data_iso_para_date("2026-07-23T00:00:00.000Z") == "2026-07-23"
     assert openfinance.data_iso_para_date(None) == ""
+# 🧪 [FIM: TESTE - TEST DATA ISO VIRA DATA SIMPLES]
 
 
+# 🧪 [INÍCIO: TESTE - TEST DIA DO CICLO DO CARTAO]
 def test_dia_do_ciclo_do_cartao() -> None:
     assert openfinance.dia_de("2026-07-22T00:00:00.000Z") == 22
     assert openfinance.dia_de("") == 0
+# 🧪 [FIM: TESTE - TEST DIA DO CICLO DO CARTAO]
 
 
+# 🧪 [INÍCIO: TESTE - TEST SUBTYPE VIRA TIPO DE CONTA]
 def test_subtype_vira_tipo_de_conta() -> None:
     assert openfinance.tipo_da_conta("CHECKING_ACCOUNT") == "checking"
     assert openfinance.tipo_da_conta("SAVINGS_ACCOUNT") == "savings"
     assert openfinance.tipo_da_conta("CREDIT_CARD") == "credit"
     assert openfinance.tipo_da_conta(None) == "checking"
+# 🧪 [FIM: TESTE - TEST SUBTYPE VIRA TIPO DE CONTA]
 
 
+# 🧪 [INÍCIO: TESTE - TEST STATUS DO ITEM VIRA STATUS DA CONEXAO]
 def test_status_do_item_vira_status_da_conexao() -> None:
     assert openfinance.status_da_conexao("UPDATED") == "connected"
     assert openfinance.status_da_conexao("LOGIN_ERROR") == "error"
     assert openfinance.status_da_conexao("OUTDATED") == "expired"
     assert openfinance.status_da_conexao("DELETED") == "revoked"
     assert openfinance.status_da_conexao("ALGO_NOVO") == "connecting"
+# 🧪 [FIM: TESTE - TEST STATUS DO ITEM VIRA STATUS DA CONEXAO]
 
 
+# 🧪 [INÍCIO: TESTE - TEST CATEGORIA DO BANCO MAPEIA PARA A NOSSA]
 def test_categoria_do_banco_mapeia_para_a_nossa() -> None:
     """O banco ja categoriza — aproveitar isso e melhor que recalcular do zero."""
     categorias = [
@@ -156,8 +177,10 @@ def test_categoria_do_banco_mapeia_para_a_nossa() -> None:
     ]
     assert openfinance.categoria_por_nome("Salary", "income", categorias) == "c1"
     assert openfinance.categoria_por_nome("groceries", "expense", categorias) == "c2"
+# 🧪 [FIM: TESTE - TEST CATEGORIA DO BANCO MAPEIA PARA A NOSSA]
 
 
+# 🧪 [INÍCIO: TESTE - TEST CATEGORIA DESCONHECIDA CAI NA PRIMEIRA ]
 def test_categoria_desconhecida_cai_na_primeira_do_tipo() -> None:
     """`categoryId` e obrigatorio no nosso banco, entao precisa de um fallback."""
     categorias = [
@@ -165,17 +188,23 @@ def test_categoria_desconhecida_cai_na_primeira_do_tipo() -> None:
         {"id": "c2", "name": "Lazer", "type": "expense"},
     ]
     assert openfinance.categoria_por_nome("Categoria Nova", "expense", categorias) == "c2"
+# 🧪 [FIM: TESTE - TEST CATEGORIA DESCONHECIDA CAI NA PRIMEIRA ]
 
 
+# 🧪 [INÍCIO: TESTE - TEST CATEGORIA SEM CANDIDATA FICA VAZIA]
 def test_categoria_sem_candidata_fica_vazia() -> None:
     assert openfinance.categoria_por_nome("Qualquer", "expense", []) == ""
+# 🧪 [FIM: TESTE - TEST CATEGORIA SEM CANDIDATA FICA VAZIA]
 
 
+# 🧪 [INÍCIO: TESTE - TEST COR DA CONTA E DETERMINISTICA]
 def test_cor_da_conta_e_deterministica() -> None:
     assert openfinance.cor_para("Nubank") == openfinance.cor_para("Nubank")
     assert openfinance.cor_para("Nubank") in openfinance.PALETA
+# 🧪 [FIM: TESTE - TEST COR DA CONTA E DETERMINISTICA]
 
 
+# 🧪 [INÍCIO: TESTE - TEST MAPEAR CONTA SEM DECIDIR O ID]
 def test_mapear_conta_sem_decidir_o_id() -> None:
     campos = openfinance.mapear_conta(
         {
@@ -193,8 +222,10 @@ def test_mapear_conta_sem_decidir_o_id() -> None:
     assert campos["balance"] == 10.5
     assert campos["institution"] == "Nubank"
     assert "id" not in campos  # o id local e da sincronizacao
+# 🧪 [FIM: TESTE - TEST MAPEAR CONTA SEM DECIDIR O ID]
 
 
+# 🧪 [INÍCIO: TESTE - TEST MAPEAR CARTAO USA O CICLO DO BANCO]
 def test_mapear_cartao_usa_o_ciclo_do_banco() -> None:
     campos = openfinance.mapear_cartao(
         {
@@ -218,8 +249,10 @@ def test_mapear_cartao_usa_o_ciclo_do_banco() -> None:
     assert campos["dueDay"] == 29
     assert campos["last4"] == "4521"
     assert campos["externalId"] == "card-1"
+# 🧪 [FIM: TESTE - TEST MAPEAR CARTAO USA O CICLO DO BANCO]
 
 
+# 🧪 [INÍCIO: TESTE - TEST MAPEAR TRANSACAO DE CONTAS PROPRIAS E P]
 def test_mapear_transacao_de_contas_proprias_e_ponta_unica() -> None:
     """Pix entre contas do mesmo titular: por ora e ponta unica (§47).
 
@@ -244,8 +277,10 @@ def test_mapear_transacao_de_contas_proprias_e_ponta_unica() -> None:
 
     assert campos["type"] == "expense"
     assert openfinance.eh_transferencia_propria(transacao) is True
+# 🧪 [FIM: TESTE - TEST MAPEAR TRANSACAO DE CONTAS PROPRIAS E P]
 
 
+# 🧪 [INÍCIO: TESTE - TEST MAPEAR TRANSACAO GUARDA O ID DO PROVEDO]
 def test_mapear_transacao_guarda_o_id_do_provedor() -> None:
     campos = openfinance.mapear_transacao(
         {
@@ -307,8 +342,10 @@ CARTAO = {
         "balanceDueDate": "2026-07-29",
     },
 }
+# 🧪 [FIM: TESTE - TEST MAPEAR TRANSACAO GUARDA O ID DO PROVEDO]
 
 
+# 🧪 [INÍCIO: TESTE - PLUGGY FALSA]
 class PluggyFalsa:
     """Dublê do cliente da Pluggy: mesma superfície usada pelo router, sem rede."""
 
@@ -356,12 +393,16 @@ class PluggyFalsa:
 
 
 @pytest.fixture
+# 🧪 [FIM: TESTE - PLUGGY FALSA]
+# 🧪 [INÍCIO: TESTE - PLUGGY FALSA]
 def pluggy_falsa(monkeypatch: pytest.MonkeyPatch) -> PluggyFalsa:
     falsa = PluggyFalsa()
     monkeypatch.setattr(openfinance_router, "_cliente", lambda: falsa)
     return falsa
+# 🧪 [FIM: TESTE - PLUGGY FALSA]
 
 
+# 🧪 [INÍCIO: TESTE - BASE]
 def _base(client: TestClient, headers: dict[str, str] | None = None) -> str:
     """Workspace + categorias + conexao registrada. Devolve o id da conexao."""
     cabecalhos = headers or {}
@@ -387,16 +428,20 @@ def _base(client: TestClient, headers: dict[str, str] | None = None) -> str:
     )
     assert resposta.status_code == 201, resposta.text
     return str(resposta.json()["connection"]["id"])
+# 🧪 [FIM: TESTE - BASE]
 
 
+# 🧪 [INÍCIO: TESTE - DO WORKSPACE]
 def _do_workspace(client: TestClient, recurso: str) -> list[dict[str, object]]:
     return [
         item
         for item in client.get(f"/api/{recurso}").json()
         if item.get("workspaceId") == "wOF"
     ]
+# 🧪 [FIM: TESTE - DO WORKSPACE]
 
 
+# 🧪 [INÍCIO: TESTE - TEST CONNECT TOKEN FICA VINCULADO AO USUARIO]
 def test_connect_token_fica_vinculado_ao_usuario(
     client: TestClient, pluggy_falsa: PluggyFalsa
 ) -> None:
@@ -406,8 +451,10 @@ def test_connect_token_fica_vinculado_ao_usuario(
     assert corpo["includeSandbox"] is True  # ambiente de desenvolvimento
     # O OAuth abre no navegador do sistema por padrao (provedores que recusam iframe).
     assert corpo["forceOauthInBrowser"] is True
+# 🧪 [FIM: TESTE - TEST CONNECT TOKEN FICA VINCULADO AO USUARIO]
 
 
+# 🧪 [INÍCIO: TESTE - TEST REGISTRAR CONEXAO GUARDA ITEM PROVIDER ]
 def test_registrar_conexao_guarda_item_provider_e_status(
     client: TestClient, pluggy_falsa: PluggyFalsa
 ) -> None:
@@ -420,8 +467,10 @@ def test_registrar_conexao_guarda_item_provider_e_status(
     assert conexoes[0]["provider"] == "pluggy"
     assert conexoes[0]["status"] == "connected"
     assert conexoes[0]["institutionName"] == "Nubank"
+# 🧪 [FIM: TESTE - TEST REGISTRAR CONEXAO GUARDA ITEM PROVIDER ]
 
 
+# 🧪 [INÍCIO: TESTE - TEST REFRESH RECONCILIA O STATUS DA CONEXAO]
 def test_refresh_reconcilia_o_status_da_conexao(
     client: TestClient, pluggy_falsa: PluggyFalsa
 ) -> None:
@@ -442,8 +491,10 @@ def test_refresh_reconcilia_o_status_da_conexao(
     assert resumo["updated"] == 1
     assert resumo["errors"] == []
     assert client.get("/api/openFinanceConnections").json()[0]["status"] == "connected"
+# 🧪 [FIM: TESTE - TEST REFRESH RECONCILIA O STATUS DA CONEXAO]
 
 
+# 🧪 [INÍCIO: TESTE - TEST REFRESH NAO MARCA A CONEXAO COMO QUEBRA]
 def test_refresh_nao_marca_a_conexao_como_quebrada_quando_o_provedor_falha(
     client: TestClient, pluggy_falsa: PluggyFalsa
 ) -> None:
@@ -461,8 +512,10 @@ def test_refresh_nao_marca_a_conexao_como_quebrada_quando_o_provedor_falha(
     assert resumo["updated"] == 0
     assert len(resumo["errors"]) == 1
     assert client.get("/api/openFinanceConnections").json()[0]["status"] == "connected"
+# 🧪 [FIM: TESTE - TEST REFRESH NAO MARCA A CONEXAO COMO QUEBRA]
 
 
+# 🧪 [INÍCIO: TESTE - TEST SINCRONIZACAO CRIA CONTA E LANCAMENTOS]
 def test_sincronizacao_cria_conta_e_lancamentos(
     client: TestClient, pluggy_falsa: PluggyFalsa
 ) -> None:
@@ -491,8 +544,10 @@ def test_sincronizacao_cria_conta_e_lancamentos(
     assert lancamentos["t-1"]["categoryId"] == "cSal"
     assert lancamentos["t-2"]["categoryId"] == "cAli"
     assert lancamentos["t-1"]["accountId"] == contas[0]["id"]
+# 🧪 [FIM: TESTE - TEST SINCRONIZACAO CRIA CONTA E LANCAMENTOS]
 
 
+# 🧪 [INÍCIO: TESTE - TEST SINCRONIZAR DE NOVO NAO DUPLICA LANCAME]
 def test_sincronizar_de_novo_nao_duplica_lancamento(
     client: TestClient, pluggy_falsa: PluggyFalsa
 ) -> None:
@@ -511,8 +566,10 @@ def test_sincronizar_de_novo_nao_duplica_lancamento(
     assert segunda["accountsUpdated"] == 1
     assert segunda["accountsCreated"] == 0
     assert len(_do_workspace(client, "transactions")) == 2
+# 🧪 [FIM: TESTE - TEST SINCRONIZAR DE NOVO NAO DUPLICA LANCAME]
 
 
+# 🧪 [INÍCIO: TESTE - TEST CARTAO DE CREDITO VIRA CARTAO DO APP]
 def test_cartao_de_credito_vira_cartao_do_app(
     client: TestClient, pluggy_falsa: PluggyFalsa
 ) -> None:
@@ -543,8 +600,10 @@ def test_cartao_de_credito_vira_cartao_do_app(
     lancamento = _do_workspace(client, "transactions")[0]
     assert lancamento["cardId"] == cartoes[0]["id"]
     assert lancamento["accountId"] == ""  # compra de cartao nao pertence a uma conta
+# 🧪 [FIM: TESTE - TEST CARTAO DE CREDITO VIRA CARTAO DO APP]
 
 
+# 🧪 [INÍCIO: TESTE - TEST ERRO DA PLUGGY MARCA A CONEXAO COMO ERR]
 def test_erro_da_pluggy_marca_a_conexao_como_erro(
     client: TestClient, pluggy_falsa: PluggyFalsa
 ) -> None:
@@ -557,8 +616,10 @@ def test_erro_da_pluggy_marca_a_conexao_como_erro(
 
     assert resposta.status_code == 502, resposta.text
     assert client.get("/api/openFinanceConnections").json()[0]["status"] == "error"
+# 🧪 [FIM: TESTE - TEST ERRO DA PLUGGY MARCA A CONEXAO COMO ERR]
 
 
+# 🧪 [INÍCIO: TESTE - TEST REVOGAR CONEXAO APAGA NO PROVEDOR E LOC]
 def test_revogar_conexao_apaga_no_provedor_e_localmente(
     client: TestClient, pluggy_falsa: PluggyFalsa
 ) -> None:
@@ -569,8 +630,10 @@ def test_revogar_conexao_apaga_no_provedor_e_localmente(
     assert resposta.json() == {"removed": conexao_id}
     assert pluggy_falsa.apagados == ["item-1"]
     assert client.get("/api/openFinanceConnections").json() == []
+# 🧪 [FIM: TESTE - TEST REVOGAR CONEXAO APAGA NO PROVEDOR E LOC]
 
 
+# 🧪 [INÍCIO: TESTE - TEST SEM CHAVES DA PLUGGY A ROTA EXPLICA]
 def test_sem_chaves_da_pluggy_a_rota_explica(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -585,8 +648,10 @@ def test_sem_chaves_da_pluggy_a_rota_explica(
 
 
 # ============ historico de importacao ============
+# 🧪 [FIM: TESTE - TEST SEM CHAVES DA PLUGGY A ROTA EXPLICA]
 
 
+# 🧪 [INÍCIO: TESTE - TEST SINCRONIZACAO REGISTRA NO HISTORICO DE ]
 def test_sincronizacao_registra_no_historico_de_importacao(
     client: TestClient, pluggy_falsa: PluggyFalsa
 ) -> None:
@@ -608,8 +673,10 @@ def test_sincronizacao_registra_no_historico_de_importacao(
     assert jobs[0]["duplicates"] == 0
     assert len(jobs[0]["transactionIds"]) == len(LANCAMENTOS)
     assert "Pluggy Bank" in jobs[0]["file"] or jobs[0]["file"]
+# 🧪 [FIM: TESTE - TEST SINCRONIZACAO REGISTRA NO HISTORICO DE ]
 
 
+# 🧪 [INÍCIO: TESTE - TEST SINCRONIZAR DE NOVO REGISTRA DUPLICADAS]
 def test_sincronizar_de_novo_registra_duplicadas(client: TestClient, pluggy_falsa: PluggyFalsa) -> None:
     """A segunda sincronizacao entra no historico mostrando o que ja existia (duplicadas)."""
     pluggy_falsa.contas = [CONTA]
@@ -625,8 +692,10 @@ def test_sincronizar_de_novo_registra_duplicadas(client: TestClient, pluggy_fals
     assert segundo["imported"] == 0
     assert segundo["duplicates"] == len(LANCAMENTOS)
     assert segundo["transactionIds"] == []
+# 🧪 [FIM: TESTE - TEST SINCRONIZAR DE NOVO REGISTRA DUPLICADAS]
 
 
+# 🧪 [INÍCIO: TESTE - TEST DESFAZER LOTE DO OPEN FINANCE NAO MEXE ]
 def test_desfazer_lote_do_open_finance_nao_mexe_no_saldo(
     client: TestClient, pluggy_falsa: PluggyFalsa
 ) -> None:
@@ -648,8 +717,10 @@ def test_desfazer_lote_do_open_finance_nao_mexe_no_saldo(
 
 
 # ============ webhook ============
+# 🧪 [FIM: TESTE - TEST DESFAZER LOTE DO OPEN FINANCE NAO MEXE ]
 
 
+# 🧪 [INÍCIO: TESTE - TEST WEBHOOK ATUALIZA O STATUS DE UMA CONEXA]
 def test_webhook_atualiza_o_status_de_uma_conexao_nossa(
     client: TestClient, pluggy_falsa: PluggyFalsa
 ) -> None:
@@ -663,8 +734,10 @@ def test_webhook_atualiza_o_status_de_uma_conexao_nossa(
 
     client.post("/api/openfinance/webhook", json={"event": "item/updated", "itemId": "item-1"})
     assert client.get("/api/openFinanceConnections").json()[0]["status"] == "connected"
+# 🧪 [FIM: TESTE - TEST WEBHOOK ATUALIZA O STATUS DE UMA CONEXA]
 
 
+# 🧪 [INÍCIO: TESTE - SESSAO QUE NAO FECHA]
 class _SessaoQueNaoFecha:
     """Empresta a sessao do teste para o trabalho em segundo plano, sem fecha-la."""
 
@@ -676,8 +749,10 @@ class _SessaoQueNaoFecha:
 
     def __exit__(self, *_: object) -> bool:
         return False
+# 🧪 [FIM: TESTE - SESSAO QUE NAO FECHA]
 
 
+# 🧪 [INÍCIO: TESTE - TEST WEBHOOK DE TRANSACAO SINCRONIZA EM TEMP]
 def test_webhook_de_transacao_sincroniza_em_tempo_real(
     client: TestClient,
     db_session: Session,
@@ -712,8 +787,10 @@ def test_webhook_de_transacao_sincroniza_em_tempo_real(
     assert resposta.json()["queued"] is True
     novos = [t for t in _do_workspace(client, "transactions") if t["source"] == "openfinance"]
     assert len(novos) == len(LANCAMENTOS)
+# 🧪 [FIM: TESTE - TEST WEBHOOK DE TRANSACAO SINCRONIZA EM TEMP]
 
 
+# 🧪 [INÍCIO: TESTE - TEST WEBHOOK DE TRANSACAO SEM WORKSPACE NAO ]
 def test_webhook_de_transacao_sem_workspace_nao_agenda_nada(
     client: TestClient, pluggy_falsa: PluggyFalsa
 ) -> None:
@@ -727,8 +804,10 @@ def test_webhook_de_transacao_sem_workspace_nao_agenda_nada(
 
     assert resposta.json() == {"ok": True, "queued": False}
     assert _do_workspace(client, "transactions") == []
+# 🧪 [FIM: TESTE - TEST WEBHOOK DE TRANSACAO SEM WORKSPACE NAO ]
 
 
+# 🧪 [INÍCIO: TESTE - TEST WEBHOOK IGNORA ITEM DESCONHECIDO]
 def test_webhook_ignora_item_desconhecido(
     client: TestClient, pluggy_falsa: PluggyFalsa
 ) -> None:
@@ -739,8 +818,10 @@ def test_webhook_ignora_item_desconhecido(
 
     assert resposta.json() == {"ignored": True}
     assert client.get("/api/openFinanceConnections").json() == []
+# 🧪 [FIM: TESTE - TEST WEBHOOK IGNORA ITEM DESCONHECIDO]
 
 
+# 🧪 [INÍCIO: TESTE - TEST WEBHOOK EXIGE SEGREDO QUANDO CONFIGURAD]
 def test_webhook_exige_segredo_quando_configurado(
     client: TestClient, pluggy_falsa: PluggyFalsa, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -762,8 +843,10 @@ def test_webhook_exige_segredo_quando_configurado(
 
 
 # ============ posse ============
+# 🧪 [FIM: TESTE - TEST WEBHOOK EXIGE SEGREDO QUANDO CONFIGURAD]
 
 
+# 🧪 [INÍCIO: TESTE - TEST CONEXAO DE OUTRO USUARIO NAO PODE SER S]
 def test_conexao_de_outro_usuario_nao_pode_ser_sincronizada(
     client: TestClient, pluggy_falsa: PluggyFalsa
 ) -> None:
@@ -776,8 +859,10 @@ def test_conexao_de_outro_usuario_nao_pode_ser_sincronizada(
     )
 
     assert resposta.status_code == 403, resposta.text
+# 🧪 [FIM: TESTE - TEST CONEXAO DE OUTRO USUARIO NAO PODE SER S]
 
 
+# 🧪 [INÍCIO: TESTE - TEST WORKSPACE DE OUTRO USUARIO E RECUSADO]
 def test_workspace_de_outro_usuario_e_recusado(
     client: TestClient, pluggy_falsa: PluggyFalsa
 ) -> None:
@@ -790,6 +875,7 @@ def test_workspace_de_outro_usuario_e_recusado(
     )
 
     assert resposta.status_code == 403, resposta.text
+# 🧪 [FIM: TESTE - TEST WORKSPACE DE OUTRO USUARIO E RECUSADO]
 
 
 # 🧪 [FIM: TESTE - OPENFINANCE]

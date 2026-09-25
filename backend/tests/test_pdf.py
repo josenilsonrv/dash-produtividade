@@ -31,7 +31,7 @@ Total de entradas                   9.700,00
 # ============ parser ============
 
 
-# 🧪 [INÍCIO: TESTE - TEST PARSE LINHAS LE EXTRATO BRASILEIRO]
+# 🧪 [INÍCIO: TESTE - PARSE LINHAS LE EXTRATO BRASILEIRO]
 def test_parse_linhas_le_extrato_brasileiro() -> None:
     lancamentos, ignoradas = pdf.parse_linhas(EXTRATO, ano_padrao=2026)
 
@@ -43,10 +43,10 @@ def test_parse_linhas_le_extrato_brasileiro() -> None:
     ]
     # Cabecalho, periodo, saldo e total nao viram lancamento.
     assert ignoradas >= 3
-# 🧪 [FIM: TESTE - TEST PARSE LINHAS LE EXTRATO BRASILEIRO]
+# 🧪 [FIM: TESTE - PARSE LINHAS LE EXTRATO BRASILEIRO]
 
 
-# 🧪 [INÍCIO: TESTE - TEST PARSE LINHAS DEFINE DATA VALOR E TIPO]
+# 🧪 [INÍCIO: TESTE - PARSE LINHAS DEFINE DATA VALOR E TIPO]
 def test_parse_linhas_define_data_valor_e_tipo() -> None:
     lancamentos, _ = pdf.parse_linhas(EXTRATO, ano_padrao=2026)
 
@@ -66,10 +66,10 @@ def test_parse_linhas_define_data_valor_e_tipo() -> None:
     uber = lancamentos[3]
     assert uber["amount"] == 32.9
     assert uber["type"] == "expense"  # sinal negativo
-# 🧪 [FIM: TESTE - TEST PARSE LINHAS DEFINE DATA VALOR E TIPO]
+# 🧪 [FIM: TESTE - PARSE LINHAS DEFINE DATA VALOR E TIPO]
 
 
-# 🧪 [INÍCIO: TESTE - TEST PARSE LINHAS IGNORA SALDO E CABECALHO]
+# 🧪 [INÍCIO: TESTE - PARSE LINHAS IGNORA SALDO E CABECALHO]
 def test_parse_linhas_ignora_saldo_e_cabecalho() -> None:
     lancamentos, ignoradas = pdf.parse_linhas(
         "extrato de conta\nSALDO ANTERIOR 1.000,00\n10/09  PADARIA 25,00\n",
@@ -78,10 +78,10 @@ def test_parse_linhas_ignora_saldo_e_cabecalho() -> None:
 
     assert [item["description"] for item in lancamentos] == ["PADARIA"]
     assert ignoradas == 2
-# 🧪 [FIM: TESTE - TEST PARSE LINHAS IGNORA SALDO E CABECALHO]
+# 🧪 [FIM: TESTE - PARSE LINHAS IGNORA SALDO E CABECALHO]
 
 
-# 🧪 [INÍCIO: TESTE - TEST PARSE LINHAS IGNORA SALDO COM DATA MAS ]
+# 🧪 [INÍCIO: TESTE - PARSE LINHAS IGNORA SALDO COM DATA MAS ]
 def test_parse_linhas_ignora_saldo_com_data_mas_nao_o_comercio() -> None:
     """`SALDO DO DIA` (resumo) sai; `POSTO TOTAL` (comercio) fica — a ancora e no inicio."""
     lancamentos, ignoradas = pdf.parse_linhas(
@@ -93,19 +93,19 @@ def test_parse_linhas_ignora_saldo_com_data_mas_nao_o_comercio() -> None:
 
     assert [item["description"] for item in lancamentos] == ["POSTO TOTAL"]
     assert ignoradas == 2
-# 🧪 [FIM: TESTE - TEST PARSE LINHAS IGNORA SALDO COM DATA MAS ]
+# 🧪 [FIM: TESTE - PARSE LINHAS IGNORA SALDO COM DATA MAS ]
 
 
-# 🧪 [INÍCIO: TESTE - TEST PARSE LINHAS SEM ANO USA O ANO DE HOJE]
+# 🧪 [INÍCIO: TESTE - PARSE LINHAS SEM ANO USA O ANO DE HOJE]
 def test_parse_linhas_sem_ano_usa_o_ano_de_hoje() -> None:
     lancamentos, _ = pdf.parse_linhas("10/09  PADARIA 25,00")
 
     assert len(lancamentos) == 1
     assert lancamentos[0]["date"].endswith("-09-10")
-# 🧪 [FIM: TESTE - TEST PARSE LINHAS SEM ANO USA O ANO DE HOJE]
+# 🧪 [FIM: TESTE - PARSE LINHAS SEM ANO USA O ANO DE HOJE]
 
 
-# 🧪 [INÍCIO: TESTE - TEST PARSE LINHAS ACEITA VALOR COM PONTO DEC]
+# 🧪 [INÍCIO: TESTE - PARSE LINHAS ACEITA VALOR COM PONTO DEC]
 def test_parse_linhas_aceita_valor_com_ponto_decimal() -> None:
     lancamentos, _ = pdf.parse_linhas("11/09  ASSINATURA 29.90")
 
@@ -113,10 +113,10 @@ def test_parse_linhas_aceita_valor_com_ponto_decimal() -> None:
 
 
 # ============ endpoint ============
-# 🧪 [FIM: TESTE - TEST PARSE LINHAS ACEITA VALOR COM PONTO DEC]
+# 🧪 [FIM: TESTE - PARSE LINHAS ACEITA VALOR COM PONTO DEC]
 
 
-# 🧪 [INÍCIO: TESTE - TEST ENDPOINT PDF DEVOLVE OS LANCAMENTOS]
+# 🧪 [INÍCIO: TESTE - ENDPOINT PDF DEVOLVE OS LANCAMENTOS]
 def test_endpoint_pdf_devolve_os_lancamentos(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -136,10 +136,10 @@ def test_endpoint_pdf_devolve_os_lancamentos(
     assert corpo["rows"][0]["description"] == "MERCADO SAO JOSE"
     assert corpo["ignored"] >= 3
     assert corpo["chars"] > 0
-# 🧪 [FIM: TESTE - TEST ENDPOINT PDF DEVOLVE OS LANCAMENTOS]
+# 🧪 [FIM: TESTE - ENDPOINT PDF DEVOLVE OS LANCAMENTOS]
 
 
-# 🧪 [INÍCIO: TESTE - TEST ENDPOINT PDF RESPEITA O DONO DO WORKSPA]
+# 🧪 [INÍCIO: TESTE - ENDPOINT PDF RESPEITA O DONO DO WORKSPA]
 def test_endpoint_pdf_respeita_o_dono_do_workspace(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -158,10 +158,10 @@ def test_endpoint_pdf_respeita_o_dono_do_workspace(
     )
 
     assert resposta.status_code == 403, resposta.text
-# 🧪 [FIM: TESTE - TEST ENDPOINT PDF RESPEITA O DONO DO WORKSPA]
+# 🧪 [FIM: TESTE - ENDPOINT PDF RESPEITA O DONO DO WORKSPA]
 
 
-# 🧪 [INÍCIO: TESTE - TEST ENDPOINT PDF SEM LANCAMENTOS EXPLICA O ]
+# 🧪 [INÍCIO: TESTE - ENDPOINT PDF SEM LANCAMENTOS EXPLICA O ]
 def test_endpoint_pdf_sem_lancamentos_explica_o_motivo(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -173,10 +173,10 @@ def test_endpoint_pdf_sem_lancamentos_explica_o_motivo(
 
     assert resposta.status_code == 422, resposta.text
     assert "OCR" in resposta.text
-# 🧪 [FIM: TESTE - TEST ENDPOINT PDF SEM LANCAMENTOS EXPLICA O ]
+# 🧪 [FIM: TESTE - ENDPOINT PDF SEM LANCAMENTOS EXPLICA O ]
 
 
-# 🧪 [INÍCIO: TESTE - TEST ENDPOINT PDF ILEGIVEL RESPONDE 422]
+# 🧪 [INÍCIO: TESTE - ENDPOINT PDF ILEGIVEL RESPONDE 422]
 def test_endpoint_pdf_ilegivel_responde_422(client: TestClient) -> None:
     """Bytes que nao sao PDF: mensagem clara em vez de erro cru (e o caso do scanner)."""
     resposta = client.post(
@@ -203,10 +203,10 @@ Limite disponivel                    5.000,00
 Total desta fatura                   2.500,00
 Encargos                                 0,00
 """
-# 🧪 [FIM: TESTE - TEST ENDPOINT PDF ILEGIVEL RESPONDE 422]
+# 🧪 [FIM: TESTE - ENDPOINT PDF ILEGIVEL RESPONDE 422]
 
 
-# 🧪 [INÍCIO: TESTE - TEST PARSE LINHAS FATURA IGNORA O RESUMO E O]
+# 🧪 [INÍCIO: TESTE - PARSE LINHAS FATURA IGNORA O RESUMO E O]
 def test_parse_linhas_fatura_ignora_o_resumo_e_o_pagamento() -> None:
     """Só as COMPRAS saem: Vencimento/Fechamento/Limite/Total/Encargos e PAGAMENTO são ignorados."""
     compras, ignoradas = pdf.parse_linhas_fatura(FATURA, ano_padrao=2026, card_id="card1")
@@ -218,20 +218,20 @@ def test_parse_linhas_fatura_ignora_o_resumo_e_o_pagamento() -> None:
     ]
     # Fatura, Vencimento, Fechamento, PAGAMENTO, Limite, Total e Encargos.
     assert ignoradas >= 5
-# 🧪 [FIM: TESTE - TEST PARSE LINHAS FATURA IGNORA O RESUMO E O]
+# 🧪 [FIM: TESTE - PARSE LINHAS FATURA IGNORA O RESUMO E O]
 
 
-# 🧪 [INÍCIO: TESTE - TEST PARSE LINHAS FATURA USA O ANO DO CICLO ]
+# 🧪 [INÍCIO: TESTE - PARSE LINHAS FATURA USA O ANO DO CICLO ]
 def test_parse_linhas_fatura_usa_o_ano_do_ciclo_em_dd_mm() -> None:
     compras, _ = pdf.parse_linhas_fatura(FATURA, ano_padrao=2026, card_id="card1")
 
     assert compras[0]["date"] == "2026-09-04"
     # 07/08 do ciclo de 2026 — NÃO o ano corrente.
     assert compras[2]["date"] == "2026-08-07"
-# 🧪 [FIM: TESTE - TEST PARSE LINHAS FATURA USA O ANO DO CICLO ]
+# 🧪 [FIM: TESTE - PARSE LINHAS FATURA USA O ANO DO CICLO ]
 
 
-# 🧪 [INÍCIO: TESTE - TEST PARSE LINHAS FATURA RECONHECE PARCELA]
+# 🧪 [INÍCIO: TESTE - PARSE LINHAS FATURA RECONHECE PARCELA]
 def test_parse_linhas_fatura_reconhece_parcela() -> None:
     compras, _ = pdf.parse_linhas_fatura(FATURA, ano_padrao=2026, card_id="card1")
     parcela = compras[1]
@@ -241,10 +241,10 @@ def test_parse_linhas_fatura_reconhece_parcela() -> None:
     assert parcela["installmentTotal"] == 10
     # Grupo determinístico: cartão + descrição normalizada + total (mesmo nas faturas seguintes).
     assert parcela["installmentGroup"] == "card1|tv samsung|10"
-# 🧪 [FIM: TESTE - TEST PARSE LINHAS FATURA RECONHECE PARCELA]
+# 🧪 [FIM: TESTE - PARSE LINHAS FATURA RECONHECE PARCELA]
 
 
-# 🧪 [INÍCIO: TESTE - TEST PARSE LINHAS FATURA SEM PARCELA NAO GAN]
+# 🧪 [INÍCIO: TESTE - PARSE LINHAS FATURA SEM PARCELA NAO GAN]
 def test_parse_linhas_fatura_sem_parcela_nao_ganha_campos() -> None:
     compras, _ = pdf.parse_linhas_fatura(FATURA, ano_padrao=2026, card_id="card1")
 
@@ -253,7 +253,7 @@ def test_parse_linhas_fatura_sem_parcela_nao_ganha_campos() -> None:
 
 
 # ============ extracao configuravel (§3/§5/§12/§14) ============
-# 🧪 [FIM: TESTE - TEST PARSE LINHAS FATURA SEM PARCELA NAO GAN]
+# 🧪 [FIM: TESTE - PARSE LINHAS FATURA SEM PARCELA NAO GAN]
 
 
 # 🧪 [INÍCIO: TESTE - TABELA]
@@ -298,7 +298,7 @@ def _pdf_com_tabela(monkeypatch: pytest.MonkeyPatch, texto: str) -> None:
 # 🧪 [FIM: TESTE - PDF COM TABELA]
 
 
-# 🧪 [INÍCIO: TESTE - TEST ENDPOINT PDF ANALISAR DEVOLVE A ESTRUTU]
+# 🧪 [INÍCIO: TESTE - ENDPOINT PDF ANALISAR DEVOLVE A ESTRUTU]
 def test_endpoint_pdf_analisar_devolve_a_estrutura(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -319,10 +319,10 @@ def test_endpoint_pdf_analisar_devolve_a_estrutura(
     assert corpo["signature"]
     assert corpo["sample"][0][1] == "SUPERMERCADO ABC"
     assert any("SALDO" in aviso for aviso in corpo["avisos"])
-# 🧪 [FIM: TESTE - TEST ENDPOINT PDF ANALISAR DEVOLVE A ESTRUTU]
+# 🧪 [FIM: TESTE - ENDPOINT PDF ANALISAR DEVOLVE A ESTRUTU]
 
 
-# 🧪 [INÍCIO: TESTE - TEST ENDPOINT PDF ANALISAR RESPEITA O DONO]
+# 🧪 [INÍCIO: TESTE - ENDPOINT PDF ANALISAR RESPEITA O DONO]
 def test_endpoint_pdf_analisar_respeita_o_dono(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -341,7 +341,7 @@ def test_endpoint_pdf_analisar_respeita_o_dono(
     )
 
     assert resposta.status_code == 403, resposta.text
-# 🧪 [FIM: TESTE - TEST ENDPOINT PDF ANALISAR RESPEITA O DONO]
+# 🧪 [FIM: TESTE - ENDPOINT PDF ANALISAR RESPEITA O DONO]
 
 
 # 🧪 [INÍCIO: TESTE - FRAGMENTOS DE]
@@ -355,7 +355,7 @@ def _fragmentos_de(linhas: list[list[str]], colunas_x: list[float]) -> list[dict
 # 🧪 [FIM: TESTE - FRAGMENTOS DE]
 
 
-# 🧪 [INÍCIO: TESTE - TEST ENDPOINT PDF USA AS COORDENADAS QUANDO ]
+# 🧪 [INÍCIO: TESTE - ENDPOINT PDF USA AS COORDENADAS QUANDO ]
 def test_endpoint_pdf_usa_as_coordenadas_quando_o_texto_junta_as_colunas(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -401,10 +401,10 @@ def test_endpoint_pdf_usa_as_coordenadas_quando_o_texto_junta_as_colunas(
         "2026-08-16",
         "2026-08-17",
     ]
-# 🧪 [FIM: TESTE - TEST ENDPOINT PDF USA AS COORDENADAS QUANDO ]
+# 🧪 [FIM: TESTE - ENDPOINT PDF USA AS COORDENADAS QUANDO ]
 
 
-# 🧪 [INÍCIO: TESTE - TEST ENDPOINT PDF AUTOMATICO NAO CONFUNDE SA]
+# 🧪 [INÍCIO: TESTE - ENDPOINT PDF AUTOMATICO NAO CONFUNDE SA]
 def test_endpoint_pdf_automatico_nao_confunde_saldo_com_valor(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -423,10 +423,10 @@ def test_endpoint_pdf_automatico_nao_confunde_saldo_com_valor(
     assert [row["amount"] for row in corpo["rows"]] == [50.0, 30.0, 100.0]
     assert [row["type"] for row in corpo["rows"]] == ["expense", "expense", "income"]
     assert corpo["extractionMode"] == "AUTOMATIC"
-# 🧪 [FIM: TESTE - TEST ENDPOINT PDF AUTOMATICO NAO CONFUNDE SA]
+# 🧪 [FIM: TESTE - ENDPOINT PDF AUTOMATICO NAO CONFUNDE SA]
 
 
-# 🧪 [INÍCIO: TESTE - TEST ENDPOINT PDF SEPARA AS CONTAGENS DO QUE]
+# 🧪 [INÍCIO: TESTE - ENDPOINT PDF SEPARA AS CONTAGENS DO QUE]
 def test_endpoint_pdf_separa_as_contagens_do_que_ficou_de_fora(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -467,10 +467,10 @@ def test_endpoint_pdf_separa_as_contagens_do_que_ficou_de_fora(
     assert corpo["foraDaTabela"] >= 2  # legenda repetida + rodape/resumo
     assert corpo["naoReconhecidas"] == 0
     assert corpo["motivos"]["REPEATED_HEADER"] >= 1
-# 🧪 [FIM: TESTE - TEST ENDPOINT PDF SEPARA AS CONTAGENS DO QUE]
+# 🧪 [FIM: TESTE - ENDPOINT PDF SEPARA AS CONTAGENS DO QUE]
 
 
-# 🧪 [INÍCIO: TESTE - TEST ENDPOINT PDF CONFIGURACAO TEM PRIORIDAD]
+# 🧪 [INÍCIO: TESTE - ENDPOINT PDF CONFIGURACAO TEM PRIORIDAD]
 def test_endpoint_pdf_configuracao_tem_prioridade(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -495,10 +495,10 @@ def test_endpoint_pdf_configuracao_tem_prioridade(
     assert corpo["extractionMode"] == "USER_CONFIGURED"
     assert corpo["diagnostics"]["validations"]["balanceMath"] is True
     assert corpo["confidence"] == "high"
-# 🧪 [FIM: TESTE - TEST ENDPOINT PDF CONFIGURACAO TEM PRIORIDAD]
+# 🧪 [FIM: TESTE - ENDPOINT PDF CONFIGURACAO TEM PRIORIDAD]
 
 
-# 🧪 [INÍCIO: TESTE - TEST ENDPOINT PDF CONFIGURACAO INVALIDA RESP]
+# 🧪 [INÍCIO: TESTE - ENDPOINT PDF CONFIGURACAO INVALIDA RESP]
 def test_endpoint_pdf_configuracao_invalida_responde_422(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -538,5 +538,5 @@ def test_endpoint_pdf_configuracao_invalida_responde_422(
     ]
     assert corpo["rows"][1]["installmentNumber"] == 3
     assert corpo["ignored"] >= 5
-# 🧪 [FIM: TESTE - TEST ENDPOINT PDF CONFIGURACAO INVALIDA RESP]
+# 🧪 [FIM: TESTE - ENDPOINT PDF CONFIGURACAO INVALIDA RESP]
 # 🧪 [FIM: TESTE - PDF]

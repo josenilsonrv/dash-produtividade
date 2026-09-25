@@ -16,16 +16,16 @@ import { formatMonthLabel, getCurrentMonth, monthsFromDates } from '../lib/forma
 import { costCenterStructure } from '../lib/reportSections.ts';
 import type { CostCenter } from '../types/index.ts';
 
-// 🎨 [INÍCIO: PÁGINA - COSTCENTERSPAGE - CENTER LINE]
+// 🎨 [INÍCIO: PÁGINA - COSTCENTERS - CENTER LINE]
 interface CenterLine {
   /** Id da categoria — a linha é chaveada por ID (homônimas não se misturam). */
   id: string;
   category: string;
   amount: number;
 }
-// 🎨 [FIM: PÁGINA - COSTCENTERSPAGE - CENTER LINE]
+// 🎨 [FIM: PÁGINA - COSTCENTERS - CENTER LINE]
 
-// 🎨 [INÍCIO: PÁGINA - COSTCENTERSPAGE - CENTER GROUP]
+// 🎨 [INÍCIO: PÁGINA - COSTCENTERS - CENTER GROUP]
 interface CenterGroup {
   id: string;
   name: string;
@@ -45,8 +45,8 @@ const UNASSIGNED = '__unassigned__';
  * Centros de custo (§29): agrupador gerencial INDEPENDENTE da categoria.
  * Cada centro mostra seus custos Fixos e Variáveis, separados por categoria.
  */
-// 🎨 [FIM: PÁGINA - COSTCENTERSPAGE - CENTER GROUP]
-// 🎨 [INÍCIO: PÁGINA - COSTCENTERSPAGE - COST CENTERS PAGE]
+// 🎨 [FIM: PÁGINA - COSTCENTERS - CENTER GROUP]
+// 🎨 [INÍCIO: PÁGINA - COSTCENTERS - COST CENTERS PAGE]
 export const CostCentersPage: React.FC = () => {
   const { transactions, categories, costCenters, addCostCenter, updateCostCenter, deleteCostCenter, formatCurrency } = useApp();
 
@@ -289,6 +289,6 @@ export const CostCentersPage: React.FC = () => {
     </OperationalPageLayout>
   );
 };
-// 🎨 [FIM: PÁGINA - COSTCENTERSPAGE - COST CENTERS PAGE]
+// 🎨 [FIM: PÁGINA - COSTCENTERS - COST CENTERS PAGE]
 
 // 🎨 [FIM: PÁGINA - COSTCENTERS]

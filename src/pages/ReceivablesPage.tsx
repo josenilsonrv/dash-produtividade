@@ -16,7 +16,7 @@ import { generateId } from '../lib/id.ts';
 import { contaPadrao } from '../services/settings.ts';
 import type { Receivable, Transaction } from '../types/index.ts';
 
-// 🎨 [INÍCIO: PÁGINA - RECEIVABLESPAGE - EFFECTIVE STATUS]
+// 🎨 [INÍCIO: PÁGINA - RECEIVABLES - EFFECTIVE STATUS]
 type EffectiveStatus = 'open' | 'received' | 'overdue' | 'cancelled';
 
 const statusLabel: Record<EffectiveStatus, string> = {
@@ -34,8 +34,8 @@ const statusBadge: Record<EffectiveStatus, string> = {
 };
 
 /** Contas a Receber: carteira de recebíveis do workspace ativo (padrão compacto). */
-// 🎨 [FIM: PÁGINA - RECEIVABLESPAGE - EFFECTIVE STATUS]
-// 🎨 [INÍCIO: PÁGINA - RECEIVABLESPAGE - RECEIVABLES PAGE]
+// 🎨 [FIM: PÁGINA - RECEIVABLES - EFFECTIVE STATUS]
+// 🎨 [INÍCIO: PÁGINA - RECEIVABLES - RECEIVABLES PAGE]
 export const ReceivablesPage: React.FC = () => {
   const {
     clients, receivables, accounts, categories, transactions,
@@ -300,6 +300,6 @@ export const ReceivablesPage: React.FC = () => {
     </OperationalPageLayout>
   );
 };
-// 🎨 [FIM: PÁGINA - RECEIVABLESPAGE - RECEIVABLES PAGE]
+// 🎨 [FIM: PÁGINA - RECEIVABLES - RECEIVABLES PAGE]
 
 // 🎨 [FIM: PÁGINA - RECEIVABLES]

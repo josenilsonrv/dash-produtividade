@@ -19,7 +19,7 @@ import {
 } from '../lib/recurrence.ts';
 import type { RecurrenceFrequency, RecurrenceRule } from '../types/index.ts';
 
-// 🎨 [INÍCIO: PÁGINA - RECURRINGPAGE - RULE FORM]
+// 🎨 [INÍCIO: PÁGINA - RECURRING - RULE FORM]
 interface RuleForm {
   type: 'income' | 'expense';
   description: string;
@@ -38,8 +38,8 @@ const MONTHLY_LIKE: RecurrenceFrequency[] = ['monthly', 'quarterly', 'semiannual
  * Recorrências (§15): regras que repetem um lançamento.
  * A geração é idempotente — nenhuma ocorrência é criada duas vezes.
  */
-// 🎨 [FIM: PÁGINA - RECURRINGPAGE - RULE FORM]
-// 🎨 [INÍCIO: PÁGINA - RECURRINGPAGE - RECURRING PAGE]
+// 🎨 [FIM: PÁGINA - RECURRING - RULE FORM]
+// 🎨 [INÍCIO: PÁGINA - RECURRING - RECURRING PAGE]
 export const RecurringPage: React.FC = () => {
   const {
     transactions, categories, accounts, recurrenceRules,
@@ -320,6 +320,6 @@ export const RecurringPage: React.FC = () => {
     </OperationalPageLayout>
   );
 };
-// 🎨 [FIM: PÁGINA - RECURRINGPAGE - RECURRING PAGE]
+// 🎨 [FIM: PÁGINA - RECURRING - RECURRING PAGE]
 
 // 🎨 [FIM: PÁGINA - RECURRING]

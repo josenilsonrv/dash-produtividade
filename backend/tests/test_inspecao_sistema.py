@@ -19,15 +19,15 @@ from backend.app.services.realtime import gerenciador
 # ============ saude do servidor ============
 
 
-# 🧪 [INÍCIO: TESTE - TEST RAIZ APONTA PARA O HEALTH E PARA A DOCU]
+# 🧪 [INÍCIO: TESTE - RAIZ APONTA PARA O HEALTH E PARA A DOCU]
 def test_raiz_aponta_para_o_health_e_para_a_documentacao(client: TestClient) -> None:
     corpo = client.get("/").json()
     assert corpo["health"] == "/api/health"
     assert corpo["name"]
-# 🧪 [FIM: TESTE - TEST RAIZ APONTA PARA O HEALTH E PARA A DOCU]
+# 🧪 [FIM: TESTE - RAIZ APONTA PARA O HEALTH E PARA A DOCU]
 
 
-# 🧪 [INÍCIO: TESTE - TEST HEALTH TEM O CONTRATO COMPLETO E NAO ME]
+# 🧪 [INÍCIO: TESTE - HEALTH TEM O CONTRATO COMPLETO E NAO ME]
 def test_health_tem_o_contrato_completo_e_nao_mente(client: TestClient) -> None:
     """Fora de producao o health detalha; sem banco configurado ele NAO pode dizer "ok"."""
     resposta = client.get("/api/health")
@@ -52,10 +52,10 @@ def test_health_tem_o_contrato_completo_e_nao_mente(client: TestClient) -> None:
     assert corpo["database"] == "nao configurado"
     assert corpo["status"] == "degradado"
     assert isinstance(corpo["missing"], list)
-# 🧪 [FIM: TESTE - TEST HEALTH TEM O CONTRATO COMPLETO E NAO ME]
+# 🧪 [FIM: TESTE - HEALTH TEM O CONTRATO COMPLETO E NAO ME]
 
 
-# 🧪 [INÍCIO: TESTE - TEST HEALTH EM PRODUCAO NAO VAZA CONTAGEM NE]
+# 🧪 [INÍCIO: TESTE - HEALTH EM PRODUCAO NAO VAZA CONTAGEM NE]
 def test_health_em_producao_nao_vaza_contagem_nem_erro_do_banco(
     client: TestClient, monkeypatch
 ) -> None:
@@ -69,10 +69,10 @@ def test_health_em_producao_nao_vaza_contagem_nem_erro_do_banco(
 
 
 # ============ varredura de rotas ============
-# 🧪 [FIM: TESTE - TEST HEALTH EM PRODUCAO NAO VAZA CONTAGEM NE]
+# 🧪 [FIM: TESTE - HEALTH EM PRODUCAO NAO VAZA CONTAGEM NE]
 
 
-# 🧪 [INÍCIO: TESTE - TEST NENHUMA ROTA ESTA REGISTRADA DUAS VEZES]
+# 🧪 [INÍCIO: TESTE - NENHUMA ROTA ESTA REGISTRADA DUAS VEZES]
 def test_nenhuma_rota_esta_registrada_duas_vezes() -> None:
     vistas: set[tuple[str, str]] = set()
     duplicadas: list[tuple[str, str]] = []
@@ -87,10 +87,10 @@ def test_nenhuma_rota_esta_registrada_duas_vezes() -> None:
                 duplicadas.append(chave)
             vistas.add(chave)
     assert duplicadas == [], f"rotas duplicadas: {duplicadas}"
-# 🧪 [FIM: TESTE - TEST NENHUMA ROTA ESTA REGISTRADA DUAS VEZES]
+# 🧪 [FIM: TESTE - NENHUMA ROTA ESTA REGISTRADA DUAS VEZES]
 
 
-# 🧪 [INÍCIO: TESTE - TEST NENHUMA ROTA DE LEITURA RESPONDE 500]
+# 🧪 [INÍCIO: TESTE - NENHUMA ROTA DE LEITURA RESPONDE 500]
 def test_nenhuma_rota_de_leitura_responde_500(client: TestClient) -> None:
     """Percorre a superficie GET real e exige que nada queime 500.
 
@@ -107,10 +107,10 @@ def test_nenhuma_rota_de_leitura_responde_500(client: TestClient) -> None:
         if resposta.status_code >= 500:
             problemas.append((caminho, resposta.status_code))
     assert problemas == [], f"rotas de leitura com 500: {problemas}"
-# 🧪 [FIM: TESTE - TEST NENHUMA ROTA DE LEITURA RESPONDE 500]
+# 🧪 [FIM: TESTE - NENHUMA ROTA DE LEITURA RESPONDE 500]
 
 
-# 🧪 [INÍCIO: TESTE - TEST ERRO DEVOLVIDO TEM MENSAGEM LEGIVEL]
+# 🧪 [INÍCIO: TESTE - ERRO DEVOLVIDO TEM MENSAGEM LEGIVEL]
 def test_erro_devolvido_tem_mensagem_legivel(client: TestClient) -> None:
     """4xx sempre com `detail` textual (e sem stacktrace) — e isso que a tela mostra."""
     resposta = client.get("/api/transactions/nao-existe")
@@ -121,10 +121,10 @@ def test_erro_devolvido_tem_mensagem_legivel(client: TestClient) -> None:
 
 
 # ============ tempo real ============
-# 🧪 [FIM: TESTE - TEST ERRO DEVOLVIDO TEM MENSAGEM LEGIVEL]
+# 🧪 [FIM: TESTE - ERRO DEVOLVIDO TEM MENSAGEM LEGIVEL]
 
 
-# 🧪 [INÍCIO: TESTE - TEST TEMPO REAL ENTREGA O ENVELOPE E LIBERA ]
+# 🧪 [INÍCIO: TESTE - TEMPO REAL ENTREGA O ENVELOPE E LIBERA ]
 def test_tempo_real_entrega_o_envelope_e_libera_a_conexao(client: TestClient) -> None:
     with client.websocket_connect("/api/ws") as websocket:
         assert gerenciador.total() == 1
@@ -145,10 +145,10 @@ def test_tempo_real_entrega_o_envelope_e_libera_a_conexao(client: TestClient) ->
 
 
 # ============ webhooks (publicos) ============
-# 🧪 [FIM: TESTE - TEST TEMPO REAL ENTREGA O ENVELOPE E LIBERA ]
+# 🧪 [FIM: TESTE - TEMPO REAL ENTREGA O ENVELOPE E LIBERA ]
 
 
-# 🧪 [INÍCIO: TESTE - TEST WEBHOOK OPENFINANCE IGNORA O QUE NAO E ]
+# 🧪 [INÍCIO: TESTE - WEBHOOK OPENFINANCE IGNORA O QUE NAO E ]
 def test_webhook_openfinance_ignora_o_que_nao_e_nosso(client: TestClient, monkeypatch) -> None:
     monkeypatch.setattr(settings, "pluggy_webhook_secret", "")
 
@@ -161,31 +161,31 @@ def test_webhook_openfinance_ignora_o_que_nao_e_nosso(client: TestClient, monkey
     )
     assert desconhecido.status_code == 200
     assert desconhecido.json() == {"ignored": True}
-# 🧪 [FIM: TESTE - TEST WEBHOOK OPENFINANCE IGNORA O QUE NAO E ]
+# 🧪 [FIM: TESTE - WEBHOOK OPENFINANCE IGNORA O QUE NAO E ]
 
 
-# 🧪 [INÍCIO: TESTE - TEST WEBHOOK OPENFINANCE RECUSA SEGREDO ERRA]
+# 🧪 [INÍCIO: TESTE - WEBHOOK OPENFINANCE RECUSA SEGREDO ERRA]
 def test_webhook_openfinance_recusa_segredo_errado(client: TestClient, monkeypatch) -> None:
     monkeypatch.setattr(settings, "pluggy_webhook_secret", "segredo")
     resposta = client.post("/api/openfinance/webhook", json={"itemId": "qualquer"})
     assert resposta.status_code == 401
-# 🧪 [FIM: TESTE - TEST WEBHOOK OPENFINANCE RECUSA SEGREDO ERRA]
+# 🧪 [FIM: TESTE - WEBHOOK OPENFINANCE RECUSA SEGREDO ERRA]
 
 
-# 🧪 [INÍCIO: TESTE - TEST WEBHOOK MERCADOPAGO DESLIGADO RESPONDE ]
+# 🧪 [INÍCIO: TESTE - WEBHOOK MERCADOPAGO DESLIGADO RESPONDE ]
 def test_webhook_mercadopago_desligado_responde_404(client: TestClient, monkeypatch) -> None:
     monkeypatch.setattr(settings, "mercadopago_enabled", False)
     monkeypatch.setattr(settings, "mercadopago_webhook_secret", "")
     resposta = client.post("/api/mercadopago/webhook", json={"data": {"id": 1}})
     assert resposta.status_code == 404
-# 🧪 [FIM: TESTE - TEST WEBHOOK MERCADOPAGO DESLIGADO RESPONDE ]
+# 🧪 [FIM: TESTE - WEBHOOK MERCADOPAGO DESLIGADO RESPONDE ]
 
 
-# 🧪 [INÍCIO: TESTE - TEST WEBHOOK MERCADOPAGO RECUSA SEGREDO ERRA]
+# 🧪 [INÍCIO: TESTE - WEBHOOK MERCADOPAGO RECUSA SEGREDO ERRA]
 def test_webhook_mercadopago_recusa_segredo_errado(client: TestClient, monkeypatch) -> None:
     monkeypatch.setattr(settings, "mercadopago_enabled", True)
     monkeypatch.setattr(settings, "mercadopago_webhook_secret", "segredo")
     resposta = client.post("/api/mercadopago/webhook", json={"data": {"id": 1}})
     assert resposta.status_code == 401
-# 🧪 [FIM: TESTE - TEST WEBHOOK MERCADOPAGO RECUSA SEGREDO ERRA]
+# 🧪 [FIM: TESTE - WEBHOOK MERCADOPAGO RECUSA SEGREDO ERRA]
 # 🧪 [FIM: TESTE - INSPECAO_SISTEMA]

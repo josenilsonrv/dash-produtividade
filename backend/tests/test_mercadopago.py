@@ -29,7 +29,7 @@ from backend.app.services.mercadopago import MercadoPagoClient, MercadoPagoError
 # ============ mapeamento (puro) ============
 
 
-# 🧪 [INÍCIO: TESTE - TEST VALOR DO PAGAMENTO DESCONTA O ESTORNO]
+# 🧪 [INÍCIO: TESTE - VALOR DO PAGAMENTO DESCONTA O ESTORNO]
 def test_valor_do_pagamento_desconta_o_estorno() -> None:
     assert mercadopago.valor_do_pagamento({"transaction_amount": 100.5}) == 100.5
     assert (
@@ -39,24 +39,24 @@ def test_valor_do_pagamento_desconta_o_estorno() -> None:
         == 70.0
     )
     assert mercadopago.valor_do_pagamento({}) == 0.0
-# 🧪 [FIM: TESTE - TEST VALOR DO PAGAMENTO DESCONTA O ESTORNO]
+# 🧪 [FIM: TESTE - VALOR DO PAGAMENTO DESCONTA O ESTORNO]
 
 
-# 🧪 [INÍCIO: TESTE - TEST DATA ISO VIRA DATA SIMPLES]
+# 🧪 [INÍCIO: TESTE - DATA ISO VIRA DATA SIMPLES]
 def test_data_iso_vira_data_simples() -> None:
     assert mercadopago.data_iso_para_date("2026-07-23T00:00:00.000Z") == "2026-07-23"
     assert mercadopago.data_iso_para_date(None) == ""
-# 🧪 [FIM: TESTE - TEST DATA ISO VIRA DATA SIMPLES]
+# 🧪 [FIM: TESTE - DATA ISO VIRA DATA SIMPLES]
 
 
-# 🧪 [INÍCIO: TESTE - TEST ID EXTERNO DO USUARIO TEM PREFIXO]
+# 🧪 [INÍCIO: TESTE - ID EXTERNO DO USUARIO TEM PREFIXO]
 def test_id_externo_do_usuario_tem_prefixo() -> None:
     """O prefixo evita colisao com ids de outros provedores (ex.: Pluggy)."""
     assert mercadopago.external_id_do_usuario("123") == "mp:123"
-# 🧪 [FIM: TESTE - TEST ID EXTERNO DO USUARIO TEM PREFIXO]
+# 🧪 [FIM: TESTE - ID EXTERNO DO USUARIO TEM PREFIXO]
 
 
-# 🧪 [INÍCIO: TESTE - TEST STATUS DO PAGAMENTO IGNORA OS QUE NAO A]
+# 🧪 [INÍCIO: TESTE - STATUS DO PAGAMENTO IGNORA OS QUE NAO A]
 def test_status_do_pagamento_ignora_os_que_nao_aconteceram() -> None:
     assert mercadopago.status_do_pagamento("approved") == "paid"
     assert mercadopago.status_do_pagamento("pending") == "pending"
@@ -66,10 +66,10 @@ def test_status_do_pagamento_ignora_os_que_nao_aconteceram() -> None:
     assert mercadopago.status_do_pagamento("cancelled") is None
     assert mercadopago.status_do_pagamento("refunded") is None
     assert mercadopago.status_do_pagamento("charged_back") is None
-# 🧪 [FIM: TESTE - TEST STATUS DO PAGAMENTO IGNORA OS QUE NAO A]
+# 🧪 [FIM: TESTE - STATUS DO PAGAMENTO IGNORA OS QUE NAO A]
 
 
-# 🧪 [INÍCIO: TESTE - TEST DESCRICAO DO PAGAMENTO]
+# 🧪 [INÍCIO: TESTE - DESCRICAO DO PAGAMENTO]
 def test_descricao_do_pagamento() -> None:
     """O nome do lancamento e o mais informativo que o provedor oferecer, sem sufixo tecnico."""
     assert mercadopago.descricao_do_pagamento({"description": "Pix recebido"}) == "Pix recebido"
@@ -101,10 +101,10 @@ def test_descricao_do_pagamento() -> None:
         == "Cartão de crédito"
     )
     assert mercadopago.descricao_do_pagamento({}) == "Mercado Pago"
-# 🧪 [FIM: TESTE - TEST DESCRICAO DO PAGAMENTO]
+# 🧪 [FIM: TESTE - DESCRICAO DO PAGAMENTO]
 
 
-# 🧪 [INÍCIO: TESTE - TEST DESCRICAO DO PAGAMENTO LIMPA E LIMITA O]
+# 🧪 [INÍCIO: TESTE - DESCRICAO DO PAGAMENTO LIMPA E LIMITA O]
 def test_descricao_do_pagamento_limpa_e_limita_o_texto() -> None:
     """Nome de item vem com espacos repetidos e pode ser longo: o titulo tem de ficar legivel."""
     descricao = mercadopago.descricao_do_pagamento(
@@ -113,10 +113,10 @@ def test_descricao_do_pagamento_limpa_e_limita_o_texto() -> None:
     assert descricao.startswith("Loja do Povo Filial 2")
     assert len(descricao) == mercadopago.LIMITE_DA_DESCRICAO
     assert "\n" not in descricao
-# 🧪 [FIM: TESTE - TEST DESCRICAO DO PAGAMENTO LIMPA E LIMITA O]
+# 🧪 [FIM: TESTE - DESCRICAO DO PAGAMENTO LIMPA E LIMITA O]
 
 
-# 🧪 [INÍCIO: TESTE - TEST PARCELAS DO PAGAMENTO DIVIDE E FECHA A ]
+# 🧪 [INÍCIO: TESTE - PARCELAS DO PAGAMENTO DIVIDE E FECHA A ]
 def test_parcelas_do_pagamento_divide_e_fecha_a_conta() -> None:
     """Compra parcelada: parcelas mes a mes e soma EXATA do total (arredondamento na ultima)."""
     parcelas = mercadopago.parcelas_do_pagamento(
@@ -130,10 +130,10 @@ def test_parcelas_do_pagamento_divide_e_fecha_a_conta() -> None:
     assert parcelas[-1]["data"] == "2027-06-10"
     assert round(sum(p["valor"] for p in parcelas), 2) == 1000.0
     assert parcelas[-1]["valor"] == round(1000 - 83.33 * 11, 2)
-# 🧪 [FIM: TESTE - TEST PARCELAS DO PAGAMENTO DIVIDE E FECHA A ]
+# 🧪 [FIM: TESTE - PARCELAS DO PAGAMENTO DIVIDE E FECHA A ]
 
 
-# 🧪 [INÍCIO: TESTE - TEST PARCELAS DO PAGAMENTO SEM PARCELAMENTO]
+# 🧪 [INÍCIO: TESTE - PARCELAS DO PAGAMENTO SEM PARCELAMENTO]
 def test_parcelas_do_pagamento_sem_parcelamento() -> None:
     assert mercadopago.parcelas_do_pagamento({"transaction_amount": 100}, "2026-07-10") == []
     assert (
@@ -149,10 +149,10 @@ def test_parcelas_do_pagamento_sem_parcelamento() -> None:
         )
         == []
     )
-# 🧪 [FIM: TESTE - TEST PARCELAS DO PAGAMENTO SEM PARCELAMENTO]
+# 🧪 [FIM: TESTE - PARCELAS DO PAGAMENTO SEM PARCELAMENTO]
 
 
-# 🧪 [INÍCIO: TESTE - TEST TRANSACOES DO PAGAMENTO PARCELADO]
+# 🧪 [INÍCIO: TESTE - TRANSACOES DO PAGAMENTO PARCELADO]
 def test_transacoes_do_pagamento_parcelado() -> None:
     """Um lancamento por parcela, ligados pelo grupo — e o que a tela de Parcelamentos le."""
     hoje = "2026-07-20"
@@ -184,10 +184,10 @@ def test_transacoes_do_pagamento_parcelado() -> None:
     assert [t["status"] for t in transacoes] == ["paid", "paid", "pending"]
     assert [t["date"] for t in transacoes] == ["2026-06-15", "2026-07-15", "2026-08-15"]
     assert round(sum(t["amount"] for t in transacoes), 2) == 3000.0
-# 🧪 [FIM: TESTE - TEST TRANSACOES DO PAGAMENTO PARCELADO]
+# 🧪 [FIM: TESTE - TRANSACOES DO PAGAMENTO PARCELADO]
 
 
-# 🧪 [INÍCIO: TESTE - TEST TRANSACOES DO PAGAMENTO SIMPLES MANTEM ]
+# 🧪 [INÍCIO: TESTE - TRANSACOES DO PAGAMENTO SIMPLES MANTEM ]
 def test_transacoes_do_pagamento_simples_mantem_o_id_antigo() -> None:
     """Sem parcelamento, nada muda no contrato: um lancamento com `externalId` `mp-<id>`."""
     transacoes = mercadopago.transacoes_do_pagamento(
@@ -203,10 +203,10 @@ def test_transacoes_do_pagamento_simples_mantem_o_id_antigo() -> None:
     assert transacoes[0]["externalId"] == "mp-55"
     # Sem parcelamento o lancamento nao ganha metadados de parcelamento.
     assert "installmentGroup" not in transacoes[0]
-# 🧪 [FIM: TESTE - TEST TRANSACOES DO PAGAMENTO SIMPLES MANTEM ]
+# 🧪 [FIM: TESTE - TRANSACOES DO PAGAMENTO SIMPLES MANTEM ]
 
 
-# 🧪 [INÍCIO: TESTE - TEST CATEGORIA POR PALAVRA CHAVE]
+# 🧪 [INÍCIO: TESTE - CATEGORIA POR PALAVRA CHAVE]
 def test_categoria_por_palavra_chave() -> None:
     categorias = [
         {"id": "c1", "name": "Salário", "type": "income"},
@@ -214,10 +214,10 @@ def test_categoria_por_palavra_chave() -> None:
     ]
     assert mercadopago.categoria_por_nome(SEED_CATEGORY_KEYWORDS, "Salário mensal", "income", categorias) == "c1"
     assert mercadopago.categoria_por_nome(SEED_CATEGORY_KEYWORDS, "Supermercado Extra", "expense", categorias) == "c2"
-# 🧪 [FIM: TESTE - TEST CATEGORIA POR PALAVRA CHAVE]
+# 🧪 [FIM: TESTE - CATEGORIA POR PALAVRA CHAVE]
 
 
-# 🧪 [INÍCIO: TESTE - TEST CATEGORIA DESCONHECIDA CAI NA PRIMEIRA ]
+# 🧪 [INÍCIO: TESTE - CATEGORIA DESCONHECIDA CAI NA PRIMEIRA ]
 def test_categoria_desconhecida_cai_na_primeira_do_tipo() -> None:
     """`categoryId` e obrigatorio no nosso banco, entao precisa de um fallback."""
     categorias = [
@@ -226,10 +226,10 @@ def test_categoria_desconhecida_cai_na_primeira_do_tipo() -> None:
     ]
     assert mercadopago.categoria_por_nome(SEED_CATEGORY_KEYWORDS, "Pagamento recebido", "expense", categorias) == "c2"
     assert mercadopago.categoria_por_nome(SEED_CATEGORY_KEYWORDS, "Qualquer", "expense", []) == ""
-# 🧪 [FIM: TESTE - TEST CATEGORIA DESCONHECIDA CAI NA PRIMEIRA ]
+# 🧪 [FIM: TESTE - CATEGORIA DESCONHECIDA CAI NA PRIMEIRA ]
 
 
-# 🧪 [INÍCIO: TESTE - TEST MAPEAR CONTA COMECA SEM SALDO]
+# 🧪 [INÍCIO: TESTE - MAPEAR CONTA COMECA SEM SALDO]
 def test_mapear_conta_comeca_sem_saldo() -> None:
     """A API nao devolve o saldo: quem calcula e a sincronizacao, pelas movimentacoes.
 
@@ -244,37 +244,37 @@ def test_mapear_conta_comeca_sem_saldo() -> None:
     assert campos["institution"] == "Mercado Pago"
     assert campos["type"] == "checking"
     assert "id" not in campos  # o id local e da sincronizacao
-# 🧪 [FIM: TESTE - TEST MAPEAR CONTA COMECA SEM SALDO]
+# 🧪 [FIM: TESTE - MAPEAR CONTA COMECA SEM SALDO]
 
 
-# 🧪 [INÍCIO: TESTE - TEST DIRECAO DO PAGAMENTO PELO PAPEL DO USUA]
+# 🧪 [INÍCIO: TESTE - DIRECAO DO PAGAMENTO PELO PAPEL DO USUA]
 def test_direcao_do_pagamento_pelo_papel_do_usuario() -> None:
     """Valor vem sempre positivo; quem diz a direcao e o papel do usuario no pagamento."""
     recebido = {"payer_id": 999, "collector": {"id": 123}}
     pago = {"payer_id": 123, "collector": {"id": 999}}
     assert mercadopago.direcao_do_pagamento(recebido, "123") == "income"
     assert mercadopago.direcao_do_pagamento(pago, "123") == "expense"
-# 🧪 [FIM: TESTE - TEST DIRECAO DO PAGAMENTO PELO PAPEL DO USUA]
+# 🧪 [FIM: TESTE - DIRECAO DO PAGAMENTO PELO PAPEL DO USUA]
 
 
-# 🧪 [INÍCIO: TESTE - TEST ID DO PAGADOR LE O OBJETO PAYER]
+# 🧪 [INÍCIO: TESTE - ID DO PAGADOR LE O OBJETO PAYER]
 def test_id_do_pagador_le_o_objeto_payer() -> None:
     """Em `partition_transfer` o pagador vem só no objeto `payer` — sem isso virava despesa."""
     assert mercadopago.id_do_pagador({"payer_id": 123}) == "123"
     assert mercadopago.id_do_pagador({"payer": {"id": 999}}) == "999"
     assert mercadopago.id_do_pagador({}) == ""
-# 🧪 [FIM: TESTE - TEST ID DO PAGADOR LE O OBJETO PAYER]
+# 🧪 [FIM: TESTE - ID DO PAGADOR LE O OBJETO PAYER]
 
 
-# 🧪 [INÍCIO: TESTE - TEST REPASSE DE TERCEIRO VIRA RECEITA]
+# 🧪 [INÍCIO: TESTE - REPASSE DE TERCEIRO VIRA RECEITA]
 def test_repasse_de_terceiro_vira_receita() -> None:
     """O recebedor nao vem no resultado; se o pagador NAO somos nos, o dinheiro entrou."""
     repasse = {"payer": {"id": 999}, "operation_type": "partition_transfer"}
     assert mercadopago.direcao_do_pagamento(repasse, "123") == "income"
-# 🧪 [FIM: TESTE - TEST REPASSE DE TERCEIRO VIRA RECEITA]
+# 🧪 [FIM: TESTE - REPASSE DE TERCEIRO VIRA RECEITA]
 
 
-# 🧪 [INÍCIO: TESTE - TEST TRANSFERENCIA INTERNA E RECONHECIDA PEL]
+# 🧪 [INÍCIO: TESTE - TRANSFERENCIA INTERNA E RECONHECIDA PEL]
 def test_transferencia_interna_e_reconhecida_pelos_dois_sinais() -> None:
     """`money_transfer` (entre contas MP) e Pix recebido de banco (carga da carteira)."""
     assert mercadopago.eh_transferencia_interna(
@@ -291,10 +291,10 @@ def test_transferencia_interna_e_reconhecida_pelos_dois_sinais() -> None:
     assert not mercadopago.eh_transferencia_interna(
         {"payment_type_id": "bank_transfer", "payer_id": 123, "collector_id": 999}, "123"
     )
-# 🧪 [FIM: TESTE - TEST TRANSFERENCIA INTERNA E RECONHECIDA PEL]
+# 🧪 [FIM: TESTE - TRANSFERENCIA INTERNA E RECONHECIDA PEL]
 
 
-# 🧪 [INÍCIO: TESTE - TEST ID DO COLETOR ACEITA OBJETO ID SIMPLES ]
+# 🧪 [INÍCIO: TESTE - ID DO COLETOR ACEITA OBJETO ID SIMPLES ]
 def test_id_do_coletor_aceita_objeto_id_simples_e_collector_id() -> None:
     """O Mercado Pago varia o formato de `collector`; a direcao nao pode depender disso."""
     assert mercadopago.id_do_coletor({"collector": {"id": 123}}) == "123"
@@ -302,10 +302,10 @@ def test_id_do_coletor_aceita_objeto_id_simples_e_collector_id() -> None:
     assert mercadopago.id_do_coletor({"collector_id": 123}) == "123"
     assert mercadopago.id_do_coletor({}) == ""
     assert mercadopago.direcao_do_pagamento({"collector": 123, "payer_id": 999}, "123") == "income"
-# 🧪 [FIM: TESTE - TEST ID DO COLETOR ACEITA OBJETO ID SIMPLES ]
+# 🧪 [FIM: TESTE - ID DO COLETOR ACEITA OBJETO ID SIMPLES ]
 
 
-# 🧪 [INÍCIO: TESTE - TEST MAPEAR PAGAMENTO SEM DECIDIR O ID]
+# 🧪 [INÍCIO: TESTE - MAPEAR PAGAMENTO SEM DECIDIR O ID]
 def test_mapear_pagamento_sem_decidir_o_id() -> None:
     campos = mercadopago.mapear_pagamento(
         {
@@ -331,17 +331,17 @@ def test_mapear_pagamento_sem_decidir_o_id() -> None:
     assert campos["cardId"] is None
 
 # ============ cliente (token e paginacao, sem rede) ============
-# 🧪 [FIM: TESTE - TEST MAPEAR PAGAMENTO SEM DECIDIR O ID]
+# 🧪 [FIM: TESTE - MAPEAR PAGAMENTO SEM DECIDIR O ID]
 
 
-# 🧪 [INÍCIO: TESTE - TEST TOKEN ESTATICO DO PAINEL E USADO DIRETO]
+# 🧪 [INÍCIO: TESTE - TOKEN ESTATICO DO PAINEL E USADO DIRETO]
 def test_token_estatico_do_painel_e_usado_direto() -> None:
     cliente = MercadoPagoClient("https://api.mercadopago.com", access_token="token-do-painel")
     assert cliente.access_token() == "token-do-painel"
-# 🧪 [FIM: TESTE - TEST TOKEN ESTATICO DO PAINEL E USADO DIRETO]
+# 🧪 [FIM: TESTE - TOKEN ESTATICO DO PAINEL E USADO DIRETO]
 
 
-# 🧪 [INÍCIO: TESTE - TEST CLIENT CREDENTIALS EMITE E CACHEIA]
+# 🧪 [INÍCIO: TESTE - CLIENT CREDENTIALS EMITE E CACHEIA]
 def test_client_credentials_emite_e_cacheia(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -362,19 +362,19 @@ def test_client_credentials_emite_e_cacheia(
     assert cliente.access_token() == "token-emitido"
     assert cliente.access_token() == "token-emitido"
     assert len(chamadas) == 1
-# 🧪 [FIM: TESTE - TEST CLIENT CREDENTIALS EMITE E CACHEIA]
+# 🧪 [FIM: TESTE - CLIENT CREDENTIALS EMITE E CACHEIA]
 
 
-# 🧪 [INÍCIO: TESTE - TEST SEM CREDENCIAIS O TOKEN LEVANTA]
+# 🧪 [INÍCIO: TESTE - SEM CREDENCIAIS O TOKEN LEVANTA]
 def test_sem_credenciais_o_token_levanta() -> None:
     cliente = MercadoPagoClient("https://api.mercadopago.com")
 
     with pytest.raises(MercadoPagoError):
         cliente.access_token()
-# 🧪 [FIM: TESTE - TEST SEM CREDENCIAIS O TOKEN LEVANTA]
+# 🧪 [FIM: TESTE - SEM CREDENCIAIS O TOKEN LEVANTA]
 
 
-# 🧪 [INÍCIO: TESTE - TEST FORMATO DATA EXIGE ISO COMPLETO]
+# 🧪 [INÍCIO: TESTE - FORMATO DATA EXIGE ISO COMPLETO]
 def test_formato_data_exige_iso_completo() -> None:
     """A API recusa `YYYY-MM-DD` com \"Invalid date parameter\"."""
     assert mercadopago_service.formato_data("2026-08-15") == "2026-08-15T00:00:00.000-03:00"
@@ -382,10 +382,10 @@ def test_formato_data_exige_iso_completo() -> None:
         mercadopago_service.formato_data("2026-08-15", fim_do_dia=True)
         == "2026-08-15T23:59:59.999-03:00"
     )
-# 🧪 [FIM: TESTE - TEST FORMATO DATA EXIGE ISO COMPLETO]
+# 🧪 [FIM: TESTE - FORMATO DATA EXIGE ISO COMPLETO]
 
 
-# 🧪 [INÍCIO: TESTE - TEST FORMATO DATA NORMALIZA O INSTANTE PARA ]
+# 🧪 [INÍCIO: TESTE - FORMATO DATA NORMALIZA O INSTANTE PARA ]
 def test_formato_data_normaliza_o_instante_para_milissegundos() -> None:
     """"Ultima hora" precisa do instante exato — e com 3 casas, que e o que a API aceita.
 
@@ -405,10 +405,10 @@ def test_formato_data_normaliza_o_instante_para_milissegundos() -> None:
         mercadopago_service.formato_data("2026-09-16T14:30:00.123456-03:00", fim_do_dia=True)
         == "2026-09-16T14:30:00.123-03:00"
     )
-# 🧪 [FIM: TESTE - TEST FORMATO DATA NORMALIZA O INSTANTE PARA ]
+# 🧪 [FIM: TESTE - FORMATO DATA NORMALIZA O INSTANTE PARA ]
 
 
-# 🧪 [INÍCIO: TESTE - TEST LIST PAYMENTS MANDA O INSTANTE QUANDO A]
+# 🧪 [INÍCIO: TESTE - LIST PAYMENTS MANDA O INSTANTE QUANDO A]
 def test_list_payments_manda_o_instante_quando_a_janela_tem_hora(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -431,10 +431,10 @@ def test_list_payments_manda_o_instante_quando_a_janela_tem_hora(
     # Microssegundos viram milissegundos: e o formato que a API aceita.
     assert capturado["begin_date"] == "2026-09-16T13:30:00.987-03:00"
     assert capturado["end_date"] == "2026-09-16T14:30:00.987-03:00"
-# 🧪 [FIM: TESTE - TEST LIST PAYMENTS MANDA O INSTANTE QUANDO A]
+# 🧪 [FIM: TESTE - LIST PAYMENTS MANDA O INSTANTE QUANDO A]
 
 
-# 🧪 [INÍCIO: TESTE - TEST SYNC ACEITA JANELA EM HORAS]
+# 🧪 [INÍCIO: TESTE - SYNC ACEITA JANELA EM HORAS]
 def test_sync_aceita_janela_em_horas(
     client: TestClient,
     mercadopago_ligado: None,
@@ -448,10 +448,10 @@ def test_sync_aceita_janela_em_horas(
     assert resposta.status_code == 200, resposta.text
     assert resposta.json()["hours"] == 1
     assert resposta.json()["days"] == 0
-# 🧪 [FIM: TESTE - TEST SYNC ACEITA JANELA EM HORAS]
+# 🧪 [FIM: TESTE - SYNC ACEITA JANELA EM HORAS]
 
 
-# 🧪 [INÍCIO: TESTE - TEST SYNC JANELA EM HORAS TEM PRIORIDADE SOB]
+# 🧪 [INÍCIO: TESTE - SYNC JANELA EM HORAS TEM PRIORIDADE SOB]
 def test_sync_janela_em_horas_tem_prioridade_sobre_dias(
     client: TestClient,
     mercadopago_ligado: None,
@@ -467,10 +467,10 @@ def test_sync_janela_em_horas_tem_prioridade_sobre_dias(
     assert resposta.status_code == 200, resposta.text
     assert resposta.json()["hours"] == 2
     assert resposta.json()["days"] == 0
-# 🧪 [FIM: TESTE - TEST SYNC JANELA EM HORAS TEM PRIORIDADE SOB]
+# 🧪 [FIM: TESTE - SYNC JANELA EM HORAS TEM PRIORIDADE SOB]
 
 
-# 🧪 [INÍCIO: TESTE - TEST SYNC TRAZ DE VOLTA O QUE FOI DESFEITO]
+# 🧪 [INÍCIO: TESTE - SYNC TRAZ DE VOLTA O QUE FOI DESFEITO]
 def test_sync_traz_de_volta_o_que_foi_desfeito(
     client: TestClient,
     mercadopago_ligado: None,
@@ -503,10 +503,10 @@ def test_sync_traz_de_volta_o_que_foi_desfeito(
         "mp-2",
         "mp-4",
     }
-# 🧪 [FIM: TESTE - TEST SYNC TRAZ DE VOLTA O QUE FOI DESFEITO]
+# 🧪 [FIM: TESTE - SYNC TRAZ DE VOLTA O QUE FOI DESFEITO]
 
 
-# 🧪 [INÍCIO: TESTE - TEST PAGAMENTOS PAGINAM POR OFFSET]
+# 🧪 [INÍCIO: TESTE - PAGAMENTOS PAGINAM POR OFFSET]
 def test_pagamentos_paginam_por_offset(monkeypatch: pytest.MonkeyPatch) -> None:
     """O Mercado Pago usa `offset`/`limit` (nao o cursor da Pluggy) e exige datas ISO."""
     cliente = MercadoPagoClient("https://api.mercadopago.com", access_token="t")
@@ -541,7 +541,7 @@ def test_pagamentos_paginam_por_offset(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 # ============ gate do dono (config pura) ============
-# 🧪 [FIM: TESTE - TEST PAGAMENTOS PAGINAM POR OFFSET]
+# 🧪 [FIM: TESTE - PAGAMENTOS PAGINAM POR OFFSET]
 
 
 # 🧪 [INÍCIO: TESTE - LIGAR]
@@ -553,17 +553,17 @@ def _ligar(monkeypatch: pytest.MonkeyPatch) -> None:
 # 🧪 [FIM: TESTE - LIGAR]
 
 
-# 🧪 [INÍCIO: TESTE - TEST GATE DESLIGADO NEGA]
+# 🧪 [INÍCIO: TESTE - GATE DESLIGADO NEGA]
 def test_gate_desligado_nega(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(settings, "mercadopago_enabled", False)
     monkeypatch.setattr(settings, "mercadopago_owner_user_ids", "")
     monkeypatch.setattr(settings, "mercadopago_owner_emails", "")
 
     assert settings.is_mercadopago_owner("dono", "dono@exemplo.com") is False
-# 🧪 [FIM: TESTE - TEST GATE DESLIGADO NEGA]
+# 🧪 [FIM: TESTE - GATE DESLIGADO NEGA]
 
 
-# 🧪 [INÍCIO: TESTE - TEST GATE CASA POR ID OU EMAIL]
+# 🧪 [INÍCIO: TESTE - GATE CASA POR ID OU EMAIL]
 def test_gate_casa_por_id_ou_email(monkeypatch: pytest.MonkeyPatch) -> None:
     _ligar(monkeypatch)
     monkeypatch.setattr(settings, "mercadopago_owner_user_ids", "dono-1")
@@ -572,10 +572,10 @@ def test_gate_casa_por_id_ou_email(monkeypatch: pytest.MonkeyPatch) -> None:
     assert settings.is_mercadopago_owner("dono-1", "") is True
     assert settings.is_mercadopago_owner("", "EU@exemplo.com") is True
     assert settings.is_mercadopago_owner("outro", "outro@exemplo.com") is False
-# 🧪 [FIM: TESTE - TEST GATE CASA POR ID OU EMAIL]
+# 🧪 [FIM: TESTE - GATE CASA POR ID OU EMAIL]
 
 
-# 🧪 [INÍCIO: TESTE - TEST GATE SEM DONO EM PRODUCAO NEGA TODOS]
+# 🧪 [INÍCIO: TESTE - GATE SEM DONO EM PRODUCAO NEGA TODOS]
 def test_gate_sem_dono_em_producao_nega_todos(monkeypatch: pytest.MonkeyPatch) -> None:
     """Seguro por padrao: a versao comercializada nunca expoe a funcao por esquecimento."""
     _ligar(monkeypatch)
@@ -584,10 +584,10 @@ def test_gate_sem_dono_em_producao_nega_todos(monkeypatch: pytest.MonkeyPatch) -
     monkeypatch.setattr(settings, "app_env", "production")
 
     assert settings.is_mercadopago_owner("qualquer", "qualquer@exemplo.com") is False
-# 🧪 [FIM: TESTE - TEST GATE SEM DONO EM PRODUCAO NEGA TODOS]
+# 🧪 [FIM: TESTE - GATE SEM DONO EM PRODUCAO NEGA TODOS]
 
 
-# 🧪 [INÍCIO: TESTE - TEST GATE SEM DONO EM DEV LIBERA]
+# 🧪 [INÍCIO: TESTE - GATE SEM DONO EM DEV LIBERA]
 def test_gate_sem_dono_em_dev_libera(monkeypatch: pytest.MonkeyPatch) -> None:
     _ligar(monkeypatch)
     monkeypatch.setattr(settings, "mercadopago_owner_user_ids", "")
@@ -598,7 +598,7 @@ def test_gate_sem_dono_em_dev_libera(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 # ============ endpoints (Mercado Pago simulado) ============
-# 🧪 [FIM: TESTE - TEST GATE SEM DONO EM DEV LIBERA]
+# 🧪 [FIM: TESTE - GATE SEM DONO EM DEV LIBERA]
 
 
 # 🧪 [INÍCIO: TESTE - MERCADO PAGO FALSA]
@@ -740,22 +740,22 @@ def _por_external_id(client: TestClient, external_id: str) -> dict[str, Any]:
 # 🧪 [FIM: TESTE - POR EXTERNAL ID]
 
 
-# 🧪 [INÍCIO: TESTE - TEST STATUS DESLIGADO NAO E DONO]
+# 🧪 [INÍCIO: TESTE - STATUS DESLIGADO NAO E DONO]
 def test_status_desligado_nao_e_dono(client: TestClient) -> None:
     corpo = client.get("/api/mercadopago/status").json()
     assert corpo == {"enabled": False, "configured": False, "isOwner": False}
-# 🧪 [FIM: TESTE - TEST STATUS DESLIGADO NAO E DONO]
+# 🧪 [FIM: TESTE - STATUS DESLIGADO NAO E DONO]
 
 
-# 🧪 [INÍCIO: TESTE - TEST STATUS LIGADO MARCA O DONO]
+# 🧪 [INÍCIO: TESTE - STATUS LIGADO MARCA O DONO]
 def test_status_ligado_marca_o_dono(client: TestClient, mercadopago_ligado: None) -> None:
     corpo = client.get("/api/mercadopago/status").json()
     assert corpo["enabled"] is True
     assert corpo["isOwner"] is True
-# 🧪 [FIM: TESTE - TEST STATUS LIGADO MARCA O DONO]
+# 🧪 [FIM: TESTE - STATUS LIGADO MARCA O DONO]
 
 
-# 🧪 [INÍCIO: TESTE - TEST SYNC DESLIGADO RESPONDE 404]
+# 🧪 [INÍCIO: TESTE - SYNC DESLIGADO RESPONDE 404]
 def test_sync_desligado_responde_404(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -766,10 +766,10 @@ def test_sync_desligado_responde_404(
 
     resposta = client.post("/api/mercadopago/sync", json={"workspaceId": "wMP"})
     assert resposta.status_code == 404
-# 🧪 [FIM: TESTE - TEST SYNC DESLIGADO RESPONDE 404]
+# 🧪 [FIM: TESTE - SYNC DESLIGADO RESPONDE 404]
 
 
-# 🧪 [INÍCIO: TESTE - TEST SYNC TRAZ PAGAMENTOS E CALCULA O SALDO]
+# 🧪 [INÍCIO: TESTE - SYNC TRAZ PAGAMENTOS E CALCULA O SALDO]
 def test_sync_traz_pagamentos_e_calcula_o_saldo(
     client: TestClient, mercadopago_ligado: None, mercadopago_falsa: MercadoPagoFalsa
 ) -> None:
@@ -801,10 +801,10 @@ def test_sync_traz_pagamentos_e_calcula_o_saldo(
     jobs = [j for j in client.get("/api/importJobs").json() if j["workspaceId"] == "wMP"]
     assert jobs[0]["format"] == "Mercado Pago"
     assert jobs[0]["imported"] == 3
-# 🧪 [FIM: TESTE - TEST SYNC TRAZ PAGAMENTOS E CALCULA O SALDO]
+# 🧪 [FIM: TESTE - SYNC TRAZ PAGAMENTOS E CALCULA O SALDO]
 
 
-# 🧪 [INÍCIO: TESTE - TEST SYNC DE NOVO NAO DUPLICA]
+# 🧪 [INÍCIO: TESTE - SYNC DE NOVO NAO DUPLICA]
 def test_sync_de_novo_nao_duplica(
     client: TestClient, mercadopago_ligado: None, mercadopago_falsa: MercadoPagoFalsa
 ) -> None:
@@ -820,10 +820,10 @@ def test_sync_de_novo_nao_duplica(
     assert segunda["accountsUpdated"] == 1
     assert segunda["accountsCreated"] == 0
     assert len(client.get("/api/transactions").json()) == 3
-# 🧪 [FIM: TESTE - TEST SYNC DE NOVO NAO DUPLICA]
+# 🧪 [FIM: TESTE - SYNC DE NOVO NAO DUPLICA]
 
 
-# 🧪 [INÍCIO: TESTE - TEST SYNC RECONCILIA O STATUS DO PAGAMENTO J]
+# 🧪 [INÍCIO: TESTE - SYNC RECONCILIA O STATUS DO PAGAMENTO J]
 def test_sync_reconcilia_o_status_do_pagamento_ja_importado(
     client: TestClient, mercadopago_ligado: None, mercadopago_falsa: MercadoPagoFalsa
 ) -> None:
@@ -872,10 +872,10 @@ def test_sync_reconcilia_o_status_do_pagamento_ja_importado(
     # Sem mudanca no provedor, a reconciliacao nao "conta" nada.
     terceiro = client.post("/api/mercadopago/sync", json={"workspaceId": "wMP"}).json()
     assert terceiro["statusUpdated"] == 0
-# 🧪 [FIM: TESTE - TEST SYNC RECONCILIA O STATUS DO PAGAMENTO J]
+# 🧪 [FIM: TESTE - SYNC RECONCILIA O STATUS DO PAGAMENTO J]
 
 
-# 🧪 [INÍCIO: TESTE - TEST RECONCILIACAO DE STATUS NAO ADIANTA PAR]
+# 🧪 [INÍCIO: TESTE - RECONCILIACAO DE STATUS NAO ADIANTA PAR]
 def test_reconciliacao_de_status_nao_adianta_parcela_futura(
     client: TestClient, mercadopago_ligado: None, mercadopago_falsa: MercadoPagoFalsa
 ) -> None:
@@ -912,10 +912,10 @@ def test_reconciliacao_de_status_nao_adianta_parcela_futura(
     segundo = client.post("/api/mercadopago/sync", json={"workspaceId": "wMP"}).json()
     assert segundo["statusUpdated"] == 0
     assert _por_external_id(client, "mp-101-2")["status"] == "pending"
-# 🧪 [FIM: TESTE - TEST RECONCILIACAO DE STATUS NAO ADIANTA PAR]
+# 🧪 [FIM: TESTE - RECONCILIACAO DE STATUS NAO ADIANTA PAR]
 
 
-# 🧪 [INÍCIO: TESTE - TEST SYNC CANCELA O LANCAMENTO QUANDO O PROV]
+# 🧪 [INÍCIO: TESTE - SYNC CANCELA O LANCAMENTO QUANDO O PROV]
 def test_sync_cancela_o_lancamento_quando_o_provedor_estorna(
     client: TestClient, mercadopago_ligado: None, mercadopago_falsa: MercadoPagoFalsa
 ) -> None:
@@ -942,10 +942,10 @@ def test_sync_cancela_o_lancamento_quando_o_provedor_estorna(
     assert segundo["statusUpdated"] == 1
     assert _por_external_id(client, "mp-88")["status"] == "cancelled"
     assert _conta_mp(client)["balance"] == 0  # o valor voltou
-# 🧪 [FIM: TESTE - TEST SYNC CANCELA O LANCAMENTO QUANDO O PROV]
+# 🧪 [FIM: TESTE - SYNC CANCELA O LANCAMENTO QUANDO O PROV]
 
 
-# 🧪 [INÍCIO: TESTE - TEST RECONCILIACAO DE STATUS NAO TOCA LANCAM]
+# 🧪 [INÍCIO: TESTE - RECONCILIACAO DE STATUS NAO TOCA LANCAM]
 def test_reconciliacao_de_status_nao_toca_lancamento_de_outra_origem(
     client: TestClient,
     db_session: Session,
@@ -989,10 +989,10 @@ def test_reconciliacao_de_status_nao_toca_lancamento_de_outra_origem(
 
     assert resumo["statusUpdated"] == 0
     assert _por_external_id(client, "mp-77")["status"] == "pending"
-# 🧪 [FIM: TESTE - TEST RECONCILIACAO DE STATUS NAO TOCA LANCAM]
+# 🧪 [FIM: TESTE - RECONCILIACAO DE STATUS NAO TOCA LANCAM]
 
 
-# 🧪 [INÍCIO: TESTE - TEST REGRA PERSISTENTE CATEGORIZA A PROXIMA ]
+# 🧪 [INÍCIO: TESTE - REGRA PERSISTENTE CATEGORIZA A PROXIMA ]
 def test_regra_persistente_categoriza_a_proxima_compra(
     client: TestClient, mercadopago_ligado: None, mercadopago_falsa: MercadoPagoFalsa
 ) -> None:
@@ -1057,10 +1057,10 @@ def test_regra_persistente_categoriza_a_proxima_compra(
     # O fator veio como `unknown` (provedor omitiu o nome estruturado) — e mesmo assim casou.
     assert novo["counterparties"][0]["kind"] == "unknown"
     assert novo["counterparties"][0]["name"] == "Uber do Brasil * Viagem"
-# 🧪 [FIM: TESTE - TEST REGRA PERSISTENTE CATEGORIZA A PROXIMA ]
+# 🧪 [FIM: TESTE - REGRA PERSISTENTE CATEGORIZA A PROXIMA ]
 
 
-# 🧪 [INÍCIO: TESTE - TEST SINCRONIZACAO GRAVA A ORIGEM E O LOTE]
+# 🧪 [INÍCIO: TESTE - SINCRONIZACAO GRAVA A ORIGEM E O LOTE]
 def test_sincronizacao_grava_a_origem_e_o_lote(
     client: TestClient, mercadopago_ligado: None, mercadopago_falsa: MercadoPagoFalsa
 ) -> None:
@@ -1089,10 +1089,10 @@ def test_sincronizacao_grava_a_origem_e_o_lote(
     assert lancamento["reconciled"] is False
     assert "importado" in lancamento["tags"]
     assert jobs[0]["transactionIds"] == [lancamento["id"]]
-# 🧪 [FIM: TESTE - TEST SINCRONIZACAO GRAVA A ORIGEM E O LOTE]
+# 🧪 [FIM: TESTE - SINCRONIZACAO GRAVA A ORIGEM E O LOTE]
 
 
-# 🧪 [INÍCIO: TESTE - TEST CARGA DE CARTEIRA E RECEITA E SOMA NO S]
+# 🧪 [INÍCIO: TESTE - CARGA DE CARTEIRA E RECEITA E SOMA NO S]
 def test_carga_de_carteira_e_receita_e_soma_no_saldo(
     client: TestClient, mercadopago_ligado: None, mercadopago_falsa: MercadoPagoFalsa
 ) -> None:
@@ -1123,10 +1123,10 @@ def test_carga_de_carteira_e_receita_e_soma_no_saldo(
     assert lancamento["type"] == "income"
     assert lancamento["accountId"] == conta["id"]
     assert conta["balance"] == 200.0
-# 🧪 [FIM: TESTE - TEST CARGA DE CARTEIRA E RECEITA E SOMA NO S]
+# 🧪 [FIM: TESTE - CARGA DE CARTEIRA E RECEITA E SOMA NO S]
 
 
-# 🧪 [INÍCIO: TESTE - TEST DESFAZER IMPORTACAO NAO DEIXA O EXTRATO]
+# 🧪 [INÍCIO: TESTE - DESFAZER IMPORTACAO NAO DEIXA O EXTRATO]
 def test_desfazer_importacao_nao_deixa_o_extrato_voltar(
     client: TestClient, mercadopago_ligado: None, mercadopago_falsa: MercadoPagoFalsa
 ) -> None:
@@ -1162,10 +1162,10 @@ def test_desfazer_importacao_nao_deixa_o_extrato_voltar(
     # A recusa fica registrada por workspace + externalId (e alimenta o diagnostico).
     ignorados = {i["externalId"] for i in client.get("/api/ignoredMovements").json()}
     assert ignorados == {"mp-1", "mp-2", "mp-4"}
-# 🧪 [FIM: TESTE - TEST DESFAZER IMPORTACAO NAO DEIXA O EXTRATO]
+# 🧪 [FIM: TESTE - DESFAZER IMPORTACAO NAO DEIXA O EXTRATO]
 
 
-# 🧪 [INÍCIO: TESTE - TEST SYNC NAO DEIXA O EXTRATO PARCELADO ACHA]
+# 🧪 [INÍCIO: TESTE - SYNC NAO DEIXA O EXTRATO PARCELADO ACHA]
 def test_sync_nao_deixa_o_extrato_parcelado_achatado(
     client: TestClient, mercadopago_ligado: None, mercadopago_falsa: MercadoPagoFalsa
 ) -> None:
@@ -1203,10 +1203,10 @@ def test_sync_nao_deixa_o_extrato_parcelado_achatado(
 
     contas = [a for a in client.get("/api/accounts").json() if a["workspaceId"] == "wMP"]
     assert contas[0]["balance"] == -3000.0
-# 🧪 [FIM: TESTE - TEST SYNC NAO DEIXA O EXTRATO PARCELADO ACHA]
+# 🧪 [FIM: TESTE - SYNC NAO DEIXA O EXTRATO PARCELADO ACHA]
 
 
-# 🧪 [INÍCIO: TESTE - TEST SYNC SUBSTITUI O LANCAMENTO UNICO DAS P]
+# 🧪 [INÍCIO: TESTE - SYNC SUBSTITUI O LANCAMENTO UNICO DAS P]
 def test_sync_substitui_o_lancamento_unico_das_parcelas(
     client: TestClient, mercadopago_ligado: None, mercadopago_falsa: MercadoPagoFalsa
 ) -> None:
@@ -1258,10 +1258,10 @@ def test_sync_substitui_o_lancamento_unico_das_parcelas(
     assert "antigo1" not in {t["id"] for t in lancamentos}
     assert len(lancamentos) == 3
     assert round(sum(t["amount"] for t in lancamentos), 2) == 3000.0
-# 🧪 [FIM: TESTE - TEST SYNC SUBSTITUI O LANCAMENTO UNICO DAS P]
+# 🧪 [FIM: TESTE - SYNC SUBSTITUI O LANCAMENTO UNICO DAS P]
 
 
-# 🧪 [INÍCIO: TESTE - TEST SYNC NAO CONTA PENDENTE NO SALDO]
+# 🧪 [INÍCIO: TESTE - SYNC NAO CONTA PENDENTE NO SALDO]
 def test_sync_nao_conta_pendente_no_saldo(
     client: TestClient, mercadopago_ligado: None, mercadopago_falsa: MercadoPagoFalsa
 ) -> None:
@@ -1287,10 +1287,10 @@ def test_sync_nao_conta_pendente_no_saldo(
 
     contas = [a for a in client.get("/api/accounts").json() if a["workspaceId"] == "wMP"]
     assert contas[0]["balance"] == 0.0
-# 🧪 [FIM: TESTE - TEST SYNC NAO CONTA PENDENTE NO SALDO]
+# 🧪 [FIM: TESTE - SYNC NAO CONTA PENDENTE NO SALDO]
 
 
-# 🧪 [INÍCIO: TESTE - TEST JANELA DE DIAS RESPEITA O PEDIDO E O TE]
+# 🧪 [INÍCIO: TESTE - JANELA DE DIAS RESPEITA O PEDIDO E O TE]
 def test_janela_de_dias_respeita_o_pedido_e_o_teto() -> None:
     """`days` deixa buscar um historico maior; sem valor valido vale o padrao do servidor.
 
@@ -1306,10 +1306,10 @@ def test_janela_de_dias_respeita_o_pedido_e_o_teto() -> None:
     assert mercadopago_router._janela_de_dias(999999) == mercadopago_router.LIMITE_DE_DIAS
     assert mercadopago_router._janela_de_dias(None) == padrao
     assert mercadopago_router._janela_de_dias("abc") == padrao
-# 🧪 [FIM: TESTE - TEST JANELA DE DIAS RESPEITA O PEDIDO E O TE]
+# 🧪 [FIM: TESTE - JANELA DE DIAS RESPEITA O PEDIDO E O TE]
 
 
-# 🧪 [INÍCIO: TESTE - TEST SYNC BUSCA O PERIODO PEDIDO]
+# 🧪 [INÍCIO: TESTE - SYNC BUSCA O PERIODO PEDIDO]
 def test_sync_busca_o_periodo_pedido(
     client: TestClient, mercadopago_ligado: None, mercadopago_falsa: MercadoPagoFalsa
 ) -> None:
@@ -1337,10 +1337,10 @@ def test_sync_busca_o_periodo_pedido(
     assert len(pedidos) == 1
     inicio, _fim = pedidos[0]
     assert inicio == (date.today() - timedelta(days=365)).isoformat()
-# 🧪 [FIM: TESTE - TEST SYNC BUSCA O PERIODO PEDIDO]
+# 🧪 [FIM: TESTE - SYNC BUSCA O PERIODO PEDIDO]
 
 
-# 🧪 [INÍCIO: TESTE - TEST SYNC NEGADO PARA QUEM NAO E DONO]
+# 🧪 [INÍCIO: TESTE - SYNC NEGADO PARA QUEM NAO E DONO]
 def test_sync_negado_para_quem_nao_e_dono(
     client: TestClient, monkeypatch: pytest.MonkeyPatch, mercadopago_falsa: MercadoPagoFalsa
 ) -> None:
@@ -1356,10 +1356,10 @@ def test_sync_negado_para_quem_nao_e_dono(
     )
 
     assert resposta.status_code == 403, resposta.text
-# 🧪 [FIM: TESTE - TEST SYNC NEGADO PARA QUEM NAO E DONO]
+# 🧪 [FIM: TESTE - SYNC NEGADO PARA QUEM NAO E DONO]
 
 
-# 🧪 [INÍCIO: TESTE - TEST SYNC PERMITIDO PARA O DONO CONFIGURADO]
+# 🧪 [INÍCIO: TESTE - SYNC PERMITIDO PARA O DONO CONFIGURADO]
 def test_sync_permitido_para_o_dono_configurado(
     client: TestClient, monkeypatch: pytest.MonkeyPatch, mercadopago_falsa: MercadoPagoFalsa
 ) -> None:
@@ -1377,10 +1377,10 @@ def test_sync_permitido_para_o_dono_configurado(
 
     assert resposta.status_code == 200, resposta.text
     assert resposta.json()["transactionsCreated"] == 3
-# 🧪 [FIM: TESTE - TEST SYNC PERMITIDO PARA O DONO CONFIGURADO]
+# 🧪 [FIM: TESTE - SYNC PERMITIDO PARA O DONO CONFIGURADO]
 
 
-# 🧪 [INÍCIO: TESTE - TEST ERRO DO PROVEDOR VIRA 502]
+# 🧪 [INÍCIO: TESTE - ERRO DO PROVEDOR VIRA 502]
 def test_erro_do_provedor_vira_502(
     client: TestClient, mercadopago_ligado: None, mercadopago_falsa: MercadoPagoFalsa
 ) -> None:
@@ -1390,10 +1390,10 @@ def test_erro_do_provedor_vira_502(
     resposta = client.post("/api/mercadopago/sync", json={"workspaceId": "wMP"})
 
     assert resposta.status_code == 502, resposta.text
-# 🧪 [FIM: TESTE - TEST ERRO DO PROVEDOR VIRA 502]
+# 🧪 [FIM: TESTE - ERRO DO PROVEDOR VIRA 502]
 
 
-# 🧪 [INÍCIO: TESTE - TEST WORKSPACE DE OUTRO USUARIO E RECUSADO]
+# 🧪 [INÍCIO: TESTE - WORKSPACE DE OUTRO USUARIO E RECUSADO]
 def test_workspace_de_outro_usuario_e_recusado(
     client: TestClient, monkeypatch: pytest.MonkeyPatch, mercadopago_falsa: MercadoPagoFalsa
 ) -> None:
@@ -1418,7 +1418,7 @@ def test_workspace_de_outro_usuario_e_recusado(
 
 
 # ============ transferencia interna ============
-# 🧪 [FIM: TESTE - TEST WORKSPACE DE OUTRO USUARIO E RECUSADO]
+# 🧪 [FIM: TESTE - WORKSPACE DE OUTRO USUARIO E RECUSADO]
 
 
 # 🧪 [INÍCIO: TESTE - CARGA DE CARTEIRA]
@@ -1438,7 +1438,7 @@ def _carga_de_carteira(pagamento_id: int) -> dict[str, object]:
 # 🧪 [FIM: TESTE - CARGA DE CARTEIRA]
 
 
-# 🧪 [INÍCIO: TESTE - TEST CARGA DE CARTEIRA ENTRA COMO TRANSFEREN]
+# 🧪 [INÍCIO: TESTE - CARGA DE CARTEIRA ENTRA COMO TRANSFEREN]
 def test_carga_de_carteira_entra_como_transferencia(
     client: TestClient, mercadopago_ligado: None, mercadopago_falsa: MercadoPagoFalsa
 ) -> None:
@@ -1464,10 +1464,10 @@ def test_carga_de_carteira_entra_como_transferencia(
     assert lancamento["accountId"] == conta["id"]
     assert lancamento["categoryId"] == transferencia[0]["id"]
     assert conta["balance"] == 500.0
-# 🧪 [FIM: TESTE - TEST CARGA DE CARTEIRA ENTRA COMO TRANSFEREN]
+# 🧪 [FIM: TESTE - CARGA DE CARTEIRA ENTRA COMO TRANSFEREN]
 
 
-# 🧪 [INÍCIO: TESTE - TEST MONEY TRANSFER TAMBEM VIRA TRANSFERENCI]
+# 🧪 [INÍCIO: TESTE - MONEY TRANSFER TAMBEM VIRA TRANSFERENCI]
 def test_money_transfer_tambem_vira_transferencia(
     client: TestClient, mercadopago_ligado: None, mercadopago_falsa: MercadoPagoFalsa
 ) -> None:
@@ -1495,10 +1495,10 @@ def test_money_transfer_tambem_vira_transferencia(
 
 
 # ============ webhook (tempo real) ============
-# 🧪 [FIM: TESTE - TEST MONEY TRANSFER TAMBEM VIRA TRANSFERENCI]
+# 🧪 [FIM: TESTE - MONEY TRANSFER TAMBEM VIRA TRANSFERENCI]
 
 
-# 🧪 [INÍCIO: TESTE - TEST WEBHOOK IMPORTA O PAGAMENTO]
+# 🧪 [INÍCIO: TESTE - WEBHOOK IMPORTA O PAGAMENTO]
 def test_webhook_importa_o_pagamento(
     client: TestClient,
     monkeypatch: pytest.MonkeyPatch,
@@ -1535,10 +1535,10 @@ def test_webhook_importa_o_pagamento(
     assert resposta.json()["imported"] == 1
     lancamentos = {t["externalId"] for t in client.get("/api/transactions").json()}
     assert "mp-99" in lancamentos
-# 🧪 [FIM: TESTE - TEST WEBHOOK IMPORTA O PAGAMENTO]
+# 🧪 [FIM: TESTE - WEBHOOK IMPORTA O PAGAMENTO]
 
 
-# 🧪 [INÍCIO: TESTE - TEST WEBHOOK RECONCILIA O STATUS DO PAGAMENT]
+# 🧪 [INÍCIO: TESTE - WEBHOOK RECONCILIA O STATUS DO PAGAMENT]
 def test_webhook_reconcilia_o_status_do_pagamento_existente(
     client: TestClient,
     monkeypatch: pytest.MonkeyPatch,
@@ -1571,10 +1571,10 @@ def test_webhook_reconcilia_o_status_do_pagamento_existente(
     assert segunda["statusUpdated"] == 1
     assert _por_external_id(client, "mp-77")["status"] == "paid"
     assert _conta_mp(client)["balance"] == -42  # o valor passou a contar
-# 🧪 [FIM: TESTE - TEST WEBHOOK RECONCILIA O STATUS DO PAGAMENT]
+# 🧪 [FIM: TESTE - WEBHOOK RECONCILIA O STATUS DO PAGAMENT]
 
 
-# 🧪 [INÍCIO: TESTE - TEST SYNC NAO SOBRESCREVE A SITUACAO ASSUMID]
+# 🧪 [INÍCIO: TESTE - SYNC NAO SOBRESCREVE A SITUACAO ASSUMID]
 def test_sync_nao_sobrescreve_a_situacao_assumida_pelo_usuario(
     client: TestClient, mercadopago_ligado: None, mercadopago_falsa: MercadoPagoFalsa
 ) -> None:
@@ -1607,10 +1607,10 @@ def test_sync_nao_sobrescreve_a_situacao_assumida_pelo_usuario(
     segundo = client.post("/api/mercadopago/sync", json={"workspaceId": "wMP"}).json()
     assert segundo["statusUpdated"] == 0
     assert _por_external_id(client, "mp-77")["status"] == "pending"
-# 🧪 [FIM: TESTE - TEST SYNC NAO SOBRESCREVE A SITUACAO ASSUMID]
+# 🧪 [FIM: TESTE - SYNC NAO SOBRESCREVE A SITUACAO ASSUMID]
 
 
-# 🧪 [INÍCIO: TESTE - TEST OPERADOR RODA A SINCRONIZACAO POR CHAVE]
+# 🧪 [INÍCIO: TESTE - OPERADOR RODA A SINCRONIZACAO POR CHAVE]
 def test_operador_roda_a_sincronizacao_por_chave_de_admin(
     client: TestClient,
     monkeypatch: pytest.MonkeyPatch,
@@ -1650,10 +1650,10 @@ def test_operador_roda_a_sincronizacao_por_chave_de_admin(
     assert resposta.json()["statusUpdated"] == 1
     assert _por_external_id(client, "mp-77")["status"] == "paid"
     assert _conta_mp(client)["balance"] == -10.92
-# 🧪 [FIM: TESTE - TEST OPERADOR RODA A SINCRONIZACAO POR CHAVE]
+# 🧪 [FIM: TESTE - OPERADOR RODA A SINCRONIZACAO POR CHAVE]
 
 
-# 🧪 [INÍCIO: TESTE - TEST OPERADOR SEM CONTA SINCRONIZADA EXPLICA]
+# 🧪 [INÍCIO: TESTE - OPERADOR SEM CONTA SINCRONIZADA EXPLICA]
 def test_operador_sem_conta_sincronizada_explica_o_caminho(
     client: TestClient,
     monkeypatch: pytest.MonkeyPatch,
@@ -1670,10 +1670,10 @@ def test_operador_sem_conta_sincronizada_explica_o_caminho(
 
     assert resposta.status_code == 409
     assert "Importar do Mercado Pago" in resposta.json()["detail"]
-# 🧪 [FIM: TESTE - TEST OPERADOR SEM CONTA SINCRONIZADA EXPLICA]
+# 🧪 [FIM: TESTE - OPERADOR SEM CONTA SINCRONIZADA EXPLICA]
 
 
-# 🧪 [INÍCIO: TESTE - TEST WEBHOOK DESLIGADO RESPONDE 404]
+# 🧪 [INÍCIO: TESTE - WEBHOOK DESLIGADO RESPONDE 404]
 def test_webhook_desligado_responde_404(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1681,10 +1681,10 @@ def test_webhook_desligado_responde_404(
 
     resposta = client.post("/api/mercadopago/webhook", json={"data": {"id": 1}})
     assert resposta.status_code == 404
-# 🧪 [FIM: TESTE - TEST WEBHOOK DESLIGADO RESPONDE 404]
+# 🧪 [FIM: TESTE - WEBHOOK DESLIGADO RESPONDE 404]
 
 
-# 🧪 [INÍCIO: TESTE - TEST WEBHOOK EXIGE SEGREDO QUANDO CONFIGURAD]
+# 🧪 [INÍCIO: TESTE - WEBHOOK EXIGE SEGREDO QUANDO CONFIGURAD]
 def test_webhook_exige_segredo_quando_configurado(
     client: TestClient,
     monkeypatch: pytest.MonkeyPatch,
@@ -1702,10 +1702,10 @@ def test_webhook_exige_segredo_quando_configurado(
     # Sem conta sincronizada o corpo e ignorado — mas o segredo foi aceito.
     assert com_segredo.status_code == 200
     assert com_segredo.json() == {"ignored": True}
-# 🧪 [FIM: TESTE - TEST WEBHOOK EXIGE SEGREDO QUANDO CONFIGURAD]
+# 🧪 [FIM: TESTE - WEBHOOK EXIGE SEGREDO QUANDO CONFIGURAD]
 
 
-# 🧪 [INÍCIO: TESTE - TEST WEBHOOK IGNORA QUANDO NAO HA CONTA SINC]
+# 🧪 [INÍCIO: TESTE - WEBHOOK IGNORA QUANDO NAO HA CONTA SINC]
 def test_webhook_ignora_quando_nao_ha_conta_sincronizada(
     client: TestClient,
     monkeypatch: pytest.MonkeyPatch,
@@ -1727,10 +1727,10 @@ def test_webhook_ignora_quando_nao_ha_conta_sincronizada(
 
 
 # ============ hora do lancamento + Historico (documentacao) ============
-# 🧪 [FIM: TESTE - TEST WEBHOOK IGNORA QUANDO NAO HA CONTA SINC]
+# 🧪 [FIM: TESTE - WEBHOOK IGNORA QUANDO NAO HA CONTA SINC]
 
 
-# 🧪 [INÍCIO: TESTE - TEST MAPEAR PAGAMENTO GUARDA A HORA]
+# 🧪 [INÍCIO: TESTE - MAPEAR PAGAMENTO GUARDA A HORA]
 def test_mapear_pagamento_guarda_a_hora() -> None:
     """`date` continua sendo o dia; `occurredAt` preserva o INSTANTE (com hora)."""
     campos = mercadopago.mapear_pagamento(
@@ -1751,10 +1751,10 @@ def test_mapear_pagamento_guarda_a_hora() -> None:
 
     assert campos["date"] == "2026-07-20"
     assert campos["occurredAt"] == "2026-07-20T14:32:07.000-03:00"
-# 🧪 [FIM: TESTE - TEST MAPEAR PAGAMENTO GUARDA A HORA]
+# 🧪 [FIM: TESTE - MAPEAR PAGAMENTO GUARDA A HORA]
 
 
-# 🧪 [INÍCIO: TESTE - TEST MAPEAR PAGAMENTO SEM DATA NAO INVENTA H]
+# 🧪 [INÍCIO: TESTE - MAPEAR PAGAMENTO SEM DATA NAO INVENTA H]
 def test_mapear_pagamento_sem_data_nao_inventa_hora() -> None:
     campos = mercadopago.mapear_pagamento(
         {
@@ -1771,7 +1771,7 @@ def test_mapear_pagamento_sem_data_nao_inventa_hora() -> None:
     )
 
     assert campos["occurredAt"] == ""
-# 🧪 [FIM: TESTE - TEST MAPEAR PAGAMENTO SEM DATA NAO INVENTA H]
+# 🧪 [FIM: TESTE - MAPEAR PAGAMENTO SEM DATA NAO INVENTA H]
 
 
 # 🧪 [INÍCIO: TESTE - PAGAMENTO DETALHADO]
@@ -1789,7 +1789,7 @@ def _pagamento_detalhado(payment_id: int, *, hora: str) -> dict[str, object]:
 # 🧪 [FIM: TESTE - PAGAMENTO DETALHADO]
 
 
-# 🧪 [INÍCIO: TESTE - TEST WEBHOOK NAO CRIA LINHA ATE ATUALIZAR O ]
+# 🧪 [INÍCIO: TESTE - WEBHOOK NAO CRIA LINHA ATE ATUALIZAR O ]
 def test_webhook_nao_cria_linha_ate_atualizar_o_historico(
     client: TestClient,
     monkeypatch: pytest.MonkeyPatch,
@@ -1828,10 +1828,10 @@ def test_webhook_nao_cria_linha_ate_atualizar_o_historico(
         t for t in client.get("/api/transactions").json() if t["externalId"] == "mp-77"
     )
     assert documentada["importJobId"] == lotes[0]["id"]
-# 🧪 [FIM: TESTE - TEST WEBHOOK NAO CRIA LINHA ATE ATUALIZAR O ]
+# 🧪 [FIM: TESTE - WEBHOOK NAO CRIA LINHA ATE ATUALIZAR O ]
 
 
-# 🧪 [INÍCIO: TESTE - TEST HISTORICO SEM PENDENTES NAO CRIA LINHA]
+# 🧪 [INÍCIO: TESTE - HISTORICO SEM PENDENTES NAO CRIA LINHA]
 def test_historico_sem_pendentes_nao_cria_linha(
     client: TestClient,
     mercadopago_ligado: None,
@@ -1847,10 +1847,10 @@ def test_historico_sem_pendentes_nao_cria_linha(
     assert resposta.status_code == 200
     assert resposta.json() == {"documented": 0, "jobId": None}
     assert [j for j in client.get("/api/importJobs").json() if j["format"] == "Mercado Pago"] == []
-# 🧪 [FIM: TESTE - TEST HISTORICO SEM PENDENTES NAO CRIA LINHA]
+# 🧪 [FIM: TESTE - HISTORICO SEM PENDENTES NAO CRIA LINHA]
 
 
-# 🧪 [INÍCIO: TESTE - TEST IMPORTAR PREENCHE A HORA DOS LANCAMENTO]
+# 🧪 [INÍCIO: TESTE - IMPORTAR PREENCHE A HORA DOS LANCAMENTO]
 def test_importar_preenche_a_hora_dos_lancamentos_existentes(
     client: TestClient,
     monkeypatch: pytest.MonkeyPatch,
@@ -1877,10 +1877,10 @@ def test_importar_preenche_a_hora_dos_lancamentos_existentes(
     db_session.expire_all()
     atualizada = db_session.query(Transaction).filter(Transaction.externalId == "mp-1").one()
     assert atualizada.occurredAt == "2026-07-05T00:00:00.000-03:00"
-# 🧪 [FIM: TESTE - TEST IMPORTAR PREENCHE A HORA DOS LANCAMENTO]
+# 🧪 [FIM: TESTE - IMPORTAR PREENCHE A HORA DOS LANCAMENTO]
 
 
-# 🧪 [INÍCIO: TESTE - TEST STATUS INFORMA O TEMPO REAL]
+# 🧪 [INÍCIO: TESTE - STATUS INFORMA O TEMPO REAL]
 def test_status_informa_o_tempo_real(
     client: TestClient,
     monkeypatch: pytest.MonkeyPatch,
@@ -1895,10 +1895,10 @@ def test_status_informa_o_tempo_real(
     monkeypatch.setattr(settings, "mercadopago_webhook_secret", "")
     sem_segredo = client.get("/api/mercadopago/status").json()
     assert sem_segredo["webhookConfigured"] is False
-# 🧪 [FIM: TESTE - TEST STATUS INFORMA O TEMPO REAL]
+# 🧪 [FIM: TESTE - STATUS INFORMA O TEMPO REAL]
 
 
-# 🧪 [INÍCIO: TESTE - TEST WEBHOOK CRIA A CONTA QUANDO O DONO E RE]
+# 🧪 [INÍCIO: TESTE - WEBHOOK CRIA A CONTA QUANDO O DONO E RE]
 def test_webhook_cria_a_conta_quando_o_dono_e_resolvivel(
     client: TestClient,
     monkeypatch: pytest.MonkeyPatch,
@@ -1929,10 +1929,10 @@ def test_webhook_cria_a_conta_quando_o_dono_e_resolvivel(
     assert resposta.json()["imported"] == 1
     contas = client.get("/api/accounts").json()
     assert any(str(conta.get("externalId") or "").startswith("mp:") for conta in contas)
-# 🧪 [FIM: TESTE - TEST WEBHOOK CRIA A CONTA QUANDO O DONO E RE]
+# 🧪 [FIM: TESTE - WEBHOOK CRIA A CONTA QUANDO O DONO E RE]
 
 
-# 🧪 [INÍCIO: TESTE - TEST CLIENTE PRESERVA O STATUS HTTP NO ERRO]
+# 🧪 [INÍCIO: TESTE - CLIENTE PRESERVA O STATUS HTTP NO ERRO]
 def test_cliente_preserva_o_status_http_no_erro(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -1954,10 +1954,10 @@ def test_cliente_preserva_o_status_http_no_erro(
         cliente.get_payment("123")
 
     assert capturado.value.status == 404
-# 🧪 [FIM: TESTE - TEST CLIENTE PRESERVA O STATUS HTTP NO ERRO]
+# 🧪 [FIM: TESTE - CLIENTE PRESERVA O STATUS HTTP NO ERRO]
 
 
-# 🧪 [INÍCIO: TESTE - TEST WEBHOOK 404 DO PROVEDOR NAO PEDE REENVI]
+# 🧪 [INÍCIO: TESTE - WEBHOOK 404 DO PROVEDOR NAO PEDE REENVI]
 def test_webhook_404_do_provedor_nao_pede_reenvio(
     client: TestClient,
     monkeypatch: pytest.MonkeyPatch,
@@ -1977,10 +1977,10 @@ def test_webhook_404_do_provedor_nao_pede_reenvio(
 
     assert resposta.status_code == 200, resposta.text
     assert resposta.json() == {"ignored": True}
-# 🧪 [FIM: TESTE - TEST WEBHOOK 404 DO PROVEDOR NAO PEDE REENVI]
+# 🧪 [FIM: TESTE - WEBHOOK 404 DO PROVEDOR NAO PEDE REENVI]
 
 
-# 🧪 [INÍCIO: TESTE - TEST WEBHOOK FALHA TEMPORARIA PEDE REENVIO]
+# 🧪 [INÍCIO: TESTE - WEBHOOK FALHA TEMPORARIA PEDE REENVIO]
 def test_webhook_falha_temporaria_pede_reenvio(
     client: TestClient,
     monkeypatch: pytest.MonkeyPatch,
@@ -1999,10 +1999,10 @@ def test_webhook_falha_temporaria_pede_reenvio(
 
 
 # ============ marca da transferencia interna (§47) e rastro da decisao (§46) ============
-# 🧪 [FIM: TESTE - TEST WEBHOOK FALHA TEMPORARIA PEDE REENVIO]
+# 🧪 [FIM: TESTE - WEBHOOK FALHA TEMPORARIA PEDE REENVIO]
 
 
-# 🧪 [INÍCIO: TESTE - TEST TRANSFERENCIA INTERNA LEVA A MARCA E O ]
+# 🧪 [INÍCIO: TESTE - TRANSFERENCIA INTERNA LEVA A MARCA E O ]
 def test_transferencia_interna_leva_a_marca_e_o_tipo_fica_ajustavel(
     client: TestClient, mercadopago_ligado: None, mercadopago_falsa: MercadoPagoFalsa
 ) -> None:
@@ -2021,10 +2021,10 @@ def test_transferencia_interna_leva_a_marca_e_o_tipo_fica_ajustavel(
 
     assert resposta.status_code == 200, resposta.text
     assert resposta.json()["type"] == "expense"
-# 🧪 [FIM: TESTE - TEST TRANSFERENCIA INTERNA LEVA A MARCA E O ]
+# 🧪 [FIM: TESTE - TRANSFERENCIA INTERNA LEVA A MARCA E O ]
 
 
-# 🧪 [INÍCIO: TESTE - TEST PAGAMENTO COMUM NAO RECEBE A MARCA]
+# 🧪 [INÍCIO: TESTE - PAGAMENTO COMUM NAO RECEBE A MARCA]
 def test_pagamento_comum_nao_recebe_a_marca(
     client: TestClient, mercadopago_ligado: None, mercadopago_falsa: MercadoPagoFalsa
 ) -> None:
@@ -2051,10 +2051,10 @@ def test_pagamento_comum_nao_recebe_a_marca(
     assert TAG_TRANSFERENCIA_INTERNA not in lancamento["tags"]
     recusado = client.put(f"/api/transactions/{lancamento['id']}", json={"type": "income"})
     assert recusado.status_code == 409, recusado.text
-# 🧪 [FIM: TESTE - TEST PAGAMENTO COMUM NAO RECEBE A MARCA]
+# 🧪 [FIM: TESTE - PAGAMENTO COMUM NAO RECEBE A MARCA]
 
 
-# 🧪 [INÍCIO: TESTE - TEST RASTRO DISTINGUE PALAVRA CHAVE DE FALLB]
+# 🧪 [INÍCIO: TESTE - RASTRO DISTINGUE PALAVRA CHAVE DE FALLB]
 def test_rastro_distingue_palavra_chave_de_fallback(
     client: TestClient, mercadopago_ligado: None, mercadopago_falsa: MercadoPagoFalsa
 ) -> None:
@@ -2096,10 +2096,10 @@ def test_rastro_distingue_palavra_chave_de_fallback(
     assert por_id["mp-90"]["categorySource"] == "keyword"
     assert por_id["mp-90"]["categoryId"] == "cTra"
     assert por_id["mp-91"]["categorySource"] == "fallback"
-# 🧪 [FIM: TESTE - TEST RASTRO DISTINGUE PALAVRA CHAVE DE FALLB]
+# 🧪 [FIM: TESTE - RASTRO DISTINGUE PALAVRA CHAVE DE FALLB]
 
 
-# 🧪 [INÍCIO: TESTE - TEST TRANSFERENCIA INTERNA TEM RASTRO PROPRI]
+# 🧪 [INÍCIO: TESTE - TRANSFERENCIA INTERNA TEM RASTRO PROPRI]
 def test_transferencia_interna_tem_rastro_proprio(
     client: TestClient, mercadopago_ligado: None, mercadopago_falsa: MercadoPagoFalsa
 ) -> None:
@@ -2150,10 +2150,10 @@ def test_sync_isola_um_pagamento_que_falha_na_preparacao(
     ids = {t["externalId"] for t in client.get("/api/transactions").json()}
     assert "mp-94" in ids
     assert "mp-93" not in ids
-# 🧪 [FIM: TESTE - TEST TRANSFERENCIA INTERNA TEM RASTRO PROPRI]
+# 🧪 [FIM: TESTE - TRANSFERENCIA INTERNA TEM RASTRO PROPRI]
 
 
-# 🧪 [INÍCIO: TESTE - TEST SYNC ISOLA UMA LINHA QUE FALHA NA GRAVA]
+# 🧪 [INÍCIO: TESTE - SYNC ISOLA UMA LINHA QUE FALHA NA GRAVA]
 def test_sync_isola_uma_linha_que_falha_na_gravacao(
     client: TestClient,
     monkeypatch: pytest.MonkeyPatch,
@@ -2191,10 +2191,10 @@ def test_sync_isola_uma_linha_que_falha_na_gravacao(
     ids = {t["externalId"] for t in client.get("/api/transactions").json()}
     assert "mp-96" in ids
     assert "mp-95" not in ids
-# 🧪 [FIM: TESTE - TEST SYNC ISOLA UMA LINHA QUE FALHA NA GRAVA]
+# 🧪 [FIM: TESTE - SYNC ISOLA UMA LINHA QUE FALHA NA GRAVA]
 
 
-# 🧪 [INÍCIO: TESTE - TEST SYNC NAO ZERA O SALDO DA CONTA EXISTENT]
+# 🧪 [INÍCIO: TESTE - SYNC NAO ZERA O SALDO DA CONTA EXISTENT]
 def test_sync_nao_zera_o_saldo_da_conta_existente(
     client: TestClient,
     mercadopago_ligado: None,
@@ -2216,5 +2216,5 @@ def test_sync_nao_zera_o_saldo_da_conta_existente(
     segundo = client.post("/api/mercadopago/sync", json={"workspaceId": "wMP"}).json()
     assert segundo["transactionsCreated"] == 0
     assert _conta_mp(client)["balance"] == saldo
-# 🧪 [FIM: TESTE - TEST SYNC NAO ZERA O SALDO DA CONTA EXISTENT]
+# 🧪 [FIM: TESTE - SYNC NAO ZERA O SALDO DA CONTA EXISTENT]
 # 🧪 [FIM: TESTE - MERCADOPAGO]

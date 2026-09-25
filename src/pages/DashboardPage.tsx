@@ -19,11 +19,11 @@ import { Icon, resolveIcon } from '../lib/icons.tsx';
 import type { IconName } from '../lib/icons.tsx';
 
 /** Tom visual de um insight (mesma paleta que a seção já usava). */
-// 🎨 [INÍCIO: PÁGINA - DASHBOARDPAGE - INSIGHT TONE]
+// 🎨 [INÍCIO: PÁGINA - DASHBOARD - INSIGHT TONE]
 type InsightTone = 'amber' | 'blue' | 'green';
-// 🎨 [FIM: PÁGINA - DASHBOARDPAGE - INSIGHT TONE]
+// 🎨 [FIM: PÁGINA - DASHBOARD - INSIGHT TONE]
 
-// 🎨 [INÍCIO: PÁGINA - DASHBOARDPAGE - INSIGHT]
+// 🎨 [INÍCIO: PÁGINA - DASHBOARD - INSIGHT]
 interface Insight {
   icon: IconName;
   tone: InsightTone;
@@ -56,9 +56,9 @@ const TONE_DO_INSIGHT: Record<InsightTone, { card: string; title: string; body: 
  * valor fixo nem média inventada. A tela nasce com o mês dos dados, e não com o mês do
  * relógio, para não mostrar vazio quando os lançamentos são de um período anterior.
  */
-// 🎨 [FIM: PÁGINA - DASHBOARDPAGE - INSIGHT]
+// 🎨 [FIM: PÁGINA - DASHBOARD - INSIGHT]
 
-// 🎨 [INÍCIO: PÁGINA - DASHBOARDPAGE - DASHBOARD]
+// 🎨 [INÍCIO: PÁGINA - DASHBOARD - DASHBOARD]
 export const Dashboard: React.FC = () => {
   const { transactions, accounts, cards, categories, goals, investments, receivables, patrimonyItems, cardStatementPayments, currentWorkspace, formatCurrency } = useApp();
   const latestMonth = useMemo(() => {
@@ -552,5 +552,5 @@ export const Dashboard: React.FC = () => {
     </div>
   );
 };
-// 🎨 [FIM: PÁGINA - DASHBOARDPAGE - DASHBOARD]
+// 🎨 [FIM: PÁGINA - DASHBOARD - DASHBOARD]
 // 🎨 [FIM: PÁGINA - DASHBOARD]

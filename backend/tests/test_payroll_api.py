@@ -67,7 +67,7 @@ def _gerar(client: TestClient, **corpo: object):
 # 🧪 [FIM: TESTE - GERAR]
 
 
-# 🧪 [INÍCIO: TESTE - TEST PREVIA NAO GRAVA]
+# 🧪 [INÍCIO: TESTE - PREVIA NAO GRAVA]
 def test_previa_nao_grava(client: TestClient, db_session: Session) -> None:
     """A previa devolve o resumo sem criar lancamento, sem tocar o saldo e sem gravar categoria."""
     _preparar(db_session)
@@ -83,10 +83,10 @@ def test_previa_nao_grava(client: TestClient, db_session: Session) -> None:
     assert db_session.query(Category).filter(Category.categoryKey == "folha").count() == 0
     saldos = {item["id"]: item["balance"] for item in client.get("/api/accounts").json()}
     assert saldos["acc1"] == 10000.0
-# 🧪 [FIM: TESTE - TEST PREVIA NAO GRAVA]
+# 🧪 [FIM: TESTE - PREVIA NAO GRAVA]
 
 
-# 🧪 [INÍCIO: TESTE - TEST GERA E E IDEMPOTENTE POR COMPETENCIA]
+# 🧪 [INÍCIO: TESTE - GERA E E IDEMPOTENTE POR COMPETENCIA]
 def test_gera_e_e_idempotente_por_competencia(client: TestClient, db_session: Session) -> None:
     """Gerar duas vezes nao paga em dobro: a chave e `folha:<competencia>:<colaborador>`."""
     _preparar(db_session)
@@ -99,10 +99,10 @@ def test_gera_e_e_idempotente_por_competencia(client: TestClient, db_session: Se
     assert primeira["itens"][0]["externalId"] == "folha:2026-09:emp1"
     assert segunda["quantidade"] == 0
     assert len(client.get("/api/transactions").json()) == 1
-# 🧪 [FIM: TESTE - TEST GERA E E IDEMPOTENTE POR COMPETENCIA]
+# 🧪 [FIM: TESTE - GERA E E IDEMPOTENTE POR COMPETENCIA]
 
 
-# 🧪 [INÍCIO: TESTE - TEST PJ SEM ENCARGO PAGA SO O SALARIO]
+# 🧪 [INÍCIO: TESTE - PJ SEM ENCARGO PAGA SO O SALARIO]
 def test_pj_sem_encargo_paga_so_o_salario(client: TestClient, db_session: Session) -> None:
     """PJ (como MEI/autonomo) nao tem encargo patronal: o custo e o valor do servico."""
     _preparar(db_session, colaboradores=[{"id": "emp1", "name": "Joao", "salary": 3000, "type": "pj"}])
@@ -110,10 +110,10 @@ def test_pj_sem_encargo_paga_so_o_salario(client: TestClient, db_session: Sessio
     corpo = _gerar(client, preview=True).json()
 
     assert corpo["total"] == 3000.0
-# 🧪 [FIM: TESTE - TEST PJ SEM ENCARGO PAGA SO O SALARIO]
+# 🧪 [FIM: TESTE - PJ SEM ENCARGO PAGA SO O SALARIO]
 
 
-# 🧪 [INÍCIO: TESTE - TEST CLT USA O ENCARGO DO PERFIL]
+# 🧪 [INÍCIO: TESTE - CLT USA O ENCARGO DO PERFIL]
 def test_clt_usa_o_encargo_do_perfil(client: TestClient, db_session: Session) -> None:
     _preparar(db_session)
 
@@ -123,10 +123,10 @@ def test_clt_usa_o_encargo_do_perfil(client: TestClient, db_session: Session) ->
     # A conta aberta vai nas observacoes, para o usuario conferir o numero.
     assert "2000.00" in corpo["itens"][0]["notes"]
     assert "560.00" in corpo["itens"][0]["notes"]
-# 🧪 [FIM: TESTE - TEST CLT USA O ENCARGO DO PERFIL]
+# 🧪 [FIM: TESTE - CLT USA O ENCARGO DO PERFIL]
 
 
-# 🧪 [INÍCIO: TESTE - TEST COLABORADOR INATIVO FICA DE FORA]
+# 🧪 [INÍCIO: TESTE - COLABORADOR INATIVO FICA DE FORA]
 def test_colaborador_inativo_fica_de_fora(client: TestClient, db_session: Session) -> None:
     _preparar(
         db_session,
@@ -140,10 +140,10 @@ def test_colaborador_inativo_fica_de_fora(client: TestClient, db_session: Sessio
 
     assert corpo["quantidade"] == 1
     assert corpo["itens"][0]["externalId"] == "folha:2026-09:emp1"
-# 🧪 [FIM: TESTE - TEST COLABORADOR INATIVO FICA DE FORA]
+# 🧪 [FIM: TESTE - COLABORADOR INATIVO FICA DE FORA]
 
 
-# 🧪 [INÍCIO: TESTE - TEST CATEGORIA DE SISTEMA FOLHA E CRIADA]
+# 🧪 [INÍCIO: TESTE - CATEGORIA DE SISTEMA FOLHA E CRIADA]
 def test_categoria_de_sistema_folha_e_criada(client: TestClient, db_session: Session) -> None:
     _preparar(db_session)
 
@@ -152,10 +152,10 @@ def test_categoria_de_sistema_folha_e_criada(client: TestClient, db_session: Ses
     categoria = db_session.query(Category).filter(Category.categoryKey == "folha").one()
     assert corpo["itens"][0]["categoryId"] == categoria.id
     assert categoria.name == "Folha de pagamento"
-# 🧪 [FIM: TESTE - TEST CATEGORIA DE SISTEMA FOLHA E CRIADA]
+# 🧪 [FIM: TESTE - CATEGORIA DE SISTEMA FOLHA E CRIADA]
 
 
-# 🧪 [INÍCIO: TESTE - TEST SEM CONTA PADRAO RESPONDE 422]
+# 🧪 [INÍCIO: TESTE - SEM CONTA PADRAO RESPONDE 422]
 def test_sem_conta_padrao_responde_422(client: TestClient, db_session: Session) -> None:
     _preparar(db_session, com_conta_padrao=False)
 
@@ -164,10 +164,10 @@ def test_sem_conta_padrao_responde_422(client: TestClient, db_session: Session) 
     assert resposta.status_code == 422
     assert "conta" in resposta.json()["detail"].lower()
     assert client.get("/api/transactions").json() == []
-# 🧪 [FIM: TESTE - TEST SEM CONTA PADRAO RESPONDE 422]
+# 🧪 [FIM: TESTE - SEM CONTA PADRAO RESPONDE 422]
 
 
-# 🧪 [INÍCIO: TESTE - TEST SEM VENCIMENTO RESPONDE 422]
+# 🧪 [INÍCIO: TESTE - SEM VENCIMENTO RESPONDE 422]
 def test_sem_vencimento_responde_422(client: TestClient, db_session: Session) -> None:
     _preparar(db_session)
 
@@ -175,10 +175,10 @@ def test_sem_vencimento_responde_422(client: TestClient, db_session: Session) ->
 
     assert resposta.status_code == 422
     assert "vencimento" in resposta.json()["detail"].lower()
-# 🧪 [FIM: TESTE - TEST SEM VENCIMENTO RESPONDE 422]
+# 🧪 [FIM: TESTE - SEM VENCIMENTO RESPONDE 422]
 
 
-# 🧪 [INÍCIO: TESTE - TEST ACEITA CONTA E CATEGORIA INFORMADAS]
+# 🧪 [INÍCIO: TESTE - ACEITA CONTA E CATEGORIA INFORMADAS]
 def test_aceita_conta_e_categoria_informadas(client: TestClient, db_session: Session) -> None:
     _preparar(db_session)
     db_session.add(
@@ -200,6 +200,6 @@ def test_aceita_conta_e_categoria_informadas(client: TestClient, db_session: Ses
     assert corpo["itens"][0]["accountId"] == "acc1"
     assert corpo["itens"][0]["categoryId"] == "catFolha"
     assert db_session.get(Transaction, corpo["itens"][0]["id"]).categoryId == "catFolha"
-# 🧪 [FIM: TESTE - TEST ACEITA CONTA E CATEGORIA INFORMADAS]
+# 🧪 [FIM: TESTE - ACEITA CONTA E CATEGORIA INFORMADAS]
 
 # 🧪 [FIM: TESTE - PAYROLL_API]

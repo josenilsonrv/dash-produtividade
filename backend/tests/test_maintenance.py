@@ -80,7 +80,7 @@ def _reprocessar(client: TestClient, *, preview: bool) -> dict:
 # 🧪 [FIM: TESTE - REPROCESSAR]
 
 
-# 🧪 [INÍCIO: TESTE - TEST PREVIA NAO GRAVA]
+# 🧪 [INÍCIO: TESTE - PREVIA NAO GRAVA]
 def test_previa_nao_grava(client: TestClient, db_session: Session) -> None:
     _preparar(db_session)
 
@@ -94,10 +94,10 @@ def test_previa_nao_grava(client: TestClient, db_session: Session) -> None:
     assert db_session.get(Transaction, "tExp").type == "expense"
     assert db_session.get(Transaction, "tInc") is not None
     assert db_session.get(Transaction, "tRep").categoryId == "cat1"
-# 🧪 [FIM: TESTE - TEST PREVIA NAO GRAVA]
+# 🧪 [FIM: TESTE - PREVIA NAO GRAVA]
 
 
-# 🧪 [INÍCIO: TESTE - TEST REPROCESSAR GRAVA E NAO MUDA NA SEGUNDA]
+# 🧪 [INÍCIO: TESTE - REPROCESSAR GRAVA E NAO MUDA NA SEGUNDA]
 def test_reprocessar_grava_e_nao_muda_na_segunda_vez(client: TestClient, db_session: Session) -> None:
     _preparar(db_session)
 
@@ -113,10 +113,10 @@ def test_reprocessar_grava_e_nao_muda_na_segunda_vez(client: TestClient, db_sess
     segunda = _reprocessar(client, preview=False)
     assert segunda["pareados"] == 0
     assert segunda["recategorizados"] == 0
-# 🧪 [FIM: TESTE - TEST REPROCESSAR GRAVA E NAO MUDA NA SEGUNDA]
+# 🧪 [FIM: TESTE - REPROCESSAR GRAVA E NAO MUDA NA SEGUNDA]
 
 
-# 🧪 [INÍCIO: TESTE - TEST USER EDITED E PRESERVADO]
+# 🧪 [INÍCIO: TESTE - USER EDITED E PRESERVADO]
 def test_user_edited_e_preservado(client: TestClient, db_session: Session) -> None:
     """O que o usuario assumiu vence qualquer reprocesso (§50)."""
     _preparar(db_session, user_edited=True)
@@ -126,10 +126,10 @@ def test_user_edited_e_preservado(client: TestClient, db_session: Session) -> No
     assert corpo["recategorizados"] == 0
     db_session.expire_all()
     assert db_session.get(Transaction, "tRep").categoryId == "cat1"
-# 🧪 [FIM: TESTE - TEST USER EDITED E PRESERVADO]
+# 🧪 [FIM: TESTE - USER EDITED E PRESERVADO]
 
 
-# 🧪 [INÍCIO: TESTE - TEST CATEGORIA MANUAL E PRESERVADA]
+# 🧪 [INÍCIO: TESTE - CATEGORIA MANUAL E PRESERVADA]
 def test_categoria_manual_e_preservada(client: TestClient, db_session: Session) -> None:
     """Uma categoria escolhida a mao nao volta atras por causa de uma regra."""
     _preparar(db_session, categoria_manual=True)
@@ -140,12 +140,12 @@ def test_categoria_manual_e_preservada(client: TestClient, db_session: Session) 
     db_session.expire_all()
     assert db_session.get(Transaction, "tRep").categoryId == "cat1"
     assert db_session.get(Transaction, "tRep").categorySource == "manual"
-# 🧪 [FIM: TESTE - TEST CATEGORIA MANUAL E PRESERVADA]
+# 🧪 [FIM: TESTE - CATEGORIA MANUAL E PRESERVADA]
 
 
-# 🧪 [INÍCIO: TESTE - TEST WORKSPACE OBRIGATORIO]
+# 🧪 [INÍCIO: TESTE - WORKSPACE OBRIGATORIO]
 def test_workspace_obrigatorio(client: TestClient) -> None:
     resposta = client.post("/api/maintenance/reprocess", json={"preview": True})
     assert resposta.status_code == 422
-# 🧪 [FIM: TESTE - TEST WORKSPACE OBRIGATORIO]
+# 🧪 [FIM: TESTE - WORKSPACE OBRIGATORIO]
 # 🧪 [FIM: TESTE - MAINTENANCE]

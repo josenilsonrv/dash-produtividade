@@ -104,7 +104,7 @@ def _lote(db: Session, job_id: str, formato: str, tx_ids: list[str]) -> ImportJo
     ],
 )
 # 🧪 [FIM: TESTE - LOTE]
-# 🧪 [INÍCIO: TESTE - TEST REMOCAO DECIDE O SALDO PELO BALANCE SOU]
+# 🧪 [INÍCIO: TESTE - REMOCAO DECIDE O SALDO PELO BALANCE SOU]
 def test_remocao_decide_o_saldo_pelo_balance_source(
     client: TestClient,
     db_session: Session,
@@ -128,10 +128,10 @@ def test_remocao_decide_o_saldo_pelo_balance_source(
     # O `externalId` vai para `ignoredMovements` (o provedor nao recria o que foi desfeito).
     ignorados = {i["externalId"] for i in client.get("/api/ignoredMovements").json()}
     assert "ext-1" in ignorados
-# 🧪 [FIM: TESTE - TEST REMOCAO DECIDE O SALDO PELO BALANCE SOU]
+# 🧪 [FIM: TESTE - REMOCAO DECIDE O SALDO PELO BALANCE SOU]
 
 
-# 🧪 [INÍCIO: TESTE - TEST UNDO REMOVE APENAS LANCAMENTOS DO LOTE]
+# 🧪 [INÍCIO: TESTE - UNDO REMOVE APENAS LANCAMENTOS DO LOTE]
 def test_undo_remove_apenas_lancamentos_do_lote(client: TestClient, db_session: Session) -> None:
     """P2: um lote que aponta para lancamento de OUTRO lote nao pode apaga-lo."""
     _conta(db_session, "acc-x", balance=600.0)
@@ -148,10 +148,10 @@ def test_undo_remove_apenas_lancamentos_do_lote(client: TestClient, db_session: 
     assert db_session.get(Transaction, "txLote") is None
     # O efeito revertido e SO o do lancamento do lote (o alheio continua no saldo).
     assert client.get("/api/accounts/acc-x").json()["balance"] == 800.0
-# 🧪 [FIM: TESTE - TEST UNDO REMOVE APENAS LANCAMENTOS DO LOTE]
+# 🧪 [FIM: TESTE - UNDO REMOVE APENAS LANCAMENTOS DO LOTE]
 
 
-# 🧪 [INÍCIO: TESTE - TEST UNDO REGISTRA O EXTERNAL ID ABSORVIDO]
+# 🧪 [INÍCIO: TESTE - UNDO REGISTRA O EXTERNAL ID ABSORVIDO]
 def test_undo_registra_o_external_id_absorvido(client: TestClient, db_session: Session) -> None:
     """P4: a perna absorvida pelo pareamento tambem entra em `ignoredMovements`."""
     _conta(db_session, "accA", balance=1000.0)
@@ -185,10 +185,10 @@ def test_undo_registra_o_external_id_absorvido(client: TestClient, db_session: S
 
     ignorados = {i["externalId"] for i in client.get("/api/ignoredMovements").json()}
     assert {"ext-sai", "ext-entra"} <= ignorados
-# 🧪 [FIM: TESTE - TEST UNDO REGISTRA O EXTERNAL ID ABSORVIDO]
+# 🧪 [FIM: TESTE - UNDO REGISTRA O EXTERNAL ID ABSORVIDO]
 
 
-# 🧪 [INÍCIO: TESTE - TEST UNDO DUAS VEZES NAO MUDA NADA NA SEGUND]
+# 🧪 [INÍCIO: TESTE - UNDO DUAS VEZES NAO MUDA NADA NA SEGUND]
 def test_undo_duas_vezes_nao_muda_nada_na_segunda(
     client: TestClient, db_session: Session
 ) -> None:
@@ -201,10 +201,10 @@ def test_undo_duas_vezes_nao_muda_nada_na_segunda(
     assert client.post("/api/imports/job1/undo").json()["removed"] == 1
     assert client.post("/api/imports/job1/undo").status_code == 404
     assert client.get("/api/accounts/acc-x").json()["balance"] == 1000.0
-# 🧪 [FIM: TESTE - TEST UNDO DUAS VEZES NAO MUDA NADA NA SEGUND]
+# 🧪 [FIM: TESTE - UNDO DUAS VEZES NAO MUDA NADA NA SEGUND]
 
 
-# 🧪 [INÍCIO: TESTE - TEST IMPORTJOBS E SOMENTE LEITURA NO CRUD GE]
+# 🧪 [INÍCIO: TESTE - IMPORTJOBS E SOMENTE LEITURA NO CRUD GE]
 def test_importjobs_e_somente_leitura_no_crud_generico(client: TestClient) -> None:
     """P3: o recibo nao pode ser forjado/apagado pelo CRUD generico (so a leitura fica)."""
     criado = client.post(
@@ -213,10 +213,10 @@ def test_importjobs_e_somente_leitura_no_crud_generico(client: TestClient) -> No
     )
     assert criado.status_code == 405
     assert client.get("/api/importJobs").status_code == 200
-# 🧪 [FIM: TESTE - TEST IMPORTJOBS E SOMENTE LEITURA NO CRUD GE]
+# 🧪 [FIM: TESTE - IMPORTJOBS E SOMENTE LEITURA NO CRUD GE]
 
 
-# 🧪 [INÍCIO: TESTE - TEST SALDO DAS MOVIMENTACOES EXTRAIDO]
+# 🧪 [INÍCIO: TESTE - SALDO DAS MOVIMENTACOES EXTRAIDO]
 def test_saldo_das_movimentacoes_extraido(db_session: Session) -> None:
     """P9: o calculo saiu do router e continua valendo (pago, transferencia pelos dois lados)."""
     _conta(db_session, "accA")
@@ -241,6 +241,6 @@ def test_saldo_das_movimentacoes_extraido(db_session: Session) -> None:
     assert saldo_das_movimentacoes(db_session, "accA") == 20.0
     assert saldo_das_movimentacoes(db_session, "accB") == 50.0
     assert saldo_das_movimentacoes(db_session, "inexistente") == 0.0
-# 🧪 [FIM: TESTE - TEST SALDO DAS MOVIMENTACOES EXTRAIDO]
+# 🧪 [FIM: TESTE - SALDO DAS MOVIMENTACOES EXTRAIDO]
 
 # 🧪 [FIM: TESTE - REMOCAO_AGNOSTICA]

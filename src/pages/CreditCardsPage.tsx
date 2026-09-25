@@ -17,7 +17,7 @@ import type { CreditCard } from '../types/index.ts';
 /** Cartões por linha no desktop (mesma proporção de antes). */
 const CARDS_PER_ROW = 2;
 
-// 🎨 [INÍCIO: PÁGINA - CREDITCARDSPAGE - CARD DETAIL]
+// 🎨 [INÍCIO: PÁGINA - CREDITCARDS - CARD DETAIL]
 interface CardDetail {
   card: CreditCard;
   statement: CardStatement;
@@ -28,8 +28,8 @@ interface CardDetail {
  * Central de cartões: o grid continua compacto e cada cartão abre seus detalhes
  * INLINE (sem rota, sem modal, sem recarregar) — §1/§2 do spec de cartões.
  */
-// 🎨 [FIM: PÁGINA - CREDITCARDSPAGE - CARD DETAIL]
-// 🎨 [INÍCIO: PÁGINA - CREDITCARDSPAGE - CREDIT CARDS PAGE]
+// 🎨 [FIM: PÁGINA - CREDITCARDS - CARD DETAIL]
+// 🎨 [INÍCIO: PÁGINA - CREDITCARDS - CREDIT CARDS PAGE]
 export const CreditCardsPage: React.FC = () => {
   const { cards, transactions, cardStatementPayments, deleteCard } = useApp();
   const [modalOpen, setModalOpen] = useState(false);
@@ -134,5 +134,5 @@ export const CreditCardsPage: React.FC = () => {
     </div>
   );
 };
-// 🎨 [FIM: PÁGINA - CREDITCARDSPAGE - CREDIT CARDS PAGE]
+// 🎨 [FIM: PÁGINA - CREDITCARDS - CREDIT CARDS PAGE]
 // 🎨 [FIM: PÁGINA - CREDITCARDS]

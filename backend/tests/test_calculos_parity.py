@@ -37,7 +37,7 @@ VETORES = [
 ]
 
 
-# 🧪 [INÍCIO: TESTE - TEST TABELA VERDADE PARIDADE COM O NODE]
+# 🧪 [INÍCIO: TESTE - TABELA VERDADE PARIDADE COM O NODE]
 def test_tabela_verdade_paridade_com_o_node() -> None:
     assert len(VETORES) == 3 * 4 * 2
     for tipo, status, cartao, receita, despesa, caixa, previsto, fatura in VETORES:
@@ -52,10 +52,10 @@ def test_tabela_verdade_paridade_com_o_node() -> None:
         assert fr.efeito_no_caixa(t) == caixa, (tipo, status, cartao)
         assert fr.e_previsto(t) is previsto, (tipo, status, cartao)
         assert fr.esta_na_fatura(t) is fatura, (tipo, status, cartao)
-# 🧪 [FIM: TESTE - TEST TABELA VERDADE PARIDADE COM O NODE]
+# 🧪 [FIM: TESTE - TABELA VERDADE PARIDADE COM O NODE]
 
 
-# 🧪 [INÍCIO: TESTE - TEST PARCELA QUITADA PARIDADE]
+# 🧪 [INÍCIO: TESTE - PARCELA QUITADA PARIDADE]
 def test_parcela_quitada_paridade() -> None:
     cartao = {"type": "expense", "status": "pending", "amount": 100, "cardId": "card1"}
     assert fr.parcela_quitada(cartao, True) is True
@@ -64,16 +64,16 @@ def test_parcela_quitada_paridade() -> None:
     assert fr.parcela_quitada(cancelada, True) is False
     sem_cartao = {"type": "expense", "status": "paid"}
     assert fr.parcela_quitada(sem_cartao, False) is True
-# 🧪 [FIM: TESTE - TEST PARCELA QUITADA PARIDADE]
+# 🧪 [FIM: TESTE - PARCELA QUITADA PARIDADE]
 
 
-# 🧪 [INÍCIO: TESTE - TEST MES DE COMPETENCIA]
+# 🧪 [INÍCIO: TESTE - MES DE COMPETENCIA]
 def test_mes_de_competencia() -> None:
     assert fr.mes_de_competencia({"date": "2026-09-10"}) == "2026-09"
-# 🧪 [FIM: TESTE - TEST MES DE COMPETENCIA]
+# 🧪 [FIM: TESTE - MES DE COMPETENCIA]
 
 
-# 🧪 [INÍCIO: TESTE - TEST TOTAIS ESPELHAM O TOTALS TS]
+# 🧪 [INÍCIO: TESTE - TOTAIS ESPELHAM O TOTALS TS]
 def test_totais_espelham_o_totals_ts() -> None:
     """O resumo do backend tem de dar o MESMO número dos cards do frontend (§3)."""
     lancamentos = [
@@ -85,5 +85,5 @@ def test_totais_espelham_o_totals_ts() -> None:
         {"type": "transfer", "status": "paid", "amount": 50},  # neutra
     ]
     assert fr.totais(lancamentos) == {"receitas": 1000, "despesas": 300, "saldo": 700}
-# 🧪 [FIM: TESTE - TEST TOTAIS ESPELHAM O TOTALS TS]
+# 🧪 [FIM: TESTE - TOTAIS ESPELHAM O TOTALS TS]
 # 🧪 [FIM: TESTE - CALCULOS_PARITY]

@@ -15,7 +15,7 @@ import { monthlyEquivalentOf } from '../lib/payroll.ts';
 import { todayISO } from '../lib/format.ts';
 import type { ProLabore, RecurrenceFrequency } from '../types/index.ts';
 
-// 🎨 [INÍCIO: PÁGINA - PROLABOREPAGE - PRO LABORE FORM]
+// 🎨 [INÍCIO: PÁGINA - PROLABORE - PRO LABORE FORM]
 interface ProLaboreForm {
   partner: string;
   amount: string;
@@ -42,8 +42,8 @@ const emptyForm = (accountId = ''): ProLaboreForm => ({
  * Pró-labore (§34) — remuneração dos sócios.
  * Quando marcado "lançar como custo", cria a regra de recorrência (mensal) em Custos.
  */
-// 🎨 [FIM: PÁGINA - PROLABOREPAGE - PRO LABORE FORM]
-// 🎨 [INÍCIO: PÁGINA - PROLABOREPAGE - PRO LABORE PAGE]
+// 🎨 [FIM: PÁGINA - PROLABORE - PRO LABORE FORM]
+// 🎨 [INÍCIO: PÁGINA - PROLABORE - PRO LABORE PAGE]
 export const ProLaborePage: React.FC = () => {
   const {
     proLaboreList, accounts, costCenters, categories, transactions,
@@ -288,6 +288,6 @@ export const ProLaborePage: React.FC = () => {
     </OperationalPageLayout>
   );
 };
-// 🎨 [FIM: PÁGINA - PROLABOREPAGE - PRO LABORE PAGE]
+// 🎨 [FIM: PÁGINA - PROLABORE - PRO LABORE PAGE]
 
 // 🎨 [FIM: PÁGINA - PROLABORE]

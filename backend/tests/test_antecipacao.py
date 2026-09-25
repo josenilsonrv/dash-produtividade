@@ -87,7 +87,7 @@ def _por_id(client: TestClient, identificador: str) -> dict:
 # 🧪 [FIM: TESTE - POR ID]
 
 
-# 🧪 [INÍCIO: TESTE - TEST ANTECIPAR PARCELA SEM CARTAO REALIZA E ]
+# 🧪 [INÍCIO: TESTE - ANTECIPAR PARCELA SEM CARTAO REALIZA E ]
 def test_antecipar_parcela_sem_cartao_realiza_e_move_a_data(client: TestClient) -> None:
     """Sem cartão, antecipar é realização real: vira PAGA e a data vai para o mês da quitação."""
     _account(client, balance=0)
@@ -105,10 +105,10 @@ def test_antecipar_parcela_sem_cartao_realiza_e_move_a_data(client: TestClient) 
     assert linha["status"] == "paid"
     assert linha["date"].startswith(today_iso()[:7])
     assert client.get("/api/accounts/acc1").json()["balance"] == -100
-# 🧪 [FIM: TESTE - TEST ANTECIPAR PARCELA SEM CARTAO REALIZA E ]
+# 🧪 [FIM: TESTE - ANTECIPAR PARCELA SEM CARTAO REALIZA E ]
 
 
-# 🧪 [INÍCIO: TESTE - TEST ANTECIPAR PARCELA DE CARTAO PAGA O CICL]
+# 🧪 [INÍCIO: TESTE - ANTECIPAR PARCELA DE CARTAO PAGA O CICL]
 def test_antecipar_parcela_de_cartao_paga_o_ciclo_sem_mexer_no_status(client: TestClient) -> None:
     """No cartão, a parcela vai para o CICLO da quitação e o ciclo é pago uma vez (§D1=A)."""
     _account(client, balance=1000)
@@ -143,5 +143,5 @@ def test_antecipar_parcela_de_cartao_paga_o_ciclo_sem_mexer_no_status(client: Te
     assert segunda.status_code == 200, segunda.text
     assert segunda.json()["payments"] == []
     assert client.get("/api/accounts/acc1").json()["balance"] == 700
-# 🧪 [FIM: TESTE - TEST ANTECIPAR PARCELA DE CARTAO PAGA O CICL]
+# 🧪 [FIM: TESTE - ANTECIPAR PARCELA DE CARTAO PAGA O CICL]
 # 🧪 [FIM: TESTE - ANTECIPACAO]

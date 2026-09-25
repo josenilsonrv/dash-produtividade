@@ -21,7 +21,7 @@ import { contaComoDespesa, fixedExpensesTotal, largestExpense, totalByType } fro
 import { addMonthsISO } from '../lib/recurrence.ts';
 import type { TransactionFormState } from '../lib/transactionForm.ts';
 
-// 🎨 [INÍCIO: PÁGINA - EXPENSESPAGE - EXPENSE TAB]
+// 🎨 [INÍCIO: PÁGINA - EXPENSES - EXPENSE TAB]
 export type ExpenseTab = 'all' | 'fixed' | 'variable';
 
 const inputClass =
@@ -33,8 +33,8 @@ const inputClass =
  * Fixa × Variável é uma CLASSIFICAÇÃO (`isFixed`), não uma categoria — por isso as duas
  * visões compartilham a mesma lista. Os rótulos vêm do ambiente ativo (§61).
  */
-// 🎨 [FIM: PÁGINA - EXPENSESPAGE - EXPENSE TAB]
-// 🎨 [INÍCIO: PÁGINA - EXPENSESPAGE - EXPENSES PAGE]
+// 🎨 [FIM: PÁGINA - EXPENSES - EXPENSE TAB]
+// 🎨 [INÍCIO: PÁGINA - EXPENSES - EXPENSES PAGE]
 export const ExpensesPage: React.FC<{ initialTab?: ExpenseTab }> = ({ initialTab = 'all' }) => {
   const { transactions, categories, accounts, costCenters, currentWorkspace, addTransaction, addRecurrenceRule, formatCurrency, formatDate } = useApp();
   const labels = useWorkspaceConfig().expenses;
@@ -326,14 +326,14 @@ export const ExpensesPage: React.FC<{ initialTab?: ExpenseTab }> = ({ initialTab
 };
 
 /** Gastos Fixos (compatibilidade): abre a tela unificada já na aba de fixas. */
-// 🎨 [FIM: PÁGINA - EXPENSESPAGE - EXPENSES PAGE]
-// 🎨 [INÍCIO: PÁGINA - EXPENSESPAGE - FIXED EXPENSES PAGE]
+// 🎨 [FIM: PÁGINA - EXPENSES - EXPENSES PAGE]
+// 🎨 [INÍCIO: PÁGINA - EXPENSES - FIXED EXPENSES PAGE]
 export const FixedExpensesPage: React.FC = () => <ExpensesPage initialTab="fixed" />;
 
 /** Gastos Variáveis (compatibilidade): abre a tela unificada já na aba de variáveis. */
-// 🎨 [FIM: PÁGINA - EXPENSESPAGE - FIXED EXPENSES PAGE]
-// 🎨 [INÍCIO: PÁGINA - EXPENSESPAGE - VARIABLE EXPENSES PAGE]
+// 🎨 [FIM: PÁGINA - EXPENSES - FIXED EXPENSES PAGE]
+// 🎨 [INÍCIO: PÁGINA - EXPENSES - VARIABLE EXPENSES PAGE]
 export const VariableExpensesPage: React.FC = () => <ExpensesPage initialTab="variable" />;
-// 🎨 [FIM: PÁGINA - EXPENSESPAGE - VARIABLE EXPENSES PAGE]
+// 🎨 [FIM: PÁGINA - EXPENSES - VARIABLE EXPENSES PAGE]
 
 // 🎨 [FIM: PÁGINA - EXPENSES]

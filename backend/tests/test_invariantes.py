@@ -73,7 +73,7 @@ def _lancamento(client: TestClient, **campos: object) -> None:
 # 🧪 [FIM: TESTE - LANCAMENTO]
 
 
-# 🧪 [INÍCIO: TESTE - TEST DELTA SALDO IGUAL SOMA DOS EFEITOS MAIS]
+# 🧪 [INÍCIO: TESTE - DELTA SALDO IGUAL SOMA DOS EFEITOS MAIS]
 def test_delta_saldo_igual_soma_dos_efeitos_mais_pagamentos(client: TestClient) -> None:
     """`Δsaldo = Σ efeitoNoCaixa + Σ pagamentos` (§6)."""
     _account(client)
@@ -102,10 +102,10 @@ def test_delta_saldo_igual_soma_dos_efeitos_mais_pagamentos(client: TestClient) 
         float(p["amount"] or 0) for p in pagamentos
     )
     assert round(saldo, 2) == round(esperado, 2) == 500.0
-# 🧪 [FIM: TESTE - TEST DELTA SALDO IGUAL SOMA DOS EFEITOS MAIS]
+# 🧪 [FIM: TESTE - DELTA SALDO IGUAL SOMA DOS EFEITOS MAIS]
 
 
-# 🧪 [INÍCIO: TESTE - TEST PAGAMENTO DE FATURA NAO CRIA LANCAMENTO]
+# 🧪 [INÍCIO: TESTE - PAGAMENTO DE FATURA NAO CRIA LANCAMENTO]
 def test_pagamento_de_fatura_nao_cria_lancamento(client: TestClient) -> None:
     """§C5/§D2: pagar a fatura debita a conta UMA vez, mas NAO cria lancamento.
 
@@ -142,5 +142,5 @@ def test_pagamento_de_fatura_nao_cria_lancamento(client: TestClient) -> None:
     do_ciclo = [p for p in pagamentos if p["referenceMonth"] == ciclo]
     assert len(do_ciclo) == 1
     assert float(do_ciclo[0]["amount"]) == 300
-# 🧪 [FIM: TESTE - TEST PAGAMENTO DE FATURA NAO CRIA LANCAMENTO]
+# 🧪 [FIM: TESTE - PAGAMENTO DE FATURA NAO CRIA LANCAMENTO]
 # 🧪 [FIM: TESTE - INVARIANTES]

@@ -36,7 +36,7 @@ def _import(client: TestClient, items: list[dict], file_name: str = "extrato.ofx
 # 🧪 [FIM: TESTE - IMPORT]
 
 
-# 🧪 [INÍCIO: TESTE - TEST NORMALIZAR DATA VALOR TIPO E TEXTO]
+# 🧪 [INÍCIO: TESTE - NORMALIZAR DATA VALOR TIPO E TEXTO]
 def test_normalizar_data_valor_tipo_e_texto() -> None:
     """O molde devolve SEMPRE a mesma forma, qualquer que seja o formato da fonte."""
     # Pluggy manda ISO com hora; o sinal vira `type`; a descricao e preservada no original.
@@ -54,10 +54,10 @@ def test_normalizar_data_valor_tipo_e_texto() -> None:
     assert candidato["accountId"] == "acc1"
     assert candidato["source"] == "openfinance"
     assert candidato["counterparties"][0]["kind"] == "unknown"
-# 🧪 [FIM: TESTE - TEST NORMALIZAR DATA VALOR TIPO E TEXTO]
+# 🧪 [FIM: TESTE - NORMALIZAR DATA VALOR TIPO E TEXTO]
 
 
-# 🧪 [INÍCIO: TESTE - TEST NORMALIZAR STATUS PENDENTE E TIPO EXPLI]
+# 🧪 [INÍCIO: TESTE - NORMALIZAR STATUS PENDENTE E TIPO EXPLI]
 def test_normalizar_status_pendente_e_tipo_explicito() -> None:
     """`POSTED`/`PENDING` viram nosso status; tipo explicito vence o sinal do valor."""
     pendente = normalizar({"date": "2026-09-10", "amount": 50, "status": "PENDING"}, source="ofx")
@@ -70,10 +70,10 @@ def test_normalizar_status_pendente_e_tipo_explicito() -> None:
 
 
 # ============ FLUXO (lote por arquivo) ============
-# 🧪 [FIM: TESTE - TEST NORMALIZAR STATUS PENDENTE E TIPO EXPLI]
+# 🧪 [FIM: TESTE - NORMALIZAR STATUS PENDENTE E TIPO EXPLI]
 
 
-# 🧪 [INÍCIO: TESTE - TEST IMPORT POR ARQUIVO PAREIA AS DUAS PONTA]
+# 🧪 [INÍCIO: TESTE - IMPORT POR ARQUIVO PAREIA AS DUAS PONTA]
 def test_import_por_arquivo_pareia_as_duas_pontas(client: TestClient) -> None:
     """P5/§52: duas pernas importadas por arquivo viram UMA transferencia (nao inflam totais)."""
     _account(client, "acc1")
@@ -94,10 +94,10 @@ def test_import_por_arquivo_pareia_as_duas_pontas(client: TestClient) -> None:
     assert transferencia["toAccountId"] == "acc2"
     assert transferencia["transferGroupId"]
     assert job["imported"] == 2
-# 🧪 [FIM: TESTE - TEST IMPORT POR ARQUIVO PAREIA AS DUAS PONTA]
+# 🧪 [FIM: TESTE - IMPORT POR ARQUIVO PAREIA AS DUAS PONTA]
 
 
-# 🧪 [INÍCIO: TESTE - TEST IMPORT JOB TEM LEVELS E IGNORED]
+# 🧪 [INÍCIO: TESTE - IMPORT JOB TEM LEVELS E IGNORED]
 def test_import_job_tem_levels_e_ignored(client: TestClient) -> None:
     """§2.5: o recibo sai com `levels` preenchido e `ignored` (nunca somado em `duplicates`)."""
     _account(client, "acc1")
@@ -114,7 +114,7 @@ def test_import_job_tem_levels_e_ignored(client: TestClient) -> None:
 
 
 # ============ destino CARTAO (§P1/§I1) ============
-# 🧪 [FIM: TESTE - TEST IMPORT JOB TEM LEVELS E IGNORED]
+# 🧪 [FIM: TESTE - IMPORT JOB TEM LEVELS E IGNORED]
 
 
 # 🧪 [INÍCIO: TESTE - CARD]
@@ -156,7 +156,7 @@ def _import_card(
 # 🧪 [FIM: TESTE - IMPORT CARD]
 
 
-# 🧪 [INÍCIO: TESTE - TEST IMPORT COM CARD ID CRIA COMPRAS NO CART]
+# 🧪 [INÍCIO: TESTE - IMPORT COM CARD ID CRIA COMPRAS NO CART]
 def test_import_com_card_id_cria_compras_no_cartao_sem_mexer_no_saldo(
     client: TestClient,
 ) -> None:
@@ -188,11 +188,11 @@ def test_import_com_card_id_cria_compras_no_cartao_sem_mexer_no_saldo(
     assert len(client.get("/api/transactions?workspaceId=w1&cardId=card1").json()) == 2
     # Segue sem mexer no saldo da conta.
     assert client.get("/api/accounts/acc1").json()["balance"] == 1000.0
-# 🧪 [FIM: TESTE - TEST IMPORT COM CARD ID CRIA COMPRAS NO CART]
+# 🧪 [FIM: TESTE - IMPORT COM CARD ID CRIA COMPRAS NO CART]
 
 
 
-# 🧪 [INÍCIO: TESTE - TEST IMPORT SEM CONTA E SEM CARTAO E 422]
+# 🧪 [INÍCIO: TESTE - IMPORT SEM CONTA E SEM CARTAO E 422]
 def test_import_sem_conta_e_sem_cartao_e_422(client: TestClient) -> None:
     """Sem destino (nem `accountId` no item nem `cardId` no lote) nao ha onde gravar."""
     resposta = client.post(
@@ -208,7 +208,7 @@ def test_import_sem_conta_e_sem_cartao_e_422(client: TestClient) -> None:
 
 
 # ============ rastro da categoria (§P12 / D6) ============
-# 🧪 [FIM: TESTE - TEST IMPORT SEM CONTA E SEM CARTAO E 422]
+# 🧪 [FIM: TESTE - IMPORT SEM CONTA E SEM CARTAO E 422]
 
 
 # 🧪 [INÍCIO: TESTE - CATEGORIA DE TESTE]
@@ -231,7 +231,7 @@ def _categoria_de_teste(
 # 🧪 [FIM: TESTE - CATEGORIA DE TESTE]
 
 
-# 🧪 [INÍCIO: TESTE - TEST RASTRO KEYWORD E FALLBACK]
+# 🧪 [INÍCIO: TESTE - RASTRO KEYWORD E FALLBACK]
 def test_rastro_keyword_e_fallback(client: TestClient) -> None:
     """Ordem D6: casou palavra-chave -> `keyword`; nada casou -> primeira do tipo -> `fallback`."""
     _categoria_de_teste(client, "c_ali", "Alimentação", "alimentacao")
@@ -255,10 +255,10 @@ def test_rastro_keyword_e_fallback(client: TestClient) -> None:
     assert lancamentos["Zzzz nada casa 123"]["categorySource"] == "fallback"
     assert lancamentos["Zzzz nada casa 123"]["categoryId"] == "c_ali"  # primeira do tipo
     assert job["imported"] == 2
-# 🧪 [FIM: TESTE - TEST RASTRO KEYWORD E FALLBACK]
+# 🧪 [FIM: TESTE - RASTRO KEYWORD E FALLBACK]
 
 
-# 🧪 [INÍCIO: TESTE - TEST APRENDIZADO REAPROVEITA A CATEGORIA COR]
+# 🧪 [INÍCIO: TESTE - APRENDIZADO REAPROVEITA A CATEGORIA COR]
 def test_aprendizado_reaproveita_a_categoria_corrigida(client: TestClient) -> None:
     """`learned`: a proxima MESMA descricao herda a categoria que o usuario escolheu antes."""
     _categoria_de_teste(client, "c_ali", "Alimentação", "alimentacao")
@@ -291,6 +291,6 @@ def test_aprendizado_reaproveita_a_categoria_corrigida(client: TestClient) -> No
     )
     assert novo["categoryId"] == "c_trans"
     assert novo["categorySource"] == "learned"
-# 🧪 [FIM: TESTE - TEST APRENDIZADO REAPROVEITA A CATEGORIA COR]
+# 🧪 [FIM: TESTE - APRENDIZADO REAPROVEITA A CATEGORIA COR]
 
 # 🧪 [FIM: TESTE - INGEST]

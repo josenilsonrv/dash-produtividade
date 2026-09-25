@@ -35,7 +35,7 @@ def _categoria(descricao: str, tipo: str) -> str:
 # 🧪 [FIM: TESTE - CATEGORIA]
 
 
-# 🧪 [INÍCIO: TESTE - TEST VETORES COMPARTILHADOS COM O NAVEGADOR]
+# 🧪 [INÍCIO: TESTE - VETORES COMPARTILHADOS COM O NAVEGADOR]
 def test_vetores_compartilhados_com_o_navegador() -> None:
     """MESMOS vetores de `src/lib/categorizer.test.ts`. Onde divergia, a resposta agora e UMA."""
     assert _categoria("Mercado Livre", "expense") == "c_comp"  # antes: compras x alimentacao
@@ -47,27 +47,27 @@ def test_vetores_compartilhados_com_o_navegador() -> None:
     assert _categoria("Academia da esquina", "expense") == "c_saude"  # antes: saude x lazer
     assert _categoria("Smart Fit", "expense") == "c_lazer"
     assert _categoria("Salário mensal", "income") == "c_sal"
-# 🧪 [FIM: TESTE - TEST VETORES COMPARTILHADOS COM O NAVEGADOR]
+# 🧪 [FIM: TESTE - VETORES COMPARTILHADOS COM O NAVEGADOR]
 
 
-# 🧪 [INÍCIO: TESTE - TEST VETORES SEM CASAMENTO DEVOLVEM VAZIO]
+# 🧪 [INÍCIO: TESTE - VETORES SEM CASAMENTO DEVOLVEM VAZIO]
 def test_vetores_sem_casamento_devolvem_vazio() -> None:
     """Sem palavra compativel a funcao pura devolve `""` (o FLUXO decide a primeira do tipo)."""
     assert _categoria("Pagamento recebido", "expense") == ""
     assert _categoria("Salário mensal", "expense") == ""  # palavra de receita na despesa
     assert _categoria("", "expense") == ""
-# 🧪 [FIM: TESTE - TEST VETORES SEM CASAMENTO DEVOLVEM VAZIO]
+# 🧪 [FIM: TESTE - VETORES SEM CASAMENTO DEVOLVEM VAZIO]
 
 
-# 🧪 [INÍCIO: TESTE - TEST NORMALIZACAO IGUAL A DO NAVEGADOR]
+# 🧪 [INÍCIO: TESTE - NORMALIZACAO IGUAL A DO NAVEGADOR]
 def test_normalizacao_igual_a_do_navegador() -> None:
     """Acentos/pontuacao/caixa nao mudam o resultado (mesma forma canonica dos dois lados)."""
     assert _categoria("Pão de Açúcar", "expense") == _categoria("PAO DE ACUCAR", "expense")
     assert _categoria("Uber", "expense") == _categoria("UBER!!!", "expense")
-# 🧪 [FIM: TESTE - TEST NORMALIZACAO IGUAL A DO NAVEGADOR]
+# 🧪 [FIM: TESTE - NORMALIZACAO IGUAL A DO NAVEGADOR]
 
 
-# 🧪 [INÍCIO: TESTE - TEST TETO DA PALAVRA DA REGRA IGUAL NOS DOIS]
+# 🧪 [INÍCIO: TESTE - TETO DA PALAVRA DA REGRA IGUAL NOS DOIS]
 def test_teto_da_palavra_da_regra_igual_nos_dois_lados() -> None:
     """O teto da chave da regra e o MESMO numero no servidor e no navegador.
 
@@ -78,6 +78,6 @@ def test_teto_da_palavra_da_regra_igual_nos_dois_lados() -> None:
     fonte = Path(__file__).resolve().parents[2] / "src" / "lib" / "categorizer.ts"
     texto = fonte.read_text(encoding="utf-8")
     assert f"export const LIMITE_DA_CHAVE = {LIMITE_DA_CHAVE}" in texto
-# 🧪 [FIM: TESTE - TEST TETO DA PALAVRA DA REGRA IGUAL NOS DOIS]
+# 🧪 [FIM: TESTE - TETO DA PALAVRA DA REGRA IGUAL NOS DOIS]
 
 # 🧪 [FIM: TESTE - NAMING_PARITY]

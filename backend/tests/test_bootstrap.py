@@ -25,7 +25,7 @@ def _sem_dono(client: TestClient) -> None:
 # 🧪 [FIM: TESTE - SEM DONO]
 
 
-# 🧪 [INÍCIO: TESTE - TEST BOOTSTRAP ADOTA OS DADOS SEM DONO]
+# 🧪 [INÍCIO: TESTE - BOOTSTRAP ADOTA OS DADOS SEM DONO]
 def test_bootstrap_adota_os_dados_sem_dono(client: TestClient) -> None:
     _sem_dono(client)
 
@@ -40,10 +40,10 @@ def test_bootstrap_adota_os_dados_sem_dono(client: TestClient) -> None:
     assert client.get("/api/workspaces", headers={"X-User-Id": "user-a"}).json()[0]["id"] == "wAntigo"
     assert client.get("/api/accounts", headers={"X-User-Id": "user-a"}).json()[0]["id"] == "accAntiga"
     assert client.get("/api/categories", headers={"X-User-Id": "user-a"}).json()[0]["id"] == "catAntiga"
-# 🧪 [FIM: TESTE - TEST BOOTSTRAP ADOTA OS DADOS SEM DONO]
+# 🧪 [FIM: TESTE - BOOTSTRAP ADOTA OS DADOS SEM DONO]
 
 
-# 🧪 [INÍCIO: TESTE - TEST BOOTSTRAP NAO ROUBA DADOS DE OUTRO USUA]
+# 🧪 [INÍCIO: TESTE - BOOTSTRAP NAO ROUBA DADOS DE OUTRO USUA]
 def test_bootstrap_nao_rouba_dados_de_outro_usuario(client: TestClient) -> None:
     client.post(
         "/api/workspaces",
@@ -59,10 +59,10 @@ def test_bootstrap_nao_rouba_dados_de_outro_usuario(client: TestClient) -> None:
     assert [w["id"] for w in do_b] == ["wB"]
     meus = client.get("/api/workspaces", headers={"X-User-Id": "user-a"}).json()
     assert [w["id"] for w in meus] == ["wAntigo"]
-# 🧪 [FIM: TESTE - TEST BOOTSTRAP NAO ROUBA DADOS DE OUTRO USUA]
+# 🧪 [FIM: TESTE - BOOTSTRAP NAO ROUBA DADOS DE OUTRO USUA]
 
 
-# 🧪 [INÍCIO: TESTE - TEST BOOTSTRAP E IDEMPOTENTE]
+# 🧪 [INÍCIO: TESTE - BOOTSTRAP E IDEMPOTENTE]
 def test_bootstrap_e_idempotente(client: TestClient) -> None:
     _sem_dono(client)
 
@@ -70,10 +70,10 @@ def test_bootstrap_e_idempotente(client: TestClient) -> None:
 
     # Segunda chamada: o usuário já tem workspace, então nada é reivindicado de novo.
     assert client.post("/api/bootstrap", headers={"X-User-Id": "user-a"}).json() == {}
-# 🧪 [FIM: TESTE - TEST BOOTSTRAP E IDEMPOTENTE]
+# 🧪 [FIM: TESTE - BOOTSTRAP E IDEMPOTENTE]
 
 
-# 🧪 [INÍCIO: TESTE - TEST BOOTSTRAP NAO MEXE EM QUEM JA TEM DADOS]
+# 🧪 [INÍCIO: TESTE - BOOTSTRAP NAO MEXE EM QUEM JA TEM DADOS]
 def test_bootstrap_nao_mexe_em_quem_ja_tem_dados(client: TestClient) -> None:
     """Quem já tem workspace próprio não recebe o acervo sem dono (não mistura contas)."""
     client.post(
@@ -87,10 +87,10 @@ def test_bootstrap_nao_mexe_em_quem_ja_tem_dados(client: TestClient) -> None:
 
     meus = client.get("/api/workspaces", headers={"X-User-Id": "user-a"}).json()
     assert [w["id"] for w in meus] == ["wMeu"]
-# 🧪 [FIM: TESTE - TEST BOOTSTRAP NAO MEXE EM QUEM JA TEM DADOS]
+# 🧪 [FIM: TESTE - BOOTSTRAP NAO MEXE EM QUEM JA TEM DADOS]
 
 
-# 🧪 [INÍCIO: TESTE - TEST BOOTSTRAP RECUSA ANONIMO EM PRODUCAO]
+# 🧪 [INÍCIO: TESTE - BOOTSTRAP RECUSA ANONIMO EM PRODUCAO]
 def test_bootstrap_recusa_anonimo_em_producao(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -101,10 +101,10 @@ def test_bootstrap_recusa_anonimo_em_producao(
 
     assert response.status_code == 401, response.text
     assert client.get("/api/workspaces").json() != []  # nada foi reivindicado
-# 🧪 [FIM: TESTE - TEST BOOTSTRAP RECUSA ANONIMO EM PRODUCAO]
+# 🧪 [FIM: TESTE - BOOTSTRAP RECUSA ANONIMO EM PRODUCAO]
 
 
-# 🧪 [INÍCIO: TESTE - TEST BOOTSTRAP CRIA WORKSPACE COM O NOME DO ]
+# 🧪 [INÍCIO: TESTE - BOOTSTRAP CRIA WORKSPACE COM O NOME DO ]
 def test_bootstrap_cria_workspace_com_o_nome_do_usuario(client: TestClient) -> None:
     """Banco novo (sem seed): em vez de abrir sem workspace, cria um com o nome do login.
 
@@ -122,10 +122,10 @@ def test_bootstrap_cria_workspace_com_o_nome_do_usuario(client: TestClient) -> N
     assert len(workspaces) == 1
     assert workspaces[0]["name"] == "Maria Silva"
     assert workspaces[0]["type"] == "personal"
-# 🧪 [FIM: TESTE - TEST BOOTSTRAP CRIA WORKSPACE COM O NOME DO ]
+# 🧪 [FIM: TESTE - BOOTSTRAP CRIA WORKSPACE COM O NOME DO ]
 
 
-# 🧪 [INÍCIO: TESTE - TEST BOOTSTRAP SEM NOME USA PESSOAL]
+# 🧪 [INÍCIO: TESTE - BOOTSTRAP SEM NOME USA PESSOAL]
 def test_bootstrap_sem_nome_usa_pessoal(client: TestClient) -> None:
     """Login sem nome no perfil (ex.: e-mail/senha) ainda ganha um workspace utilizável."""
     client.post("/api/bootstrap", headers={"X-User-Id": "user-a"})
@@ -133,10 +133,10 @@ def test_bootstrap_sem_nome_usa_pessoal(client: TestClient) -> None:
     workspaces = client.get("/api/workspaces", headers={"X-User-Id": "user-a"}).json()
 
     assert [workspace["name"] for workspace in workspaces] == ["Pessoal"]
-# 🧪 [FIM: TESTE - TEST BOOTSTRAP SEM NOME USA PESSOAL]
+# 🧪 [FIM: TESTE - BOOTSTRAP SEM NOME USA PESSOAL]
 
 
-# 🧪 [INÍCIO: TESTE - TEST WORKSPACE CRIADO NO BOOTSTRAP ACEITA ES]
+# 🧪 [INÍCIO: TESTE - WORKSPACE CRIADO NO BOOTSTRAP ACEITA ES]
 def test_workspace_criado_no_bootstrap_aceita_escrita(client: TestClient) -> None:
     """O workspace criado é de verdade: uma escrita com esse `workspaceId` não recebe 403."""
     client.post("/api/bootstrap", headers={"X-User-Id": "user-a", "X-User-Name": "Maria"})
@@ -152,10 +152,10 @@ def test_workspace_criado_no_bootstrap_aceita_escrita(client: TestClient) -> Non
 
 
 # ============ Categorias padrao (ponto de partida, editaveis) ============
-# 🧪 [FIM: TESTE - TEST WORKSPACE CRIADO NO BOOTSTRAP ACEITA ES]
+# 🧪 [FIM: TESTE - WORKSPACE CRIADO NO BOOTSTRAP ACEITA ES]
 
 
-# 🧪 [INÍCIO: TESTE - TEST BOOTSTRAP CRIA CATEGORIAS PADRAO]
+# 🧪 [INÍCIO: TESTE - BOOTSTRAP CRIA CATEGORIAS PADRAO]
 def test_bootstrap_cria_categorias_padrao(client: TestClient) -> None:
     """Conta nova sem nenhuma categoria ganha o conjunto de receitas e despesas.
 
@@ -174,20 +174,20 @@ def test_bootstrap_cria_categorias_padrao(client: TestClient) -> None:
     assert any(categoria["type"] == "expense" for categoria in categorias)
     assert all(categoria["icon"] for categoria in categorias)
     assert any(categoria["subcategories"] for categoria in categorias)
-# 🧪 [FIM: TESTE - TEST BOOTSTRAP CRIA CATEGORIAS PADRAO]
+# 🧪 [FIM: TESTE - BOOTSTRAP CRIA CATEGORIAS PADRAO]
 
 
-# 🧪 [INÍCIO: TESTE - TEST BOOTSTRAP NAO DUPLICA CATEGORIAS]
+# 🧪 [INÍCIO: TESTE - BOOTSTRAP NAO DUPLICA CATEGORIAS]
 def test_bootstrap_nao_duplica_categorias(client: TestClient) -> None:
     client.post("/api/bootstrap", headers={"X-User-Id": "user-a"})
     client.post("/api/bootstrap", headers={"X-User-Id": "user-a"})
 
     categorias = client.get("/api/categories", headers={"X-User-Id": "user-a"}).json()
     assert len(categorias) == 13
-# 🧪 [FIM: TESTE - TEST BOOTSTRAP NAO DUPLICA CATEGORIAS]
+# 🧪 [FIM: TESTE - BOOTSTRAP NAO DUPLICA CATEGORIAS]
 
 
-# 🧪 [INÍCIO: TESTE - TEST CATEGORIA PADRAO EXCLUIDA NAO VOLTA]
+# 🧪 [INÍCIO: TESTE - CATEGORIA PADRAO EXCLUIDA NAO VOLTA]
 def test_categoria_padrao_excluida_nao_volta(client: TestClient) -> None:
     """As padrao sao um PONTO DE PARTIDA: renomear/excluir e para sempre.
 
@@ -207,10 +207,10 @@ def test_categoria_padrao_excluida_nao_volta(client: TestClient) -> None:
     restantes = client.get("/api/categories", headers={"X-User-Id": "user-a"}).json()
     assert len(restantes) == 12
     assert categoria["id"] not in [item["id"] for item in restantes]
-# 🧪 [FIM: TESTE - TEST CATEGORIA PADRAO EXCLUIDA NAO VOLTA]
+# 🧪 [FIM: TESTE - CATEGORIA PADRAO EXCLUIDA NAO VOLTA]
 
 
-# 🧪 [INÍCIO: TESTE - TEST BOOTSTRAP PRESERVA CATEGORIAS DO USUARI]
+# 🧪 [INÍCIO: TESTE - BOOTSTRAP PRESERVA CATEGORIAS DO USUARI]
 def test_bootstrap_preserva_categorias_do_usuario(client: TestClient) -> None:
     """Quem ja tem categorias proprias nao recebe as padrao (nao mistura acervos)."""
     client.post(
@@ -226,10 +226,10 @@ def test_bootstrap_preserva_categorias_do_usuario(client: TestClient) -> None:
 
 
 # ============ restaurar as configuracoes padrao ============
-# 🧪 [FIM: TESTE - TEST BOOTSTRAP PRESERVA CATEGORIAS DO USUARI]
+# 🧪 [FIM: TESTE - BOOTSTRAP PRESERVA CATEGORIAS DO USUARI]
 
 
-# 🧪 [INÍCIO: TESTE - TEST RESTAURAR PADROES RECRIA O CONJUNTO]
+# 🧪 [INÍCIO: TESTE - RESTAURAR PADROES RECRIA O CONJUNTO]
 def test_restaurar_padroes_recria_o_conjunto(client: TestClient) -> None:
     """Saida para o caso "apaguei tudo e fiquei sem categoria".
 
@@ -246,10 +246,10 @@ def test_restaurar_padroes_recria_o_conjunto(client: TestClient) -> None:
 
     assert resposta["categories"] == 13
     assert len(client.get("/api/categories", headers=cabecalhos).json()) == 13
-# 🧪 [FIM: TESTE - TEST RESTAURAR PADROES RECRIA O CONJUNTO]
+# 🧪 [FIM: TESTE - RESTAURAR PADROES RECRIA O CONJUNTO]
 
 
-# 🧪 [INÍCIO: TESTE - TEST RESTAURAR PADROES RECRIA CONTAS E METAS]
+# 🧪 [INÍCIO: TESTE - RESTAURAR PADROES RECRIA CONTAS E METAS]
 def test_restaurar_padroes_recria_contas_e_metas(client: TestClient) -> None:
     """A volta inclui contas e METAS (nao so categorias) — e com valores ZERADOS.
 
@@ -286,10 +286,10 @@ def test_restaurar_padroes_recria_contas_e_metas(client: TestClient) -> None:
 
     # Idempotente: a segunda passada nao duplica conta nem meta.
     assert client.post("/api/bootstrap/defaults", headers=cabecalhos).json() == {}
-# 🧪 [FIM: TESTE - TEST RESTAURAR PADROES RECRIA CONTAS E METAS]
+# 🧪 [FIM: TESTE - RESTAURAR PADROES RECRIA CONTAS E METAS]
 
 
-# 🧪 [INÍCIO: TESTE - TEST RESTAURAR PADROES RESPEITA CONTA E META]
+# 🧪 [INÍCIO: TESTE - RESTAURAR PADROES RESPEITA CONTA E META]
 def test_restaurar_padroes_respeita_conta_e_meta_renomeadas(client: TestClient) -> None:
     """Compara por NOME tambem em contas/metas: renomear nao faz o padrao voltar por cima."""
     cabecalhos = {"X-User-Id": "user-a"}
@@ -312,10 +312,10 @@ def test_restaurar_padroes_respeita_conta_e_meta_renomeadas(client: TestClient) 
     assert "Conta Corrente" in nomes_contas  # a que ficou sem equivalente voltou
     assert "Minha meta" in nomes_metas
     assert "Reserva de Emergência" in nomes_metas
-# 🧪 [FIM: TESTE - TEST RESTAURAR PADROES RESPEITA CONTA E META]
+# 🧪 [FIM: TESTE - RESTAURAR PADROES RESPEITA CONTA E META]
 
 
-# 🧪 [INÍCIO: TESTE - TEST RESTAURAR PADROES CRIA WORKSPACE PARA Q]
+# 🧪 [INÍCIO: TESTE - RESTAURAR PADROES CRIA WORKSPACE PARA Q]
 def test_restaurar_padroes_cria_workspace_para_quem_ficou_sem(client: TestClient) -> None:
     """Depois do "Excluir tudo" o usuario fica sem workspace — e sem ele nada pode ser gravado."""
     resposta = client.post("/api/bootstrap/defaults", headers={"X-User-Id": "user-novo"}).json()
@@ -323,10 +323,10 @@ def test_restaurar_padroes_cria_workspace_para_quem_ficou_sem(client: TestClient
     assert resposta["workspaces"] == 1
     assert resposta["categories"] == 13
     assert client.get("/api/workspaces", headers={"X-User-Id": "user-novo"}).json() != []
-# 🧪 [FIM: TESTE - TEST RESTAURAR PADROES CRIA WORKSPACE PARA Q]
+# 🧪 [FIM: TESTE - RESTAURAR PADROES CRIA WORKSPACE PARA Q]
 
 
-# 🧪 [INÍCIO: TESTE - TEST RESTAURAR PADROES GARANTE DADOS DE REFE]
+# 🧪 [INÍCIO: TESTE - RESTAURAR PADROES GARANTE DADOS DE REFE]
 def test_restaurar_padroes_garante_dados_de_referencia_e_nao_duplica(
     client: TestClient,
 ) -> None:
@@ -338,10 +338,10 @@ def test_restaurar_padroes_garante_dados_de_referencia_e_nao_duplica(
 
     # Nada novo na segunda vez (nem categoria duplicada, nem instituicao repetida).
     assert client.post("/api/bootstrap/defaults", headers=cabecalhos).json() == {}
-# 🧪 [FIM: TESTE - TEST RESTAURAR PADROES GARANTE DADOS DE REFE]
+# 🧪 [FIM: TESTE - RESTAURAR PADROES GARANTE DADOS DE REFE]
 
 
-# 🧪 [INÍCIO: TESTE - TEST RESTAURAR PADROES RESPEITA CATEGORIA RE]
+# 🧪 [INÍCIO: TESTE - RESTAURAR PADROES RESPEITA CATEGORIA RE]
 def test_restaurar_padroes_respeita_categoria_renomeada(client: TestClient) -> None:
     """Compara por NOME: renomear uma categoria nao faz a padrao voltar por cima."""
     cabecalhos = {"X-User-Id": "user-a"}
@@ -359,21 +359,21 @@ def test_restaurar_padroes_respeita_categoria_renomeada(client: TestClient) -> N
     nomes = [item["name"] for item in client.get("/api/categories", headers=cabecalhos).json()]
     assert "Meu nome" in nomes
     assert resposta["categories"] == 1
-# 🧪 [FIM: TESTE - TEST RESTAURAR PADROES RESPEITA CATEGORIA RE]
+# 🧪 [FIM: TESTE - RESTAURAR PADROES RESPEITA CATEGORIA RE]
 
 
-# 🧪 [INÍCIO: TESTE - TEST RESTAURAR PADROES EXIGE DONO]
+# 🧪 [INÍCIO: TESTE - RESTAURAR PADROES EXIGE DONO]
 def test_restaurar_padroes_exige_dono(client: TestClient) -> None:
     """Sem usuario (chamada anonima em desenvolvimento) nao inventa dado para ninguem."""
     assert client.post("/api/bootstrap/defaults").json() == {}
-# 🧪 [FIM: TESTE - TEST RESTAURAR PADROES EXIGE DONO]
+# 🧪 [FIM: TESTE - RESTAURAR PADROES EXIGE DONO]
 
 
-# 🧪 [INÍCIO: TESTE - TEST CAMINHO ANTIGO CONTINUA VALENDO]
+# 🧪 [INÍCIO: TESTE - CAMINHO ANTIGO CONTINUA VALENDO]
 def test_caminho_antigo_continua_valendo(client: TestClient) -> None:
     """Alias mantido para um frontend que ainda esteja em cache chamando o nome anterior."""
     resposta = client.post("/api/bootstrap/categories", headers={"X-User-Id": "user-b"}).json()
 
     assert resposta["categories"] == 13
-# 🧪 [FIM: TESTE - TEST CAMINHO ANTIGO CONTINUA VALENDO]
+# 🧪 [FIM: TESTE - CAMINHO ANTIGO CONTINUA VALENDO]
 # 🧪 [FIM: TESTE - BOOTSTRAP]

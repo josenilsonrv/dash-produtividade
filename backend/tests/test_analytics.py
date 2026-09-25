@@ -74,7 +74,7 @@ def cenario(db_session: Session) -> list[dict[str, object]]:
 # 🧪 [FIM: TESTE - CENARIO]
 
 
-# 🧪 [INÍCIO: TESTE - TEST MONTHLY PARIDADE COM OS TOTAIS DO CONTR]
+# 🧪 [INÍCIO: TESTE - MONTHLY PARIDADE COM OS TOTAIS DO CONTR]
 def test_monthly_paridade_com_os_totais_do_contrato(
     client: TestClient, cenario: list[dict[str, object]]
 ) -> None:
@@ -97,10 +97,10 @@ def test_monthly_paridade_com_os_totais_do_contrato(
 
     # Setembro pelos numeros que a tela mostra (vetor do TypeScript): 1000 - (100 + 200).
     assert por_mes["2026-09"] == {"month": "2026-09", "income": 1000, "expense": 300, "net": 700}
-# 🧪 [FIM: TESTE - TEST MONTHLY PARIDADE COM OS TOTAIS DO CONTR]
+# 🧪 [FIM: TESTE - MONTHLY PARIDADE COM OS TOTAIS DO CONTR]
 
 
-# 🧪 [INÍCIO: TESTE - TEST MONTHLY ANCORA NO MES COM DADOS]
+# 🧪 [INÍCIO: TESTE - MONTHLY ANCORA NO MES COM DADOS]
 def test_monthly_ancora_no_mes_com_dados(client: TestClient, cenario: list[dict[str, object]]) -> None:
     """Sem lancamento no mes corrente, a janela termina no ULTIMO mes com movimento."""
     resposta = client.get("/api/analytics/monthly?workspaceId=w1&months=1", headers=USUARIO)
@@ -109,10 +109,10 @@ def test_monthly_ancora_no_mes_com_dados(client: TestClient, cenario: list[dict[
 
 
 # ============ /by-category ============
-# 🧪 [FIM: TESTE - TEST MONTHLY ANCORA NO MES COM DADOS]
+# 🧪 [FIM: TESTE - MONTHLY ANCORA NO MES COM DADOS]
 
 
-# 🧪 [INÍCIO: TESTE - TEST BY CATEGORY PARIDADE COM TOTAL BY CATEG]
+# 🧪 [INÍCIO: TESTE - BY CATEGORY PARIDADE COM TOTAL BY CATEG]
 def test_by_category_paridade_com_total_by_category(
     client: TestClient, cenario: list[dict[str, object]]
 ) -> None:
@@ -131,10 +131,10 @@ def test_by_category_paridade_com_total_by_category(
 
     assert por_categoria["c1"] == 150  # 100 pago + 50 de agosto
     assert por_categoria["c2"] == 200  # so a compra de cartao (a pendente sem cartao e previsto)
-# 🧪 [FIM: TESTE - TEST BY CATEGORY PARIDADE COM TOTAL BY CATEG]
+# 🧪 [FIM: TESTE - BY CATEGORY PARIDADE COM TOTAL BY CATEG]
 
 
-# 🧪 [INÍCIO: TESTE - TEST BY CATEGORY FILTRA POR PERIODO E TIPO]
+# 🧪 [INÍCIO: TESTE - BY CATEGORY FILTRA POR PERIODO E TIPO]
 def test_by_category_filtra_por_periodo_e_tipo(client: TestClient, cenario: list[dict[str, object]]) -> None:
     so_setembro = client.get(
         "/api/analytics/by-category?workspaceId=w1&type=expense&from=2026-09-01&to=2026-09-30",
@@ -144,20 +144,20 @@ def test_by_category_filtra_por_periodo_e_tipo(client: TestClient, cenario: list
 
     receitas = client.get("/api/analytics/by-category?workspaceId=w1&type=income", headers=USUARIO).json()
     assert receitas == [{"categoryId": "c1", "total": 1000}]
-# 🧪 [FIM: TESTE - TEST BY CATEGORY FILTRA POR PERIODO E TIPO]
+# 🧪 [FIM: TESTE - BY CATEGORY FILTRA POR PERIODO E TIPO]
 
 
-# 🧪 [INÍCIO: TESTE - TEST BY CATEGORY RECUSA TIPO INVALIDO]
+# 🧪 [INÍCIO: TESTE - BY CATEGORY RECUSA TIPO INVALIDO]
 def test_by_category_recusa_tipo_invalido(client: TestClient, cenario: list[dict[str, object]]) -> None:
     resposta = client.get("/api/analytics/by-category?workspaceId=w1&type=transfer", headers=USUARIO)
     assert resposta.status_code == 422, resposta.text
 
 
 # ============ /previsto ============
-# 🧪 [FIM: TESTE - TEST BY CATEGORY RECUSA TIPO INVALIDO]
+# 🧪 [FIM: TESTE - BY CATEGORY RECUSA TIPO INVALIDO]
 
 
-# 🧪 [INÍCIO: TESTE - TEST PREVISTO PARIDADE COM EXPECTED TOTALS]
+# 🧪 [INÍCIO: TESTE - PREVISTO PARIDADE COM EXPECTED TOTALS]
 def test_previsto_paridade_com_expected_totals(
     client: TestClient, cenario: list[dict[str, object]]
 ) -> None:
@@ -174,10 +174,10 @@ def test_previsto_paridade_com_expected_totals(
 
 
 # ============ autorizacao ============
-# 🧪 [FIM: TESTE - TEST PREVISTO PARIDADE COM EXPECTED TOTALS]
+# 🧪 [FIM: TESTE - PREVISTO PARIDADE COM EXPECTED TOTALS]
 
 
-# 🧪 [INÍCIO: TESTE - TEST WORKSPACE DE OUTRO DONO RESPONDE 403]
+# 🧪 [INÍCIO: TESTE - WORKSPACE DE OUTRO DONO RESPONDE 403]
 def test_workspace_de_outro_dono_responde_403(client: TestClient, cenario: list[dict[str, object]]) -> None:
     for caminho in (
         "/api/analytics/monthly?workspaceId=w2",
@@ -186,10 +186,10 @@ def test_workspace_de_outro_dono_responde_403(client: TestClient, cenario: list[
     ):
         resposta = client.get(caminho, headers=USUARIO)
         assert resposta.status_code == 403, (caminho, resposta.text)
-# 🧪 [FIM: TESTE - TEST WORKSPACE DE OUTRO DONO RESPONDE 403]
+# 🧪 [FIM: TESTE - WORKSPACE DE OUTRO DONO RESPONDE 403]
 
 
-# 🧪 [INÍCIO: TESTE - TEST SEM WORKSPACE LE APENAS OS DO DONO]
+# 🧪 [INÍCIO: TESTE - SEM WORKSPACE LE APENAS OS DO DONO]
 def test_sem_workspace_le_apenas_os_do_dono(client: TestClient, cenario: list[dict[str, object]]) -> None:
     """Sem `workspaceId`, o escopo e o do dono — o dado de `u2` nunca entra."""
     resposta = client.get("/api/analytics/monthly?months=3", headers=USUARIO)
@@ -199,23 +199,23 @@ def test_sem_workspace_le_apenas_os_do_dono(client: TestClient, cenario: list[di
 
 
 # ============ regras puras ============
-# 🧪 [FIM: TESTE - TEST SEM WORKSPACE LE APENAS OS DO DONO]
+# 🧪 [FIM: TESTE - SEM WORKSPACE LE APENAS OS DO DONO]
 
 
-# 🧪 [INÍCIO: TESTE - TEST DESLOCAR MES ATRAVESSA VIRADA DE ANO]
+# 🧪 [INÍCIO: TESTE - DESLOCAR MES ATRAVESSA VIRADA DE ANO]
 def test_deslocar_mes_atravessa_virada_de_ano() -> None:
     assert analytics.deslocar_mes("2026-01", -1) == "2025-12"
     assert analytics.deslocar_mes("2026-12", 1) == "2027-01"
     assert analytics.deslocar_mes("2026-09", 0) == "2026-09"
-# 🧪 [FIM: TESTE - TEST DESLOCAR MES ATRAVESSA VIRADA DE ANO]
+# 🧪 [FIM: TESTE - DESLOCAR MES ATRAVESSA VIRADA DE ANO]
 
 
-# 🧪 [INÍCIO: TESTE - TEST MES ANCORA PRIORIZA O ULTIMO MES REALIZ]
+# 🧪 [INÍCIO: TESTE - MES ANCORA PRIORIZA O ULTIMO MES REALIZ]
 def test_mes_ancora_prioriza_o_ultimo_mes_realizado() -> None:
     realizado = {"type": "expense", "status": "paid", "amount": 1, "date": "2026-05-10"}
     previsto = {"type": "expense", "status": "pending", "amount": 1, "date": "2026-09-10"}
     assert analytics.mes_ancora([realizado, previsto]) == "2026-05"
     assert analytics.mes_ancora([]) == analytics.mes_atual()
-# 🧪 [FIM: TESTE - TEST MES ANCORA PRIORIZA O ULTIMO MES REALIZ]
+# 🧪 [FIM: TESTE - MES ANCORA PRIORIZA O ULTIMO MES REALIZ]
 
 # 🧪 [FIM: TESTE - ANALYTICS]

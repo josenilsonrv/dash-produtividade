@@ -42,7 +42,7 @@ def _ligar(monkeypatch: pytest.MonkeyPatch, **limites: int) -> None:
 # 🧪 [FIM: TESTE - LIGAR]
 
 
-# 🧪 [INÍCIO: TESTE - TEST ESTOURAR O LIMITE DE LEITURA DEVOLVE 42]
+# 🧪 [INÍCIO: TESTE - ESTOURAR O LIMITE DE LEITURA DEVOLVE 42]
 def test_estourar_o_limite_de_leitura_devolve_429_com_retry_after(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -54,10 +54,10 @@ def test_estourar_o_limite_de_leitura_devolve_429_com_retry_after(
     bloqueada = client.get("/api/categories", headers=USUARIO)
     assert bloqueada.status_code == 429, bloqueada.text
     assert int(bloqueada.headers["Retry-After"]) >= 1
-# 🧪 [FIM: TESTE - TEST ESTOURAR O LIMITE DE LEITURA DEVOLVE 42]
+# 🧪 [FIM: TESTE - ESTOURAR O LIMITE DE LEITURA DEVOLVE 42]
 
 
-# 🧪 [INÍCIO: TESTE - TEST ESTOURAR O LIMITE DE IMPORTACAO EM UMA ]
+# 🧪 [INÍCIO: TESTE - ESTOURAR O LIMITE DE IMPORTACAO EM UMA ]
 def test_estourar_o_limite_de_importacao_em_uma_janela_menor(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -71,10 +71,10 @@ def test_estourar_o_limite_de_importacao_em_uma_janela_menor(
     bloqueada = client.post("/api/imports", json={}, headers=USUARIO)
     assert bloqueada.status_code == 429, bloqueada.text
     assert int(bloqueada.headers["Retry-After"]) >= 1
-# 🧪 [FIM: TESTE - TEST ESTOURAR O LIMITE DE IMPORTACAO EM UMA ]
+# 🧪 [FIM: TESTE - ESTOURAR O LIMITE DE IMPORTACAO EM UMA ]
 
 
-# 🧪 [INÍCIO: TESTE - TEST ESCRITAS CONTAM NO GRUPO DE ESCRITA]
+# 🧪 [INÍCIO: TESTE - ESCRITAS CONTAM NO GRUPO DE ESCRITA]
 def test_escritas_contam_no_grupo_de_escrita(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -89,10 +89,10 @@ def test_escritas_contam_no_grupo_de_escrita(
         "/api/categories", json={"id": "c2", "name": "Lazer", "type": "expense"}, headers=USUARIO
     )
     assert bloqueada.status_code == 429, bloqueada.text
-# 🧪 [FIM: TESTE - TEST ESCRITAS CONTAM NO GRUPO DE ESCRITA]
+# 🧪 [FIM: TESTE - ESCRITAS CONTAM NO GRUPO DE ESCRITA]
 
 
-# 🧪 [INÍCIO: TESTE - TEST REQUISICAO REJEITADA NAO ESTENDE O BLOQ]
+# 🧪 [INÍCIO: TESTE - REQUISICAO REJEITADA NAO ESTENDE O BLOQ]
 def test_requisicao_rejeitada_nao_estende_o_bloqueio(monkeypatch: pytest.MonkeyPatch) -> None:
     """Tentar de novo nao empurra a janela: o `Retry-After` nao cresce a cada tentativa."""
     _ligar(monkeypatch, rate_limit_reads_per_minute=1)
@@ -109,19 +109,19 @@ def test_requisicao_rejeitada_nao_estende_o_bloqueio(monkeypatch: pytest.MonkeyP
 
 
 # ============ isencoes ============
-# 🧪 [FIM: TESTE - TEST REQUISICAO REJEITADA NAO ESTENDE O BLOQ]
+# 🧪 [FIM: TESTE - REQUISICAO REJEITADA NAO ESTENDE O BLOQ]
 
 
-# 🧪 [INÍCIO: TESTE - TEST HEALTH NAO E LIMITADO]
+# 🧪 [INÍCIO: TESTE - HEALTH NAO E LIMITADO]
 def test_health_nao_e_limitado(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
     _ligar(monkeypatch, rate_limit_reads_per_minute=1)
 
     for _ in range(5):
         assert client.get("/api/health").status_code == 200
-# 🧪 [FIM: TESTE - TEST HEALTH NAO E LIMITADO]
+# 🧪 [FIM: TESTE - HEALTH NAO E LIMITADO]
 
 
-# 🧪 [INÍCIO: TESTE - TEST WS E HEALTH SAO OS CAMINHOS ISENTOS]
+# 🧪 [INÍCIO: TESTE - WS E HEALTH SAO OS CAMINHOS ISENTOS]
 def test_ws_e_health_sao_os_caminhos_isentos() -> None:
     assert rate_limit.caminho_isento("/api/health") is True
     assert rate_limit.caminho_isento("/api/ws") is True
@@ -130,10 +130,10 @@ def test_ws_e_health_sao_os_caminhos_isentos() -> None:
 
 
 # ============ classificacao e chave (regras puras) ============
-# 🧪 [FIM: TESTE - TEST WS E HEALTH SAO OS CAMINHOS ISENTOS]
+# 🧪 [FIM: TESTE - WS E HEALTH SAO OS CAMINHOS ISENTOS]
 
 
-# 🧪 [INÍCIO: TESTE - TEST CLASSIFICAR POR GRUPO]
+# 🧪 [INÍCIO: TESTE - CLASSIFICAR POR GRUPO]
 def test_classificar_por_grupo() -> None:
     assert rate_limit.classificar("GET", "/api/imports/upload") == (
         rate_limit.GRUPO_IMPORTACOES,
@@ -142,10 +142,10 @@ def test_classificar_por_grupo() -> None:
     assert rate_limit.classificar("POST", "/api/transactions")[0] == rate_limit.GRUPO_ESCRITA
     assert rate_limit.classificar("GET", "/api/transactions")[0] == rate_limit.GRUPO_LEITURA
     assert rate_limit.classificar("GET", "/api/health") is None
-# 🧪 [FIM: TESTE - TEST CLASSIFICAR POR GRUPO]
+# 🧪 [FIM: TESTE - CLASSIFICAR POR GRUPO]
 
 
-# 🧪 [INÍCIO: TESTE - TEST CHAVE DA REQUISICAO PRIORIZA USUARIO E ]
+# 🧪 [INÍCIO: TESTE - CHAVE DA REQUISICAO PRIORIZA USUARIO E ]
 def test_chave_da_requisicao_prioriza_usuario_e_pseudonimiza_o_token() -> None:
     class _Cliente:
         host = "10.0.0.1"
@@ -162,5 +162,5 @@ def test_chave_da_requisicao_prioriza_usuario_e_pseudonimiza_o_token() -> None:
     assert "segredo" not in chave
 
     assert rate_limit.chave_da_requisicao(_Pedido({})) == "ip:10.0.0.1"
-# 🧪 [FIM: TESTE - TEST CHAVE DA REQUISICAO PRIORIZA USUARIO E ]
+# 🧪 [FIM: TESTE - CHAVE DA REQUISICAO PRIORIZA USUARIO E ]
 # 🧪 [FIM: TESTE - RATE_LIMIT]

@@ -38,7 +38,10 @@ Este documento fornece contexto completo para agentes AI que trabalharão neste 
 | HTML | `<!-- … -->` | `<!-- 🚀 [INÍCIO: HTML - INDEX] -->` |
 | Shell | `#` | `# 🧪 [INÍCIO: SCRIPT - VERIFICAR BACKEND]` |
 
-### Vocabulário (emoji × área) — usar exatamente assim
+### Vocabulário (emoji × área) — usar exatamente assim
+
+> **Regra de leitura:** o **PREFIXO** identifica o módulo/área (ex.: `PWA -`, `AGENDADOR -`, `PÁGINA -`); o **EMOJI** identifica o **tipo de bloco** (🚀 entrada · 🚨 crítico · 🔄 fluxo/API · 💾 persistência · ⚙️ regra · ⚡ interação · 🎨 estilo · 📊 métricas · 🧪 teste). Por isso o **mesmo prefixo pode ter emojis diferentes** — e cada emoji deve ser sempre o mesmo para o mesmo tipo.
+
 | Emoji | Área | Onde |
 |---|---|---|
 | 🚀 | `APP` · `BACKEND` · `BUILD` · `HTML` | `src/main.tsx`, `src/App.tsx`, `vite.config.ts`, `postcss.config.js`, `index.html`, `backend/app/*.py` |

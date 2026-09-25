@@ -57,7 +57,7 @@ def _lancamento(db: Session, tx_id: str, **campos: object) -> Transaction:
 # 🧪 [FIM: TESTE - LANCAMENTO]
 
 
-# 🧪 [INÍCIO: TESTE - TEST PRIMEIRA FOTO DO BANCO NAO ACUSA DIVERG]
+# 🧪 [INÍCIO: TESTE - PRIMEIRA FOTO DO BANCO NAO ACUSA DIVERG]
 def test_primeira_foto_do_banco_nao_acusa_divergencia(db_session: Session) -> None:
     """Na primeira sincronizacao nao ha ancora antiga: nada a comparar."""
     conta = _conta(db_session)
@@ -68,10 +68,10 @@ def test_primeira_foto_do_banco_nao_acusa_divergencia(db_session: Session) -> No
     assert conta.balanceAnchorDate == "2026-09-01"
     # `None` = ainda nao conferido — diferente de "esta certo" (nao inventamos um zero).
     assert conta.balanceDivergence is None
-# 🧪 [FIM: TESTE - TEST PRIMEIRA FOTO DO BANCO NAO ACUSA DIVERG]
+# 🧪 [FIM: TESTE - PRIMEIRA FOTO DO BANCO NAO ACUSA DIVERG]
 
 
-# 🧪 [INÍCIO: TESTE - TEST DIVERGENCIA APARECE QUANDO O BANCO NAO ]
+# 🧪 [INÍCIO: TESTE - DIVERGENCIA APARECE QUANDO O BANCO NAO ]
 def test_divergencia_aparece_quando_o_banco_nao_bate(db_session: Session) -> None:
     """Ancora 3400 + saida de 250 = esperado 3150; o banco manda 3100 -> furo de -50."""
     conta = _conta(db_session)
@@ -86,10 +86,10 @@ def test_divergencia_aparece_quando_o_banco_nao_bate(db_session: Session) -> Non
     assert conta.balanceDivergence == -50.0
     assert conta.balanceCheckedAt == "2026-09-05"
     assert fecha(conta.balanceDivergence) is False
-# 🧪 [FIM: TESTE - TEST DIVERGENCIA APARECE QUANDO O BANCO NAO ]
+# 🧪 [FIM: TESTE - DIVERGENCIA APARECE QUANDO O BANCO NAO ]
 
 
-# 🧪 [INÍCIO: TESTE - TEST CONTA QUE FECHA NAO ACUSA NADA]
+# 🧪 [INÍCIO: TESTE - CONTA QUE FECHA NAO ACUSA NADA]
 def test_conta_que_fecha_nao_acusa_nada(db_session: Session) -> None:
     """Mesmo cenario, banco mandando o valor esperado: diagnostico limpo."""
     conta = _conta(db_session)
@@ -98,10 +98,10 @@ def test_conta_que_fecha_nao_acusa_nada(db_session: Session) -> None:
 
     assert conciliar(db_session, conta, 3150, "2026-09-05") == 0.0
     assert fecha(conta.balanceDivergence) is True
-# 🧪 [FIM: TESTE - TEST CONTA QUE FECHA NAO ACUSA NADA]
+# 🧪 [FIM: TESTE - CONTA QUE FECHA NAO ACUSA NADA]
 
 
-# 🧪 [INÍCIO: TESTE - TEST MOVIMENTO NO DIA DA ANCORA NAO CONTA DU]
+# 🧪 [INÍCIO: TESTE - MOVIMENTO NO DIA DA ANCORA NAO CONTA DU]
 def test_movimento_no_dia_da_ancora_nao_conta_duas_vezes(db_session: Session) -> None:
     """O saldo que o banco mandou ja inclui o movimento do dia: a data da ancora fica fora."""
     conta = _conta(db_session)
@@ -111,10 +111,10 @@ def test_movimento_no_dia_da_ancora_nao_conta_duas_vezes(db_session: Session) ->
 
     assert movimentos_apos_a_ancora(db_session, conta) == -100.0
     assert saldo_esperado(db_session, conta) == 3300.0
-# 🧪 [FIM: TESTE - TEST MOVIMENTO NO DIA DA ANCORA NAO CONTA DU]
+# 🧪 [FIM: TESTE - MOVIMENTO NO DIA DA ANCORA NAO CONTA DU]
 
 
-# 🧪 [INÍCIO: TESTE - TEST TRANSFERENCIA MEXE AS DUAS PONTAS]
+# 🧪 [INÍCIO: TESTE - TRANSFERENCIA MEXE AS DUAS PONTAS]
 def test_transferencia_mexe_as_duas_pontas(db_session: Session) -> None:
     """Numa transferencia entre contas, cada ponta reconstroi o proprio efeito."""
     origem = _conta(db_session, "acc1")
@@ -133,10 +133,10 @@ def test_transferencia_mexe_as_duas_pontas(db_session: Session) -> None:
 
     assert movimentos_apos_a_ancora(db_session, origem) == -300.0
     assert movimentos_apos_a_ancora(db_session, destino) == 300.0
-# 🧪 [FIM: TESTE - TEST TRANSFERENCIA MEXE AS DUAS PONTAS]
+# 🧪 [FIM: TESTE - TRANSFERENCIA MEXE AS DUAS PONTAS]
 
 
-# 🧪 [INÍCIO: TESTE - TEST LANCAMENTO NAO PAGO NAO ENTRA NA RECONS]
+# 🧪 [INÍCIO: TESTE - LANCAMENTO NAO PAGO NAO ENTRA NA RECONS]
 def test_lancamento_nao_pago_nao_entra_na_reconstrucao(db_session: Session) -> None:
     """Pendente nao move saldo, entao nao pode mover o esperado."""
     conta = _conta(db_session)
@@ -144,10 +144,10 @@ def test_lancamento_nao_pago_nao_entra_na_reconstrucao(db_session: Session) -> N
     _lancamento(db_session, "txPendente", amount=999, status="pending")
 
     assert movimentos_apos_a_ancora(db_session, conta) == 0.0
-# 🧪 [FIM: TESTE - TEST LANCAMENTO NAO PAGO NAO ENTRA NA RECONS]
+# 🧪 [FIM: TESTE - LANCAMENTO NAO PAGO NAO ENTRA NA RECONS]
 
 
-# 🧪 [INÍCIO: TESTE - TEST COMPRA NO CARTAO NAO MOVE A CONTA]
+# 🧪 [INÍCIO: TESTE - COMPRA NO CARTAO NAO MOVE A CONTA]
 def test_compra_no_cartao_nao_move_a_conta(db_session: Session) -> None:
     """§D2 (C1): compra de CARTAO nao move a conta — mesmo 'paga' e com `accountId`.
 
@@ -163,10 +163,10 @@ def test_compra_no_cartao_nao_move_a_conta(db_session: Session) -> None:
     # O banco manda o MESMO saldo: nao ha divergencia a acusar.
     assert conciliar(db_session, conta, 1000, "2026-09-05") == 0.0
     assert fecha(conta.balanceDivergence) is True
-# 🧪 [FIM: TESTE - TEST COMPRA NO CARTAO NAO MOVE A CONTA]
+# 🧪 [FIM: TESTE - COMPRA NO CARTAO NAO MOVE A CONTA]
 
 
-# 🧪 [INÍCIO: TESTE - TEST CENTAVO DE ARREDONDAMENTO NAO E DIVERGE]
+# 🧪 [INÍCIO: TESTE - CENTAVO DE ARREDONDAMENTO NAO E DIVERGE]
 def test_centavo_de_arredondamento_nao_e_divergencia() -> None:
     """Tolerancia de um centavo: float nao pode virar alarme falso."""
     assert fecha(0.0) is True
@@ -178,5 +178,5 @@ def test_centavo_de_arredondamento_nao_e_divergencia() -> None:
 
 if __name__ == "__main__":  # pragma: no cover
     raise SystemExit(pytest.main([__file__, "-q"]))
-# 🧪 [FIM: TESTE - TEST CENTAVO DE ARREDONDAMENTO NAO E DIVERGE]
+# 🧪 [FIM: TESTE - CENTAVO DE ARREDONDAMENTO NAO E DIVERGE]
 # 🧪 [FIM: TESTE - DIVERGENCE]

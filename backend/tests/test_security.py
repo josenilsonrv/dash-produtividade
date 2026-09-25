@@ -30,7 +30,7 @@ INSECURE = {"app_env": "production", "auth_enabled": False, "admin_api_key": ""}
 # ============ Configuracao de producao ============
 
 
-# 🧪 [INÍCIO: TESTE - TEST PRODUCAO RECUSA SUBIR SEM AUTH E SEM CH]
+# 🧪 [INÍCIO: TESTE - PRODUCAO RECUSA SUBIR SEM AUTH E SEM CH]
 def test_producao_recusa_subir_sem_auth_e_sem_chave(monkeypatch: pytest.MonkeyPatch) -> None:
     for key, value in INSECURE.items():
         monkeypatch.setattr(settings, key, value)
@@ -40,20 +40,20 @@ def test_producao_recusa_subir_sem_auth_e_sem_chave(monkeypatch: pytest.MonkeyPa
 
     assert "AUTH_ENABLED" in str(erro.value)
     assert "ADMIN_API_KEY" in str(erro.value)
-# 🧪 [FIM: TESTE - TEST PRODUCAO RECUSA SUBIR SEM AUTH E SEM CH]
+# 🧪 [FIM: TESTE - PRODUCAO RECUSA SUBIR SEM AUTH E SEM CH]
 
 
-# 🧪 [INÍCIO: TESTE - TEST PRODUCAO ACEITA CONFIGURACAO SEGURA]
+# 🧪 [INÍCIO: TESTE - PRODUCAO ACEITA CONFIGURACAO SEGURA]
 def test_producao_aceita_configuracao_segura(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(settings, "app_env", "production")
     monkeypatch.setattr(settings, "auth_enabled", True)
     monkeypatch.setattr(settings, "admin_api_key", "chave-de-operador")
 
     validate_runtime_settings()  # nao levanta
-# 🧪 [FIM: TESTE - TEST PRODUCAO ACEITA CONFIGURACAO SEGURA]
+# 🧪 [FIM: TESTE - PRODUCAO ACEITA CONFIGURACAO SEGURA]
 
 
-# 🧪 [INÍCIO: TESTE - TEST PRODUCAO SEM STORAGE NAO DERRUBA O BOOT]
+# 🧪 [INÍCIO: TESTE - PRODUCAO SEM STORAGE NAO DERRUBA O BOOT]
 def test_producao_sem_storage_nao_derruba_o_boot(monkeypatch: pytest.MonkeyPatch) -> None:
     """Storage e OPCIONAL: sem ele a API **sobe** e a fila fica DESLIGADA.
 
@@ -74,10 +74,10 @@ def test_producao_sem_storage_nao_derruba_o_boot(monkeypatch: pytest.MonkeyPatch
 
     assert settings.storage_configured is False
     assert settings.fila_de_importacao_ativa is False
-# 🧪 [FIM: TESTE - TEST PRODUCAO SEM STORAGE NAO DERRUBA O BOOT]
+# 🧪 [FIM: TESTE - PRODUCAO SEM STORAGE NAO DERRUBA O BOOT]
 
 
-# 🧪 [INÍCIO: TESTE - TEST COM STORAGE A FILA FICA ATIVA]
+# 🧪 [INÍCIO: TESTE - COM STORAGE A FILA FICA ATIVA]
 def test_com_storage_a_fila_fica_ativa(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(settings, "import_worker_enabled", True)
     monkeypatch.setattr(settings, "supabase_url", "https://projeto.supabase.co")
@@ -85,10 +85,10 @@ def test_com_storage_a_fila_fica_ativa(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(settings, "supabase_storage_bucket", "imports")
 
     assert settings.fila_de_importacao_ativa is True
-# 🧪 [FIM: TESTE - TEST COM STORAGE A FILA FICA ATIVA]
+# 🧪 [FIM: TESTE - COM STORAGE A FILA FICA ATIVA]
 
 
-# 🧪 [INÍCIO: TESTE - TEST DESLIGAR A FILA NO AMBIENTE DESATIVA O ]
+# 🧪 [INÍCIO: TESTE - DESLIGAR A FILA NO AMBIENTE DESATIVA O ]
 def test_desligar_a_fila_no_ambiente_desativa_o_worker(monkeypatch: pytest.MonkeyPatch) -> None:
     """`IMPORT_WORKER_ENABLED=false` continua vencendo, mesmo com o Storage configurado."""
     monkeypatch.setattr(settings, "import_worker_enabled", False)
@@ -97,10 +97,10 @@ def test_desligar_a_fila_no_ambiente_desativa_o_worker(monkeypatch: pytest.Monke
     monkeypatch.setattr(settings, "supabase_storage_bucket", "imports")
 
     assert settings.fila_de_importacao_ativa is False
-# 🧪 [FIM: TESTE - TEST DESLIGAR A FILA NO AMBIENTE DESATIVA O ]
+# 🧪 [FIM: TESTE - DESLIGAR A FILA NO AMBIENTE DESATIVA O ]
 
 
-# 🧪 [INÍCIO: TESTE - TEST DESENVOLVIMENTO LIBERA CONFIGURACAO DE ]
+# 🧪 [INÍCIO: TESTE - DESENVOLVIMENTO LIBERA CONFIGURACAO DE ]
 def test_desenvolvimento_libera_configuracao_de_conveniencia(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -109,10 +109,10 @@ def test_desenvolvimento_libera_configuracao_de_conveniencia(
         monkeypatch.setattr(settings, key, "development" if key == "app_env" else value)
 
     validate_runtime_settings()  # nao levanta
-# 🧪 [FIM: TESTE - TEST DESENVOLVIMENTO LIBERA CONFIGURACAO DE ]
+# 🧪 [FIM: TESTE - DESENVOLVIMENTO LIBERA CONFIGURACAO DE ]
 
 
-# 🧪 [INÍCIO: TESTE - TEST STARTUP RECUSA SUBIR COM CONFIGURACAO I]
+# 🧪 [INÍCIO: TESTE - STARTUP RECUSA SUBIR COM CONFIGURACAO I]
 def test_startup_recusa_subir_com_configuracao_insegura(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -126,10 +126,10 @@ def test_startup_recusa_subir_com_configuracao_insegura(
 
 
 # ============ Chave de operador no /admin/seed ============
-# 🧪 [FIM: TESTE - TEST STARTUP RECUSA SUBIR COM CONFIGURACAO I]
+# 🧪 [FIM: TESTE - STARTUP RECUSA SUBIR COM CONFIGURACAO I]
 
 
-# 🧪 [INÍCIO: TESTE - TEST SEED EXIGE CHAVE DE OPERADOR QUANDO CON]
+# 🧪 [INÍCIO: TESTE - SEED EXIGE CHAVE DE OPERADOR QUANDO CON]
 def test_seed_exige_chave_de_operador_quando_configurada(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -150,10 +150,10 @@ def test_seed_exige_chave_de_operador_quando_configurada(
     )
     assert com_chave.status_code == 200, com_chave.text
     assert com_chave.json()["transactions"] > 0
-# 🧪 [FIM: TESTE - TEST SEED EXIGE CHAVE DE OPERADOR QUANDO CON]
+# 🧪 [FIM: TESTE - SEED EXIGE CHAVE DE OPERADOR QUANDO CON]
 
 
-# 🧪 [INÍCIO: TESTE - TEST SEED CONTINUA LIBERADO SEM CHAVE FORA D]
+# 🧪 [INÍCIO: TESTE - SEED CONTINUA LIBERADO SEM CHAVE FORA D]
 def test_seed_continua_liberado_sem_chave_fora_de_producao(client: TestClient) -> None:
     """Desenvolvimento: `ADMIN_API_KEY` vazia nao bloqueia o seed (conveniencia local)."""
     response = client.post("/api/admin/seed", json={"demo": True})
@@ -161,10 +161,10 @@ def test_seed_continua_liberado_sem_chave_fora_de_producao(client: TestClient) -
 
 
 # ============ Chamada anonima em producao ============
-# 🧪 [FIM: TESTE - TEST SEED CONTINUA LIBERADO SEM CHAVE FORA D]
+# 🧪 [FIM: TESTE - SEED CONTINUA LIBERADO SEM CHAVE FORA D]
 
 
-# 🧪 [INÍCIO: TESTE - TEST IMPORT ALL RECUSA ANONIMO EM PRODUCAO]
+# 🧪 [INÍCIO: TESTE - IMPORT ALL RECUSA ANONIMO EM PRODUCAO]
 def test_import_all_recusa_anonimo_em_producao(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -172,10 +172,10 @@ def test_import_all_recusa_anonimo_em_producao(
 
     response = client.post("/api/admin/import-all", json={"workspaces": [{"id": "w1"}]})
     assert response.status_code == 401, response.text
-# 🧪 [FIM: TESTE - TEST IMPORT ALL RECUSA ANONIMO EM PRODUCAO]
+# 🧪 [FIM: TESTE - IMPORT ALL RECUSA ANONIMO EM PRODUCAO]
 
 
-# 🧪 [INÍCIO: TESTE - TEST RESET RECUSA ANONIMO EM PRODUCAO]
+# 🧪 [INÍCIO: TESTE - RESET RECUSA ANONIMO EM PRODUCAO]
 def test_reset_recusa_anonimo_em_producao(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -188,10 +188,10 @@ def test_reset_recusa_anonimo_em_producao(
 
 
 # ============ Escopo de posse no import-all ============
-# 🧪 [FIM: TESTE - TEST RESET RECUSA ANONIMO EM PRODUCAO]
+# 🧪 [FIM: TESTE - RESET RECUSA ANONIMO EM PRODUCAO]
 
 
-# 🧪 [INÍCIO: TESTE - TEST IMPORT ALL NAO SOBRESCREVE WORKSPACE DE]
+# 🧪 [INÍCIO: TESTE - IMPORT ALL NAO SOBRESCREVE WORKSPACE DE]
 def test_import_all_nao_sobrescreve_workspace_de_outro_usuario(client: TestClient) -> None:
     client.post(
         "/api/workspaces",
@@ -209,10 +209,10 @@ def test_import_all_nao_sobrescreve_workspace_de_outro_usuario(client: TestClien
     do_b = client.get("/api/workspaces", headers={"X-User-Id": "user-b"}).json()
     assert [w["name"] for w in do_b] == ["Do B"]
     assert client.get("/api/workspaces", headers={"X-User-Id": "user-a"}).json() == []
-# 🧪 [FIM: TESTE - TEST IMPORT ALL NAO SOBRESCREVE WORKSPACE DE]
+# 🧪 [FIM: TESTE - IMPORT ALL NAO SOBRESCREVE WORKSPACE DE]
 
 
-# 🧪 [INÍCIO: TESTE - TEST IMPORT ALL NAO ACEITA LANCAMENTO EM WOR]
+# 🧪 [INÍCIO: TESTE - IMPORT ALL NAO ACEITA LANCAMENTO EM WOR]
 def test_import_all_nao_aceita_lancamento_em_workspace_alheio(client: TestClient) -> None:
     client.post(
         "/api/workspaces",
@@ -240,10 +240,10 @@ def test_import_all_nao_aceita_lancamento_em_workspace_alheio(client: TestClient
 
     assert imported == {"transactions": 0}
     assert client.get("/api/transactions", headers={"X-User-Id": "user-b"}).json() == []
-# 🧪 [FIM: TESTE - TEST IMPORT ALL NAO ACEITA LANCAMENTO EM WOR]
+# 🧪 [FIM: TESTE - IMPORT ALL NAO ACEITA LANCAMENTO EM WOR]
 
 
-# 🧪 [INÍCIO: TESTE - TEST IMPORT ALL ADOTA WORKSPACE SEM DONO]
+# 🧪 [INÍCIO: TESTE - IMPORT ALL ADOTA WORKSPACE SEM DONO]
 def test_import_all_adota_workspace_sem_dono(client: TestClient) -> None:
     """Migracao do `localStorage`: o workspace que veio sem dono passa a ser do usuario.
 
@@ -261,10 +261,10 @@ def test_import_all_adota_workspace_sem_dono(client: TestClient) -> None:
     assert imported == {"workspaces": 1}
     meus = client.get("/api/workspaces", headers={"X-User-Id": "user-a"}).json()
     assert [w["id"] for w in meus] == ["wAntigo"]
-# 🧪 [FIM: TESTE - TEST IMPORT ALL ADOTA WORKSPACE SEM DONO]
+# 🧪 [FIM: TESTE - IMPORT ALL ADOTA WORKSPACE SEM DONO]
 
 
-# 🧪 [INÍCIO: TESTE - TEST IMPORT ALL ACEITA FILHOS DE WORKSPACE R]
+# 🧪 [INÍCIO: TESTE - IMPORT ALL ACEITA FILHOS DE WORKSPACE R]
 def test_import_all_aceita_filhos_de_workspace_recem_adotado(client: TestClient) -> None:
     """O workspace entra primeiro, entao os recursos filhos passam no filtro de posse."""
     client.post("/api/workspaces", json={"id": "wAntigo", "name": "Antigo", "type": "personal"})
@@ -284,10 +284,10 @@ def test_import_all_aceita_filhos_de_workspace_recem_adotado(client: TestClient)
 
 
 # ============ Infraestrutura exposta ============
-# 🧪 [FIM: TESTE - TEST IMPORT ALL ACEITA FILHOS DE WORKSPACE R]
+# 🧪 [FIM: TESTE - IMPORT ALL ACEITA FILHOS DE WORKSPACE R]
 
 
-# 🧪 [INÍCIO: TESTE - TEST HEALTH OMITE DETALHE DE INFRAESTRUTURA ]
+# 🧪 [INÍCIO: TESTE - HEALTH OMITE DETALHE DE INFRAESTRUTURA ]
 def test_health_omite_detalhe_de_infraestrutura_em_producao(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -300,10 +300,10 @@ def test_health_omite_detalhe_de_infraestrutura_em_producao(
     assert "authEnabled" not in body
     assert "resources" not in body
     assert body["status"] in {"ok", "degradado"}
-# 🧪 [FIM: TESTE - TEST HEALTH OMITE DETALHE DE INFRAESTRUTURA ]
+# 🧪 [FIM: TESTE - HEALTH OMITE DETALHE DE INFRAESTRUTURA ]
 
 
-# 🧪 [INÍCIO: TESTE - TEST HEALTH DIZ QUAIS CONFIGURACOES FALTAM]
+# 🧪 [INÍCIO: TESTE - HEALTH DIZ QUAIS CONFIGURACOES FALTAM]
 def test_health_diz_quais_configuracoes_faltam(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -320,10 +320,10 @@ def test_health_diz_quais_configuracoes_faltam(
     assert "SUPABASE_URL" in faltando
     assert "PLUGGY_CLIENT_ID/PLUGGY_CLIENT_SECRET" in faltando
     assert all(isinstance(item, str) and ":" not in item for item in faltando)
-# 🧪 [FIM: TESTE - TEST HEALTH DIZ QUAIS CONFIGURACOES FALTAM]
+# 🧪 [FIM: TESTE - HEALTH DIZ QUAIS CONFIGURACOES FALTAM]
 
 
-# 🧪 [INÍCIO: TESTE - TEST HEALTH EXPLICA O VINCULO COM O PAINEL]
+# 🧪 [INÍCIO: TESTE - HEALTH EXPLICA O VINCULO COM O PAINEL]
 def test_health_explica_o_vinculo_com_o_painel(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -339,10 +339,10 @@ def test_health_explica_o_vinculo_com_o_painel(
     assert "boot" in corpo
     assert set(corpo["envSeen"]) == {"SUPABASE_", "PLUGGY_", "MERCADOPAGO_"}
     assert all(isinstance(quantidade, int) for quantidade in corpo["envSeen"].values())
-# 🧪 [FIM: TESTE - TEST HEALTH EXPLICA O VINCULO COM O PAINEL]
+# 🧪 [FIM: TESTE - HEALTH EXPLICA O VINCULO COM O PAINEL]
 
 
-# 🧪 [INÍCIO: TESTE - TEST ENV SUMMARY CONTA POR PREFIXO SEM REVEL]
+# 🧪 [INÍCIO: TESTE - ENV SUMMARY CONTA POR PREFIXO SEM REVEL]
 def test_env_summary_conta_por_prefixo_sem_revelar_valores(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -354,10 +354,10 @@ def test_env_summary_conta_por_prefixo_sem_revelar_valores(
     assert resumo["SUPABASE_"] >= 1
     assert resumo["PLUGGY_"] >= 1
     assert "valor-secreto" not in str(resumo)
-# 🧪 [FIM: TESTE - TEST ENV SUMMARY CONTA POR PREFIXO SEM REVEL]
+# 🧪 [FIM: TESTE - ENV SUMMARY CONTA POR PREFIXO SEM REVEL]
 
 
-# 🧪 [INÍCIO: TESTE - TEST HEALTH NAO LISTA O QUE ESTA CONFIGURADO]
+# 🧪 [INÍCIO: TESTE - HEALTH NAO LISTA O QUE ESTA CONFIGURADO]
 def test_health_nao_lista_o_que_esta_configurado(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -368,18 +368,18 @@ def test_health_nao_lista_o_que_esta_configurado(
 
     assert "SUPABASE_DB_URL" not in faltando
     assert "SUPABASE_URL" not in faltando
-# 🧪 [FIM: TESTE - TEST HEALTH NAO LISTA O QUE ESTA CONFIGURADO]
+# 🧪 [FIM: TESTE - HEALTH NAO LISTA O QUE ESTA CONFIGURADO]
 
 
-# 🧪 [INÍCIO: TESTE - TEST HEALTH DETALHA FORA DE PRODUCAO]
+# 🧪 [INÍCIO: TESTE - HEALTH DETALHA FORA DE PRODUCAO]
 def test_health_detalha_fora_de_producao(client: TestClient) -> None:
     body = client.get("/api/health").json()
 
     assert {"status", "database", "authEnabled", "resources"} <= set(body)
-# 🧪 [FIM: TESTE - TEST HEALTH DETALHA FORA DE PRODUCAO]
+# 🧪 [FIM: TESTE - HEALTH DETALHA FORA DE PRODUCAO]
 
 
-# 🧪 [INÍCIO: TESTE - TEST CABECALHOS DE SEGURANCA ESTAO PRESENTES]
+# 🧪 [INÍCIO: TESTE - CABECALHOS DE SEGURANCA ESTAO PRESENTES]
 def test_cabecalhos_de_seguranca_estao_presentes(client: TestClient) -> None:
     """Segunda linha de defesa do navegador: sem iframe, sem "farejar" tipo."""
     resposta = client.get("/api/health")
@@ -388,10 +388,10 @@ def test_cabecalhos_de_seguranca_estao_presentes(client: TestClient) -> None:
     assert resposta.headers["X-Frame-Options"] == "DENY"
     assert resposta.headers["Referrer-Policy"] == "no-referrer"
     assert "Permissions-Policy" in resposta.headers
-# 🧪 [FIM: TESTE - TEST CABECALHOS DE SEGURANCA ESTAO PRESENTES]
+# 🧪 [FIM: TESTE - CABECALHOS DE SEGURANCA ESTAO PRESENTES]
 
 
-# 🧪 [INÍCIO: TESTE - TEST HSTS SOMENTE EM PRODUCAO]
+# 🧪 [INÍCIO: TESTE - HSTS SOMENTE EM PRODUCAO]
 def test_hsts_somente_em_producao(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -401,18 +401,18 @@ def test_hsts_somente_em_producao(
     monkeypatch.setattr(settings, "app_env", "production")
 
     assert "Strict-Transport-Security" in client.get("/api/health").headers
-# 🧪 [FIM: TESTE - TEST HSTS SOMENTE EM PRODUCAO]
+# 🧪 [FIM: TESTE - HSTS SOMENTE EM PRODUCAO]
 
 
-# 🧪 [INÍCIO: TESTE - TEST DOCUMENTACAO FICA DISPONIVEL EM DESENVO]
+# 🧪 [INÍCIO: TESTE - DOCUMENTACAO FICA DISPONIVEL EM DESENVO]
 def test_documentacao_fica_disponivel_em_desenvolvimento(client: TestClient) -> None:
     """Em produção `/docs` é desligado no import do `main` (docs_url=None)."""
     assert client.get("/docs").status_code == 200
     assert client.get("/openapi.json").status_code == 200
-# 🧪 [FIM: TESTE - TEST DOCUMENTACAO FICA DISPONIVEL EM DESENVO]
+# 🧪 [FIM: TESTE - DOCUMENTACAO FICA DISPONIVEL EM DESENVO]
 
 
-# 🧪 [INÍCIO: TESTE - TEST ALGORITMOS DE TOKEN NAO ACEITAM HMAC]
+# 🧪 [INÍCIO: TESTE - ALGORITMOS DE TOKEN NAO ACEITAM HMAC]
 def test_algoritmos_de_token_nao_aceitam_hmac() -> None:
     """HS256 num fluxo JWKS permitiria forjar token com a chave publica."""
     assert "HS256" not in ALGORITHMS
@@ -421,7 +421,7 @@ def test_algoritmos_de_token_nao_aceitam_hmac() -> None:
 
 
 # ============ Restricao por e-mail: o app e de dono unico ============
-# 🧪 [FIM: TESTE - TEST ALGORITMOS DE TOKEN NAO ACEITAM HMAC]
+# 🧪 [FIM: TESTE - ALGORITMOS DE TOKEN NAO ACEITAM HMAC]
 
 
 # 🧪 [INÍCIO: TESTE - AUTENTICAR COMO]
@@ -435,7 +435,7 @@ def _autenticar_como(
 # 🧪 [FIM: TESTE - AUTENTICAR COMO]
 
 
-# 🧪 [INÍCIO: TESTE - TEST EMAIL FORA DA LISTA E RECUSADO]
+# 🧪 [INÍCIO: TESTE - EMAIL FORA DA LISTA E RECUSADO]
 def test_email_fora_da_lista_e_recusado(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -445,29 +445,29 @@ def test_email_fora_da_lista_e_recusado(
     resposta = client.get("/api/workspaces", headers={"Authorization": "Bearer forjado"})
 
     assert resposta.status_code == 403
-# 🧪 [FIM: TESTE - TEST EMAIL FORA DA LISTA E RECUSADO]
+# 🧪 [FIM: TESTE - EMAIL FORA DA LISTA E RECUSADO]
 
 
-# 🧪 [INÍCIO: TESTE - TEST EMAIL DA LISTA PASSA]
+# 🧪 [INÍCIO: TESTE - EMAIL DA LISTA PASSA]
 def test_email_da_lista_passa(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
     _autenticar_como(monkeypatch, {"sub": "u-eu", "email": "eu@exemplo.com"}, "eu@exemplo.com")
 
     resposta = client.get("/api/workspaces", headers={"Authorization": "Bearer forjado"})
 
     assert resposta.status_code == 200
-# 🧪 [FIM: TESTE - TEST EMAIL DA LISTA PASSA]
+# 🧪 [FIM: TESTE - EMAIL DA LISTA PASSA]
 
 
-# 🧪 [INÍCIO: TESTE - TEST LISTA VAZIA NAO RESTRINGE]
+# 🧪 [INÍCIO: TESTE - LISTA VAZIA NAO RESTRINGE]
 def test_lista_vazia_nao_restringe(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
     """Sem lista o comportamento e o de antes: desenvolvimento e testes seguem livres."""
     _autenticar_como(monkeypatch, {"sub": "u-x", "email": "qualquer@exemplo.com"}, "")
 
     assert client.get("/api/workspaces", headers={"Authorization": "Bearer x"}).status_code == 200
-# 🧪 [FIM: TESTE - TEST LISTA VAZIA NAO RESTRINGE]
+# 🧪 [FIM: TESTE - LISTA VAZIA NAO RESTRINGE]
 
 
-# 🧪 [INÍCIO: TESTE - TEST COMPARACAO DE EMAIL IGNORA MAIUSCULAS]
+# 🧪 [INÍCIO: TESTE - COMPARACAO DE EMAIL IGNORA MAIUSCULAS]
 def test_comparacao_de_email_ignora_maiusculas(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -475,10 +475,10 @@ def test_comparacao_de_email_ignora_maiusculas(
     _autenticar_como(monkeypatch, {"sub": "u-eu", "email": "EU@exemplo.COM"}, " eu@Exemplo.com ")
 
     assert client.get("/api/workspaces", headers={"Authorization": "Bearer x"}).status_code == 200
-# 🧪 [FIM: TESTE - TEST COMPARACAO DE EMAIL IGNORA MAIUSCULAS]
+# 🧪 [FIM: TESTE - COMPARACAO DE EMAIL IGNORA MAIUSCULAS]
 
 
-# 🧪 [INÍCIO: TESTE - TEST TOKEN SEM EMAIL E RECUSADO QUANDO HA LI]
+# 🧪 [INÍCIO: TESTE - TOKEN SEM EMAIL E RECUSADO QUANDO HA LI]
 def test_token_sem_email_e_recusado_quando_ha_lista(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -486,10 +486,10 @@ def test_token_sem_email_e_recusado_quando_ha_lista(
     _autenticar_como(monkeypatch, {"sub": "u-sem-email"}, "eu@exemplo.com")
 
     assert client.get("/api/workspaces", headers={"Authorization": "Bearer x"}).status_code == 403
-# 🧪 [FIM: TESTE - TEST TOKEN SEM EMAIL E RECUSADO QUANDO HA LI]
+# 🧪 [FIM: TESTE - TOKEN SEM EMAIL E RECUSADO QUANDO HA LI]
 
 
-# 🧪 [INÍCIO: TESTE - TEST CONTA NAO AUTORIZADA NAO REIVINDICA O A]
+# 🧪 [INÍCIO: TESTE - CONTA NAO AUTORIZADA NAO REIVINDICA O A]
 def test_conta_nao_autorizada_nao_reivindica_o_acervo_sem_dono(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -514,10 +514,10 @@ def test_conta_nao_autorizada_nao_reivindica_o_acervo_sem_dono(
 
 
 # ============ Validacao do token: instabilidade x token invalido ============
-# 🧪 [FIM: TESTE - TEST CONTA NAO AUTORIZADA NAO REIVINDICA O A]
+# 🧪 [FIM: TESTE - CONTA NAO AUTORIZADA NAO REIVINDICA O A]
 
 
-# 🧪 [INÍCIO: TESTE - TEST JWKS INDISPONIVEL VIRA 503 E NAO 401]
+# 🧪 [INÍCIO: TESTE - JWKS INDISPONIVEL VIRA 503 E NAO 401]
 def test_jwks_indisponivel_vira_503_e_nao_401(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -538,10 +538,10 @@ def test_jwks_indisponivel_vira_503_e_nao_401(
     resposta = client.get("/api/workspaces", headers={"Authorization": "Bearer x"})
 
     assert resposta.status_code == 503, resposta.text
-# 🧪 [FIM: TESTE - TEST JWKS INDISPONIVEL VIRA 503 E NAO 401]
+# 🧪 [FIM: TESTE - JWKS INDISPONIVEL VIRA 503 E NAO 401]
 
 
-# 🧪 [INÍCIO: TESTE - TEST TOKEN ASSINADO COM CHAVE DESCONHECIDA C]
+# 🧪 [INÍCIO: TESTE - TOKEN ASSINADO COM CHAVE DESCONHECIDA C]
 def test_token_assinado_com_chave_desconhecida_continua_401(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -561,10 +561,10 @@ def test_token_assinado_com_chave_desconhecida_continua_401(
 
 
 # ============ Diagnostico da Pluggy (dono unico) ============
-# 🧪 [FIM: TESTE - TEST TOKEN ASSINADO COM CHAVE DESCONHECIDA C]
+# 🧪 [FIM: TESTE - TOKEN ASSINADO COM CHAVE DESCONHECIDA C]
 
 
-# 🧪 [INÍCIO: TESTE - TEST PLUGGY CHECK EXIGE CHAVE E NAO VAZA TOK]
+# 🧪 [INÍCIO: TESTE - PLUGGY CHECK EXIGE CHAVE E NAO VAZA TOK]
 def test_pluggy_check_exige_chave_e_nao_vaza_token(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -627,5 +627,5 @@ def test_pluggy_check_exige_chave_e_nao_vaza_token(
     assert "hash" in corpo["clientSecret"]
     if settings.pluggy_client_secret:
         assert settings.pluggy_client_secret not in serializado
-# 🧪 [FIM: TESTE - TEST PLUGGY CHECK EXIGE CHAVE E NAO VAZA TOK]
+# 🧪 [FIM: TESTE - PLUGGY CHECK EXIGE CHAVE E NAO VAZA TOK]
 # 🧪 [FIM: TESTE - SECURITY]

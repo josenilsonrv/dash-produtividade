@@ -71,7 +71,7 @@ def _criar_regra(client: TestClient, **overrides: object) -> object:
 # 🧪 [FIM: TESTE - CRIAR REGRA]
 
 
-# 🧪 [INÍCIO: TESTE - TEST REGISTRAR ALIASES APRENDE A VARIANTE E ]
+# 🧪 [INÍCIO: TESTE - REGISTRAR ALIASES APRENDE A VARIANTE E ]
 def test_registrar_aliases_aprende_a_variante_e_persiste(db_session: Session) -> None:
     """O match melhora com o tempo: a variante vista fica guardada na regra (§45)."""
     db_session.add(
@@ -104,10 +104,10 @@ def test_registrar_aliases_aprende_a_variante_e_persiste(db_session: Session) ->
 
     # Fator de OUTRO tipo nao entra no alias (a instituicao nao polui a regra de loja).
     assert registrar_aliases(db_session, regra, [{"kind": "institution", "name": "Nubank"}]) is False
-# 🧪 [FIM: TESTE - TEST REGISTRAR ALIASES APRENDE A VARIANTE E ]
+# 🧪 [FIM: TESTE - REGISTRAR ALIASES APRENDE A VARIANTE E ]
 
 
-# 🧪 [INÍCIO: TESTE - TEST CRIAR REGRA RECLASSIFICA O HISTORICO]
+# 🧪 [INÍCIO: TESTE - CRIAR REGRA RECLASSIFICA O HISTORICO]
 def test_criar_regra_reclassifica_o_historico(client: TestClient, db_session: Session) -> None:
     _seed(db_session)
 
@@ -122,10 +122,10 @@ def test_criar_regra_reclassifica_o_historico(client: TestClient, db_session: Se
     lancamento = client.get("/api/transactions").json()[0]
     assert lancamento["categoryId"] == "cat1"
     assert lancamento["categorySource"] == "rule"
-# 🧪 [FIM: TESTE - TEST CRIAR REGRA RECLASSIFICA O HISTORICO]
+# 🧪 [FIM: TESTE - CRIAR REGRA RECLASSIFICA O HISTORICO]
 
 
-# 🧪 [INÍCIO: TESTE - TEST APPLY NOW NAO SOBRESCREVE CATEGORIA MAN]
+# 🧪 [INÍCIO: TESTE - APPLY NOW NAO SOBRESCREVE CATEGORIA MAN]
 def test_apply_now_nao_sobrescreve_categoria_manual(
     client: TestClient, db_session: Session
 ) -> None:
@@ -135,10 +135,10 @@ def test_apply_now_nao_sobrescreve_categoria_manual(
 
     assert resposta.json()["applied"] == 0
     assert client.get("/api/transactions").json()[0]["categoryId"] == "cat2"
-# 🧪 [FIM: TESTE - TEST APPLY NOW NAO SOBRESCREVE CATEGORIA MAN]
+# 🧪 [FIM: TESTE - APPLY NOW NAO SOBRESCREVE CATEGORIA MAN]
 
 
-# 🧪 [INÍCIO: TESTE - TEST REGRA REPETIDA APENAS APONTA PARA A NOV]
+# 🧪 [INÍCIO: TESTE - REGRA REPETIDA APENAS APONTA PARA A NOV]
 def test_regra_repetida_apenas_aponta_para_a_nova_categoria(
     client: TestClient, db_session: Session
 ) -> None:
@@ -151,10 +151,10 @@ def test_regra_repetida_apenas_aponta_para_a_nova_categoria(
     regras = client.get("/api/categoryRules").json()
     assert len(regras) == 1
     assert regras[0]["categoryId"] == "cat2"
-# 🧪 [FIM: TESTE - TEST REGRA REPETIDA APENAS APONTA PARA A NOV]
+# 🧪 [FIM: TESTE - REGRA REPETIDA APENAS APONTA PARA A NOV]
 
 
-# 🧪 [INÍCIO: TESTE - TEST RENOMEAR CATEGORIA MANTEM A REGRA NO ME]
+# 🧪 [INÍCIO: TESTE - RENOMEAR CATEGORIA MANTEM A REGRA NO ME]
 def test_renomear_categoria_mantem_a_regra_no_mesmo_id(
     client: TestClient, db_session: Session
 ) -> None:
@@ -169,10 +169,10 @@ def test_renomear_categoria_mantem_a_regra_no_mesmo_id(
     regra = client.get("/api/categoryRules").json()[0]
     assert regra["categoryId"] == "cat1"
     assert regra["pattern"] == "Uber do Brasil"
-# 🧪 [FIM: TESTE - TEST RENOMEAR CATEGORIA MANTEM A REGRA NO ME]
+# 🧪 [FIM: TESTE - RENOMEAR CATEGORIA MANTEM A REGRA NO ME]
 
 
-# 🧪 [INÍCIO: TESTE - TEST EXCLUIR CATEGORIA REMOVE REGRAS E ORCAM]
+# 🧪 [INÍCIO: TESTE - EXCLUIR CATEGORIA REMOVE REGRAS E ORCAM]
 def test_excluir_categoria_remove_regras_e_orcamentos(
     client: TestClient, db_session: Session
 ) -> None:
@@ -195,20 +195,20 @@ def test_excluir_categoria_remove_regras_e_orcamentos(
     assert client.get("/api/budgets").json() == []
     assert client.get("/api/transactions").json()[0]["categoryId"] == ""
     assert [item["id"] for item in client.get("/api/categories").json()] == ["cat2"]
-# 🧪 [FIM: TESTE - TEST EXCLUIR CATEGORIA REMOVE REGRAS E ORCAM]
+# 🧪 [FIM: TESTE - EXCLUIR CATEGORIA REMOVE REGRAS E ORCAM]
 
 
-# 🧪 [INÍCIO: TESTE - TEST REGRA SEM CATEGORIA VALIDA E RECUSADA]
+# 🧪 [INÍCIO: TESTE - REGRA SEM CATEGORIA VALIDA E RECUSADA]
 def test_regra_sem_categoria_valida_e_recusada(client: TestClient, db_session: Session) -> None:
     _seed(db_session)
 
     resposta = _criar_regra(client, categoryId="inexistente")
 
     assert resposta.status_code == 422, resposta.text
-# 🧪 [FIM: TESTE - TEST REGRA SEM CATEGORIA VALIDA E RECUSADA]
+# 🧪 [FIM: TESTE - REGRA SEM CATEGORIA VALIDA E RECUSADA]
 
 
-# 🧪 [INÍCIO: TESTE - TEST REGRA DE OUTRO USUARIO NAO PODE SER EXC]
+# 🧪 [INÍCIO: TESTE - REGRA DE OUTRO USUARIO NAO PODE SER EXC]
 def test_regra_de_outro_usuario_nao_pode_ser_excluida(
     client: TestClient, db_session: Session
 ) -> None:
@@ -233,10 +233,10 @@ def test_regra_de_outro_usuario_nao_pode_ser_excluida(
     resposta = client.delete("/api/categoryRules/r1", headers={"X-User-Id": "user-b"})
 
     assert resposta.status_code == 403, resposta.text
-# 🧪 [FIM: TESTE - TEST REGRA DE OUTRO USUARIO NAO PODE SER EXC]
+# 🧪 [FIM: TESTE - REGRA DE OUTRO USUARIO NAO PODE SER EXC]
 
 
-# 🧪 [INÍCIO: TESTE - TEST PALAVRA DA REGRA ACEITA PALAVRA SIMPLES]
+# 🧪 [INÍCIO: TESTE - PALAVRA DA REGRA ACEITA PALAVRA SIMPLES]
 def test_palavra_da_regra_aceita_palavra_simples_e_frase(
     client: TestClient, db_session: Session
 ) -> None:
@@ -256,10 +256,10 @@ def test_palavra_da_regra_aceita_palavra_simples_e_frase(
     assert frase.status_code == 201, frase.text
     assert frase.json()["rule"]["pattern"] == "saldo mercado pago"
     assert frase.json()["rule"]["matchKey"] == "saldo mercado pago"
-# 🧪 [FIM: TESTE - TEST PALAVRA DA REGRA ACEITA PALAVRA SIMPLES]
+# 🧪 [FIM: TESTE - PALAVRA DA REGRA ACEITA PALAVRA SIMPLES]
 
 
-# 🧪 [INÍCIO: TESTE - TEST PALAVRA DA REGRA RECUSA FRASE LONGA SEM]
+# 🧪 [INÍCIO: TESTE - PALAVRA DA REGRA RECUSA FRASE LONGA SEM]
 def test_palavra_da_regra_recusa_frase_longa_sem_estourar_o_banco(
     client: TestClient, db_session: Session
 ) -> None:
@@ -271,10 +271,10 @@ def test_palavra_da_regra_recusa_frase_longa_sem_estourar_o_banco(
     assert resposta.status_code == 422, resposta.text
     assert str(LIMITE_DA_CHAVE) in resposta.text
     assert client.get("/api/categoryRules").json() == []
-# 🧪 [FIM: TESTE - TEST PALAVRA DA REGRA RECUSA FRASE LONGA SEM]
+# 🧪 [FIM: TESTE - PALAVRA DA REGRA RECUSA FRASE LONGA SEM]
 
 
-# 🧪 [INÍCIO: TESTE - TEST PALAVRA DA REGRA NO LIMITE E ACEITA]
+# 🧪 [INÍCIO: TESTE - PALAVRA DA REGRA NO LIMITE E ACEITA]
 def test_palavra_da_regra_no_limite_e_aceita(client: TestClient, db_session: Session) -> None:
     """O teto e INCLUSIVO: exatamente `LIMITE_DA_CHAVE` caracteres entram."""
     _seed(db_session)
@@ -283,10 +283,10 @@ def test_palavra_da_regra_no_limite_e_aceita(client: TestClient, db_session: Ses
 
     assert resposta.status_code == 201, resposta.text
     assert len(resposta.json()["rule"]["pattern"]) == LIMITE_DA_CHAVE
-# 🧪 [FIM: TESTE - TEST PALAVRA DA REGRA NO LIMITE E ACEITA]
+# 🧪 [FIM: TESTE - PALAVRA DA REGRA NO LIMITE E ACEITA]
 
 
-# 🧪 [INÍCIO: TESTE - TEST PALAVRA DA REGRA VAZIA E RECUSADA]
+# 🧪 [INÍCIO: TESTE - PALAVRA DA REGRA VAZIA E RECUSADA]
 def test_palavra_da_regra_vazia_e_recusada(client: TestClient, db_session: Session) -> None:
     """Sem palavra nao ha regra: a resposta explica o que falta."""
     _seed(db_session)
@@ -294,10 +294,10 @@ def test_palavra_da_regra_vazia_e_recusada(client: TestClient, db_session: Sessi
     resposta = _criar_regra(client, pattern="   ")
 
     assert resposta.status_code == 422, resposta.text
-# 🧪 [FIM: TESTE - TEST PALAVRA DA REGRA VAZIA E RECUSADA]
+# 🧪 [FIM: TESTE - PALAVRA DA REGRA VAZIA E RECUSADA]
 
 
-# 🧪 [INÍCIO: TESTE - TEST EDITAR REGRA TAMBEM VALIDA O TAMANHO]
+# 🧪 [INÍCIO: TESTE - EDITAR REGRA TAMBEM VALIDA O TAMANHO]
 def test_editar_regra_tambem_valida_o_tamanho(client: TestClient, db_session: Session) -> None:
     """A edicao passa pela MESMA validacao da criacao (nada de gravar pelo PUT)."""
     _seed(db_session)
@@ -312,6 +312,6 @@ def test_editar_regra_tambem_valida_o_tamanho(client: TestClient, db_session: Se
     # E a palavra continua a anterior: a recusa nao deixou nada pela metade.
     atual = client.get("/api/categoryRules").json()[0]
     assert atual["pattern"] == "Uber do Brasil"
-# 🧪 [FIM: TESTE - TEST EDITAR REGRA TAMBEM VALIDA O TAMANHO]
+# 🧪 [FIM: TESTE - EDITAR REGRA TAMBEM VALIDA O TAMANHO]
 
 # 🧪 [FIM: TESTE - CATEGORY_RULES]

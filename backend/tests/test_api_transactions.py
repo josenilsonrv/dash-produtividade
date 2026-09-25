@@ -25,7 +25,7 @@ def _create_account(client: TestClient, account_id: str = "acc1", balance: float
 # 🧪 [FIM: TESTE - CREATE ACCOUNT]
 
 
-# 🧪 [INÍCIO: TESTE - TEST SALDO DE CONTA DO BANCO NAO E AJUSTADO ]
+# 🧪 [INÍCIO: TESTE - SALDO DE CONTA DO BANCO NAO E AJUSTADO ]
 def test_saldo_de_conta_do_banco_nao_e_ajustado_por_lancamento(client: TestClient) -> None:
     """§48: quem manda no saldo de uma conta do Open Finance e o banco.
 
@@ -61,19 +61,19 @@ def test_saldo_de_conta_do_banco_nao_e_ajustado_por_lancamento(client: TestClien
     saldos = {item["id"]: item["balance"] for item in client.get("/api/accounts").json()}
     assert saldos["accBanco"] == 1000.0  # o banco manda
     assert saldos["accApp"] == 900.0  # o app soma
-# 🧪 [FIM: TESTE - TEST SALDO DE CONTA DO BANCO NAO E AJUSTADO ]
+# 🧪 [FIM: TESTE - SALDO DE CONTA DO BANCO NAO E AJUSTADO ]
 
 
-# 🧪 [INÍCIO: TESTE - TEST HEALTH INDICA BANCO NAO CONFIGURADO NO ]
+# 🧪 [INÍCIO: TESTE - HEALTH INDICA BANCO NAO CONFIGURADO NO ]
 def test_health_indica_banco_nao_configurado_no_ambiente_de_teste(client: TestClient) -> None:
     body = client.get("/api/health").json()
     assert body["status"] == "degradado"
     assert body["database"] == "nao configurado"
     assert body["resources"] == 30
-# 🧪 [FIM: TESTE - TEST HEALTH INDICA BANCO NAO CONFIGURADO NO ]
+# 🧪 [FIM: TESTE - HEALTH INDICA BANCO NAO CONFIGURADO NO ]
 
 
-# 🧪 [INÍCIO: TESTE - TEST CRUD GENERICO DE CONTAS]
+# 🧪 [INÍCIO: TESTE - CRUD GENERICO DE CONTAS]
 def test_crud_generico_de_contas(client: TestClient) -> None:
     _create_account(client)
 
@@ -88,18 +88,18 @@ def test_crud_generico_de_contas(client: TestClient) -> None:
 
     assert client.delete("/api/accounts/acc1").json() == {"ok": True}
     assert client.get("/api/accounts/acc1").status_code == 404
-# 🧪 [FIM: TESTE - TEST CRUD GENERICO DE CONTAS]
+# 🧪 [FIM: TESTE - CRUD GENERICO DE CONTAS]
 
 
-# 🧪 [INÍCIO: TESTE - TEST CRIAR CONTA COM ID DUPLICADO DEVOLVE 40]
+# 🧪 [INÍCIO: TESTE - CRIAR CONTA COM ID DUPLICADO DEVOLVE 40]
 def test_criar_conta_com_id_duplicado_devolve_409(client: TestClient) -> None:
     _create_account(client)
     duplicate = client.post("/api/accounts", json={"id": "acc1", "name": "Outra", "balance": 0})
     assert duplicate.status_code == 409
-# 🧪 [FIM: TESTE - TEST CRIAR CONTA COM ID DUPLICADO DEVOLVE 40]
+# 🧪 [FIM: TESTE - CRIAR CONTA COM ID DUPLICADO DEVOLVE 40]
 
 
-# 🧪 [INÍCIO: TESTE - TEST TRANSACAO PAGA AJUSTA O SALDO E REVERTE]
+# 🧪 [INÍCIO: TESTE - TRANSACAO PAGA AJUSTA O SALDO E REVERTE]
 def test_transacao_paga_ajusta_o_saldo_e_reverte_ao_excluir(client: TestClient) -> None:
     _create_account(client, balance=1000)
 
@@ -132,10 +132,10 @@ def test_transacao_paga_ajusta_o_saldo_e_reverte_ao_excluir(client: TestClient) 
     assert client.delete("/api/transactions/t1").json() == {"ok": True}
     assert client.get("/api/accounts/acc1").json()["balance"] == 1000
     assert client.get("/api/transactions").json() == []
-# 🧪 [FIM: TESTE - TEST TRANSACAO PAGA AJUSTA O SALDO E REVERTE]
+# 🧪 [FIM: TESTE - TRANSACAO PAGA AJUSTA O SALDO E REVERTE]
 
 
-# 🧪 [INÍCIO: TESTE - TEST TRANSFERENCIA PAGA MEXE NAS DUAS CONTAS]
+# 🧪 [INÍCIO: TESTE - TRANSFERENCIA PAGA MEXE NAS DUAS CONTAS]
 def test_transferencia_paga_mexe_nas_duas_contas(client: TestClient) -> None:
     _create_account(client, "acc1", 1000)
     _create_account(client, "acc2", 0)
@@ -156,10 +156,10 @@ def test_transferencia_paga_mexe_nas_duas_contas(client: TestClient) -> None:
     assert response.status_code == 201, response.text
     assert client.get("/api/accounts/acc1").json()["balance"] == 600
     assert client.get("/api/accounts/acc2").json()["balance"] == 400
-# 🧪 [FIM: TESTE - TEST TRANSFERENCIA PAGA MEXE NAS DUAS CONTAS]
+# 🧪 [FIM: TESTE - TRANSFERENCIA PAGA MEXE NAS DUAS CONTAS]
 
 
-# 🧪 [INÍCIO: TESTE - TEST TRANSACAO PENDENTE NAO AJUSTA SALDO]
+# 🧪 [INÍCIO: TESTE - TRANSACAO PENDENTE NAO AJUSTA SALDO]
 def test_transacao_pendente_nao_ajusta_saldo(client: TestClient) -> None:
     _create_account(client, balance=1000)
     client.post(
@@ -175,10 +175,10 @@ def test_transacao_pendente_nao_ajusta_saldo(client: TestClient) -> None:
         },
     )
     assert client.get("/api/accounts/acc1").json()["balance"] == 1000
-# 🧪 [FIM: TESTE - TEST TRANSACAO PENDENTE NAO AJUSTA SALDO]
+# 🧪 [FIM: TESTE - TRANSACAO PENDENTE NAO AJUSTA SALDO]
 
 
-# 🧪 [INÍCIO: TESTE - TEST FILTROS E BUSCA DE TRANSACOES]
+# 🧪 [INÍCIO: TESTE - FILTROS E BUSCA DE TRANSACOES]
 def test_filtros_e_busca_de_transacoes(client: TestClient) -> None:
     _create_account(client)
     for index, (kind, description, amount) in enumerate(
@@ -201,10 +201,10 @@ def test_filtros_e_busca_de_transacoes(client: TestClient) -> None:
     assert len(client.get("/api/transactions?search=mercado").json()) == 1
     assert len(client.get("/api/transactions?from=2025-01-06").json()) == 2
     assert len(client.get("/api/transactions?to=2025-01-06").json()) == 2
-# 🧪 [FIM: TESTE - TEST FILTROS E BUSCA DE TRANSACOES]
+# 🧪 [FIM: TESTE - FILTROS E BUSCA DE TRANSACOES]
 
 
-# 🧪 [INÍCIO: TESTE - TEST CONCILIACAO DE TRANSACAO]
+# 🧪 [INÍCIO: TESTE - CONCILIACAO DE TRANSACAO]
 def test_conciliacao_de_transacao(client: TestClient) -> None:
     _create_account(client)
     client.post(
@@ -226,5 +226,5 @@ def test_conciliacao_de_transacao(client: TestClient) -> None:
     assert response.json()["reconciled"] is True
 
     assert client.post("/api/transactions/reconcile/pending").json()["reconciled"] == 0
-# 🧪 [FIM: TESTE - TEST CONCILIACAO DE TRANSACAO]
+# 🧪 [FIM: TESTE - CONCILIACAO DE TRANSACAO]
 # 🧪 [FIM: TESTE - API_TRANSACTIONS]

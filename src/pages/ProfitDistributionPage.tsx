@@ -15,7 +15,7 @@ import { generateId } from '../lib/id.ts';
 import { contaPadrao } from '../services/settings.ts';
 import type { ProfitDistribution, Transaction } from '../types/index.ts';
 
-// 🎨 [INÍCIO: PÁGINA - PROFITDISTRIBUTIONPAGE - DISTRIBUTION FORM]
+// 🎨 [INÍCIO: PÁGINA - PROFITDISTRIBUTION - DISTRIBUTION FORM]
 interface DistributionForm {
   partner: string;
   amount: string;
@@ -48,8 +48,8 @@ const emptyForm = (accounts: { id: string }[]): DistributionForm => ({
  *
  * A **categoria + subcategoria** guardam o submotivo (custo, pró-labore, retirada...).
  */
-// 🎨 [FIM: PÁGINA - PROFITDISTRIBUTIONPAGE - DISTRIBUTION FORM]
-// 🎨 [INÍCIO: PÁGINA - PROFITDISTRIBUTIONPAGE - PROFIT DISTRIBUTION PAGE]
+// 🎨 [FIM: PÁGINA - PROFITDISTRIBUTION - DISTRIBUTION FORM]
+// 🎨 [INÍCIO: PÁGINA - PROFITDISTRIBUTION - PROFIT DISTRIBUTION PAGE]
 export const ProfitDistributionPage: React.FC = () => {
   const {
     profitDistributions, transactions, categories, accounts,
@@ -244,6 +244,6 @@ export const ProfitDistributionPage: React.FC = () => {
     </OperationalPageLayout>
   );
 };
-// 🎨 [FIM: PÁGINA - PROFITDISTRIBUTIONPAGE - PROFIT DISTRIBUTION PAGE]
+// 🎨 [FIM: PÁGINA - PROFITDISTRIBUTION - PROFIT DISTRIBUTION PAGE]
 
 // 🎨 [FIM: PÁGINA - PROFITDISTRIBUTION]

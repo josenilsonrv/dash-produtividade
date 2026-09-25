@@ -92,7 +92,7 @@ def _lancamento(client: TestClient, **extra):
 # 🧪 [FIM: TESTE - LANCAMENTO]
 
 
-# 🧪 [INÍCIO: TESTE - TEST CRIAR LANCAMENTO GERA UMA LINHA COM AUT]
+# 🧪 [INÍCIO: TESTE - CRIAR LANCAMENTO GERA UMA LINHA COM AUT]
 def test_criar_lancamento_gera_uma_linha_com_autor_recurso_acao_e_id(
     client: TestClient, db_session: Session, session_factory, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -113,10 +113,10 @@ def test_criar_lancamento_gera_uma_linha_com_autor_recurso_acao_e_id(
     assert linha.source == "POST /api/transactions"
     assert linha.result == "ok"
     assert linha.at  # ISO COM hora: a trilha precisa de ordem fina
-# 🧪 [FIM: TESTE - TEST CRIAR LANCAMENTO GERA UMA LINHA COM AUT]
+# 🧪 [FIM: TESTE - CRIAR LANCAMENTO GERA UMA LINHA COM AUT]
 
 
-# 🧪 [INÍCIO: TESTE - TEST EDITAR E EXCLUIR USAM O ID DO CAMINHO]
+# 🧪 [INÍCIO: TESTE - EDITAR E EXCLUIR USAM O ID DO CAMINHO]
 def test_editar_e_excluir_usam_o_id_do_caminho(
     client: TestClient, db_session: Session, session_factory, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -133,10 +133,10 @@ def test_editar_e_excluir_usam_o_id_do_caminho(
     assert por_acao["create"] == "t1"
     assert por_acao["replace"] == "t1"
     assert por_acao["delete"] == "t1"
-# 🧪 [FIM: TESTE - TEST EDITAR E EXCLUIR USAM O ID DO CAMINHO]
+# 🧪 [FIM: TESTE - EDITAR E EXCLUIR USAM O ID DO CAMINHO]
 
 
-# 🧪 [INÍCIO: TESTE - TEST LEITURA GET NAO GERA LINHA]
+# 🧪 [INÍCIO: TESTE - LEITURA GET NAO GERA LINHA]
 def test_leitura_get_nao_gera_linha(
     client: TestClient, db_session: Session, session_factory, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -148,10 +148,10 @@ def test_leitura_get_nao_gera_linha(
     assert client.get("/api/transactions?workspaceId=w1", headers=USUARIO).status_code == 200
 
     assert len(_linhas(db_session)) == antes
-# 🧪 [FIM: TESTE - TEST LEITURA GET NAO GERA LINHA]
+# 🧪 [FIM: TESTE - LEITURA GET NAO GERA LINHA]
 
 
-# 🧪 [INÍCIO: TESTE - TEST TRILHA GUARDA SO METADADOS]
+# 🧪 [INÍCIO: TESTE - TRILHA GUARDA SO METADADOS]
 def test_trilha_guarda_so_metadados(
     client: TestClient, db_session: Session, session_factory, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -169,10 +169,10 @@ def test_trilha_guarda_so_metadados(
 
 
 # ============ escrita que falha ============
-# 🧪 [FIM: TESTE - TEST TRILHA GUARDA SO METADADOS]
+# 🧪 [FIM: TESTE - TRILHA GUARDA SO METADADOS]
 
 
-# 🧪 [INÍCIO: TESTE - TEST FALHA DE USUARIO AUTENTICADO ENTRA COMO]
+# 🧪 [INÍCIO: TESTE - FALHA DE USUARIO AUTENTICADO ENTRA COMO]
 def test_falha_de_usuario_autenticado_entra_como_error(
     client: TestClient, db_session: Session, session_factory, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -188,10 +188,10 @@ def test_falha_de_usuario_autenticado_entra_como_error(
     assert linhas[0].targetId == "nao-existe"
     assert linhas[0].userId == "u1"
     assert linhas[0].result == "error"
-# 🧪 [FIM: TESTE - TEST FALHA DE USUARIO AUTENTICADO ENTRA COMO]
+# 🧪 [FIM: TESTE - FALHA DE USUARIO AUTENTICADO ENTRA COMO]
 
 
-# 🧪 [INÍCIO: TESTE - TEST FALHA A N O N I M A NAO POLUI A TRILHA]
+# 🧪 [INÍCIO: TESTE - FALHA A N O N I M A NAO POLUI A TRILHA]
 def test_falha_ANONIMA_nao_polui_a_trilha(
     client: TestClient, db_session: Session, session_factory, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -202,10 +202,10 @@ def test_falha_ANONIMA_nao_polui_a_trilha(
     assert resposta.status_code == 404, resposta.text
 
     assert _linhas(db_session) == []
-# 🧪 [FIM: TESTE - TEST FALHA A N O N I M A NAO POLUI A TRILHA]
+# 🧪 [FIM: TESTE - FALHA A N O N I M A NAO POLUI A TRILHA]
 
 
-# 🧪 [INÍCIO: TESTE - TEST FALHA AO G R A V A R A TRILHA NAO DERRU]
+# 🧪 [INÍCIO: TESTE - FALHA AO G R A V A R A TRILHA NAO DERRU]
 def test_falha_ao_GRAVAR_a_trilha_nao_derruba_a_requisicao(
     client: TestClient, db_session: Session, session_factory, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -226,10 +226,10 @@ def test_falha_ao_GRAVAR_a_trilha_nao_derruba_a_requisicao(
 
 
 # ============ retencao (11b) ============
-# 🧪 [FIM: TESTE - TEST FALHA AO G R A V A R A TRILHA NAO DERRU]
+# 🧪 [FIM: TESTE - FALHA AO G R A V A R A TRILHA NAO DERRU]
 
 
-# 🧪 [INÍCIO: TESTE - TEST RETENCAO APAGA SO O QUE PASSOU DO PRAZO]
+# 🧪 [INÍCIO: TESTE - RETENCAO APAGA SO O QUE PASSOU DO PRAZO]
 def test_retencao_apaga_so_o_que_passou_do_prazo(db_session: Session) -> None:
     antiga = (datetime.now(timezone.utc) - timedelta(days=181)).isoformat()
     recente = datetime.now(timezone.utc).isoformat()
@@ -248,10 +248,10 @@ def test_retencao_apaga_so_o_que_passou_do_prazo(db_session: Session) -> None:
 
 
 # ============ consulta ============
-# 🧪 [FIM: TESTE - TEST RETENCAO APAGA SO O QUE PASSOU DO PRAZO]
+# 🧪 [FIM: TESTE - RETENCAO APAGA SO O QUE PASSOU DO PRAZO]
 
 
-# 🧪 [INÍCIO: TESTE - TEST GET API AUDIT LISTA O DONO E FILTRA POR]
+# 🧪 [INÍCIO: TESTE - GET API AUDIT LISTA O DONO E FILTRA POR]
 def test_get_api_audit_lista_o_dono_e_filtra_por_recurso(
     client: TestClient, db_session: Session, session_factory, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -282,24 +282,24 @@ def test_get_api_audit_lista_o_dono_e_filtra_por_recurso(
 
 
 # ============ regras puras ============
-# 🧪 [FIM: TESTE - TEST GET API AUDIT LISTA O DONO E FILTRA POR]
+# 🧪 [FIM: TESTE - GET API AUDIT LISTA O DONO E FILTRA POR]
 
 
-# 🧪 [INÍCIO: TESTE - TEST ACAO POR METODO]
+# 🧪 [INÍCIO: TESTE - ACAO POR METODO]
 def test_acao_por_metodo() -> None:
     assert audit.acao_do_metodo("POST") == "create"
     assert audit.acao_do_metodo("PUT") == "replace"
     assert audit.acao_do_metodo("PATCH") == "update"
     assert audit.acao_do_metodo("DELETE") == "delete"
     assert audit.acao_do_metodo("GET") is None
-# 🧪 [FIM: TESTE - TEST ACAO POR METODO]
+# 🧪 [FIM: TESTE - ACAO POR METODO]
 
 
-# 🧪 [INÍCIO: TESTE - TEST RECURSO DO CAMINHO]
+# 🧪 [INÍCIO: TESTE - RECURSO DO CAMINHO]
 def test_recurso_do_caminho() -> None:
     assert audit.recurso_do_caminho("/api/transactions") == "transactions"
     assert audit.recurso_do_caminho("/api/categories/cat1") == "categories"
     assert audit.recurso_do_caminho("/api/ws") == ""
     assert audit.recurso_do_caminho("/health") == ""
-# 🧪 [FIM: TESTE - TEST RECURSO DO CAMINHO]
+# 🧪 [FIM: TESTE - RECURSO DO CAMINHO]
 # 🧪 [FIM: TESTE - AUDIT]

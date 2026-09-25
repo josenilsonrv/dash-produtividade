@@ -43,31 +43,31 @@ def _candidate(**campos: object) -> dict:
 # 🧪 [FIM: TESTE - CANDIDATE]
 
 
-# 🧪 [INÍCIO: TESTE - TEST DETECTA DUPLICATA ENTRE CONTAS]
+# 🧪 [INÍCIO: TESTE - DETECTA DUPLICATA ENTRE CONTAS]
 def test_detecta_duplicata_entre_contas() -> None:
     """Contas diferentes, mesmo valor e data vizinha com descricao compativel -> duplicata."""
     assert find_duplicate_entre_contas(_candidate(), [_existing()]) == {
         "level": "similar",
         "transactionId": "t1",
     }
-# 🧪 [FIM: TESTE - TEST DETECTA DUPLICATA ENTRE CONTAS]
+# 🧪 [FIM: TESTE - DETECTA DUPLICATA ENTRE CONTAS]
 
 
-# 🧪 [INÍCIO: TESTE - TEST MESMA CONTA NAO E DUPLICATA CRUZADA]
+# 🧪 [INÍCIO: TESTE - MESMA CONTA NAO E DUPLICATA CRUZADA]
 def test_mesma_conta_nao_e_duplicata_cruzada() -> None:
     """Mesma conta/valor/dia NAO e duplicata CRUZADA — quem cuida e o dedup normal."""
     assert find_duplicate_entre_contas(_candidate(accountId="acc1"), [_existing()]) is None
-# 🧪 [FIM: TESTE - TEST MESMA CONTA NAO E DUPLICATA CRUZADA]
+# 🧪 [FIM: TESTE - MESMA CONTA NAO E DUPLICATA CRUZADA]
 
 
-# 🧪 [INÍCIO: TESTE - TEST VALOR FORA DA TOLERANCIA OU DATA DISTAN]
+# 🧪 [INÍCIO: TESTE - VALOR FORA DA TOLERANCIA OU DATA DISTAN]
 def test_valor_fora_da_tolerancia_ou_data_distante_nao_casa() -> None:
     assert find_duplicate_entre_contas(_candidate(amount=150.0), [_existing()]) is None
     assert find_duplicate_entre_contas(_candidate(date="2025-03-06"), [_existing()]) is None
-# 🧪 [FIM: TESTE - TEST VALOR FORA DA TOLERANCIA OU DATA DISTAN]
+# 🧪 [FIM: TESTE - VALOR FORA DA TOLERANCIA OU DATA DISTAN]
 
 
-# 🧪 [INÍCIO: TESTE - TEST DECISAO NAO DUPLICATA NAO VOLTA]
+# 🧪 [INÍCIO: TESTE - DECISAO NAO DUPLICATA NAO VOLTA]
 def test_decisao_nao_duplicata_nao_volta() -> None:
     """Com o `externalId` na lista de "nao e duplicata", a deteccao nao pergunta de novo."""
     candidate = _candidate(externalId="ofx-1")
@@ -80,7 +80,7 @@ def test_decisao_nao_duplicata_nao_volta() -> None:
     )
     assert duplicadas_de_novo == []
     assert len(unicas) == 1
-# 🧪 [FIM: TESTE - TEST DECISAO NAO DUPLICATA NAO VOLTA]
+# 🧪 [FIM: TESTE - DECISAO NAO DUPLICATA NAO VOLTA]
 
 
 # 🧪 [INÍCIO: TESTE - PREPARAR]
@@ -135,7 +135,7 @@ def _importar(client: TestClient, external_id: str = "ofx-1") -> dict:
 # 🧪 [FIM: TESTE - IMPORTAR]
 
 
-# 🧪 [INÍCIO: TESTE - TEST IMPORT DE ARQUIVO DETECTA DUPLICATA COM]
+# 🧪 [INÍCIO: TESTE - IMPORT DE ARQUIVO DETECTA DUPLICATA COM]
 def test_import_de_arquivo_detecta_duplicata_com_a_conta_conectada(
     client: TestClient, db_session: Session
 ) -> None:
@@ -146,10 +146,10 @@ def test_import_de_arquivo_detecta_duplicata_com_a_conta_conectada(
     assert job["imported"] == 0
     assert job["possible"] == 1
     assert len(job["possibleItems"]) == 1
-# 🧪 [FIM: TESTE - TEST IMPORT DE ARQUIVO DETECTA DUPLICATA COM]
+# 🧪 [FIM: TESTE - IMPORT DE ARQUIVO DETECTA DUPLICATA COM]
 
 
-# 🧪 [INÍCIO: TESTE - TEST CONFIRMAR DUPLICATA NAO MEXE NO SALDO]
+# 🧪 [INÍCIO: TESTE - CONFIRMAR DUPLICATA NAO MEXE NO SALDO]
 def test_confirmar_duplicata_nao_mexe_no_saldo(client: TestClient, db_session: Session) -> None:
     """Confirmar duplicata apenas DESCARTA e registra o id — nunca aplica efeito no saldo."""
     _preparar(db_session)
@@ -164,10 +164,10 @@ def test_confirmar_duplicata_nao_mexe_no_saldo(client: TestClient, db_session: S
     assert len(client.get("/api/transactions?workspaceId=w1").json()) == 1
     registrado = db_session.query(IgnoredMovement).filter_by(externalId="ofx-1").one()
     assert registrado.kind == "undone"
-# 🧪 [FIM: TESTE - TEST CONFIRMAR DUPLICATA NAO MEXE NO SALDO]
+# 🧪 [FIM: TESTE - CONFIRMAR DUPLICATA NAO MEXE NO SALDO]
 
 
-# 🧪 [INÍCIO: TESTE - TEST CONFIRMAR NAO DUPLICATA IMPORTA E PERSI]
+# 🧪 [INÍCIO: TESTE - CONFIRMAR NAO DUPLICATA IMPORTA E PERSI]
 def test_confirmar_nao_duplicata_importa_e_persiste(client: TestClient, db_session: Session) -> None:
     """A decisao "nao e duplicata" importa a linha e fica registrada para nao perguntar de novo."""
     _preparar(db_session)
@@ -179,10 +179,10 @@ def test_confirmar_nao_duplicata_importa_e_persiste(client: TestClient, db_sessi
     assert len(client.get("/api/transactions?workspaceId=w1").json()) == 2
     registrado = db_session.query(IgnoredMovement).filter_by(externalId="ofx-1").one()
     assert registrado.kind == "not_duplicate"
-# 🧪 [FIM: TESTE - TEST CONFIRMAR NAO DUPLICATA IMPORTA E PERSI]
+# 🧪 [FIM: TESTE - CONFIRMAR NAO DUPLICATA IMPORTA E PERSI]
 
 
-# 🧪 [INÍCIO: TESTE - TEST NAO DUPLICATA REGISTRADA NAO E REPORTAD]
+# 🧪 [INÍCIO: TESTE - NAO DUPLICATA REGISTRADA NAO E REPORTAD]
 def test_nao_duplicata_registrada_nao_e_reportada_de_novo(
     client: TestClient, db_session: Session
 ) -> None:
@@ -199,5 +199,5 @@ def test_nao_duplicata_registrada_nao_e_reportada_de_novo(
 
     assert job["possible"] == 0
     assert job["imported"] == 1
-# 🧪 [FIM: TESTE - TEST NAO DUPLICATA REGISTRADA NAO E REPORTAD]
+# 🧪 [FIM: TESTE - NAO DUPLICATA REGISTRADA NAO E REPORTAD]
 # 🧪 [FIM: TESTE - DEDUP_CRUZADA]

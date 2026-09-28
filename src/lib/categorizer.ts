@@ -50,19 +50,29 @@ const idPorChave = (chave: string, categories: Category[]): string | undefined =
   return nome ? categories.find((c) => c.name === nome)?.id : undefined;
 };
 
-/** Aprendizado: reaproveita a categoria de uma transação anterior com a mesma descrição. */
+/**
+ * Aprendizado: reaproveita a categoria de uma transação anterior com a MESMA descrição
+ * (o estabelecimento/nome) — a mais RECENTE vence, como no servidor (`historico_de_categorias`).
+ *
+ * O TIPO não entra na chave: ele é organização do usuário e pode ser ajustado num lançamento
+ * importado (§50). Se a memória dependesse do tipo, reclassificar um lançamento antigo apagaria a
+ * categoria aprendida daquele estabelecimento. A preferência por tipo vive nas REGRAS (§45), que
+ * vencem o `learned`.
+ */
 // ⚙️ [INÍCIO: LIB - CATEGORIZER - LEARN CATEGORY ID]
 export function learnCategoryId(
   description: string,
-  type: Transaction['type'],
   transactions: Transaction[],
 ): string | undefined {
   const key = normalizeText(description);
   if (!key) return undefined;
-  const match = transactions.find(
-    (t) => normalizeText(t.description) === key && t.type === type,
-  );
-  return match?.categoryId;
+  let maisRecente: Transaction | undefined;
+  for (const transaction of transactions) {
+    if (normalizeText(transaction.description) !== key) continue;
+    if (!transaction.categoryId) continue;
+    if (!maisRecente || transaction.date >= maisRecente.date) maisRecente = transaction;
+  }
+  return maisRecente?.categoryId;
 }
 
 /**
@@ -157,7 +167,7 @@ export function resolveCategory(
   const byRule = ruleCategoryId(description, type, rules, source);
   if (byRule) return { categoryId: byRule, source: 'rule' };
 
-  const learned = learnCategoryId(description, type, transactions);
+  const learned = learnCategoryId(description, transactions);
   // Só aprende com uma categoria que ainda existe (a mesma trava do servidor).
   if (learned && categories.some((c) => c.id === learned)) {
     return { categoryId: learned, source: 'learned' };

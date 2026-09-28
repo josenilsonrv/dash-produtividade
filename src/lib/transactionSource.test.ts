@@ -3,21 +3,14 @@ import { describe, expect, it } from 'vitest';
 import {
   categoriaDeSistema,
   categoriaNaoSobrescrivivel,
-  FATOS_DA_TRANSFERENCIA_INTERNA,
   isImported,
   keepFacts,
   mudancaEmLote,
-  podeAjustarTipo,
   sourceFromFormat,
   sourceLabel,
   categorySourceLabel,
 } from './transactionSource.ts';
-import type { Category, Transaction } from '../types/index.ts';
-
-const CATEGORIAS = [
-  { id: 'catTr', name: 'Transferências', categoryKey: 'transferencias', type: 'both' },
-  { id: 'catAli', name: 'Alimentação', categoryKey: 'alimentacao', type: 'expense' },
-] as unknown as Category[];
+import type { Transaction } from '../types/index.ts';
 
 const lancamento = (campos: Partial<Transaction> = {}): Transaction =>
   ({
@@ -96,44 +89,53 @@ describe('origem do lançamento (§46)', () => {
 });
 // 🧪 [FIM: TESTE - ORIGEM DO LAN AMENTO 46]
 
-// 🧪 [INÍCIO: TESTE - TIPO AJUST VEL NA TRANSFER NCIA ENTRE CONTAS]
-describe('tipo ajustável na transferência entre contas próprias (§47)', () => {
-  it('libera só quando há a MARCA da coleta', () => {
-    expect(podeAjustarTipo(lancamento({ tags: ['importado'] }), CATEGORIAS)).toBe(false);
-    expect(
-      podeAjustarTipo(lancamento({ tags: ['importado', 'transferencia-interna'] }), CATEGORIAS),
-    ).toBe(true);
+// 🧪 [INÍCIO: TESTE - TIPO E DESTINO SAO DO USUARIO]
+describe('tipo e destino são do USUÁRIO (§50)', () => {
+  it('keepFacts não reverte o tipo nem o destino — só valor, data e conta são fato', () => {
+    const original = lancamento({ type: 'expense', toAccountId: 'acc1' });
+    const editado = lancamento({ type: 'income', toAccountId: 'acc9', amount: 99 });
+
+    const salvo = keepFacts(original, editado);
+
+    // A organização do usuário passa.
+    expect(salvo.type).toBe('income');
+    expect(salvo.toAccountId).toBe('acc9');
+    // O fato do extrato continua o do original.
+    expect(salvo.amount).toBe(5);
+    expect(salvo.accountId).toBe('acc1');
+    expect(salvo.date).toBe('2026-09-16');
+    expect(salvo.status).toBe('paid');
   });
 
-  it('reconhece os lançamentos anteriores pela CHAVE da categoria "Transferências"', () => {
-    // Sem a tag (importado antes de a marca existir), a categoria estável (§48) decide.
-    expect(podeAjustarTipo(lancamento({ categoryId: 'catTr' }), CATEGORIAS)).toBe(true);
-  });
+  it('o VÍNCULO com a importação nunca se perde (lote, provedor e nome original)', () => {
+    const original = lancamento({
+      importJobId: 'job1',
+      externalId: 'ext-1',
+      fitid: 'FIT-1',
+      originalDescription: 'COMPRA CARTAO XYZ 123',
+    });
+    // A tela manda tudo trocado (título novo, tipo novo, valor novo, sem os campos de vínculo).
+    const editado = lancamento({
+      description: 'Padaria',
+      type: 'income',
+      amount: 99,
+      date: '2026-10-01',
+      accountId: 'acc9',
+      importJobId: undefined,
+      externalId: undefined,
+      fitid: undefined,
+      originalDescription: 'Padaria',
+    });
 
-  it('não vale para lançamento manual nem para outra categoria', () => {
-    expect(
-      podeAjustarTipo(lancamento({ source: 'manual', categoryId: 'catTr' }), CATEGORIAS),
-    ).toBe(false);
-    expect(podeAjustarTipo(lancamento({ categoryId: 'catAli' }), CATEGORIAS)).toBe(false);
-  });
+    const salvo = keepFacts(original, editado);
 
-  it('keepFacts libera o tipo SEMPRE só quando pedido', () => {
-    const original = lancamento({ type: 'expense', accountId: 'acc1' });
-    const editado = lancamento({ type: 'income', accountId: 'acc9', amount: 99 });
-
-    // Sem liberação: o fato vence (valor, conta e tipo voltam ao original).
-    const travado = keepFacts(original, editado);
-    expect(travado.type).toBe('expense');
-    expect(travado.amount).toBe(5);
-    expect(travado.accountId).toBe('acc1');
-
-    // Com a liberação da transferência interna: o tipo passa; o resto continua fato.
-    const liberado = keepFacts(original, editado, { liberar: FATOS_DA_TRANSFERENCIA_INTERNA });
-    expect(liberado.type).toBe('income');
-    expect(liberado.amount).toBe(5);
-    expect(liberado.accountId).toBe('acc1');
-    expect(liberado.date).toBe('2026-09-16');
-    expect(liberado.status).toBe('paid');
+    expect(salvo.description).toBe('Padaria'); // o título é do usuário
+    expect(salvo.type).toBe('income'); // e o tipo também
+    // O rastro continua ligado à importação original.
+    expect(salvo.importJobId).toBe('job1');
+    expect(salvo.externalId).toBe('ext-1');
+    expect(salvo.fitid).toBe('FIT-1');
+    expect(salvo.originalDescription).toBe('COMPRA CARTAO XYZ 123');
   });
 
   it('lançamento manual continua livre (a trava é do importado)', () => {
@@ -141,11 +143,12 @@ describe('tipo ajustável na transferência entre contas próprias (§47)', () =
     const editado = lancamento({ type: 'income' });
     expect(keepFacts(original, editado).type).toBe('income');
   });
-// 🧪 [FIM: TESTE - TIPO AJUST VEL NA TRANSFER NCIA ENTRE CONTAS]
+});
+// 🧪 [FIM: TESTE - TIPO E DESTINO SAO DO USUARIO]
 
 // 🧪 [INÍCIO: TESTE - SITUA O DO LAN AMENTO CORRIGIR O STATUS DO U]
 describe('situação do lançamento: corrigir o status é do USUÁRIO (§50)', () => {
-  it('keepFacts NÃO reverte a situação — só valor, data, tipo e conta são fato', () => {
+  it('keepFacts NÃO reverte a situação — só valor, data e conta são fato', () => {
     const original = lancamento({ status: 'pending' });
     const editado = lancamento({ status: 'paid', amount: 99, date: '2026-10-01' });
 
@@ -156,7 +159,6 @@ describe('situação do lançamento: corrigir o status é do USUÁRIO (§50)', (
     // E os fatos continuam os do extrato.
     expect(salvo.amount).toBe(5);
     expect(salvo.date).toBe('2026-09-16');
-    expect(salvo.type).toBe('expense');
     expect(salvo.accountId).toBe('acc1');
   });
 
@@ -175,18 +177,18 @@ describe('situação do lançamento: corrigir o status é do USUÁRIO (§50)', (
     expect(mudados.map((t) => t.accountId)).toEqual(['acc1', 'acc1']);
   });
 
-  it('mudancaEmLote respeita a liberação do TIPO (transferência entre contas próprias, §47)', () => {
-    const alvos = [lancamento({ id: 'a', type: 'expense', categoryId: 'catTr' })];
+  it('mudancaEmLote aplica o TIPO (não é fato) e preserva valor, data e conta', () => {
+    const alvos = [lancamento({ id: 'a', type: 'expense' })];
 
-    // Sem liberação, o tipo é fato e volta ao original.
-    expect(mudancaEmLote(alvos, { type: 'income' })[0].type).toBe('expense');
-    // Com a liberação da ponta única, o tipo passa.
-    expect(
-      mudancaEmLote(alvos, { type: 'income' }, { liberar: FATOS_DA_TRANSFERENCIA_INTERNA })[0].type,
-    ).toBe('income');
+    const mudados = mudancaEmLote(alvos, { type: 'income' });
+
+    // Organização do usuário: passa pelo lote.
+    expect(mudados[0].type).toBe('income');
+    // O fato do extrato segue intacto.
+    expect(mudados[0].amount).toBe(5);
+    expect(mudados[0].date).toBe('2026-09-16');
+    expect(mudados[0].accountId).toBe('acc1');
   });
-});
-
 });
 // 🧪 [FIM: TESTE - SITUA O DO LAN AMENTO CORRIGIR O STATUS DO U]
 // ⚙️ [FIM: LIB - TRANSACTIONSOURCE]

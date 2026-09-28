@@ -293,4 +293,47 @@ def test_aprendizado_reaproveita_a_categoria_corrigida(client: TestClient) -> No
     assert novo["categorySource"] == "learned"
 # 🧪 [FIM: TESTE - APRENDIZADO REAPROVEITA A CATEGORIA COR]
 
+
+# 🧪 [INÍCIO: TESTE - TIPO EDITADO NAO APAGA O APRENDIZADO]
+def test_tipo_editado_pelo_usuario_nao_apaga_o_aprendizado(client: TestClient) -> None:
+    """§50: organizar o TIPO de um importado nao apaga a memoria daquele estabelecimento.
+
+    A memoria do `learned` e a DESCRICAO (o estabelecimento/nome) — nao o tipo. Antes, chaveada
+    por descricao+tipo, ajustar o tipo de um lancamento antigo fazia o proximo extrato com o MESMO
+    nome perder a categoria aprendida. A preferencia por tipo continua nas REGRAS (§45), que vencem
+    o `learned`.
+    """
+    _categoria_de_teste(client, "c_ali", "Alimentação", "alimentacao")
+    _categoria_de_teste(client, "c_trans", "Transporte", "transporte")
+    _account(client, "acc1")
+
+    _import(
+        client,
+        [{"type": "expense", "description": "Padaria da esquina", "amount": 25, "date": "2026-09-10", "accountId": "acc1", "status": "paid", "tags": []}],
+    )
+    primeiro = client.get("/api/transactions?workspaceId=w1").json()[0]
+    client.put(
+        f"/api/transactions/{primeiro['id']}",
+        json={"categoryId": "c_trans", "categorySource": "manual"},
+    )
+
+    # O usuario ORGANIZA o tipo (agora liberado em importado) — e o lancamento fica assumido.
+    ajustado = client.put(f"/api/transactions/{primeiro['id']}", json={"type": "income"})
+    assert ajustado.status_code == 200, ajustado.text
+    assert ajustado.json()["userEdited"] is True
+
+    _import(
+        client,
+        [{"type": "expense", "description": "Padaria da esquina", "amount": 30, "date": "2026-09-20", "accountId": "acc1", "status": "paid", "tags": []}],
+        "dias2.ofx",
+    )
+    novo = next(
+        item
+        for item in client.get("/api/transactions?workspaceId=w1").json()
+        if item["amount"] == 30
+    )
+    assert novo["categoryId"] == "c_trans"
+    assert novo["categorySource"] == "learned"
+# 🧪 [FIM: TESTE - TIPO EDITADO NAO APAGA O APRENDIZADO]
+
 # 🧪 [FIM: TESTE - INGEST]

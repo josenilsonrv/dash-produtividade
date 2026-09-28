@@ -1,5 +1,5 @@
 // ⚙️ [INÍCIO: LIB - TRANSACTIONSOURCE]
-import type { Category, ImportJob, Transaction, TransactionSource } from '../types/index.ts';
+import type { ImportJob, Transaction, TransactionSource } from '../types/index.ts';
 
 /**
  * Origem do lançamento (§46).
@@ -100,64 +100,25 @@ export function isImported(transaction: Pick<Transaction, 'source' | 'tags'>): b
  * trava os campos, para o usuário não editar algo que não será aceito. Vale no Pessoal e na
  * Empresa: o extrato é o extrato.
  *
- * A **situação** (`status`) NÃO está aqui: corrigir "pendente → pago" é decisão do dono do dado
- * e não reescreve o extrato (valor, data e contraparte continuam os mesmos). Num lançamento do
- * Mercado Pago, o provedor continua informando a situação — mas só sobrescreve o que você não
- * assumiu (ver o `userEdited`).
+ * São fatos o **valor**, a **data**, a **conta** e o **cartão**. O **tipo** e o **destino** NÃO
+ * estão aqui: a direção de uma ponta única (transferência entre contas próprias) é leitura nossa,
+ * não fato do extrato — quem sabe o que o lançamento é de verdade é o dono do dado.
+ *
+ * A **situação** (`status`) também NÃO está: corrigir "pendente → pago" é decisão de quem
+ * organiza e não reescreve o extrato (valor, data e contraparte continuam os mesmos). Num
+ * lançamento do Mercado Pago, o provedor continua informando a situação — mas só sobrescreve o
+ * que você não assumiu (ver o `userEdited`).
  */
-export const FACT_FIELDS = [
-  'amount',
-  'date',
-  'type',
-  'accountId',
-  'toAccountId',
-  'cardId',
-] as const;
+export const FACT_FIELDS = ['amount', 'date', 'accountId', 'cardId'] as const;
 // ⚙️ [FIM: LIB - TRANSACTIONSOURCE - IS IMPORTED]
 
 // ⚙️ [INÍCIO: LIB - TRANSACTIONSOURCE - FACT FIELD]
 export type FactField = (typeof FACT_FIELDS)[number];
 
 export const FACT_LOCK_MESSAGE =
-  'Lançamento importado é um fato: valor, data, tipo e conta não mudam. Só o título, a categoria e as anotações podem ser ajustados.';
-
-/** Mesma regra, para o caso em que a transferência entre contas próprias libera o TIPO (§47). */
-export const FACT_LOCK_MESSAGE_TRANSFERENCIA =
-  'Lançamento importado é um fato: valor, data e conta não mudam. Nesta transferência entre contas próprias o tipo pode ser ajustado — a outra conta não é conhecida.';
-
-/**
- * MARCA da transferência entre contas do PRÓPRIO titular (§47). É gravada na importação
- * (Mercado Pago e Open Finance) e espelha `provenance.TAG_TRANSFERENCIA_INTERNA` no servidor.
- */
-export const TAG_TRANSFERENCIA_INTERNA = 'transferencia-interna';
-
-/** Chave ESTÁVEL (§48) da categoria "Transferências" — marca os lançamentos anteriores à tag. */
-const CHAVE_TRANSFERENCIA = 'transferencias';
-
-/**
- * Fatos que uma transferência entre contas próprias admite ajustar (§47): o TIPO (a ponta única
- * entra como receita/despesa porque a outra conta não é conhecida) e o destino, quando ela vira
- * `transfer`. Espelha `provenance.FATOS_DA_TRANSFERENCIA_INTERNA`.
- */
-export const FATOS_DA_TRANSFERENCIA_INTERNA = ['type', 'toAccountId'] as const;
-
-/**
- * Este lançamento é uma transferência entre contas do PRÓPRIO titular (§47)?
- *
- * A marca vem da importação; a chave estável da categoria "Transferências" cobre os lançamentos
- * importados antes de a tag existir — sem migração de dados.
- */
+  'Lançamento importado: valor, data e conta vêm do extrato e não mudam. Tipo, destino, título, categoria e anotações são a sua organização — e o vínculo com a importação fica registrado.';
 // ⚙️ [FIM: LIB - TRANSACTIONSOURCE - FACT FIELD]
-// ⚙️ [INÍCIO: LIB - TRANSACTIONSOURCE - PODE AJUSTAR TIPO]
-export function podeAjustarTipo(
-  transaction: Pick<Transaction, 'source' | 'tags' | 'categoryId'>,
-  categories: Category[] = [],
-): boolean {
-  if (!isImported(transaction)) return false;
-  if ((transaction.tags ?? []).includes(TAG_TRANSFERENCIA_INTERNA)) return true;
-  const chave = categories.find((c) => c.id === transaction.categoryId)?.categoryKey;
-  return chave === CHAVE_TRANSFERENCIA;
-}
+// ⚙️ [INÍCIO: LIB - TRANSACTIONSOURCE - KEEP FACTS]
 
 /** Este campo é um FATO que precisa ser travado (só quando o lançamento é importado)? */
 export const isLockedFact = (
@@ -166,46 +127,45 @@ export const isLockedFact = (
 ): boolean => Boolean(transaction && isImported(transaction) && FACT_FIELDS.includes(field));
 
 /**
- * Devolve o lançamento com os FATOS do original preservados (§50).
+ * Devolve o lançamento com os FATOS e o VÍNCULO do original preservados (§50/§53).
  *
  * Cai na mesma regra do backend, mas no cliente: mesmo que algum campo travado escape pela
- * interface, o que é gravado continua sendo o fato registrado na importação.
+ * interface, o que é gravado continua sendo o fato do extrato. Tipo e destino NÃO são revertidos:
+ * são a organização do usuário.
  *
- * `liberar` são os fatos que ESTE lançamento admite ajustar (ver `FATOS_DA_TRANSFERENCIA_INTERNA`)
- * — hoje só a transferência entre contas próprias, e só o tipo/destino.
+ * O VÍNCULO (`importJobId`, `externalId`, `fitid`, `originalDescription`) é preservado mesmo
+ * quando todo o resto muda — é ele que mantém o lançamento rastreável até a importação original
+ * (o painel Origem da tela usa exatamente esses campos).
  */
-export const keepFacts = (
-  original: Transaction,
-  edited: Transaction,
-  options: { liberar?: readonly FactField[] } = {},
-): Transaction => {
+export const keepFacts = (original: Transaction, edited: Transaction): Transaction => {
   if (!isImported(original)) return edited;
-  const liberados = new Set<FactField>(options.liberar ?? []);
-  const preservado: Transaction = { ...edited };
-  if (!liberados.has('type')) preservado.type = original.type;
-  if (!liberados.has('amount')) preservado.amount = original.amount;
-  if (!liberados.has('date')) preservado.date = original.date;
-  if (!liberados.has('accountId')) preservado.accountId = original.accountId;
-  if (!liberados.has('toAccountId')) preservado.toAccountId = original.toAccountId;
-  if (!liberados.has('cardId')) preservado.cardId = original.cardId;
-  return preservado;
+  return {
+    ...edited,
+    // FATOS do extrato: aconteceram, não se reescrevem.
+    amount: original.amount,
+    date: original.date,
+    accountId: original.accountId,
+    cardId: original.cardId,
+    // VÍNCULO com a importação: o rastro nunca se perde.
+    importJobId: original.importJobId,
+    externalId: original.externalId,
+    fitid: original.fitid,
+    originalDescription: original.originalDescription,
+  };
 };
 
 /**
  * Mudança em LOTE sobre os alvos selecionados (`{ categoryId }`, `{ status }`, ...).
  *
- * Cada alvo passa por `keepFacts` (§50): o lote NUNCA reescreve valor, data, tipo, conta ou
- * cartão de um lançamento importado — só o que é do usuário muda. Sem isso, "aplicar em lote"
- * seria um caminho paralelo de edição, fora da regra do modal.
+ * Cada alvo passa por `keepFacts` (§50): o lote NUNCA reescreve valor, data, conta ou cartão de
+ * um lançamento importado — só o que é do usuário muda (tipo, destino, título, categoria,
+ * situação). Sem isso, "aplicar em lote" seria um caminho paralelo de edição, fora da regra do
+ * modal.
  */
-// ⚙️ [FIM: LIB - TRANSACTIONSOURCE - PODE AJUSTAR TIPO]
+// ⚙️ [FIM: LIB - TRANSACTIONSOURCE - KEEP FACTS]
 // ⚙️ [INÍCIO: LIB - TRANSACTIONSOURCE - MUDANCA EM LOTE]
-export function mudancaEmLote(
-  alvos: Transaction[],
-  mudanca: Partial<Transaction>,
-  options: { liberar?: readonly FactField[] } = {},
-): Transaction[] {
-  return alvos.map((alvo) => keepFacts(alvo, { ...alvo, ...mudanca }, options));
+export function mudancaEmLote(alvos: Transaction[], mudanca: Partial<Transaction>): Transaction[] {
+  return alvos.map((alvo) => keepFacts(alvo, { ...alvo, ...mudanca }));
 }
 // ⚙️ [FIM: LIB - TRANSACTIONSOURCE - MUDANCA EM LOTE]
 // ⚙️ [FIM: LIB - TRANSACTIONSOURCE]

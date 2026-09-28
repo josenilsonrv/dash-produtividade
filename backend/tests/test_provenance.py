@@ -18,7 +18,7 @@ from backend.app.domain.provenance import (
     is_imported,
     mark_user_edited,
 )
-from backend.app.models import Category
+from backend.app.models import Category, Transaction
 
 
 # 🧪 [INÍCIO: TESTE - CREATE ACCOUNT]
@@ -75,10 +75,11 @@ def _create_transaction(
 
 # 🧪 [INÍCIO: TESTE - FATO IMPORTADO NAO PODE SER REESCRITO]
 def test_fato_importado_nao_pode_ser_reescrito(client: TestClient) -> None:
-    """Valor, data, tipo e conta de um lancamento do extrato nao se alteram.
+    """VALOR, DATA e CONTA de um lancamento do extrato nao se alteram.
 
-    A SITUACAO saiu desta lista (§50): corrigir "pago/pendente" e do dono do dado — o teste dela
-    e `test_situacao_do_lancamento_importado_pode_ser_corrigida`.
+    O TIPO nao esta nesta lista (§50): ele e do dono do dado — o teste dele e
+    `test_tipo_e_destino_sao_do_usuario_mesmo_sem_marca`. A SITUACAO tambem saiu: corrigir
+    "pago/pendente" e decisao de quem organiza.
     """
     _create_account(client)
     _create_transaction(client, "tx1", source="ofx")
@@ -86,7 +87,6 @@ def test_fato_importado_nao_pode_ser_reescrito(client: TestClient) -> None:
     for mudanca in (
         {"amount": 999},
         {"date": "2026-08-02"},
-        {"type": "income"},
         {"accountId": "acc2"},
     ):
         resposta = client.put("/api/transactions/tx1", json=mudanca)
@@ -108,7 +108,7 @@ def test_situacao_do_lancamento_importado_pode_ser_corrigida(client: TestClient)
     """A SITUACAO nao e fato (§50): corrigir o status e decisao do dono do dado.
 
     E o que permite dizer "esta compra ja foi paga" (ou o contrario) num lancamento que veio do
-    extrato — o valor, a data, o tipo e a conta continuam intocados. A correcao marca o
+    extrato — o valor, a data e a conta continuam intocados. A correcao marca o
     lancamento como ASSUMIDO (`userEdited`), para nenhum reprocesso desfazer a escolha.
     """
     _create_account(client)
@@ -274,8 +274,8 @@ def _marcar_transferencia_interna(client: TestClient, tx_id: str) -> dict:
 def test_transferencia_entre_contas_proprias_ajusta_o_tipo(client: TestClient) -> None:
     """§47: na transferencia entre contas proprias o TIPO e ajustavel; o resto continua fato.
 
-    A ponta unica entra como receita/despesa porque a outra conta o app nao conhece — a direcao
-    ali e leitura nossa, nao fato do extrato.
+    A MARCA da coleta continua existindo — agora para o PAREAMENTO (§52) reconhecer as duas
+    pontas, nao para liberar o tipo (que ja e do usuario em qualquer importado).
     """
     _create_account(client)
     _create_transaction(client, "tx7", source="mercadopago")
@@ -312,23 +312,64 @@ def test_transferencia_antiga_pela_categoria_ajusta_o_tipo(
 # 🧪 [FIM: TESTE - TRANSFERENCIA ANTIGA PELA CATEGORIA AJU]
 
 
-# 🧪 [INÍCIO: TESTE - TRANSFERENCIA SEM MARCA CONTINUA TRAVAD]
-def test_transferencia_sem_marca_continua_travada(client: TestClient) -> None:
-    """Sem a marca (nem a categoria), o tipo continua sendo FATO: a excecao e so da transferencia
-    entre contas do proprio titular."""
+# 🧪 [INÍCIO: TESTE - TIPO E DESTINO SAO DO USUARIO]
+def test_tipo_e_destino_sao_do_usuario_mesmo_sem_marca(client: TestClient) -> None:
+    """§50: o TIPO e o DESTINO sao do dono do dado — em QUALQUER importado, sem precisar de marca.
+
+    Antes isso valia so para a transferencia entre contas proprias (§47), identificada por uma
+    tag/categoria. A direcao de uma ponta unica e leitura nossa, nao fato do extrato: quem sabe o
+    que o lancamento e de verdade e o usuario.
+    """
     _create_account(client)
     _create_transaction(client, "tx9", source="mercadopago")
 
-    resposta = client.put("/api/transactions/tx9", json={"type": "income"})
+    resposta = client.put("/api/transactions/tx9", json={"type": "income", "toAccountId": "acc2"})
 
-    assert resposta.status_code == 409, resposta.text
-    assert "type" in resposta.text
-# 🧪 [FIM: TESTE - TRANSFERENCIA SEM MARCA CONTINUA TRAVAD]
+    assert resposta.status_code == 200, resposta.text
+    salvo = resposta.json()
+    assert salvo["type"] == "income"
+    assert salvo["toAccountId"] == "acc2"
+    # Assumir o tipo marca o lancamento (§50): o pareamento nao desfaz a escolha depois.
+    assert salvo["userEdited"] is True
+    # O saldo foi RECALCULADO pelo fluxo unico: 1000 da conta + 100 de receita.
+    assert client.get("/api/accounts/acc1").json()["balance"] == 1100.0
+# 🧪 [FIM: TESTE - TIPO E DESTINO SAO DO USUARIO]
+
+
+# 🧪 [INÍCIO: TESTE - VINCULO COM A IMPORTACAO NAO SE REESCR]
+def test_vinculo_com_a_importacao_nao_se_reescreve(
+    client: TestClient, db_session: Session
+) -> None:
+    """O que liga o lancamento ao importado — LOTE, id do provedor e nome original — fica.
+
+    E por esse vinculo que o painel Origem mostra de onde o lancamento veio e que o historico de
+    importacao continua rastreavel, mesmo depois de o usuario organizar o resto.
+    """
+    _create_account(client)
+    _create_transaction(client, "tx11", source="openfinance", description="PIX ENVIADO MARIA")
+    # O lote nasce no fluxo de IMPORTACAO (nao pelo CRUD generico) — grava como o ingest faz.
+    row = db_session.get(Transaction, "tx11")
+    assert row is not None
+    row.importJobId = "job1"
+    db_session.commit()
+
+    for mudanca in (
+        {"importJobId": "job2"},
+        {"originalDescription": "outra coisa"},
+        {"amount": 999},
+    ):
+        resposta = client.put("/api/transactions/tx11", json=mudanca)
+        assert resposta.status_code == 409, f"{mudanca} deveria ser recusado: {resposta.text}"
+
+    atual = next(item for item in client.get("/api/transactions").json() if item["id"] == "tx11")
+    assert atual["importJobId"] == "job1"
+    assert atual["originalDescription"] == "PIX ENVIADO MARIA"
+# 🧪 [FIM: TESTE - VINCULO COM A IMPORTACAO NAO SE REESCR]
 
 
 # 🧪 [INÍCIO: TESTE - TRANSFERENCIA INTERNA AINDA RECUSA VALO]
 def test_transferencia_interna_ainda_recusa_valor_e_data(client: TestClient) -> None:
-    """O tipo e ajustavel; VALOR e DATA continuam fatos — a excecao nao abre o extrato inteiro."""
+    """O tipo e do usuario; VALOR, DATA e CONTA continuam fatos — nada abre o extrato inteiro."""
     _create_account(client)
     _create_transaction(client, "tx10", source="mercadopago")
     _marcar_transferencia_interna(client, "tx10")

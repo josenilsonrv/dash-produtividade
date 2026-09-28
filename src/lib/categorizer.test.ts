@@ -168,6 +168,26 @@ describe('rastro da decisão (§46)', () => {
       resolveCategory('Padaria da esquina', 'expense', CATEGORIAS, historico, [], undefined, PALAVRAS),
     ).toEqual({ categoryId: 'c1', source: 'learned' });
   });
+
+  it('a memória é do ESTABELECIMENTO/NOME: ajustar o TIPO do lançamento não a apaga (§50)', () => {
+    // O usuário organizou o lançamento antigo como RECEITA. O próximo extrato com o mesmo nome
+    // (despesa) continua herdando a categoria — o tipo é organização, não identidade do nome.
+    const historico = [tx({ description: 'Padaria da esquina', type: 'income', categoryId: 'c1' })];
+    expect(
+      resolveCategory('Padaria da esquina', 'expense', CATEGORIAS, historico, [], undefined, PALAVRAS),
+    ).toEqual({ categoryId: 'c1', source: 'learned' });
+  });
+
+  it('na mesma descrição vence a decisão mais RECENTE (paridade com o servidor)', () => {
+    const historico = [
+      tx({ id: 'antigo', description: 'Padaria da esquina', date: '2026-01-10', categoryId: 'c1' }),
+      tx({ id: 'novo', description: 'Padaria da esquina', date: '2026-09-10', categoryId: 'c2' }),
+    ];
+    expect(
+      resolveCategory('Padaria da esquina', 'expense', CATEGORIAS, historico, [], undefined, PALAVRAS)
+        .categoryId,
+    ).toBe('c2');
+  });
 });
 // 🧪 [FIM: TESTE - RASTRO DA DECIS O 46]
 

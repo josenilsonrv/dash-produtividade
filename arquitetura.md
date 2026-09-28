@@ -83,7 +83,7 @@
 | --- | --- | --- |
 | `__init__.py` | 2 | `` |
 | `balances.py` | 117 | `DOMÍNIO - BALANCES` |
-| `categorization.py` | 422 | `DOMÍNIO - CATEGORIZATION` |
+| `categorization.py` | 427 | `DOMÍNIO - CATEGORIZATION` |
 | `dates.py` | 92 | `DOMÍNIO - DATES` |
 | `dedup.py` | 333 | `DOMÍNIO - DEDUP` |
 | `defaults.py` | 25 | `DOMÍNIO - DEFAULTS` |
@@ -102,11 +102,13 @@
 | `pdf.py` | 597 | `DOMÍNIO - PDF` |
 | `pdf_config.py` | 243 | `DOMÍNIO - PDF CONFIG` |
 | `pdf_estrutura.py` | 1979 | `DOMÍNIO - PDF ESTRUTURA` |
-| `provenance.py` | 206 | `DOMÍNIO - PROVENANCE` |
+| `provenance.py` | 172 | `DOMÍNIO - PROVENANCE` |
 | `recurrence.py` | 161 | `DOMÍNIO - RECURRENCE` |
 | `seed.py` | 469 | `DOMÍNIO - SEED` |
 | `statements.py` | 176 | `DOMÍNIO - STATEMENTS` |
-| `system_categories.py` | 103 | `DOMÍNIO - SYSTEM CATEGORIES` |
+| `system_categories.py` | 121 | `DOMÍNIO - SYSTEM CATEGORIES` |
+
+> **§50 — o que é FATO num lançamento importado** (`domain/provenance.py`): **valor, data, conta, cartão** e o **VÍNCULO** com a importação (`importJobId`, `externalId`, `originalDescription`, `counterparties`) não se reescrevem. **Tipo, destino, título, categoria, subcategoria, centro de custo, anotações e situação são do USUÁRIO** — ajustá-los marca `userEdited`, e o pareamento (§52) não desfaz a escolha. Espelho no front: `src/lib/transactionSource.ts` (`FACT_FIELDS` + `keepFacts`, que também preserva o vínculo). A memória do `learned` (`domain/categorization.py`) é por **DESCRIÇÃO** (o estabelecimento/nome), não por tipo: ajustar o tipo de um lançamento antigo não apaga a categoria daquele estabelecimento.
 
 ## Implementação: 🔄 Rotas HTTP — `backend/app/routers/` (19 arquivos, ~5,7 mil linhas)
 > Camada fina: valida entrada, resolve o usuário (`security.py`) e delega ao domínio. Par `# 🔄 [INÍCIO: ROTA - <NOME>]`.
@@ -130,7 +132,7 @@
 | `realtime.py` | 55 | `ROTA - REALTIME` |
 | `recurrences.py` | 125 | `ROTA - RECURRENCES` |
 | `statements.py` | 143 | `ROTA - STATEMENTS` |
-| `transactions.py` | 435 | `ROTA - TRANSACTIONS` |
+| `transactions.py` | 415 | `ROTA - TRANSACTIONS` |
 | `workspaces.py` | 109 | `ROTA - WORKSPACES` |
 
 ## Implementação: 🔄 Serviços de apoio — `backend/app/services/` (9 arquivos, ~1,7 mil linhas)

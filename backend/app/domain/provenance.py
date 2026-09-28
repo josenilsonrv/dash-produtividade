@@ -1,15 +1,14 @@
 # ⚙️ [INÍCIO: DOMÍNIO - PROVENANCE]
 """Quem pode alterar um lancamento (§50).
 
-Regra do produto: dado IMPORTADO e **fato** — aconteceu, e fato nao se reescreve. Salvo o
-**titulo** (descricao) e a **categorizacao** (categoria, subcategoria, centro de custo) e as
-anotacoes do usuario, nada mais pode ser alterado. Vale no Pessoal e na Empresa.
+Regra do produto: o dono do dado organiza como quiser — **tipo** (receita/despesa/transferencia),
+**destino**, **titulo**, **categoria**, subcategoria, centro de custo e anotacoes sao DELE.
 
-UMA excecao (§47): a **transferencia entre contas do proprio titular**. Quando o provedor diz
-que o dinheiro apenas mudou de conta, o lancamento entra como PONTA UNICA (receita/despesa),
-porque a outra conta o app nao conhece — e a direcao ali e uma leitura nossa, nao um fato do
-extrato. Nesse caso o **tipo** e ajustavel pelo usuario. A marca nasce na coleta
-(`TAG_TRANSFERENCIA_INTERNA`).
+O que NAO se reescreve sao os FATOS do extrato: **valor**, **data**, **conta** e **cartao** —
+aconteceram. E tambem o **VINCULO** com a importacao (`importJobId`, `externalId`,
+`originalDescription`): e ele que mantem o rastro de que aquele lancamento veio de fora, com o
+lote e o id do provedor visiveis na tela (painel Origem). O fato importado continua no historico
+de importacao, mesmo depois de o usuario ajustar o resto.
 
 E o que permite reprocessar lancamentos antigos (regra retroativa, pareamento de
 transferencias, deduplicacao cruzada) sem reescrever a historia nem desfazer a escolha do
@@ -19,8 +18,6 @@ from __future__ import annotations
 
 from typing import Any
 
-from .naming import CHAVE_POR_NOME
-
 # Fontes GERADAS pelo proprio app — nao sao importacao.
 # `stock` (estoque, §54) e `payroll` (folha, §55) entram aqui: sao lancamentos calculados pelo
 # app a partir de um cadastro, nao dados que vieram de fora.
@@ -28,8 +25,13 @@ INTERNAL_SOURCES = frozenset(
     {"manual", "recurrence", "receivable", "profit", "stock", "payroll"}
 )
 
-# FATOS: o que aconteceu. Valor, data, tipo, conta/cartao, origem e os ids do provedor nao
+# FATOS: o que aconteceu no extrato. Valor, data, conta/cartao, origem e os ids do provedor nao
 # mudam — nem que o usuario queira (ele nao pode reescrever o extrato).
+#
+# O TIPO nao esta aqui: quando o provedor diz que o dinheiro apenas mudou de conta, o lancamento
+# entra como PONTA UNICA (receita/despesa) e a direcao e leitura nossa, nao fato do extrato — quem
+# sabe o que o lancamento e de verdade e o dono do dado (a marca da coleta continua em
+# `TAG_TRANSFERENCIA_INTERNA`, que o pareamento usa).
 #
 # A SITUACAO (`status`) NAO esta aqui: corrigir "pendente -> pago" (ou o inverso) e decisao do
 # dono do dado e nao reescreve o extrato — valor, data e contraparte continuam os mesmos. Num
@@ -39,9 +41,7 @@ FACT_FIELDS = frozenset(
     {
         "amount",
         "date",
-        "type",
         "accountId",
-        "toAccountId",
         "cardId",
         "source",
         "externalId",
@@ -63,18 +63,10 @@ FACT_FIELDS = frozenset(
 # MARCA da movimentacao entre contas do PROPRIO titular (§47). Gravada na coleta
 # (`mercadopago.mapear_pagamento` / `openfinance.mapear_transacao`) quando o provedor diz que
 # o dinheiro apenas mudou de conta (money_transfer, Pix recebido de banco, pagador=recebedor).
+# NAO e uma trava: e o que o PAREAMENTO (§52) usa para reconhecer as duas pontas.
 TAG_TRANSFERENCIA_INTERNA = "transferencia-interna"
 
-# Chave ESTAVEL (§48) da categoria "Transferencias". Ela tambem serve de marca: os lancamentos
-# importados ANTES de a tag existir continuam reconheciveis sem migracao de dados.
-CHAVE_DA_TRANSFERENCIA = CHAVE_POR_NOME["Transferências"]
-
-# Fatos que a transferencia entre contas proprias admite ajustar: o TIPO (a ponta unica entra
-# como receita/despesa por falta da outra conta) e o DESTINO, quando ela vira `transfer`.
-# Valor, data, conta de origem e origem continuam fatos — o extrato nao se reescreve.
-FATOS_DA_TRANSFERENCIA_INTERNA = frozenset({"type", "toAccountId"})
-
-# O que o usuario PODE ajustar: o titulo e a categorizacao (+ anotacoes).
+# O que o usuario PODE ajustar: o tipo/destino, o titulo e a categorizacao (+ anotacoes).
 EDITABLE_FIELDS = frozenset(
     {
         "description",
@@ -91,9 +83,9 @@ EDITABLE_FIELDS = frozenset(
 )
 
 # Ajustar qualquer um destes marca o lancamento como "assumido pelo usuario" (`userEdited`).
-# `type`/`toAccountId` entram porque so um fato LIBERADO pode ser ajustado (hoje apenas a
-# transferencia entre contas proprias, §47): mexer nele e o usuario assumindo o lancamento —
-# e e isso que impede o pareamento (§52) de desfazer a escolha depois.
+# `type`/`toAccountId` entram porque ajustar o tipo e a direcao e o usuario ASSUMINDO o lancamento
+# (a ponta unica de uma transferencia entre contas proprias entra como receita/despesa, e a
+# direcao ali e leitura nossa) — e e isso que impede o pareamento (§52) de desfazer a escolha.
 USER_OWNED_FIELDS = frozenset(
     {
         "description",
@@ -141,48 +133,22 @@ def fact_changes(transaction: Any, payload: dict[str, Any]) -> list[str]:
 # ⚙️ [FIM: DOMÍNIO - PROVENANCE - FACT CHANGES]
 
 
-# ⚙️ [INÍCIO: DOMÍNIO - PROVENANCE - EH TRANSFERENCIA INTERNA]
-def eh_transferencia_interna(transaction: Any) -> bool:
-    """O lancamento traz a MARCA de movimentacao entre contas do proprio titular (§47)?"""
-    return TAG_TRANSFERENCIA_INTERNA in (getattr(transaction, "tags", None) or [])
-# ⚙️ [FIM: DOMÍNIO - PROVENANCE - EH TRANSFERENCIA INTERNA]
-
-
-# ⚙️ [INÍCIO: DOMÍNIO - PROVENANCE - FATOS LIBERADOS]
-def fatos_liberados(transaction: Any, *, categoria_chave: str = "") -> frozenset[str]:
-    """Fatos que ESTE lancamento admite ajustar (vazio = nenhum).
-
-    Hoje ha uma unica excecao ao §50: a transferencia entre contas proprias (§47) tem o TIPO
-    ajustavel. A marca vem da coleta; a chave estavel da categoria "Transferencias" cobre os
-    lancamentos importados antes de a tag existir (sem migracao de dados).
-    """
-    if not is_imported(transaction):
-        return frozenset()
-    if eh_transferencia_interna(transaction) or categoria_chave == CHAVE_DA_TRANSFERENCIA:
-        return FATOS_DA_TRANSFERENCIA_INTERNA
-    return frozenset()
-# ⚙️ [FIM: DOMÍNIO - PROVENANCE - FATOS LIBERADOS]
-
-
 # ⚙️ [INÍCIO: DOMÍNIO - PROVENANCE - ASSERT EDITABLE]
-def assert_editable(
-    transaction: Any,
-    payload: dict[str, Any],
-    *,
-    liberar: frozenset[str] = frozenset(),
-) -> None:
+def assert_editable(transaction: Any, payload: dict[str, Any]) -> None:
     """Levanta `ValueError` se o payload tentar reescrever um fato de lancamento importado.
 
-    `liberar` sao os fatos que ESTE lancamento admite ajustar (ver `fatos_liberados`).
+    Sao fatos: VALOR, DATA, CONTA, CARTAO e o VINCULO com a importacao (`importJobId`,
+    `externalId`, `originalDescription`). Tipo, destino, titulo, categoria e anotacoes sao do
+    usuario (§50).
     """
     if not is_imported(transaction):
         return
-    fatos = [campo for campo in fact_changes(transaction, payload) if campo not in liberar]
+    fatos = fact_changes(transaction, payload)
     if fatos:
         raise ValueError(
-            "Lancamento importado e um fato: nao se altera "
+            "Lancamento importado: valor, data e conta vem do extrato e nao mudam ("
             + ", ".join(fatos)
-            + ". Somente o titulo e a categorizacao podem ser ajustados."
+            + "). Tipo, destino, titulo, categoria e anotacoes podem ser ajustados."
         )
 # ⚙️ [FIM: DOMÍNIO - PROVENANCE - ASSERT EDITABLE]
 
@@ -191,7 +157,7 @@ def assert_editable(
 def mark_user_edited(transaction: Any, payload: dict[str, Any]) -> bool:
     """Marca `userEdited` quando o usuario mexeu no que e DELE (§50).
 
-    Titulo, categoria, subcategoria, centro de custo, tags, notas, Fixa/Recorrente e o tipo —
+    Tipo/destino, titulo, categoria, subcategoria, centro de custo, tags, notas, Fixa/Recorrente —
     **e a SITUACAO**: corrigir o status e decisao do dono do dado, e a marca e o que impede o
     proximo reprocesso (ou a sincronizacao do provedor) de desfazer a escolha.
     """

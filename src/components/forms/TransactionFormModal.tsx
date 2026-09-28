@@ -16,11 +16,8 @@ import {
 import {
   categorySourceLabel,
   FACT_LOCK_MESSAGE,
-  FACT_LOCK_MESSAGE_TRANSFERENCIA,
-  FATOS_DA_TRANSFERENCIA_INTERNA,
   isImported,
   keepFacts,
-  podeAjustarTipo,
   sourceLabel,
 } from '../../lib/transactionSource.ts';
 import { restoredTransaction } from '../../lib/restore.ts';
@@ -64,7 +61,7 @@ function mensagemDaRegra(
 
 // 🎨 [INÍCIO: COMPONENTE - TRANSACTIONFORMMODAL - TRANSACTION FORM MODAL]
 export const TransactionFormModal: React.FC<TransactionFormModalProps> = ({ isOpen, onClose, editing, onSaved }) => {
-  const { costCenters, importJobs, addTransaction, updateTransaction, addCategoryRule, pushToast, categories, categoryKeywords, transactions, categoryRules } = useApp();
+  const { costCenters, importJobs, addTransaction, updateTransaction, addCategoryRule, pushToast, categories, categoryKeywords, transactions, categoryRules, formatCurrency } = useApp();
   const [form, setForm] = useState<TransactionFormState>(emptyTransactionForm);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [permanente, setPermanente] = useState(false);
@@ -123,8 +120,6 @@ export const TransactionFormModal: React.FC<TransactionFormModalProps> = ({ isOp
   );
   /** §M9/D6: "permanente" vale na CRIAÇÃO e na edição (regra por contraparte/descrição). */
   const podeTornarPermanente = Boolean(form.categoryId) && !erroDaChave;
-  /** §47: só a transferência entre contas próprias admite ajustar o TIPO (o resto é fato, §50). */
-  const ajustaTipo = Boolean(editing && podeAjustarTipo(editing, categories));
 
   /** Lote que trouxe o lançamento (§46) — o rastro fica visível na tela. */
   const lote = editing?.importJobId
@@ -174,18 +169,12 @@ export const TransactionFormModal: React.FC<TransactionFormModalProps> = ({ isOp
     if (Object.keys(next).length > 0) return;
     const base = formToTransaction(form, editing);
     /*
-     * §50: lançamento importado é FATO. A tela devolve os fatos originais (valor, data, tipo,
-     * conta, situação) e deixa passar apenas o que é do usuário: título, categoria e anotações.
-     * É a mesma regra do backend (que responde 409) — aqui para não gravar e ter de voltar.
-     *
-     * §47: a transferência entre contas do PRÓPRIO titular é a exceção — nela o TIPO é liberado
-     * (a ponta única entra como receita/despesa por falta da outra conta).
+     * §50: o VALOR, a DATA e a CONTA são o fato do extrato — a tela devolve esses campos ao
+     * original e deixa passar o que é do usuário: tipo, destino, título, categoria, situação e
+     * anotações. É a mesma regra do backend (que responde 409) — aqui para não gravar e ter de
+     * voltar. O VÍNCULO com a importação (lote, id do provedor, nome original) é preservado junto.
      */
-    const transaction = editing
-      ? keepFacts(editing, base, {
-          liberar: ajustaTipo ? FATOS_DA_TRANSFERENCIA_INTERNA : [],
-        })
-      : base;
+    const transaction = editing ? keepFacts(editing, base) : base;
 
     if (!editing) {
       addTransaction(transaction);
@@ -272,10 +261,9 @@ export const TransactionFormModal: React.FC<TransactionFormModalProps> = ({ isOp
         errors={errors}
         onChange={set}
         showCostCenter={costCenters.length > 0}
-        /* §50: lançamento importado é fato — a tela trava o que não se altera.
-           §47: a transferência entre contas próprias libera SÓ o tipo. */
+        /* §50: o extrato é o fato — a tela trava valor, data e conta. Tipo, destino, título,
+           categoria e anotações são a organização do usuário. */
         lockFacts={Boolean(editing && isImported(editing))}
-        lockType={Boolean(editing && isImported(editing)) && !ajustaTipo}
       />
 
       {form.type !== 'transfer' && (
@@ -422,6 +410,17 @@ export const TransactionFormModal: React.FC<TransactionFormModalProps> = ({ isOp
             <strong>De onde veio:</strong> {sourceLabel(editing.source)}
             {!editing.source && isImported(editing) && ' (registro anterior à coluna de origem)'}
           </p>
+          {isImported(editing) && (
+            <p>
+              <strong>Valor e data importados:</strong> {formatCurrency(editing.amount)} em{' '}
+              {editing.date}
+              {editing.userEdited && (
+                <>
+                  {' '}— <em>você assumiu este lançamento; o vínculo com a importação continua</em>
+                </>
+              )}
+            </p>
+          )}
           {editing.originalDescription && editing.originalDescription !== editing.description && (
             <p>
               <strong>Nome original:</strong>{' '}
@@ -462,15 +461,14 @@ export const TransactionFormModal: React.FC<TransactionFormModalProps> = ({ isOp
           </p>
           {isImported(editing) && (
             <p className="text-amber-700 dark:text-amber-300">
-              <strong>Dados importados:</strong>{' '}
-              {ajustaTipo ? FACT_LOCK_MESSAGE_TRANSFERENCIA : FACT_LOCK_MESSAGE}
+              <strong>Dados importados:</strong> {FACT_LOCK_MESSAGE}
             </p>
           )}
 
           {/*
             RESTAURAR (§53): botão com as duas opções. Devolve o que é DO USUÁRIO ao original —
             a categorização automática e/ou o título que veio do banco. Os fatos (§50) não são
-            tocados: valor, data, tipo e conta continuam como o extrato registrou.
+            tocados: valor, data e conta continuam como o extrato registrou.
           */}
           {form.type !== 'transfer' && (
             <details className="pt-1">

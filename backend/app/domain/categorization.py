@@ -288,20 +288,25 @@ def categorias_do_usuario(db: Session, user_id: str | None) -> list[dict[str, An
 
 
 # ⚙️ [INÍCIO: DOMÍNIO - CATEGORIZATION - CHAVE DE APRENDIZADO]
-def chave_de_aprendizado(descricao: Any, tipo: Any) -> tuple[str, str] | None:
-    """Chave do APRENDIZADO: descrição normalizada + tipo (descrição igual e mesmo tipo)."""
+def chave_de_aprendizado(descricao: Any) -> str | None:
+    """Chave do APRENDIZADO: a DESCRIÇÃO normalizada (o estabelecimento/nome).
+
+    NAO inclui o tipo. O tipo e organizacao do usuario — e ele passou a poder ajustar o tipo de um
+    lancamento importado (§50). Se a memoria dependesse do tipo, reclassificar um lancamento antigo
+    apagaria a categoria aprendida daquele estabelecimento: o proximo extrato com o MESMO nome
+    perderia a decisao. A preferencia por tipo continua existindo onde ela e declarada pelo usuario:
+    nas REGRAS (`categoria_por_regra` -> `_compativel`), que vencem o `learned`.
+    """
     texto = normalizar(descricao)
     if not texto:
         return None
-    return (texto, str(tipo or ""))
+    return texto
 # ⚙️ [FIM: DOMÍNIO - CATEGORIZATION - CHAVE DE APRENDIZADO]
 
 
 # ⚙️ [INÍCIO: DOMÍNIO - CATEGORIZATION - HISTORICO DE CATEGORIAS]
-def historico_de_categorias(
-    db: Session, workspace_id: str | None
-) -> dict[tuple[str, str], str]:
-    """Descrição+tipo -> categoria já usada no workspace (base do passo `learned`).
+def historico_de_categorias(db: Session, workspace_id: str | None) -> dict[str, str]:
+    """Descrição (estabelecimento/nome) -> categoria já usada no workspace (base do `learned`).
 
     Uma leitura POR LOTE. Quando a mesma descrição aparece mais de uma vez, vence a mais
     RECENTE — é a decisão mais atual do usuário sobre aquele nome.
@@ -309,10 +314,10 @@ def historico_de_categorias(
     if not workspace_id:
         return {}
     consulta = select(Transaction).where(Transaction.workspaceId == workspace_id)
-    recentes: dict[tuple[str, str], tuple[str, str]] = {}
+    recentes: dict[str, tuple[str, str]] = {}
     for row in db.execute(consulta).scalars().all():
         dados = row.to_dict()
-        chave_do_aprendizado = chave_de_aprendizado(dados.get("description"), dados.get("type"))
+        chave_do_aprendizado = chave_de_aprendizado(dados.get("description"))
         categoria = str(dados.get("categoryId") or "")
         if chave_do_aprendizado is None or not categoria:
             continue
@@ -325,9 +330,9 @@ def historico_de_categorias(
 
 
 # ⚙️ [INÍCIO: DOMÍNIO - CATEGORIZATION - LEMBRAR]
-def _lembrar(historico: dict[tuple[str, str], str], candidate: dict[str, Any]) -> None:
+def _lembrar(historico: dict[str, str], candidate: dict[str, Any]) -> None:
     """Guarda a decisão para os PRÓXIMOS do mesmo lote (aprendizado imediato)."""
-    chave_do_aprendizado = chave_de_aprendizado(candidate.get("description"), candidate.get("type"))
+    chave_do_aprendizado = chave_de_aprendizado(candidate.get("description"))
     categoria = str(candidate.get("categoryId") or "")
     if chave_do_aprendizado is not None and categoria:
         historico[chave_do_aprendizado] = categoria
@@ -342,7 +347,7 @@ class CategoriaContexto:
     regras: list[dict[str, Any]] = field(default_factory=list)
     categorias: list[dict[str, Any]] = field(default_factory=list)
     palavras: list[dict[str, Any]] = field(default_factory=list)
-    historico: dict[tuple[str, str], str] = field(default_factory=dict)
+    historico: dict[str, str] = field(default_factory=dict)
 # ⚙️ [FIM: DOMÍNIO - CATEGORIZATION - CATEGORIA CONTEXTO]
 
 
@@ -396,8 +401,8 @@ def categorizar(db: Session, candidate: dict[str, Any], *, contexto: CategoriaCo
         _lembrar(contexto.historico, candidate)
         return
 
-    # 3) APRENDIDO: reaproveita a categoria de um lançamento igual do workspace.
-    chave_do_aprendizado = chave_de_aprendizado(candidate.get("description"), tipo)
+    # 3) APRENDIDO: reaproveita a categoria de um lançamento com o MESMO estabelecimento/nome.
+    chave_do_aprendizado = chave_de_aprendizado(candidate.get("description"))
     aprendida = (
         contexto.historico.get(chave_do_aprendizado) if chave_do_aprendizado is not None else None
     )

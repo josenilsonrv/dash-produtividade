@@ -31,17 +31,12 @@ export interface TransactionFieldsProps {
   /** Rótulo do campo de data (ex.: "Vencimento" para despesas fixas). */
   dateLabel?: string;
   /**
-   * Trava os FATOS (§50): valor, data, tipo e conta/cartão. Usado ao editar um lançamento
-   * IMPORTADO — que aconteceu e não se reescreve. A **situação** (`status`) não entra: corrigir
-   * "pendente → pago" é decisão do usuário e continua liberada.
+   * Trava os FATOS do extrato (§50): valor, data e conta/cartão. Usado ao editar um lançamento
+   * IMPORTADO — o que aconteceu não se reescreve. O **tipo** e o **destino** NÃO entram: são a
+   * organização do usuário. A **situação** (`status`) também não: corrigir "pendente → pago" é
+   * decisão de quem organiza.
    */
   lockFacts?: boolean;
-  /**
-   * Trava SÓ o seletor de tipo. Existe porque a transferência entre contas do próprio titular
-   * (§47) admite ajustar o tipo mesmo sendo importada — os demais fatos continuam travados.
-   * Sem valor, segue `lockFacts`.
-   */
-  lockType?: boolean;
 }
 
 /**
@@ -61,7 +56,6 @@ export const TransactionFields: React.FC<TransactionFieldsProps> = ({
   layout = 'grid',
   dateLabel = 'Data',
   lockFacts = false,
-  lockType = lockFacts,
 }) => {
   const { categories, accounts, cards, costCenters } = useApp();
   /*
@@ -87,14 +81,6 @@ export const TransactionFields: React.FC<TransactionFieldsProps> = ({
             <button
               key={tab.value}
               type="button"
-              disabled={lockType}
-              title={
-                lockType
-                  ? 'O tipo veio do extrato: não muda.'
-                  : lockFacts
-                    ? 'Transferência entre contas próprias: o tipo pode ser ajustado.'
-                    : undefined
-              }
               onClick={() => onChange('type', tab.value)}
               className={`px-4 py-2 rounded-xl text-sm font-medium inline-flex items-center gap-1.5 transition-colors ${
                 form.type === tab.value
@@ -113,9 +99,10 @@ export const TransactionFields: React.FC<TransactionFieldsProps> = ({
       {lockFacts && (
         <div className="flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:border-amber-900/60 dark:bg-amber-950/30 dark:text-amber-200">
           <span>
-            <strong>Dados importados.</strong> Valor, data, tipo e conta não mudam: isso
-            aconteceu. Você pode ajustar o <strong>título</strong>, a <strong>categoria</strong>,{' '}
-            as anotações e a <strong>situação</strong> (pago/pendente).
+            <strong>Dados importados.</strong> Valor, data e conta vêm do extrato e não mudam. O{' '}
+            <strong>tipo</strong>, o <strong>destino</strong>, o <strong>título</strong>, a{' '}
+            <strong>categoria</strong> e as anotações são a sua organização — e o vínculo com a
+            importação fica registrado.
           </span>
         </div>
       )}

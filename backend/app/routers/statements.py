@@ -10,8 +10,10 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..db import get_db
-from ..domain.balances import adjust_account
 from ..domain.dates import today_iso
+from ..domain.lancamentos import categoria_de_transferencia
+from ..domain.lancamentos import criar as criar_lancamento
+from ..domain.lancamentos import remover as remover_lancamento
 from ..domain.statements import build_statement, purchases_for_ciclo, reference_month_for_date
 from ..models import CardStatementPayment, CreditCard, Transaction
 from ..security import get_current_user_id, owned_workspace_ids
@@ -28,10 +30,20 @@ def pay_statement(
 ) -> dict[str, Any]:
     """Paga a fatura de um ciclo.
 
-    Debita a conta UMA vez pelo valor em aberto e grava o `CardStatementPayment` do ciclo.
-    NAO altera o `status` das compras (a situacao da compra e do provedor, §D1=A) e NAO cria
-    despesa nova — as compras ja eram as despesas (evita contabilizar 2x). Pagar o mesmo ciclo
-    de novo -> 409 (idempotencia por codigo, §D4), com a conta intacta.
+    Duas coisas na MESMA transacao (§D2):
+
+    1. o ciclo fecha com o `CardStatementPayment` — o HISTORICO da fatura, com a CONTA de onde o
+       dinheiro saiu;
+    2. o dinheiro sai da conta escolhida por um LANCAMENTO `transfer` VINCULADO ao pagamento
+       (`cardStatementPaymentId`): e ele que aparece em Transacoes e que separa "pagou a fatura"
+       de "comprou no cartao".
+
+    O lancamento e NEUTRO em receitas/despesas — as compras do ciclo JA sao as despesas —, e o
+    efeito no saldo NAO e aplicado aqui na mao: quem aplica e o fluxo unico de lancamentos.
+
+    NAO altera o `status` das compras (a situacao da compra e do provedor, §D1=A). Pagar o mesmo
+    ciclo de novo -> 409 (idempotencia por codigo, §D4), com a conta intacta. Sem conta escolhida
+    nao ha lancamento: o pagamento fica so registrado no historico.
     """
     card_id = payload.get("cardId")
     reference_month = payload.get("referenceMonth")
@@ -75,12 +87,37 @@ def pay_statement(
 
     # Valor em aberto do ciclo = total das compras (o ciclo ainda nao tem pagamento).
     open_amount = sum(float(p.amount or 0) for p in purchases)
-    if account_id:
-        adjust_account(db, account_id, -open_amount)
+
+    payment_id = str(uuid.uuid4())
+    workspace = workspace_id or card.workspaceId
+
+    # O LANCAMENTO VINCULADO (§D2): sai da conta escolhida e vai para Transacoes. Sem conta (ou
+    # sem valor), nao ha movimento de caixa — o pagamento fica so no historico da fatura.
+    lancamento = None
+    if account_id and open_amount > 0:
+        lancamento = criar_lancamento(
+            db,
+            {
+                "type": "transfer",
+                "description": f"Pagamento de fatura — {card.name} ({reference_month})",
+                "amount": open_amount,
+                "date": today_iso(),
+                "status": "paid",
+                "tags": [],
+                "isFixed": False,
+                "accountId": account_id,
+                "toAccountId": "",
+                "categoryId": categoria_de_transferencia(db, user_id=user_id),
+                "categorySource": "system",
+                "cardStatementPaymentId": payment_id,
+            },
+            source="manual",
+            workspace_id=workspace,
+        )
 
     payment = CardStatementPayment(
-        id=str(uuid.uuid4()),
-        workspaceId=workspace_id or card.workspaceId,
+        id=payment_id,
+        workspaceId=workspace,
         cardId=card_id,
         referenceMonth=reference_month,
         paidAt=today_iso(),
@@ -90,7 +127,44 @@ def pay_statement(
     db.add(payment)
     db.commit()
     db.refresh(payment)
-    return {"payment": payment.to_dict(), "purchasesPaid": len(purchases)}
+    if lancamento is not None:
+        db.refresh(lancamento)
+    return {
+        "payment": payment.to_dict(),
+        "purchasesPaid": len(purchases),
+        "transaction": lancamento.to_dict() if lancamento is not None else None,
+    }
+
+
+@router.delete("/payments/{payment_id}")
+# 🔄 [FIM: ROTA - STATEMENTS - PAY STATEMENT]
+# 🔄 [INÍCIO: ROTA - STATEMENTS - UNDO PAYMENT]
+def undo_payment(
+    payment_id: str,
+    db: Session = Depends(get_db),
+    user_id: str | None = Depends(get_current_user_id),
+) -> dict[str, Any]:
+    """DESFAZ o pagamento da fatura: apaga o lancamento vinculado e o registro do ciclo.
+
+    Apagar o lancamento ja estorna a conta pelo fluxo unico — e o ciclo volta a ficar EM ABERTO
+    (o valor reaparece em "Em aberto"). Antes nao havia caminho para desfazer: o CRUD generico
+    bloqueia escrita em `cardStatementPayments` e o dominio nao tinha esta rota.
+    """
+    payment = db.get(CardStatementPayment, payment_id)
+    if payment is None:
+        raise HTTPException(404, "Pagamento de fatura nao encontrado.")
+    if user_id is not None and payment.workspaceId not in owned_workspace_ids(db, user_id):
+        raise HTTPException(403, "Acesso negado.")
+
+    vinculado = db.execute(
+        select(Transaction).where(Transaction.cardStatementPaymentId == payment_id)
+    ).scalars().first()
+    if vinculado is not None:
+        remover_lancamento(db, vinculado)
+
+    db.delete(payment)
+    db.commit()
+    return {"ok": True}
 
 
 @router.get("/{card_id}")

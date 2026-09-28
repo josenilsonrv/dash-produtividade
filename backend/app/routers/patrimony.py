@@ -70,6 +70,7 @@ def create_movement(
             account_id=payload.get("accountId"),
             category_id=payload.get("categoryId"),
             workspace_id=workspace_id,
+            user_id=user_id,
         )
     except ValueError as exc:
         db.rollback()  # recusa nao deixa nenhuma metade aplicada

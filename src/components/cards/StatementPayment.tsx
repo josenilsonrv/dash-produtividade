@@ -23,13 +23,22 @@ export interface StatementPaymentProps {
 // 🎨 [FIM: COMPONENTE - STATEMENTPAYMENT - STATEMENT PAYMENT PROPS]
 // 🎨 [INÍCIO: COMPONENTE - STATEMENTPAYMENT - STATEMENT PAYMENT]
 export const StatementPayment: React.FC<StatementPaymentProps> = ({ card, statement }) => {
-  const { accounts, cardStatementPayments, payCardStatement, formatCurrency, formatDate } = useApp();
+  const {
+    accounts, cardStatementPayments, payCardStatement, undoCardStatementPayment, formatCurrency,
+    formatDate,
+  } = useApp();
   const [accountId, setAccountId] = useState(card.accountId || accounts[0]?.id || '');
   const [confirming, setConfirming] = useState(false);
+  const [confirmandoDesfazer, setConfirmandoDesfazer] = useState(false);
 
   const payment = cardStatementPayments.find(
     (p) => p.cardId === card.id && p.referenceMonth === statement.referenceMonth,
   );
+
+  /** De qual conta o dinheiro saiu — o que o HISTÓRICO da fatura mostra. */
+  const contaDoPagamento = payment?.accountId
+    ? accounts.find((a) => a.id === payment.accountId)?.name
+    : undefined;
 
   if (statement.total === 0) {
     return (
@@ -41,12 +50,53 @@ export const StatementPayment: React.FC<StatementPaymentProps> = ({ card, statem
 
   if (statement.openAmount === 0) {
     return (
-      <div className="flex items-center gap-2 rounded-inner border border-green-200 dark:border-green-900/40 bg-green-50 dark:bg-green-900/20 px-4 py-3 text-sm text-green-700 dark:text-green-400">
-        <Icon name="badgeCheck" size={16} />
-        <span>
-          Fatura paga{payment ? ` em ${formatDate(payment.paidAt)}` : ''} — {formatCurrency(statement.total)}
-        </span>
-      </div>
+      <>
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-inner border border-green-200 dark:border-green-900/40 bg-green-50 dark:bg-green-900/20 px-4 py-3 text-sm text-green-700 dark:text-green-400">
+          <span className="flex items-center gap-2 min-w-0">
+            <Icon name="badgeCheck" size={16} />
+            <span className="min-w-0">
+              Fatura paga{payment ? ` em ${formatDate(payment.paidAt)}` : ''} — {formatCurrency(statement.total)}
+              {/* §D2: o HISTÓRICO diz de qual conta o dinheiro saiu... */}
+              {payment && (
+                <span className="block text-xs text-green-600/80 dark:text-green-400/80">
+                  {contaDoPagamento
+                    ? `Debitado da conta ${contaDoPagamento} — o lançamento está em Transações.`
+                    : 'Sem débito em conta — nenhum lançamento foi criado.'}
+                </span>
+              )}
+            </span>
+          </span>
+          {/* ...e permite DESFAZER (a conta é estornada e o ciclo reabre). */}
+          {payment && (
+            <button
+              type="button"
+              onClick={() => setConfirmandoDesfazer(true)}
+              title="Desfazer o pagamento desta fatura"
+              aria-label="Desfazer o pagamento desta fatura"
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium text-gray-600 dark:text-gray-300 hover:bg-white dark:hover:bg-gray-700 transition-colors flex-shrink-0"
+            >
+              <Icon name="refresh" size={13} /> Desfazer
+            </button>
+          )}
+        </div>
+
+        <ConfirmDialog
+          isOpen={confirmandoDesfazer}
+          title="Desfazer pagamento"
+          message={
+            payment
+              ? `Desfazer o pagamento de ${formatCurrency(payment.amount)}? A conta ${
+                  contaDoPagamento ? `"${contaDoPagamento}"` : 'escolhida'
+                } volta a ter o valor e a fatura reabre.`
+              : ''
+          }
+          confirmLabel="Desfazer"
+          onConfirm={() => {
+            if (payment) void undoCardStatementPayment(payment.id);
+          }}
+          onClose={() => setConfirmandoDesfazer(false)}
+        />
+      </>
     );
   }
 

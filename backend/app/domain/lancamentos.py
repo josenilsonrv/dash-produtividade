@@ -23,13 +23,30 @@ from typing import Any
 
 from sqlalchemy.orm import Session
 
-from ..models import Transaction
+from ..models import Category, Transaction
 from ..schemas import SCHEMAS_BY_TABLE
 from .balances import apply_effect
 from .categorization import CategoriaContexto, carregar_contexto, categorizar
 from .provenance import mark_user_edited
+from .system_categories import CHAVE_TRANSFERENCIA, garantir_categoria_transferencia
 
 SCHEMA_TRANSACTION = SCHEMAS_BY_TABLE[Transaction.__tablename__]
+
+
+# ⚙️ [INÍCIO: DOMÍNIO - LANCAMENTOS - CATEGORIA DE TRANSFERENCIA]
+def categoria_de_transferencia(db: Session, *, user_id: str | None = None) -> str:
+    """Id da categoria "Transferencias" — GARANTE que ela exista (§48).
+
+    Usada por todo lancamento NEUTRO gerado pelo app (movimentacao de patrimonio e pagamento de
+    fatura): dinheiro que so mudou de lugar nao pode inflar receita nem despesa. A categoria que ja
+    existe — do usuario OU a semeada — e reaproveitada pela CHAVE estavel, nunca pelo nome; se
+    ninguem a tem, ela e criada como categoria de sistema (mesmo caminho de Estoque/Folha).
+    """
+    for categoria in db.query(Category).all():
+        if str(getattr(categoria, "categoryKey", "") or "") == CHAVE_TRANSFERENCIA:
+            return str(categoria.id)
+    return str(garantir_categoria_transferencia(db, user_id=user_id).id)
+# ⚙️ [FIM: DOMÍNIO - LANCAMENTOS - CATEGORIA DE TRANSFERENCIA]
 
 
 # ⚙️ [INÍCIO: DOMÍNIO - LANCAMENTOS - LIMPAR LANCAMENTO]

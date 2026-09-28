@@ -105,15 +105,17 @@ def test_delta_saldo_igual_soma_dos_efeitos_mais_pagamentos(client: TestClient) 
 # 🧪 [FIM: TESTE - DELTA SALDO IGUAL SOMA DOS EFEITOS MAIS]
 
 
-# 🧪 [INÍCIO: TESTE - PAGAMENTO DE FATURA NAO CRIA LANCAMENTO]
-def test_pagamento_de_fatura_nao_cria_lancamento(client: TestClient) -> None:
-    """§C5/§D2: pagar a fatura debita a conta UMA vez, mas NAO cria lancamento.
+# 🧪 [INÍCIO: TESTE - PAGAMENTO DE FATURA GERA LANCAMENTO NEUTRO]
+def test_pagamento_de_fatura_gera_lancamento_neutro_sem_duplicar_despesa(
+    client: TestClient,
+) -> None:
+    """§C5/§D2: pagar a fatura debita a conta UMA vez, gera o LANCAMENTO VINCULADO e NAO duplica
+    despesa.
 
-    As compras do cartao JA sao as despesas (por competencia). Criar um lancamento de saida faria
-    a mesma despesa entrar DUAS vezes (na compra e, de novo, no pagamento). Este teste fixa o
-    contrato: o pagamento e caixa REAL (a conta cai), vive no `CardStatementPayment` e nao aparece
-    em `/api/transactions` — por isso os graficos derivados de transacoes mostram a fatura como
-    queda do saldo de abertura, nunca como `outflow` datado.
+    O invariante que importa continua de pe: as compras do cartao JA sao as despesas (por
+    competencia) — por isso o lancamento do pagamento nasce `transfer` (NEUTRO), e o total de
+    DESPESAS nao muda ao pagar. O que ele acrescenta e o RASTRO: o dinheiro que sai da conta
+    escolhida aparece em Transacoes, ligado ao `CardStatementPayment` do ciclo.
     """
     _account(client)
     _card(client)
@@ -130,17 +132,32 @@ def test_pagamento_de_fatura_nao_cria_lancamento(client: TestClient) -> None:
         json={"cardId": "card1", "referenceMonth": ciclo, "accountId": "acc1", "workspaceId": "w1"},
     )
     assert pago.status_code == 201, pago.text
+    payment_id = pago.json()["payment"]["id"]
 
     depois = client.get("/api/transactions?workspaceId=w1").json()
     pagamentos = client.get("/api/cardStatementPayments?workspaceId=w1").json()
 
-    # (a) NENHUM lancamento novo: o pagamento nao vira transacao.
-    assert {t["id"] for t in depois} == {t["id"] for t in antes}
-    # (b) a conta caiu pelo valor em aberto do ciclo (caixa real).
+    # (a) UM lancamento novo: o pagamento, `transfer` (neutro) e VINCULADO ao ciclo.
+    novos = [t for t in depois if t["id"] not in {antigo["id"] for antigo in antes}]
+    assert len(novos) == 1
+    pagamento = novos[0]
+    assert pagamento["type"] == "transfer"
+    assert pagamento["cardStatementPaymentId"] == payment_id
+    assert pagamento["accountId"] == "acc1"
+    assert float(pagamento["amount"]) == 300
+    # Nao e compra no cartao: `cardId` vazio (senao nao moveria a conta).
+    assert not pagamento.get("cardId")
+
+    # (b) O invariante de sempre: NENHUMA despesa nova (o pagamento e neutro).
+    despesas_antes = sum(float(t["amount"]) for t in antes if t["type"] == "expense")
+    despesas_depois = sum(float(t["amount"]) for t in depois if t["type"] == "expense")
+    assert despesas_depois == despesas_antes == 300
+
+    # (c) a conta caiu pelo valor em aberto do ciclo (caixa real).
     assert float(client.get("/api/accounts/acc1").json()["balance"]) == saldo_antes - 300
-    # (c) existe UM pagamento do ciclo, com o valor em aberto.
+    # (d) existe UM pagamento do ciclo, com o valor em aberto.
     do_ciclo = [p for p in pagamentos if p["referenceMonth"] == ciclo]
     assert len(do_ciclo) == 1
     assert float(do_ciclo[0]["amount"]) == 300
-# 🧪 [FIM: TESTE - PAGAMENTO DE FATURA NAO CRIA LANCAMENTO]
+# 🧪 [FIM: TESTE - PAGAMENTO DE FATURA GERA LANCAMENTO NEUTRO]
 # 🧪 [FIM: TESTE - INVARIANTES]

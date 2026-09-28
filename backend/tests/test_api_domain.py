@@ -166,6 +166,23 @@ def test_pagar_fatura_quita_compras_e_debita_a_conta(client: TestClient) -> None
     # 10/01 com fechamento no dia 22 cai na fatura de 2025-01 -> debita 150.
     assert client.get("/api/accounts/acc1").json()["balance"] == 850
 
+    # §D2: o dinheiro da fatura ganha LANCAMENTO proprio, VINCULADO ao pagamento — e por isso
+    # aparece em Transacoes. `transfer` = NEUTRO (nao e despesa nova: as compras ja eram).
+    pagamento = response.json()["payment"]
+    todos = client.get("/api/transactions?workspaceId=w1").json()
+    vinculado = next(
+        item for item in todos if item.get("cardStatementPaymentId") == pagamento["id"]
+    )
+    assert vinculado["type"] == "transfer"
+    assert vinculado["accountId"] == "acc1"
+    assert vinculado["amount"] == 150
+    assert vinculado["status"] == "paid"
+    assert vinculado["categorySource"] == "system"
+    # O lancamento NAO tem `cardId`: ele nao e uma compra no cartao (aquele nao move a conta).
+    assert not vinculado.get("cardId")
+    # O filtro por cartao continua vendo SO as compras do ciclo.
+    assert len(purchases) == 2
+
     statement = client.get("/api/statements/card1?referenceMonth=2025-01").json()
     assert statement["total"] == 150
     # A quitacao vem do CardStatementPayment do ciclo, nao do status das compras.
@@ -176,6 +193,93 @@ def test_pagar_fatura_quita_compras_e_debita_a_conta(client: TestClient) -> None
 
     # O ciclo atual (sem o parametro) nao tem essas compras.
     assert client.get("/api/statements/card1").json()["total"] == 0
+
+
+# 🧪 [INÍCIO: TESTE - DESFAZER PAGAMENTO DE FATURA]
+def test_desfazer_pagamento_de_fatura_reverte_conta_e_ciclo(client: TestClient) -> None:
+    """Desfazer o pagamento estorna a conta, reabre o ciclo e remove o lancamento vinculado.
+
+    Antes nao havia caminho de desfazer: o CRUD generico bloqueia escrita em
+    `cardStatementPayments` e o dominio nao tinha a rota.
+    """
+    _account(client, "acc1", 1000)
+    _card(client)
+    client.post(
+        "/api/transactions",
+        json={
+            "type": "expense",
+            "description": "Compra",
+            "amount": 100,
+            "date": "2025-01-10",
+            "workspaceId": "w1",
+            "cardId": "card1",
+            "accountId": "acc1",
+            "status": "pending",
+            "tags": [],
+        },
+    )
+
+    pago = client.post(
+        "/api/statements/pay",
+        json={"cardId": "card1", "referenceMonth": "2025-01", "accountId": "acc1", "workspaceId": "w1"},
+    )
+    assert pago.status_code == 201, pago.text
+    payment_id = pago.json()["payment"]["id"]
+    assert client.get("/api/accounts/acc1").json()["balance"] == 900
+
+    desfeito = client.delete(f"/api/statements/payments/{payment_id}")
+
+    assert desfeito.status_code == 200, desfeito.text
+    # A conta volta ao que era e o ciclo reabre (o valor reaparece em aberto).
+    assert client.get("/api/accounts/acc1").json()["balance"] == 1000
+    statement = client.get("/api/statements/card1?referenceMonth=2025-01").json()
+    assert statement["paidAmount"] == 0
+    assert statement["openAmount"] == 100
+    assert statement["status"] != "paid"
+    # O lancamento vinculado sai junto (nao sobra rastro solto em Transacoes).
+    restantes = client.get("/api/transactions?workspaceId=w1").json()
+    assert all(item.get("cardStatementPaymentId") != payment_id for item in restantes)
+    assert len(restantes) == 1  # so a compra do cartao
+
+    # E o ciclo pode ser pago de novo (a idempotencia nao trava um pagamento desfeito).
+    assert client.post(
+        "/api/statements/pay",
+        json={"cardId": "card1", "referenceMonth": "2025-01", "accountId": "acc1", "workspaceId": "w1"},
+    ).status_code == 201
+# 🧪 [FIM: TESTE - DESFAZER PAGAMENTO DE FATURA]
+
+
+# 🧪 [INÍCIO: TESTE - PAGAMENTO SEM CONTA NAO MOVE SALDO]
+def test_pagamento_sem_conta_registra_o_ciclo_sem_mover_saldo(client: TestClient) -> None:
+    """Sem conta escolhida nao ha lancamento nem debito: so o registro do ciclo."""
+    _account(client, "acc1", 1000)
+    _card(client)
+    client.post(
+        "/api/transactions",
+        json={
+            "type": "expense",
+            "description": "Compra",
+            "amount": 100,
+            "date": "2025-01-10",
+            "workspaceId": "w1",
+            "cardId": "card1",
+            "accountId": "acc1",
+            "status": "pending",
+            "tags": [],
+        },
+    )
+
+    pago = client.post(
+        "/api/statements/pay",
+        json={"cardId": "card1", "referenceMonth": "2025-01", "workspaceId": "w1"},
+    )
+
+    assert pago.status_code == 201, pago.text
+    assert pago.json()["transaction"] is None
+    assert client.get("/api/accounts/acc1").json()["balance"] == 1000
+    # O ciclo continua quitado no HISTORICO (a decisao foi do usuario).
+    assert client.get("/api/statements/card1?referenceMonth=2025-01").json()["status"] == "paid"
+# 🧪 [FIM: TESTE - PAGAMENTO SEM CONTA NAO MOVE SALDO]
 
 
 # ============ RECORRENCIAS ============

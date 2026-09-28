@@ -28,6 +28,10 @@ from ..models import Category
 CHAVE_ESTOQUE = "estoque"
 CHAVE_FOLHA = "folha"
 CHAVE_SALDO_INICIAL = "saldo-inicial"
+# Lancamentos NEUTROS gerados pelo proprio app (movimentacao de patrimonio e pagamento de fatura)
+# precisam de uma categoria que nao infle receita nem despesa. A chave e a MESMA do de/para de
+# nomes (§48): a categoria ja existente do usuario (ou a semeada) e REAPROVEITADA, nunca duplicada.
+CHAVE_TRANSFERENCIA = "transferencias"
 
 
 # ⚙️ [INÍCIO: DOMÍNIO - SYSTEM CATEGORIES - GARANTIR CATEGORIA SISTEMA]
@@ -118,4 +122,23 @@ def garantir_categoria_saldo_inicial(db: Session, *, user_id: str | None) -> Cat
         color="#3b82f6",
     )
 # ⚙️ [FIM: DOMÍNIO - SYSTEM CATEGORIES - GARANTIR CATEGORIA SALDO INICIAL]
+# ⚙️ [INÍCIO: DOMÍNIO - SYSTEM CATEGORIES - GARANTIR CATEGORIA TRANSFERENCIA]
+def garantir_categoria_transferencia(db: Session, *, user_id: str | None) -> Category:
+    """Categoria de sistema das TRANSFERENCIAS — a base dos lancamentos NEUTROS do app.
+
+    Movimentacao de patrimonio (aporte/resgate) e pagamento de fatura sao `transfer`: nao entram em
+    receita nem despesa, mas precisam de um rotulo. Sem esta categoria, o lancamento cairia no
+    `fallback` da cadeia de categorizacao (a primeira categoria do tipo) — e um aporte apareceria
+    com a categoria de "Alimentacao", por exemplo.
+    """
+    return garantir_categoria_sistema(
+        db,
+        user_id=user_id,
+        chave=CHAVE_TRANSFERENCIA,
+        nome="Transferências",
+        tipo="both",
+        icon="switch",
+        color="#64748b",
+    )
+# ⚙️ [FIM: DOMÍNIO - SYSTEM CATEGORIES - GARANTIR CATEGORIA TRANSFERENCIA]
 # ⚙️ [FIM: DOMÍNIO - SYSTEM CATEGORIES]

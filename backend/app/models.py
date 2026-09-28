@@ -449,6 +449,16 @@ class Transaction(Base):
     patrimonyItemId: Mapped[str | None] = mapped_column(
         "patrimonyItemId", String(64), nullable=True, index=True
     )
+    # PAGAMENTO DE FATURA (§D2). Pagar a fatura NAO cria despesa (as compras ja eram as despesas),
+    # mas sai DINHEIRO da conta escolhida — e isso precisa de rastro: um lancamento `transfer`
+    # (NEUTRO no resultado) vinculado ao registro do pagamento (`CardStatementPayment`). Sem ele, o
+    # dinheiro saia da conta sem aparecer em Transacoes.
+    #
+    # Nao confundir com `cardId`, que significa "compra NO cartao": aquele nao move a conta (o caixa
+    # sai no pagamento da fatura) e por isso nao pode ser usado aqui.
+    cardStatementPaymentId: Mapped[str | None] = mapped_column(
+        "cardStatementPaymentId", String(64), nullable=True, index=True
+    )
     # ORIGEM do lancamento (§46): `manual`, `ofx`, `csv`, `xlsx`, `pdf`, `mercadopago`,
     # `openfinance` ou `recurrence`. Da rastreabilidade de ponta a ponta: e por ela que a
     # Conciliação, o filtro "Importadas" e o rotulo da tela funcionam — sem depender de

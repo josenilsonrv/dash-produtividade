@@ -68,6 +68,7 @@ def create_movement(
             date=str(payload.get("date") or today_iso()),
             account_id=account_id,
             workspace_id=workspace_id,
+            user_id=user_id,
         )
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc

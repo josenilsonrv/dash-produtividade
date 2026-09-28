@@ -60,7 +60,7 @@
 - **[registry.py · Linhas 1-69 ~]** `# 🚀 [INÍCIO: BACKEND - REGISTRY]` -> inventário de recursos + `def resource_for(name: str)`
 - **[schemas.py · Linhas 18-37 ~]** `# 🚀 [INÍCIO: BACKEND - SCHEMAS - PYTHON TYPE]` -> `def _python_type(column: Any) -> Any:`
 - **[schemas.py · Linhas 38-74 ~]** `# 🚀 [INÍCIO: BACKEND - SCHEMAS - SCHEMA FOR]` -> `def schema_for(model) -> type[BaseModel]:`
-- **[models.py · Linhas 1-761 ~]** `# 💾 [INÍCIO: BANCO DE DADOS - MODELS]` -> tabelas (contas, lançamentos, faturas, DRE, folha, patrimônio, importações, auditoria, workspace)
+- **[models.py · Linhas 1-771 ~]** `# 💾 [INÍCIO: BANCO DE DADOS - MODELS]` -> tabelas (contas, lançamentos, faturas, DRE, folha, patrimônio, importações, auditoria, workspace)
 - **[migrations/env.py · Linhas 1-N ~]** `# 💾 [INÍCIO: MIGRAÇÃO - ENV]` -> Alembic (⚠️ `versions/` é gerado — não marcar)
 
 ## Implementação: 🚨 Segurança e 🔍 Logs
@@ -74,7 +74,7 @@
 - **[src/main.tsx · Linhas 1-N ~]** `// 🚀 [INÍCIO: APP - MAIN]` -> `createRoot(...).render(<App />)` + providers
 - **[src/App.tsx · Linhas 1-N ~]** `// 🚀 [INÍCIO: APP - APP]` -> roteamento entre páginas
 - **[src/index.css · Linhas 1-N ~]** `/* 🎨 [INÍCIO: ESTILO - INDEX] */` -> camadas Tailwind + tokens visuais
-- **[src/types/index.ts · Linhas 1-1159 ~]** `// ⚙️ [INÍCIO: TIPOS - INDEX]` -> contratos de tipo do domínio (fonte de verdade no front)
+- **[src/types/index.ts · Linhas 1-1171 ~]** `// ⚙️ [INÍCIO: TIPOS - INDEX]` -> contratos de tipo do domínio (fonte de verdade no front)
 
 ## Implementação: ⚙️ Regras de negócio — `backend/app/domain/` (27 arquivos, ~7,5 mil linhas)
 > Regras puras do domínio financeiro, sem HTTP. Cada arquivo tem o par `# ⚙️ [INÍCIO: DOMÍNIO - <NOME>]`.
@@ -93,12 +93,12 @@
 | `ingest.py` | 455 | `DOMÍNIO - INGEST` |
 | `installments.py` | 262 | `DOMÍNIO - INSTALLMENTS` |
 | `inventory.py` | 118 | `DOMÍNIO - INVENTORY` |
-| `lancamentos.py` | 154 | `DOMÍNIO - LANCAMENTOS` |
+| `lancamentos.py` | 171 | `DOMÍNIO - LANCAMENTOS` |
 | `matching.py` | 161 | `DOMÍNIO - MATCHING` |
 | `mercadopago.py` | 565 | `DOMÍNIO - MERCADOPAGO` |
 | `naming.py` | 331 | `DOMÍNIO - NAMING` |
 | `openfinance.py` | 454 | `DOMÍNIO - OPENFINANCE` |
-| `patrimony_movements.py` | 190 | `DOMÍNIO - PATRIMONY MOVEMENTS` |
+| `patrimony_movements.py` | 176 | `DOMÍNIO - PATRIMONY MOVEMENTS` |
 | `payroll.py` | 116 | `DOMÍNIO - PAYROLL` |
 | `pdf.py` | 597 | `DOMÍNIO - PDF` |
 | `pdf_config.py` | 243 | `DOMÍNIO - PDF CONFIG` |
@@ -107,9 +107,11 @@
 | `recurrence.py` | 161 | `DOMÍNIO - RECURRENCE` |
 | `seed.py` | 469 | `DOMÍNIO - SEED` |
 | `statements.py` | 176 | `DOMÍNIO - STATEMENTS` |
-| `system_categories.py` | 121 | `DOMÍNIO - SYSTEM CATEGORIES` |
+| `system_categories.py` | 144 | `DOMÍNIO - SYSTEM CATEGORIES` |
 
 > **§50 — o que é FATO num lançamento importado** (`domain/provenance.py`): **valor, data, conta, cartão** e o **VÍNCULO** com a importação (`importJobId`, `externalId`, `originalDescription`, `counterparties`) não se reescrevem. **Tipo, destino, título, categoria, subcategoria, centro de custo, anotações e situação são do USUÁRIO** — ajustá-los marca `userEdited`, e o pareamento (§52) não desfaz a escolha. Espelho no front: `src/lib/transactionSource.ts` (`FACT_FIELDS` + `keepFacts`, que também preserva o vínculo). A memória do `learned` (`domain/categorization.py`) é por **DESCRIÇÃO** (o estabelecimento/nome), não por tipo: ajustar o tipo de um lançamento antigo não apaga a categoria daquele estabelecimento.
+
+> **§D2 — fatura de cartão**: a compra no cartão (`cardId`) **não move a conta** (o caixa sai no pagamento da fatura). Pagar a fatura (`POST /api/statements/pay`) faz duas coisas na **mesma transação**: grava o `CardStatementPayment` do ciclo (o histórico, com a **conta escolhida**) e cria o **lançamento `transfer` vinculado** (`cardStatementPaymentId`) — neutro no resultado (as compras já eram as despesas), mas com **rastro em Transações**. `DELETE /api/statements/payments/{id}` desfaz (estorna a conta e reabre o ciclo). A categoria neutra de todo lançamento gerado pelo app vem de `lancamentos.categoria_de_transferencia`, que **garante** a categoria de sistema "Transferências" (`system_categories.CHAVE_TRANSFERENCIA`).
 
 ## Implementação: 🔄 Rotas HTTP — `backend/app/routers/` (20 arquivos, ~5,9 mil linhas)
 > Camada fina: valida entrada, resolve o usuário (`security.py`) e delega ao domínio. Par `# 🔄 [INÍCIO: ROTA - <NOME>]`.
@@ -133,7 +135,7 @@
 | `payroll.py` | 183 | `ROTA - PAYROLL` |
 | `realtime.py` | 55 | `ROTA - REALTIME` |
 | `recurrences.py` | 125 | `ROTA - RECURRENCES` |
-| `statements.py` | 143 | `ROTA - STATEMENTS` |
+| `statements.py` | 217 | `ROTA - STATEMENTS` |
 | `transactions.py` | 415 | `ROTA - TRANSACTIONS` |
 | `workspaces.py` | 109 | `ROTA - WORKSPACES` |
 
@@ -216,7 +218,7 @@
 | `realtime.ts` | 194 | `SERVIÇO - REALTIME` |
 | `settings.ts` | 82 | `SERVIÇO - SETTINGS` |
 | `statements.test.ts` | 74 | `TESTE - STATEMENTS` |
-| `statements.ts` | 42 | `SERVIÇO - STATEMENTS` |
+| `statements.ts` | 58 | `SERVIÇO - STATEMENTS` |
 | `storage.ts` | 42 | `SERVIÇO - STORAGE` |
 | `supabase.ts` | 32 | `SERVIÇO - SUPABASE` |
 
@@ -225,7 +227,7 @@
 
 | Arquivo | Linhas | Marcador (âncora) |
 | --- | --- | --- |
-| `AppContext.tsx` | 1272 | `CONTEXTO - APPCONTEXT` |
+| `AppContext.tsx` | 1296 | `CONTEXTO - APPCONTEXT` |
 | `AuthContext.tsx` | 206 | `CONTEXTO - AUTHCONTEXT` |
 | `useFinancialChartModel.ts` | 36 | `HOOK - USEFINANCIALCHARTMODEL` |
 | `useWorkspaceConfig.ts` | 15 | `HOOK - USEWORKSPACECONFIG` |

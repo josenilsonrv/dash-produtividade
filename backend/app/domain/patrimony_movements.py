@@ -21,10 +21,10 @@ from typing import Any
 
 from sqlalchemy.orm import Session
 
-from ..models import Category, Goal, Investment, PatrimonyItem, Transaction
+from ..models import Goal, Investment, PatrimonyItem, Transaction
 from .dates import today_iso
+from .lancamentos import categoria_de_transferencia
 from .lancamentos import criar as criar_lancamento
-from .naming import CHAVE_POR_NOME
 
 # ============ TIPOS DE MOVIMENTACAO ============
 APORTE = "aporte"
@@ -86,21 +86,6 @@ def tipo_inverso(tipo: str) -> str:
 # ⚙️ [FIM: DOMÍNIO - PATRIMONY MOVEMENTS - TIPO INVERSO]
 
 
-# ⚙️ [INÍCIO: DOMÍNIO - PATRIMONY MOVEMENTS - CATEGORIA DA TRANSFERENCIA]
-def categoria_de_transferencia(db: Session) -> str:
-    """Categoria "Transferencias" (chave estavel §48) — `""` quando o usuario ainda nao tem.
-
-    Aporte/resgate NAO sao receita nem despesa: a categoria de transferencia e o que a tela usa
-    para rotular o lancamento sem inflar nenhum dos dois lados.
-    """
-    chave = CHAVE_POR_NOME["Transferências"]
-    for categoria in db.query(Category).all():
-        if str(getattr(categoria, "categoryKey", "") or "") == chave:
-            return str(categoria.id)
-    return ""
-# ⚙️ [FIM: DOMÍNIO - PATRIMONY MOVEMENTS - CATEGORIA DA TRANSFERENCIA]
-
-
 # ⚙️ [INÍCIO: DOMÍNIO - PATRIMONY MOVEMENTS - REGISTRAR]
 def registrar(
     db: Session,
@@ -113,6 +98,7 @@ def registrar(
     account_id: str | None = None,
     category_id: str | None = None,
     workspace_id: str | None = None,
+    user_id: str | None = None,
 ) -> tuple[Transaction, Any]:
     """Registra a movimentacao: mexe na subcategoria e cria o LANCAMENTO VINCULADO.
 
@@ -170,7 +156,7 @@ def registrar(
     else:
         # Dinheiro que so mudou de lugar. A ponta que E CONTA vai no lado certo: o aporte DEBITA a
         # conta (origem) e o resgate a CREDITA (destino) — a outra ponta e a subcategoria.
-        dados["categoryId"] = categoria_de_transferencia(db)
+        dados["categoryId"] = categoria_de_transferencia(db, user_id=user_id)
         dados["categorySource"] = "system"
         if tipo == APORTE:
             dados["accountId"] = str(account_id or "")

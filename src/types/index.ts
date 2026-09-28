@@ -62,6 +62,13 @@ export interface Transaction {
   investmentId?: string;
   patrimonyItemId?: string;
   /**
+   * PAGAMENTO DE FATURA (§D2): o lançamento VINCULADO que sai da conta ao pagar a fatura.
+   *
+   * Nasce `transfer` — NEUTRO em receitas/despesas, porque as compras do ciclo JÁ eram as despesas.
+   * Não confundir com `cardId`, que significa "compra NO cartão" (e não move a conta).
+   */
+  cardStatementPaymentId?: string;
+  /**
    * NOME ORIGINAL (§53): a legenda que veio do provedor/arquivo — ou o próprio título, quando o
    * lançamento foi digitado. Gravado uma vez e **nunca** alterado: renomear o título não apaga de
    * onde o texto veio. É o que a janela de edição mostra e o que o "Restaurar" devolve.
@@ -1009,6 +1016,11 @@ export interface AppContextType {
     amount: number;
     accountId?: string;
   }) => Promise<void>;
+  /**
+   * DESFAZ o pagamento da fatura (§D2): o servidor apaga o lançamento vinculado (estornando a
+   * conta pelo fluxo único) e o registro do ciclo, que volta a ficar em aberto.
+   */
+  undoCardStatementPayment: (paymentId: string) => Promise<void>;
   /**
    * ANTECIPA parcelas (§9/A + Modelo 1): ação de domínio no servidor. Traz as parcelas para o
    * ciclo da quitação e quita (cartão) / realiza (sem cartão).

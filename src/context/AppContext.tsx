@@ -8,7 +8,7 @@ import type { Collection, Identifiable } from '../services/collection.ts';
 import { generateId } from '../lib/id.ts';
 import { escolherWorkspace } from '../lib/workspace.ts';
 import { formatCurrency, formatDate, todayISO } from '../lib/format.ts';
-import { payStatement } from '../services/statements.ts';
+import { deleteStatementPayment, payStatement } from '../services/statements.ts';
 import {
   anteciparParcelas as anteciparParcelasApi,
   cancelarParcelas as cancelarParcelasApi,
@@ -382,6 +382,29 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
     ]);
     pushToast('Fatura paga!', 'success');
   }, [transactions, accounts, cardStatementPayments, currentWorkspace, pushToast]);
+
+  /**
+   * DESFAZ o pagamento da fatura: o servidor apaga o LANCAMENTO VINCULADO (§D2), o que estorna a
+   * conta pelo fluxo único, e remove o registro do ciclo — a fatura volta a ficar em aberto.
+   */
+  const undoCardStatementPayment = useCallback(async (paymentId: string) => {
+    try {
+      await deleteStatementPayment(paymentId);
+    } catch (erro) {
+      pushToast(
+        erro instanceof Error ? erro.message : 'Não foi possível desfazer o pagamento.',
+        'error',
+      );
+      return;
+    }
+
+    await Promise.all([
+      transactions.refresh(),
+      accounts.refresh(),
+      cardStatementPayments.refresh(),
+    ]);
+    pushToast('Pagamento desfeito: a fatura voltou a ficar em aberto.', 'info');
+  }, [transactions, accounts, cardStatementPayments, pushToast]);
 
   /**
    * ANTECIPA parcelas (§9/A + Modelo 1): ação de DOMÍNIO no servidor. Traz as parcelas para o
@@ -1220,6 +1243,7 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
     deleteReceivable: (id: string) => { receivables.remove(id); pushToast('Recebível excluído.', 'info'); },
 
     payCardStatement,
+    undoCardStatementPayment,
     anteciparParcelas,
     cancelarParcelas,
     editarParcelas,

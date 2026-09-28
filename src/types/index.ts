@@ -827,6 +827,19 @@ export type ToastType = 'success' | 'error' | 'warning' | 'info';
 // ⚙️ [INÍCIO: TIPOS - INDEX - THEME MODE]
 export type ThemeMode = 'light' | 'dark' | 'violet';
 // ⚙️ [FIM: TIPOS - INDEX - THEME MODE]
+// ⚙️ [INÍCIO: TIPOS - INDEX - SALDO INICIAL INPUT]
+/**
+ * O que o usuário informa para registrar o SALDO INICIAL de uma conta (§Saldo).
+ *
+ * O saldo inicial não é campo da conta: é uma RECEITA datada, criada pelo caminho único de
+ * escrita (`lib/openingBalance.ts` decide a forma canônica do lançamento).
+ */
+export interface SaldoInicialInput {
+  accountId: string;
+  amount: number;
+  date: string;
+}
+// ⚙️ [FIM: TIPOS - INDEX - SALDO INICIAL INPUT]
 
 // ⚙️ [INÍCIO: TIPOS - INDEX - APP CONTEXT TYPE]
 export interface AppContextType {
@@ -856,13 +869,31 @@ export interface AppContextType {
   clients: Client[];
   receivables: Receivable[];
 
-  addTransaction: (t: Transaction) => void;
+  /**
+   * Adiciona um lançamento pelo caminho ÚNICO de escrita local (nome original + efeito no saldo).
+   * `message` permite à ação que ORIGINOU o lançamento dizer o que aconteceu (ex.: saldo inicial).
+   */
+  addTransaction: (t: Transaction, message?: string) => void;
   updateTransaction: (t: Transaction) => void;
   deleteTransaction: (id: string) => void;
 
-  addAccount: (input: Omit<Account, 'id'>) => Account;
-  updateAccount: (account: Account) => void;
+  /**
+   * A conta nasce com **saldo 0** (§Saldo): o "saldo inicial" saiu do cadastro e passou a ser um
+   * lançamento de RECEITA. O saldo é DERIVADO dos lançamentos — nunca digitado.
+   */
+  addAccount: (input: Omit<Account, 'id' | 'balance'>) => Account;
+  /** Edição de conta: o `id` identifica e o resto é PARCIAL — o merge preserva o que não veio. */
+  updateAccount: (account: Partial<Account> & Pick<Account, 'id'>) => void;
   deleteAccount: (id: string) => void;
+
+  /**
+   * REGISTRA O SALDO INICIAL de uma conta como RECEITA (§Saldo): garante a categoria de sistema
+   * ("Saldo inicial") e cria o lançamento pelo caminho único de escrita.
+   *
+   * Deixou de ser um campo do cadastro: assim o valor tem histórico, data e categoria — e o saldo
+   * da conta passa a ser a soma dos lançamentos, sem número digitado para divergir depois.
+   */
+  registrarSaldoInicial: (input: SaldoInicialInput) => void;
 
   addCard: (input: Omit<CreditCard, 'id'>) => void;
   updateCard: (card: CreditCard) => void;

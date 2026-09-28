@@ -1,0 +1,181 @@
+// ⚙️ [INÍCIO: LIB - SALDO]
+import { describe, expect, it } from 'vitest';
+import { contasCorrentes, ehContaCorrente, saldoEmContasCorrentes } from './saldo.ts';
+import { buildPatrimony } from './patrimony.ts';
+import type { Account } from '../types/index.ts';
+
+/**
+ * SALDO = SÓ CONTA CORRENTE.
+ *
+ * O Saldo é o dinheiro disponível nas contas marcadas como CONTA CORRENTE, acumulado de todos
+ * os meses e anos. Poupança, carteira digital, dinheiro e investimento NÃO entram (são
+ * patrimônio). Transferir da corrente para a poupança REDUZ o Saldo.
+ */
+// ⚙️ [INÍCIO: LIB - SALDO - CONTA DE TESTE]
+const conta = (overrides: Partial<Account> = {}): Account => ({
+  id: 'acc1',
+  name: 'Conta',
+  institution: 'Banco',
+  type: 'checking',
+  balance: 0,
+  color: '#000000',
+  icon: 'wallet',
+  currency: 'BRL',
+  ...overrides,
+});
+// ⚙️ [FIM: LIB - SALDO - CONTA DE TESTE]
+
+// 🧪 [INÍCIO: TESTE - SALDO CONTA CORRENTE]
+describe('saldo — só a conta corrente conta', () => {
+  it('reconhece o tipo "Conta corrente" e recusa os demais', () => {
+    expect(ehContaCorrente(conta({ type: 'checking' }))).toBe(true);
+    expect(ehContaCorrente(conta({ type: 'savings' }))).toBe(false);
+    expect(ehContaCorrente(conta({ type: 'digital' }))).toBe(false);
+    expect(ehContaCorrente(conta({ type: 'cash' }))).toBe(false);
+    expect(ehContaCorrente(conta({ type: 'investment' }))).toBe(false);
+  });
+
+  it('separa as contas correntes das demais', () => {
+    const contas = [
+      conta({ id: 'a', type: 'checking' }),
+      conta({ id: 'b', type: 'savings' }),
+      conta({ id: 'c', type: 'checking' }),
+    ];
+    expect(contasCorrentes(contas).map((c) => c.id)).toEqual(['a', 'c']);
+  });
+
+  it('soma o saldo de TODAS as contas correntes (pode haver mais de uma)', () => {
+    expect(
+      saldoEmContasCorrentes([
+        conta({ id: 'a', type: 'checking', balance: 1000 }),
+        conta({ id: 'b', type: 'checking', balance: 250.5 }),
+      ]),
+    ).toBe(1250.5);
+  });
+
+  it('ignora poupança, carteira digital, dinheiro e investimento', () => {
+    expect(
+      saldoEmContasCorrentes([
+        conta({ id: 'a', type: 'checking', balance: 1000 }),
+        conta({ id: 'b', type: 'savings', balance: 999999 }),
+        conta({ id: 'c', type: 'digital', balance: 999999 }),
+        conta({ id: 'd', type: 'cash', balance: 999999 }),
+        conta({ id: 'e', type: 'investment', balance: 999999 }),
+      ]),
+    ).toBe(1000);
+  });
+
+  it('é ACUMULADO: o saldo de cada conta já traz todos os meses/anos', () => {
+    expect(saldoEmContasCorrentes([conta({ type: 'checking', balance: 4700 })])).toBe(4700);
+  });
+
+  it('transferir da corrente para a poupança reduz o Saldo', () => {
+    // A transferência já foi aplicada nos saldos: a corrente caiu e a poupança subiu.
+    const contas = [
+      conta({ id: 'corrente', type: 'checking', balance: 4000 }),
+      conta({ id: 'poupanca', type: 'savings', balance: 1000 }),
+    ];
+    expect(saldoEmContasCorrentes(contas)).toBe(4000);
+  });
+
+  it('sem conta corrente, o Saldo é zero (só há patrimônio)', () => {
+    expect(saldoEmContasCorrentes([conta({ type: 'savings', balance: 500 })])).toBe(0);
+    expect(saldoEmContasCorrentes([])).toBe(0);
+  });
+
+  it('aceita conta corrente negativa (cheque especial)', () => {
+    expect(
+      saldoEmContasCorrentes([
+        conta({ id: 'a', type: 'checking', balance: 100 }),
+        conta({ id: 'b', type: 'checking', balance: -250 }),
+      ]),
+    ).toBe(-150);
+  });
+
+  it('arredonda a soma a 2 casas (ruído de ponto flutuante)', () => {
+    expect(
+      saldoEmContasCorrentes([
+        conta({ id: 'a', type: 'checking', balance: 0.1 }),
+        conta({ id: 'b', type: 'checking', balance: 0.2 }),
+      ]),
+    ).toBe(0.3);
+  });
+});
+// 🧪 [FIM: TESTE - SALDO CONTA CORRENTE]
+
+/**
+ * TRAVA ANTI-REGRESSÃO: o Saldo tem DONO único (src/lib/saldo.ts). Nenhuma tela volta a somar
+ * `account.balance` de todas as contas por conta própria — o Saldo é só conta corrente.
+ */
+// 🧪 [INÍCIO: TESTE - TRAVA SALDO CONTA CORRENTE]
+describe('trava — o Saldo tem dono único', () => {
+  const TELAS = import.meta.glob('../pages/*.tsx', {
+    query: '?raw',
+    import: 'default',
+    eager: true,
+  }) as Record<string, string>;
+
+  const fonte = (nome: string): string =>
+    Object.entries(TELAS).find(([arquivo]) => arquivo.endsWith('/' + nome))?.[1] ?? '';
+
+  it('as telas que mostram Saldo usam o dono do cálculo, sem soma local', () => {
+    const infratores: string[] = [];
+    for (const nome of [
+      'DashboardPage.tsx',
+      'AccountsPage.tsx',
+      'AIAssistantPage.tsx',
+      'CashFlowPage.tsx',
+      'StatementPage.tsx',
+    ]) {
+      const texto = fonte(nome);
+      if (!texto) {
+        infratores.push(nome + ': nao encontrado');
+        continue;
+      }
+      if (!texto.includes('saldoEmContasCorrentes')) infratores.push(nome + ': nao usa saldoEmContasCorrentes');
+      if (/accounts\.reduce\([^;]{0,80}?\.balance/.test(texto)) infratores.push(nome + ': soma saldo localmente');
+    }
+    expect(infratores).toEqual([]);
+  });
+});
+// 🧪 [FIM: TESTE - TRAVA SALDO CONTA CORRENTE]
+// 🧪 [INÍCIO: TESTE - SALDO X PATRIMONIO]
+/**
+ * A FRONTEIRA: o Saldo (conta corrente) × o Patrimônio (todas as contas). São números diferentes
+ * de propósito — `buildPatrimony.bankTotal` é a riqueza, `checkingTotal` é o Saldo.
+ */
+describe('Saldo × Patrimônio — a fronteira', () => {
+  const contas = [
+    conta({ id: 'corrente', type: 'checking', balance: 4000 }),
+    conta({ id: 'poupanca', type: 'savings', balance: 1000 }),
+    conta({ id: 'carteira', type: 'digital', balance: 250 }),
+  ];
+
+  it('bankTotal é a soma de TODAS as contas (patrimônio)', () => {
+    expect(buildPatrimony(contas, [], []).bankTotal).toBe(5250);
+  });
+
+  it('checkingTotal é o SALDO: só as contas correntes', () => {
+    const snapshot = buildPatrimony(contas, [], []);
+    expect(snapshot.checkingTotal).toBe(4000);
+    expect(snapshot.checkingTotal).toBe(saldoEmContasCorrentes(contas));
+  });
+
+  it('transferir da corrente para a poupança derruba o Saldo e mantém o Patrimônio', () => {
+    // A transferência já foi aplicada nos saldos: a corrente caiu, a poupança subiu.
+    const depois = [
+      conta({ id: 'corrente', type: 'checking', balance: 3000 }),
+      conta({ id: 'poupanca', type: 'savings', balance: 2000 }),
+      conta({ id: 'carteira', type: 'digital', balance: 250 }),
+    ];
+    const antesSnapshot = buildPatrimony(contas, [], []);
+    const depoisSnapshot = buildPatrimony(depois, [], []);
+
+    expect(depoisSnapshot.checkingTotal).toBe(3000);
+    expect(depoisSnapshot.checkingTotal).toBeLessThan(antesSnapshot.checkingTotal);
+    expect(depoisSnapshot.bankTotal).toBe(antesSnapshot.bankTotal); // o dinheiro não sumiu
+    expect(depoisSnapshot.net).toBe(antesSnapshot.net);
+  });
+});
+// 🧪 [FIM: TESTE - SALDO X PATRIMONIO]
+// ⚙️ [FIM: LIB - SALDO]

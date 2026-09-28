@@ -74,7 +74,7 @@
 - **[src/main.tsx · Linhas 1-N ~]** `// 🚀 [INÍCIO: APP - MAIN]` -> `createRoot(...).render(<App />)` + providers
 - **[src/App.tsx · Linhas 1-N ~]** `// 🚀 [INÍCIO: APP - APP]` -> roteamento entre páginas
 - **[src/index.css · Linhas 1-N ~]** `/* 🎨 [INÍCIO: ESTILO - INDEX] */` -> camadas Tailwind + tokens visuais
-- **[src/types/index.ts · Linhas 1-N ~]** `// ⚙️ [INÍCIO: TIPOS - INDEX]` -> contratos de tipo do domínio (fonte de verdade no front)
+- **[src/types/index.ts · Linhas 1-1104 ~]** `// ⚙️ [INÍCIO: TIPOS - INDEX]` -> contratos de tipo do domínio (fonte de verdade no front)
 
 ## Implementação: ⚙️ Regras de negócio — `backend/app/domain/` (26 arquivos, ~7,3 mil linhas)
 > Regras puras do domínio financeiro, sem HTTP. Cada arquivo tem o par `# ⚙️ [INÍCIO: DOMÍNIO - <NOME>]`.
@@ -153,14 +153,14 @@
 
 | Arquivo | Linhas | Marcador (âncora) |
 | --- | --- | --- |
-| `AccountsPage.tsx` | 244 | `PÁGINA - ACCOUNTS` |
-| `AIAssistantPage.tsx` | 151 | `PÁGINA - AIASSISTANT` |
+| `AccountsPage.tsx` | 343 | `PÁGINA - ACCOUNTS` |
+| `AIAssistantPage.tsx` | 156 | `PÁGINA - AIASSISTANT` |
 | `BudgetPage.tsx` | 254 | `PÁGINA - BUDGET` |
-| `CashFlowPage.tsx` | 55 | `PÁGINA - CASHFLOW` |
+| `CashFlowPage.tsx` | 60 | `PÁGINA - CASHFLOW` |
 | `ClientsPage.tsx` | 232 | `PÁGINA - CLIENTS` |
 | `CostCentersPage.tsx` | 294 | `PÁGINA - COSTCENTERS` |
 | `CreditCardsPage.tsx` | 138 | `PÁGINA - CREDITCARDS` |
-| `DashboardPage.tsx` | 556 | `PÁGINA - DASHBOARD` |
+| `DashboardPage.tsx` | 558 | `PÁGINA - DASHBOARD` |
 | `DREPage.tsx` | 99 | `PÁGINA - DRE` |
 | `EmployeesPage.tsx` | 361 | `PÁGINA - EMPLOYEES` |
 | `ExpensesPage.tsx` | 339 | `PÁGINA - EXPENSES` |
@@ -180,7 +180,7 @@
 | `ReportsPage.tsx` | 139 | `PÁGINA - REPORTS` |
 | `RevenuesPage.tsx` | 264 | `PÁGINA - REVENUES` |
 | `SettingsPage.tsx` | 547 | `PÁGINA - SETTINGS` |
-| `StatementPage.tsx` | 172 | `PÁGINA - STATEMENT` |
+| `StatementPage.tsx` | 177 | `PÁGINA - STATEMENT` |
 | `TaxPlanningPage.tsx` | 507 | `PÁGINA - TAXPLANNING` |
 | `TransactionsPage.tsx` | 405 | `PÁGINA - TRANSACTIONS` |
 
@@ -220,14 +220,18 @@
 
 | Arquivo | Linhas | Marcador (âncora) |
 | --- | --- | --- |
-| `AppContext.tsx` | 1153 | `CONTEXTO - APPCONTEXT` |
+| `AppContext.tsx` | 1191 | `CONTEXTO - APPCONTEXT` |
 | `AuthContext.tsx` | 206 | `CONTEXTO - AUTHCONTEXT` |
 | `useFinancialChartModel.ts` | 36 | `HOOK - USEFINANCIALCHARTMODEL` |
 | `useWorkspaceConfig.ts` | 15 | `HOOK - USEWORKSPACECONFIG` |
 
-## Implementação: ⚙️ Regras puras do front — `src/lib/` (86 arquivos, ~9,4 mil linhas)
+## Implementação: ⚙️ Regras puras do front — `src/lib/` (88 arquivos, ~10,1 mil linhas)
 > Cálculos e regras **puras** usados pelas telas (dedup, recorrência, faturas, DRE, impostos, formatação). Cada arquivo tem o par `// ⚙️ [INÍCIO: LIB - <NOME>]` na linha 1 — localize pelo nome do arquivo (`Ctrl+Shift+F` por `[INÍCIO: LIB -`).
 > **É aqui que os testes de `src/**/*.test.ts` batem:** ao mudar uma regra em `lib/`, rode `npm run test:frontend`.
+
+> **`saldo.ts`** — dono do SALDO: soma só as contas de tipo "Conta corrente" (`checking`), acumulado; os demais tipos compõem o patrimônio (`patrimony.ts`, que expõe `checkingTotal` = Saldo e `bankTotal` = todas as contas). Consumido por `DashboardPage`, `AccountsPage`, `StatementPage`, `CashFlowPage`, `AIAssistantPage` e `financialSeries.ts`; a trava anti-regressão está em `src/lib/saldo.test.ts`.
+
+> **`openingBalance.ts`** — o SALDO INICIAL como **lançamento de receita** (não é campo da conta): `lancamentoDeSaldoInicial` devolve o lançamento canônico (`income`, `paid`, `categorySource: 'system'`) e `categoriaSaldoInicial` acha a categoria de sistema pela chave `saldo-inicial`. Chamado só pelo `AppContext.registrarSaldoInicial` (ação rápida em `AccountsPage`); a definição da categoria é espelhada em `backend/app/domain/system_categories.py::garantir_categoria_saldo_inicial` (paridade travada em `src/lib/systemCategories.test.ts` + `backend/tests/test_system_categories.py`).
 
 ## Implementação: 🎨 Componentes — `src/components/` (56 arquivos, ~8,9 mil linhas)
 > UI reutilizável: layout (`components/layout/MainLayout.tsx` = shell/roteamento), formulários, gráficos (Recharts), modais e primitivos. Par `// 🎨 [INÍCIO: COMPONENTE - <NOME>]`.
@@ -257,8 +261,8 @@
 1. **Formato:** `<comentário> <emoji> [INÍCIO: ÁREA - NOME]` … `<comentário> <emoji> [FIM: ÁREA - NOME]` — nomes **idênticos**.
 2. **Comentário por linguagem:** `//` TS/TSX/JS · `#` Python/Shell · `/* */` CSS · `<!-- -->` HTML. Shebang: par **depois** da linha 1.
 3. **Emoji × área:** 🚀 APP/BACKEND/BUILD/HTML · 💾 BANCO DE DADOS/MIGRAÇÃO · 🔄 SERVIÇO/ROTA/CONTEXTO/HOOK · ⚙️ DOMÍNIO/LIB/TIPOS · 🎨 PÁGINA/COMPONENTE/ESTILO · 🧪 TESTE/SCRIPT · 🚨 CRÍTICO · 📊 MÉTRICAS.
-4. **Fase 1 (feita):** par file-level em todos os 333 arquivos de código (0 desbalanceados).
-5. **Fase 2 (feita):** **1.943 blocos** marcados em **250 arquivos** (`[INÍCIO: ÁREA - NOME - SÍMBOLO]`) — ao criar um bloco novo, marque-o e atualize esta bússola.
+4. **Fase 1 (feita):** par file-level em todos os 335 arquivos de código (0 desbalanceados).
+5. **Fase 2 (feita):** **1.949 blocos** marcados em **252 arquivos** (`[INÍCIO: ÁREA - NOME - SÍMBOLO]`) — ao criar um bloco novo, marque-o e atualize esta bússola.
 6. **Não marcar (gerados):** `dist/`, `.smoke/`, `node_modules/`, `backend/.venv/`, `**/__pycache__/`, `.pytest_cache/`, `backend/migrations/versions/**`, `package-lock.json`, `.env*`, `*.log`.
 7. **Validação depois de editar:** `npm run test:frontend` · `npm run test:backend` · `npm run build` · `node scripts/antes-do-push.mjs`.
 8. **Regra de Ouro:** toda alteração de código **atualiza** o trecho correspondente deste documento (linhas `~`, âncora e assinatura).

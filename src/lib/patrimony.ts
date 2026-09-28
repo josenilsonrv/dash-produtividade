@@ -1,5 +1,6 @@
 // ⚙️ [INÍCIO: LIB - PATRIMONY]
 import type { Account, Investment, PatrimonyItem } from '../types/index.ts';
+import { saldoEmContasCorrentes } from './saldo.ts';
 
 /**
  * Patrimônio (§22): Ativos − Passivos = Patrimônio Líquido.
@@ -11,6 +12,8 @@ import type { Account, Investment, PatrimonyItem } from '../types/index.ts';
 // ⚙️ [INÍCIO: LIB - PATRIMONY - PATRIMONY SNAPSHOT]
 export interface PatrimonySnapshot {
   bankTotal: number;
+  /** SALDO (dono: `saldo.ts`): só as contas correntes. Mesma fonte usada pelas telas. */
+  checkingTotal: number;
   investmentTotal: number;
   manualAssets: number;
   cardDebt: number;
@@ -27,7 +30,11 @@ export function buildPatrimony(
   items: PatrimonyItem[],
   cardDebt = 0,
 ): PatrimonySnapshot {
+  // Bancos = TODAS as contas: o patrimônio é a riqueza total (corrente + poupança + digital +
+  // dinheiro + investimento). Isso NÃO é o Saldo — o Saldo (§`saldo.ts`) é só a conta corrente.
+  // `checkingTotal` vem do dono do cálculo para as telas não recalcularem por conta própria.
   const bankTotal = accounts.reduce((s, a) => s + a.balance, 0);
+  const checkingTotal = saldoEmContasCorrentes(accounts);
   const investmentTotal = investments.reduce((s, i) => s + i.currentValue, 0);
 
   const manualAssets = items
@@ -42,6 +49,7 @@ export function buildPatrimony(
 
   return {
     bankTotal,
+    checkingTotal,
     investmentTotal,
     manualAssets,
     cardDebt,

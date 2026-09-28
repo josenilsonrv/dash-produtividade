@@ -1,7 +1,7 @@
 // 🎨 [INÍCIO: COMPONENTE - ACCOUNTFORMMODAL]
 import { useEffect, useState } from 'react';
 import { FormModal } from '../ui/FormModal.tsx';
-import { Field, Input, MoneyInput, Select } from '../ui/Field.tsx';
+import { Field, Input, Select } from '../ui/Field.tsx';
 import { IconPicker } from '../ui/IconPicker.tsx';
 import type { IconName } from '../../lib/icons.tsx';
 import { useApp } from '../../context/AppContext.tsx';
@@ -20,7 +20,6 @@ interface FormState {
   name: string;
   institution: string;
   type: Account['type'];
-  balance: string;
   color: string;
   icon: IconName;
   currency: string;
@@ -32,7 +31,6 @@ const emptyForm = (): FormState => ({
   name: '',
   institution: '',
   type: 'checking',
-  balance: '0,00',
   color: '#3b82f6',
   icon: 'wallet',
   currency: 'BRL',
@@ -53,7 +51,6 @@ export const AccountFormModal: React.FC<AccountFormModalProps> = ({ isOpen, onCl
         name: editing.name,
         institution: editing.institution,
         type: editing.type,
-        balance: String(editing.balance),
         color: editing.color,
         icon: editing.icon,
         currency: editing.currency,
@@ -71,8 +68,6 @@ export const AccountFormModal: React.FC<AccountFormModalProps> = ({ isOpen, onCl
     const next: Record<string, string> = {};
     if (!form.name.trim()) next.name = 'Informe o nome da conta.';
     if (!form.institution.trim()) next.institution = 'Informe a instituição.';
-    const balance = Number(String(form.balance).replace(',', '.'));
-    if (Number.isNaN(balance)) next.balance = 'Saldo inválido.';
     setErrors(next);
     if (Object.keys(next).length > 0) return;
 
@@ -80,7 +75,6 @@ export const AccountFormModal: React.FC<AccountFormModalProps> = ({ isOpen, onCl
       name: form.name.trim(),
       institution: form.institution.trim(),
       type: form.type,
-      balance,
       color: form.color,
       icon: form.icon,
       currency: form.currency,
@@ -114,9 +108,6 @@ export const AccountFormModal: React.FC<AccountFormModalProps> = ({ isOpen, onCl
             <option value="cash">Dinheiro</option>
             <option value="investment">Investimentos</option>
           </Select>
-        </Field>
-        <Field label="Saldo (R$)" error={errors.balance}>
-          <MoneyInput value={form.balance} onChange={(valor) => set('balance', valor)} invalid={!!errors.balance} permitirNegativo />
         </Field>
         <Field label="Moeda">
           <Select value={form.currency} onChange={(e) => set('currency', e.target.value)}>

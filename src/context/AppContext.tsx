@@ -36,12 +36,15 @@ import {
 import {
   CHAVE_ESTOQUE,
   CHAVE_FOLHA,
+  CHAVE_SALDO_INICIAL,
   DEFINICAO_ESTOQUE,
   DEFINICAO_FOLHA,
+  DEFINICAO_SALDO_INICIAL,
   categoriaDeSistema,
   novaCategoriaDeSistema,
 } from '../lib/systemCategories.ts';
 import { chaveDaFolha, detalheDoCusto, lancamentoDaFolha } from '../lib/payrollFlow.ts';
+import { categoriaSaldoInicial, lancamentoDeSaldoInicial } from '../lib/openingBalance.ts';
 import { contaPadrao } from '../services/settings.ts';
 import { reprocessarRequest } from '../services/maintenance.ts';
 import { criarMovimentacaoDeMeta, excluirMovimentacaoDeMeta } from '../services/goalMovements.ts';
@@ -51,7 +54,7 @@ import { Spinner } from '../components/ui/Spinner.tsx';
 import type {
   Account, AppContextType, Budget, Category, Client, CostCenter, CreditCard, Employee, Goal, GoalMovementInput, ImportJob,
   InventoryMovement, InventoryProduct, Investment, LancamentoDeEstoqueResult, GerarFolhaInput, GerarFolhaResult, ReprocessarInput, ReprocessarResult,
-  Notification, PatrimonyItem, ProLabore, ProfitDistribution, Receivable, RecurrenceRule, TaxProfile, ThemeMode, ToastType, Transaction, Workspace,
+  Notification, PatrimonyItem, ProLabore, ProfitDistribution, Receivable, RecurrenceRule, SaldoInicialInput, TaxProfile, ThemeMode, ToastType, Transaction, Workspace,
 } from '../types/index.ts';
 
 const THEME_KEY = 'fincontrol-theme';
@@ -282,7 +285,7 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
     }
   }, [adjustAccount]);
 
-  const addTransaction = useCallback((t: Transaction) => {
+  const addTransaction = useCallback((t: Transaction, message = 'Transação adicionada com sucesso!') => {
     /*
      * §53: o NOME ORIGINAL nasce aqui, no ponto ÚNICO de escrita local — paridade com o backend
      * (`POST /api/transactions`). Em lançamento importado é a legenda do provedor/arquivo; no
@@ -298,7 +301,7 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
     transactions.create({ ...comNomeOriginal, workspaceId: currentWorkspace.id });
     applyEffect(comNomeOriginal, 1);
     accounts.refresh();
-    pushToast('Transação adicionada com sucesso!', 'success');
+    pushToast(message, 'success');
   }, [transactions, applyEffect, accounts, pushToast, currentWorkspace]);
 
   const updateTransaction = useCallback((t: Transaction) => {
@@ -987,9 +990,44 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
     updateTransaction,
     deleteTransaction,
 
-    addAccount: (input: Omit<Account, 'id'>) => accounts.create({ ...input, id: generateId(), workspaceId: currentWorkspace.id }),
-    updateAccount: (account: Account) => { accounts.update(account.id, account); pushToast('Conta atualizada!', 'success'); },
+    addAccount: (input: Omit<Account, 'id' | 'balance'>) => {
+      // A conta nasce com saldo ZERO (§Saldo): o "saldo inicial" saiu do cadastro e virou um
+      // lançamento de RECEITA — o campo é derivado, não digitado.
+      const conta = accounts.create({ balance: 0, ...input, id: generateId(), workspaceId: currentWorkspace.id });
+      // O saldo inicial agora é LANÇAMENTO de receita (o campo saiu da conta): garante a
+      // categoria de sistema para o usuário lançar em Receitas/Transações.
+      if (!categoriaDeSistema(categories.items, CHAVE_SALDO_INICIAL)) {
+        categories.create({ ...novaCategoriaDeSistema(DEFINICAO_SALDO_INICIAL), id: generateId() });
+      }
+      return conta;
+    },
+    updateAccount: (account: Partial<Account> & Pick<Account, 'id'>) => { accounts.update(account.id, account); pushToast('Conta atualizada!', 'success'); },
     deleteAccount: (id: string) => { accounts.remove(id); pushToast('Conta excluída.', 'info'); },
+
+    /*
+     * SALDO INICIAL (§Saldo): garante a categoria de SISTEMA e cria a RECEITA pelo caminho único
+     * de escrita (`addTransaction`) — mesmo efeito no saldo, mesmo histórico, mesma auditoria.
+     *
+     * A ORDEM importa no modo remoto: a categoria é criada ANTES do lançamento, então a fila de
+     * escritas envia o `POST /api/categories` primeiro e o `POST /api/transactions` sempre encontra
+     * a categoria.
+     */
+    registrarSaldoInicial: (input: SaldoInicialInput) => {
+      const existente = categoriaSaldoInicial(categories.items);
+      const categoria = existente ?? categories.create({
+        ...novaCategoriaDeSistema(DEFINICAO_SALDO_INICIAL),
+        id: generateId(),
+      });
+      addTransaction(
+        lancamentoDeSaldoInicial({
+          ...input,
+          date: input.date || todayISO(),
+          id: generateId(),
+          categoryId: categoria.id,
+        }),
+        'Saldo inicial registrado!',
+      );
+    },
 
     addCard: (input: Omit<CreditCard, 'id'>) => cards.create({ ...input, id: generateId(), workspaceId: currentWorkspace.id }),
     updateCard: (card: CreditCard) => { cards.update(card.id, card); pushToast('Cartão atualizado!', 'success'); },

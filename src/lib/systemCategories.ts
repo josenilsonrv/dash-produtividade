@@ -14,6 +14,7 @@ import type { Category } from '../types/index.ts';
 
 export const CHAVE_ESTOQUE = 'estoque';
 export const CHAVE_FOLHA = 'folha';
+export const CHAVE_SALDO_INICIAL = 'saldo-inicial';
 
 /** Definição de uma categoria de sistema (o que criar na primeira vez que faltar). */
 export interface DefinicaoDeCategoriaSistema {
@@ -41,6 +42,14 @@ export const DEFINICAO_FOLHA: DefinicaoDeCategoriaSistema = {
 };
 
 /** Categoria de sistema pela chave estável — `undefined` quando ainda não existe. */
+export const DEFINICAO_SALDO_INICIAL: DefinicaoDeCategoriaSistema = {
+  chave: CHAVE_SALDO_INICIAL,
+  nome: 'Saldo inicial',
+  type: 'income',
+  icon: 'wallet',
+  color: '#3b82f6',
+};
+
 export const categoriaDeSistema = (
   categories: Category[],
   chave: string,

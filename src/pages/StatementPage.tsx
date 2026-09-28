@@ -7,6 +7,7 @@ import { EmptyState } from '../components/ui/EmptyState.tsx';
 import { Icon } from '../lib/icons.tsx';
 import { downloadText, toCsv } from '../lib/download.ts';
 import { formatMonthLabel, getCurrentMonth, monthsFromDates } from '../lib/format.ts';
+import { saldoEmContasCorrentes } from '../lib/saldo.ts';
 import type { Transaction } from '../types/index.ts';
 
 /** Extrato: visão cronológica com saldo acumulado, filtros por mês/conta/tipo. */
@@ -52,13 +53,17 @@ export const StatementPage: React.FC = () => {
   /**
    * EXCEÇÃO DOCUMENTADA (§M4): o extrato NÃO é "cálculo de despesa". Ele mostra TODAS as
    * transações da conta no mês — inclusive pendentes e transferências — porque a finalidade é
-   * reproduzir o extrato bancário, não apurar resultado. Só o SALDO ACUMULADO da conta é somado
-   * aqui; os totais de receita/despesa do app vêm do contrato (§3).
+   * reproduzir o extrato bancário, não apurar resultado. "Entradas", "Saídas" e "Resultado" são
+   * do MÊS filtrado; os totais de receita/despesa do app vêm do contrato (§3).
    */
+  // 🎨 [INÍCIO: PÁGINA - STATEMENT - TOTAIS DO MES E SALDO]
   const inflow = filtered.filter((t) => t.type === 'income').reduce((s, t) => s + t.amount, 0);
   const outflow = filtered.filter((t) => t.type === 'expense').reduce((s, t) => s + t.amount, 0);
   const result = inflow - outflow;
-  const consolidated = accounts.reduce((s, a) => s + a.balance, 0);
+  // SALDO = só as contas correntes, acumulado (dono do cálculo: `src/lib/saldo.ts`) — o MESMO
+  // número do Dashboard e de Contas. A página é do mês, mas o Saldo é acumulado.
+  const consolidated = saldoEmContasCorrentes(accounts);
+  // 🎨 [FIM: PÁGINA - STATEMENT - TOTAIS DO MES E SALDO]
 
   const handleExport = () => {
     const data: (string | number)[][] = [['Data', 'Descrição', 'Categoria', 'Conta', 'Tipo', 'Valor', 'Saldo acumulado']];
@@ -95,7 +100,7 @@ export const StatementPage: React.FC = () => {
         <MetricCard title="Entradas" value={formatCurrency(inflow)} icon="trendingUp" color="#22c55e" />
         <MetricCard title="Saídas" value={formatCurrency(outflow)} icon="trendingDown" color="#ef4444" />
         <MetricCard title="Resultado do mês" value={formatCurrency(result)} icon="chartLine" color={result >= 0 ? '#22c55e' : '#ef4444'} />
-        <MetricCard title="Saldo consolidado" value={formatCurrency(consolidated)} icon="wallet" color="#3b82f6" />
+        <MetricCard title="Saldo em conta corrente" value={formatCurrency(consolidated)} icon="wallet" color="#3b82f6" />
       </div>
 
       <Card className="p-4">

@@ -14,6 +14,7 @@ import { receivableTotals } from '../lib/receivables.ts';
 import { formatDateShort, formatMonthLabel, formatPercent, getCurrentMonth, lastMonths, monthsFromDates, percentual, todayISO } from '../lib/format.ts';
 import { navegarPara } from '../lib/navigation.ts';
 import { fixedExpensesTotal, monthTotals, totalByType } from '../lib/totals.ts';
+import { saldoEmContasCorrentes } from '../lib/saldo.ts';
 import { categoryBreakdownWithColor } from '../lib/reportSections.ts';
 import { Icon, resolveIcon } from '../lib/icons.tsx';
 import type { IconName } from '../lib/icons.tsx';
@@ -90,8 +91,9 @@ export const Dashboard: React.FC = () => {
   const totalIncome = totals.receitas;
   const totalExpenses = totals.despesas;
 
+  // Saldo = só as contas correntes: o dono do cálculo é src/lib/saldo.ts.
   const totalBalance = useMemo(
-    () => accounts.reduce((sum, a) => sum + a.balance, 0),
+    () => saldoEmContasCorrentes(accounts),
     [accounts]
   );
 
@@ -335,7 +337,7 @@ export const Dashboard: React.FC = () => {
 
       {/* Metric Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-5 lg:gap-6">
-        <MetricCard title="Saldo Atual" value={formatCurrency(totalBalance)} icon="wallet" color="#3b82f6" />
+        <MetricCard title="Saldo em Conta Corrente" value={formatCurrency(totalBalance)} icon="wallet" color="#3b82f6" />
         <MetricCard title={isBusinessWorkspace ? 'Receita' : 'Receitas'} value={formatCurrency(totalIncome)} icon="trendingUp" color="#22c55e" trend={incomeTrend} />
         <MetricCard title={isBusinessWorkspace ? 'Custos' : 'Despesas'} value={formatCurrency(totalExpenses)} icon="trendingDown" color="#ef4444" trend={expenseTrend} />
         <MetricCard title="Resultado" value={formatCurrency(result)} icon={result >= 0 ? 'check' : 'alert'} color={result >= 0 ? '#22c55e' : '#ef4444'} />

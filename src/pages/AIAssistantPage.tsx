@@ -6,6 +6,7 @@ import { Card } from '../components/ui/Card.tsx';
 import { getCurrentMonth } from '../lib/format.ts';
 import { cardPurchasesTotal, totalByType } from '../lib/totals.ts';
 import { categoryBreakdown } from '../lib/reportSections.ts';
+import { contasCorrentes, saldoEmContasCorrentes } from '../lib/saldo.ts';
 
 /**
  * Assistente Financeiro ("FIN") — respostas heurísticas derivadas dos dados reais.
@@ -20,6 +21,7 @@ export const AIAssistantPage: React.FC = () => {
   const [input, setInput] = useState('');
   const chatRef = useRef<HTMLDivElement>(null);
 
+  // 🎨 [INÍCIO: PÁGINA - AIASSISTANT - PROCESS QUESTION]
   const processQuestion = useCallback((question: string): string => {
     const q = question.toLowerCase();
     const currentMonth = getCurrentMonth();
@@ -34,8 +36,10 @@ export const AIAssistantPage: React.FC = () => {
       return `Suas receitas deste mês totalizam ${formatCurrency(total)}.`;
     }
     if (q.includes('saldo') || q.includes('quanto tenho')) {
-      const total = accounts.reduce((s, a) => s + a.balance, 0);
-      return `Seu saldo total atual é de ${formatCurrency(total)}, distribuído em ${accounts.length} contas.`;
+      // SALDO = só as contas correntes, acumulado (dono do cálculo: `src/lib/saldo.ts`).
+      const correntes = contasCorrentes(accounts);
+      const total = saldoEmContasCorrentes(accounts);
+      return `Seu saldo atual em conta corrente é de ${formatCurrency(total)}, em ${correntes.length} conta(s) corrente(s).`;
     }
     if (q.includes('cartão') || q.includes('fatura')) {
       const cardSpent = cardPurchasesTotal(monthTx);
@@ -61,11 +65,11 @@ export const AIAssistantPage: React.FC = () => {
     if (q.includes('resumo') || q.includes('summary')) {
       const income = totalByType(monthTx, 'income');
       const expenses = totalByType(monthTx, 'expense');
-      const balance = accounts.reduce((s, a) => s + a.balance, 0);
-      return `Resumo Financeiro:\n\nSaldo total: ${formatCurrency(balance)}\nReceitas do mês: ${formatCurrency(income)}\nDespesas do mês: ${formatCurrency(expenses)}\nResultado: ${formatCurrency(income - expenses)}\n\n${income > expenses ? 'Você está no positivo! Continue assim.' : 'Atenção: suas despesas estão maiores que suas receitas.'}`;
+      const balance = saldoEmContasCorrentes(accounts);
+      return `Resumo Financeiro:\n\nSaldo em conta corrente: ${formatCurrency(balance)}\nReceitas do mês: ${formatCurrency(income)}\nDespesas do mês: ${formatCurrency(expenses)}\nResultado: ${formatCurrency(income - expenses)}\n\n${income > expenses ? 'Você está no positivo! Continue assim.' : 'Atenção: suas despesas estão maiores que suas receitas.'}`;
     }
     if (q.includes('previsão') || q.includes('projetado') || q.includes('futuro')) {
-      const balance = accounts.reduce((s, a) => s + a.balance, 0);
+      const balance = saldoEmContasCorrentes(accounts);
       const avgExpenses = totalByType(monthTx, 'expense');
       const projected = balance - avgExpenses;
       return `Com base nas suas despesas deste mês (${formatCurrency(avgExpenses)}), seu saldo projetado para o final do mês seria aproximadamente ${formatCurrency(projected)}.`;
@@ -73,6 +77,7 @@ export const AIAssistantPage: React.FC = () => {
 
     return 'Posso ajudar com informações sobre seus gastos, receitas, saldo, investimentos, metas, cartões e muito mais. Tente perguntar algo como "Quanto gastei este mês?" ou "Faça um resumo financeiro."';
   }, [transactions, accounts, categories, goals, investments]);
+  // 🎨 [FIM: PÁGINA - AIASSISTANT - PROCESS QUESTION]
 
   const handleSend = () => {
     if (!input.trim()) return;

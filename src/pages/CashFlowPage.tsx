@@ -5,13 +5,18 @@ import { Button } from '../components/ui/Button.tsx';
 import { MetricCard } from '../components/ui/Card.tsx';
 import { FinancialTimeSeriesChart } from '../components/charts/FinancialTimeSeriesChart.tsx';
 import { useFinancialChartModel } from '../hooks/useFinancialChartModel.ts';
+import { saldoEmContasCorrentes } from '../lib/saldo.ts';
 
 /** Fluxo de Caixa: projeção dos próximos 30/60/90 dias, na fonte única `financialSeries`. */
 export const CashFlowPage: React.FC = () => {
   const { accounts, currentWorkspace, formatCurrency } = useApp();
   const [days, setDays] = useState(30);
 
-  const currentBalance = accounts.reduce((s, a) => s + a.balance, 0);
+  // SALDO = só as contas correntes, acumulado (dono do cálculo: `src/lib/saldo.ts`). Mesma base
+  // que a projeção usa em `financialSeries` — sem recálculo paralelo.
+  // 🎨 [INÍCIO: PÁGINA - CASHFLOW - SALDO ATUAL]
+  const currentBalance = saldoEmContasCorrentes(accounts);
+  // 🎨 [FIM: PÁGINA - CASHFLOW - SALDO ATUAL]
 
   // Mesma fonte do gráfico (financialSeries): nada de recálculo paralelo.
   const projection = useFinancialChartModel(currentWorkspace.type, 'projection', { days });

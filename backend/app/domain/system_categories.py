@@ -27,6 +27,7 @@ from ..models import Category
 # Chaves estaveis das categorias de sistema. Sao a identidade — o nome pode mudar.
 CHAVE_ESTOQUE = "estoque"
 CHAVE_FOLHA = "folha"
+CHAVE_SALDO_INICIAL = "saldo-inicial"
 
 
 # ⚙️ [INÍCIO: DOMÍNIO - SYSTEM CATEGORIES - GARANTIR CATEGORIA SISTEMA]
@@ -100,4 +101,21 @@ def garantir_categoria_folha(db: Session, *, user_id: str | None) -> Category:
         color="#0ea5e9",
     )
 # ⚙️ [FIM: DOMÍNIO - SYSTEM CATEGORIES - GARANTIR CATEGORIA FOLHA]
+# ⚙️ [INÍCIO: DOMÍNIO - SYSTEM CATEGORIES - GARANTIR CATEGORIA SALDO INICIAL]
+def garantir_categoria_saldo_inicial(db: Session, *, user_id: str | None) -> Category:
+    """Categoria de sistema (RECEITA) do saldo inicial.
+
+    O saldo inicial deixou de ser um campo da conta e passou a ser um LANCAMENTO de receita:
+    esta categoria da ao usuario o lugar certo para registra-lo, sem inventar um nome.
+    """
+    return garantir_categoria_sistema(
+        db,
+        user_id=user_id,
+        chave=CHAVE_SALDO_INICIAL,
+        nome="Saldo inicial",
+        tipo="income",
+        icon="wallet",
+        color="#3b82f6",
+    )
+# ⚙️ [FIM: DOMÍNIO - SYSTEM CATEGORIES - GARANTIR CATEGORIA SALDO INICIAL]
 # ⚙️ [FIM: DOMÍNIO - SYSTEM CATEGORIES]

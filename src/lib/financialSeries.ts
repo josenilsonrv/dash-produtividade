@@ -6,6 +6,7 @@ import {
 import type { ChartContext, ChartView } from './chartConfig.ts';
 import { formatMonthLabel, getCurrentMonth, todayISO } from './format.ts';
 import { contaComoDespesa, contaComoReceita, efeitoNoCaixa, ePrevisto } from './financeRules.ts';
+import { saldoEmContasCorrentes } from './saldo.ts';
 
 /**
  * FONTE ÚNICA das séries temporais financeiras (§54).
@@ -180,8 +181,8 @@ function monthBuckets(transactions: Transaction[], count: number): MonthBucket[]
   });
 }
 
-/** Saldo total atual das contas do workspace. */
-const totalBalance = (accounts: Account[]): number => accounts.reduce((s, a) => s + a.balance, 0);
+/** SALDO: só as contas correntes (dono do cálculo: `src/lib/saldo.ts`, §Saldo). */
+const totalBalance = (accounts: Account[]): number => saldoEmContasCorrentes(accounts);
 
 /** Um mês do resumo mensal do Dashboard: competência (receitas/despesas) + resultado. */
 // ⚙️ [FIM: LIB - FINANCIALSERIES - MONTH BUCKETS]

@@ -11,8 +11,10 @@ from sqlalchemy.orm import Session
 from backend.app.domain.system_categories import (
     CHAVE_ESTOQUE,
     CHAVE_FOLHA,
+    CHAVE_SALDO_INICIAL,
     garantir_categoria_estoque,
     garantir_categoria_folha,
+    garantir_categoria_saldo_inicial,
     garantir_categoria_sistema,
 )
 from backend.app.models import Category
@@ -95,4 +97,19 @@ def test_chave_customizada_respeita_tipo_e_nome(db_session: Session) -> None:
     assert categoria.type == "income"
     assert categoria.userId == "u1"
 # 🧪 [FIM: TESTE - CHAVE CUSTOMIZADA RESPEITA TIPO E NOME]
+
+
+# 🧪 [INÍCIO: TESTE - SALDO INICIAL E RECEITA DE SISTEMA]
+def test_saldo_inicial_e_receita_de_sistema(db_session: Session) -> None:
+    """O saldo inicial deixou de ser campo da conta: e uma RECEITA na categoria de sistema."""
+    categoria = garantir_categoria_saldo_inicial(db_session, user_id=None)
+    db_session.commit()
+
+    assert categoria.categoryKey == CHAVE_SALDO_INICIAL
+    assert categoria.name == "Saldo inicial"
+    assert categoria.type == "income"
+    assert categoria.icon == "wallet"
+    # Idempotente: garantir de novo devolve a MESMA (nao duplica no lancamento seguinte).
+    assert garantir_categoria_saldo_inicial(db_session, user_id=None).id == categoria.id
+# 🧪 [FIM: TESTE - SALDO INICIAL E RECEITA DE SISTEMA]
 # 🧪 [FIM: TESTE - SYSTEM_CATEGORIES]

@@ -2028,7 +2028,12 @@ def test_transferencia_interna_leva_a_marca_e_o_tipo_fica_ajustavel(
 def test_pagamento_comum_nao_recebe_a_marca(
     client: TestClient, mercadopago_ligado: None, mercadopago_falsa: MercadoPagoFalsa
 ) -> None:
-    """A marca e so da transferencia interna: uma compra continua com o tipo travado."""
+    """A marca e so da transferencia interna: uma compra continua SEM ela.
+
+    O TIPO, porem, e do usuario em QUALQUER importado (§50) — nao e a marca que libera isso. O que
+    a marca continua dizendo e outra coisa: que o PAREAMENTO (§52) pode tratar o lancamento como
+    movimentacao entre contas do proprio titular.
+    """
     _base(client)
     mercadopago_falsa.pagamentos = [
         {
@@ -2049,8 +2054,12 @@ def test_pagamento_comum_nao_recebe_a_marca(
         t for t in client.get("/api/transactions").json() if t["externalId"] == "mp-80"
     )
     assert TAG_TRANSFERENCIA_INTERNA not in lancamento["tags"]
-    recusado = client.put(f"/api/transactions/{lancamento['id']}", json={"type": "income"})
-    assert recusado.status_code == 409, recusado.text
+
+    ajustado = client.put(f"/api/transactions/{lancamento['id']}", json={"type": "income"})
+    assert ajustado.status_code == 200, ajustado.text
+    assert ajustado.json()["type"] == "income"
+    # A marca continua ausente: ajustar o tipo nao transforma a compra em transferencia interna.
+    assert TAG_TRANSFERENCIA_INTERNA not in (ajustado.json()["tags"] or [])
 # 🧪 [FIM: TESTE - PAGAMENTO COMUM NAO RECEBE A MARCA]
 
 

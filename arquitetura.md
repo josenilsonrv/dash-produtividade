@@ -76,7 +76,7 @@
 - **[src/index.css · Linhas 1-N ~]** `/* 🎨 [INÍCIO: ESTILO - INDEX] */` -> camadas Tailwind + tokens visuais
 - **[src/types/index.ts · Linhas 1-1171 ~]** `// ⚙️ [INÍCIO: TIPOS - INDEX]` -> contratos de tipo do domínio (fonte de verdade no front)
 
-## Implementação: ⚙️ Regras de negócio — `backend/app/domain/` (27 arquivos, ~7,5 mil linhas)
+## Implementação: ⚙️ Regras de negócio — `backend/app/domain/` (28 arquivos, ~7,7 mil linhas)
 > Regras puras do domínio financeiro, sem HTTP. Cada arquivo tem o par `# ⚙️ [INÍCIO: DOMÍNIO - <NOME>]`.
 
 | Arquivo | Linhas | Marcador (âncora) |
@@ -88,6 +88,7 @@
 | `dedup.py` | 333 | `DOMÍNIO - DEDUP` |
 | `defaults.py` | 25 | `DOMÍNIO - DEFAULTS` |
 | `divergence.py` | 103 | `DOMÍNIO - DIVERGENCE` |
+| `dre.py` | 175 | `DOMÍNIO - DRE` |
 | `finance_rules.py` | 117 | `DOMÍNIO - FINANCE RULES` |
 | `ignored.py` | 154 | `DOMÍNIO - IGNORED` |
 | `ingest.py` | 455 | `DOMÍNIO - INGEST` |
@@ -115,6 +116,8 @@
 
 > **§F1 — o SALDO tem um escritor: o SERVIDOR** (fonte única do número mais importante do app): `domain/balances.py` calcula o efeito dos lançamentos (`apply_effect`) **e** o Saldo do produto (`saldo_das_contas_correntes`: soma só as contas `checking`, acumulado — §Saldo). O **frontend não calcula saldo**: ao escrever, ele recarrega as contas (`accounts.refresh()`) e exibe o número devolvido; `AppContext` não tem mais `applyEffect`/`adjustAccount` (trava em `src/lib/saldo.test.ts`). O CRUD genérico **descarta** os campos do servidor em `accounts` (`DOMAIN_FIELDS` em `routers/generic.py`: `balance`, `balanceAnchor`, `balanceAnchorDate`, `balanceCheckedAt`, `balanceDivergence`) — o formulário de conta continua editando nome/instituição/tipo/cor. `GET /api/dashboard/summary` usa o dono no domínio (antes somava **todas** as contas). Nos testes, o saldo inicial é semeado **dentro do servidor** (`conftest.semear_saldo`), não pelo cliente.
 
+> **§F2 — a DRE tem dono no servidor:** `domain/dre.py::build_dre` é o dono da Demonstração do Resultado (porte fiel de `src/lib/dre.ts`; reusa `conta_como_receita`/`conta_como_despesa` do `finance_rules.py` e classifica por **`categoryKey` + nome**). `GET /api/analytics/dre?workspaceId=&month=` monta as entradas autorizadas (lançamentos, categorias e centros de custo) e devolve a DRE pronta; `src/services/analytics.ts::fetchDre` é o cliente e `DREPage.tsx` só desenha, com o último payload por mês em cache e `src/lib/dre.ts` como fallback offline. Paridade travada em `backend/tests/test_dre_parity.py` (vetores gerados no Node) + `src/lib/dre.test.ts`.
+
 ## Implementação: 🔄 Rotas HTTP — `backend/app/routers/` (20 arquivos, ~5,9 mil linhas)
 > Camada fina: valida entrada, resolve o usuário (`security.py`) e delega ao domínio. Par `# 🔄 [INÍCIO: ROTA - <NOME>]`.
 
@@ -122,7 +125,7 @@
 | --- | --- | --- |
 | `__init__.py` | 1 | `` |
 | `admin.py` | 926 | `ROTA - ADMIN` |
-| `analytics.py` | 219 | `ROTA - ANALYTICS` |
+| `analytics.py` | 229 | `ROTA - ANALYTICS` |
 | `audit.py` | 62 | `ROTA - AUDIT` |
 | `categories.py` | 160 | `ROTA - CATEGORIES` |
 | `category_rules.py` | 242 | `ROTA - CATEGORY RULES` |
@@ -169,7 +172,7 @@
 | `CostCentersPage.tsx` | 294 | `PÁGINA - COSTCENTERS` |
 | `CreditCardsPage.tsx` | 138 | `PÁGINA - CREDITCARDS` |
 | `DashboardPage.tsx` | 578 | `PÁGINA - DASHBOARD` |
-| `DREPage.tsx` | 99 | `PÁGINA - DRE` |
+| `DREPage.tsx` | 127 | `PÁGINA - DRE` |
 | `EmployeesPage.tsx` | 361 | `PÁGINA - EMPLOYEES` |
 | `ExpensesPage.tsx` | 339 | `PÁGINA - EXPENSES` |
 | `GoalsPage.tsx` | 184 | `PÁGINA - GOALS` |
@@ -192,11 +195,13 @@
 | `TaxPlanningPage.tsx` | 507 | `PÁGINA - TAXPLANNING` |
 | `TransactionsPage.tsx` | 405 | `PÁGINA - TRANSACTIONS` |
 
-## Implementação: 🔄 Serviços do front — `src/services/` (26 arquivos, ~3 mil linhas)
+## Implementação: 🔄 Serviços do front — `src/services/` (28 arquivos, ~3,1 mil linhas)
 > Cliente `/api`, acesso a dados e integrações. Par `// 🔄 [INÍCIO: SERVIÇO - <NOME>]` (testes: `🧪 TESTE - <NOME>`).
 
 | Arquivo | Linhas | Marcador (âncora) |
 | --- | --- | --- |
+| `analytics.test.ts` | 54 | `TESTE - ANALYTICS` |
+| `analytics.ts` | 17 | `SERVIÇO - ANALYTICS` |
 | `api.ts` | 156 | `SERVIÇO - API` |
 | `categoryRules.ts` | 56 | `SERVIÇO - CATEGORYRULES` |
 | `collection.test.ts` | 136 | `TESTE - COLLECTION` |
@@ -240,6 +245,8 @@
 
 > **`saldo.ts`** — EXIBIÇÃO/fallback do SALDO: soma só as contas de tipo "Conta corrente" (`checking`), acumulado; os demais tipos compõem o patrimônio (`patrimony.ts`, que expõe `checkingTotal` = Saldo e `bankTotal` = todas as contas). Consumido por `DashboardPage`, `AccountsPage`, `StatementPage`, `CashFlowPage`, `AIAssistantPage` e `financialSeries.ts`; a trava anti-regressão está em `src/lib/saldo.test.ts` (que agora também falha se algum arquivo do front **gravar** `balance` ou **aplicar efeito** no saldo). O dono do número é o servidor (`domain/balances.py::saldo_das_contas_correntes`, §F1) — o plano é as telas lerem o `balance` do payload na fase C3.
 
+> **`dre.ts`** — FALLBACK offline da DRE (o dono é `backend/app/domain/dre.py`, §F2): `buildDre(month, transactions, categories, costCenters)` monta as linhas/totais/custos por centro, classificando por `categoryKey` + nome (impostos → Deduções; investimento/rendimento → Resultado Financeiro) e reusando `contaComoReceita`/`contaComoDespesa` de `financeRules.ts`. A tela (`DREPage`) exibe o payload de `GET /api/analytics/dre` e só cai aqui quando não há payload do servidor.
+
 > **`openingBalance.ts`** — o SALDO INICIAL como **lançamento de receita** (não é campo da conta): `lancamentoDeSaldoInicial` devolve o lançamento canônico (`income`, `paid`, `categorySource: 'system'`) e `categoriaSaldoInicial` acha a categoria de sistema pela chave `saldo-inicial`. Chamado só pelo `AppContext.registrarSaldoInicial` (ação rápida em `AccountsPage`); a definição da categoria é espelhada em `backend/app/domain/system_categories.py::garantir_categoria_saldo_inicial` (paridade travada em `src/lib/systemCategories.test.ts` + `backend/tests/test_system_categories.py`).
 
 > **`patrimonyMovements.ts`** — MOVIMENTAÇÃO DE PATRIMÔNIO (§22): deriva o tipo do PRÓPRIO lançamento vinculado (`tipoDaMovimentacao`), lista o histórico de uma subcategoria (`historicoDaSubcategoria`) e fecha a linha "Movimentação de patrimônio do mês" do Dashboard (`movimentacaoPatrimonioDoMes`). Aporte/resgate são `transfer` (NEUTROS em receitas/despesas) e o rendimento é `income` (já entra em Receitas). O par do servidor é `backend/app/domain/patrimony_movements.py` (paridade travada em `src/lib/patrimonyMovements.test.ts` + `backend/tests/test_patrimony_movements.py`); a modal é `src/components/forms/PatrimonyMovementModal.tsx` (Investimentos e Patrimônio).
@@ -250,11 +257,11 @@
 ## Implementação: 🧪 Testes
 | Grupo | Arquivos | Linhas | Marcador (âncora) |
 | --- | --- | --- | --- |
-| `backend/tests/` (pytest) | 51 | ~12,4 mil | `# 🧪 [INÍCIO: TESTE - <NOME>]` |
+| `backend/tests/` (pytest) | 52 | ~12,6 mil | `# 🧪 [INÍCIO: TESTE - <NOME>]` |
 | `src/tests/` (auditorias) | 7 | ~735 | `// 🧪 [INÍCIO: TESTE - <NOME>]` |
-| `src/**/*.test.ts(x)` (vitest) | 41 | ~4,4 mil | `// 🧪 [INÍCIO: TESTE - <NOME>]` |
+| `src/**/*.test.ts(x)` (vitest) | 58 | ~5,9 mil | `// 🧪 [INÍCIO: TESTE - <NOME>]` |
 
-> Destaques do backend: `test_inspecao_sistema.py` (saúde/avisos/tempo real/webhooks), `*_parity.py` (paridade de cálculo), `test_security.py`, `test_rate_limit.py`, `test_rls_integration.py` (exige Supabase).
+> Destaques do backend: `test_inspecao_sistema.py` (saúde/avisos/tempo real/webhooks), `*_parity.py` (paridade de cálculo — agora também `test_dre_parity.py`, a DRE), `test_security.py`, `test_rate_limit.py`, `test_rls_integration.py` (exige Supabase).
 
 ## Implementação: 🛠️ Scripts e build
 | Arquivo | Linhas | Marcador (âncora) |

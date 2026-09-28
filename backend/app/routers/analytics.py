@@ -14,7 +14,8 @@ Contrato equivalente no frontend:
 - `/monthly`  ~ `monthlyTotals` / `monthTotals` (competencia: receita paga, despesa por
   competencia, transferencia neutra);
 - `/by-category` ~ `totalByCategory`;
-- `/previsto` ~ `expectedTotals`.
+- `/previsto` ~ `expectedTotals`;
+- `/dre` ~ `buildDre` (`src/lib/dre.ts`, que passa a ser **fallback offline** — §F2).
 """
 from __future__ import annotations
 
@@ -26,13 +27,14 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..db import get_db
+from ..domain.dre import build_dre
 from ..domain.finance_rules import (
     conta_como_despesa,
     conta_como_receita,
     e_previsto,
     totais as totais_do_contrato,
 )
-from ..models import Transaction
+from ..models import Category, CostCenter, Transaction
 from ..security import get_current_user_id, owned_workspace_ids
 
 router = APIRouter(prefix="/api/analytics", tags=["analytics"])
@@ -215,5 +217,53 @@ def previsto(
     )
     return {"income": income, "expense": expense, "net": income - expense}
 # 🔄 [FIM: ROTA - ANALYTICS - PREVISTO]
+
+# 🔄 [INÍCIO: ROTA - ANALYTICS - CATEGORIAS E CENTROS]
+def _categorias(db: Session, user_id: str | None) -> list[dict[str, Any]]:
+    """Categorias visiveis para o usuario — MESMA autorizacao do CRUD generico (`userId`)."""
+    consulta = select(Category)
+    if user_id is not None:
+        consulta = consulta.where(Category.userId == user_id)
+    return [linha.to_dict() for linha in db.execute(consulta).scalars().all()]
+
+
+def _centros_de_custo(
+    db: Session, user_id: str | None, workspace_id: str | None
+) -> list[dict[str, Any]]:
+    """Centros de custo do workspace (dono) ou todos os do dono (§49)."""
+    consulta = select(CostCenter)
+    if workspace_id:
+        if user_id is not None and workspace_id not in owned_workspace_ids(db, user_id):
+            raise HTTPException(403, "Workspace nao pertence ao usuario autenticado.")
+        consulta = consulta.where(CostCenter.workspaceId == workspace_id)
+    elif user_id is not None:
+        consulta = consulta.where(CostCenter.workspaceId.in_(owned_workspace_ids(db, user_id)))
+    return [linha.to_dict() for linha in db.execute(consulta).scalars().all()]
+# 🔄 [FIM: ROTA - ANALYTICS - CATEGORIAS E CENTROS]
+
+
+# 🔄 [INÍCIO: ROTA - ANALYTICS - DRE]
+@router.get("/dre")
+def dre(
+    workspaceId: str | None = Query(default=None),
+    month: str | None = Query(default=None),
+    db: Session = Depends(get_db),
+    user_id: str | None = Depends(get_current_user_id),
+) -> dict[str, Any]:
+    """DRE de um mes — a MESMA conta de `src/lib/dre.ts` (que passa a ser fallback offline, §F2).
+
+    O calculo mora em `domain/dre.py` (dono unico): este endpoint so monta as ENTRADAS (lancamentos,
+    categorias e centros de custo autorizados) e devolve a saida pronta para a tela desenhar. Sem
+    `month`, usa o mes-ancora dos dados — o mesmo criterio de `/monthly`.
+    """
+    transactions = _lancamentos(db, user_id, workspaceId)
+    mes = month or mes_ancora(transactions)
+    return build_dre(
+        mes,
+        transactions,
+        _categorias(db, user_id),
+        _centros_de_custo(db, user_id, workspaceId),
+    )
+# 🔄 [FIM: ROTA - ANALYTICS - DRE]
 
 # 🔄 [FIM: ROTA - ANALYTICS]

@@ -1,17 +1,26 @@
 // 🎨 [INÍCIO: PÁGINA - DRE]
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useApp } from '../context/AppContext.tsx';
 import { Button } from '../components/ui/Button.tsx';
 import { Card } from '../components/ui/Card.tsx';
 import { EmptyState } from '../components/ui/EmptyState.tsx';
 import { Icon } from '../lib/icons.tsx';
 import { buildDre } from '../lib/dre.ts';
+import type { DreResult } from '../lib/dre.ts';
+import { fetchDre } from '../services/analytics.ts';
 import { downloadText, toCsv } from '../lib/download.ts';
 import { formatMonthLabel, getCurrentMonth, lastMonths } from '../lib/format.ts';
 
-/** DRE: Demonstração do Resultado do Exercício, derivada dos lançamentos (`src/lib/dre.ts`). */
+/**
+ * DRE: Demonstração do Resultado do Exercício.
+ *
+ * O número é do SERVIDOR (§F2): `GET /api/analytics/dre` devolve a DRE pronta e esta tela só
+ * desenha. `buildDre` local continua como **fallback offline** — e o último payload recebido é
+ * guardado por mês para que trocar de mês sem rede mostre o número oficial já conhecido, não um
+ * recálculo (D8: o front não decide dinheiro).
+ */
 export const DREPage: React.FC = () => {
-  const { transactions, categories, costCenters, formatCurrency } = useApp();
+  const { transactions, categories, costCenters, currentWorkspace, formatCurrency } = useApp();
   const latestMonth = useMemo(() => {
     const months = transactions.map((t) => t.date.slice(0, 7)).sort();
     return months[months.length - 1] ?? getCurrentMonth();
@@ -19,11 +28,38 @@ export const DREPage: React.FC = () => {
   const [selectedMonth, setSelectedMonth] = useState('');
   const month = selectedMonth || latestMonth;
 
-  // DRE derivada dos lançamentos — nenhum valor fixo (ver src/lib/dre.ts).
-  const dre = useMemo(
+  // 🎨 [INÍCIO: PÁGINA - DRE - PAYLOAD DO SERVIDOR]
+  /** Último payload OFICIAL de cada mês (cache em memória; a C3 troca por um cache por tela). */
+  const cache = useRef(new Map<string, DreResult>());
+  const [remoto, setRemoto] = useState<DreResult | null>(null);
+
+  useEffect(() => {
+    let ativo = true;
+    const chave = `${currentWorkspace.id}|${month}`;
+    // Trocar de mês não pode exibir o número do mês anterior: entra o payload daquele mês (se já
+    // foi lido) ou o fallback local, nunca o de outro período.
+    setRemoto(cache.current.get(chave) ?? null);
+    fetchDre(currentWorkspace.id, month)
+      .then((payload) => {
+        if (!ativo) return;
+        cache.current.set(chave, payload);
+        setRemoto(payload);
+      })
+      .catch(() => {
+        // Sem rede/erro: a tela segue com o último payload conhecido (ou o fallback local).
+      });
+    return () => {
+      ativo = false;
+    };
+  }, [currentWorkspace.id, month]);
+  // 🎨 [FIM: PÁGINA - DRE - PAYLOAD DO SERVIDOR]
+
+  // Fallback offline (mesma conta, mesma estrutura — paridade travada no backend).
+  const local = useMemo(
     () => buildDre(month, transactions, categories, costCenters),
     [month, transactions, categories, costCenters],
   );
+  const dre = remoto ?? local;
   const dreLines = dre.lines;
 
   const handleExport = () => {

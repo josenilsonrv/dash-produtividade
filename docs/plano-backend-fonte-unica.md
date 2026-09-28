@@ -245,6 +245,12 @@ tela de DRE.
 
 ### 5.1 Mudanças
 
+> **Executado:** `backend/app/domain/dre.py` (`build_dre` + `hint_da_categoria`/`e_imposto`/
+> `e_receita_financeira`, reusando `finance_rules`), rota `GET /api/analytics/dre` com os helpers
+> `_categorias`/`_centros_de_custo` (mesma autorização das outras rotas), `backend/tests/test_dre_parity.py`
+> (vetores gerados no Node + teste da rota), `src/services/analytics.ts::fetchDre` e `DREPage` exibindo
+> o payload (cache do último payload por `(workspace, mês)`; `src/lib/dre.ts` como fallback offline).
+
 1. **`backend/app/domain/dre.py`** — porte de `src/lib/dre.ts`, mesma estrutura:
    - entradas: `month` (`YYYY-MM`), lançamentos, categorias, centros de custo;
    - saída: as **mesmas** linhas/valores (`grossRevenue`, `deductions`, `netRevenue`, `costs`,
@@ -361,8 +367,8 @@ cd backend; .\.venv\Scripts\python.exe -m alembic heads   # deve continuar UMA l
 - [x] **C1** `applyEffect`/`adjustAccount` **removidos** do front; backend **descarta** `balance` (POST/PUT/replace)
 - [x] **C1** `saldo_das_contas_correntes` no domínio + `dashboard_summary` corrigido (**F3**)
 - [x] **C1** travas: nenhum `accounts.update` com `balance`; front não aplica efeito no saldo
-- [ ] **C2** `domain/dre.py` + `GET /api/analytics/dre` + `test_dre_parity.py`
-- [ ] **C2** `DREPage` lendo do servidor (com fallback offline)
+- [x] **C2** `domain/dre.py` + `GET /api/analytics/dre` + `test_dre_parity.py` (vetores gerados no Node)
+- [x] **C2** `DREPage` lendo do servidor (cache do último payload por mês + fallback `src/lib/dre.ts`)
 - [ ] **C3** `dashboard/summary` estendido (saldo correntes, patrimônio, faturas abertas, movimentação)
 - [ ] **C3** `useDashboardSummary` (cache + invalidação) e os cards lendo do payload
 - [ ] **C4** decisão registrada para **cada** linha do §1.4

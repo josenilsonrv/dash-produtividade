@@ -868,13 +868,18 @@ atualize a seção correspondente._
 | `src/lib/totals.ts` | totais de receita/despesa, fixas, maior despesa, compras no cartão, total por categoria |
 | `src/lib/financialSeries.ts` | séries do gráfico (competência × caixa) e `expectedTotals` |
 | `src/lib/installments.ts` | parcelamentos (quitação pelo ciclo da fatura) |
-| `src/lib/dre.ts` | DRE (consome o contrato) |
+| `src/lib/dre.ts` | DRE — **fallback offline**: o dono é `GET /api/analytics/dre` (`backend/app/domain/dre.py`), paridade em `backend/tests/test_dre_parity.py` |
 | `src/lib/reportSections.ts` | agregações dos Relatórios (status/categoria/centro/ticket/variação) |
 | `src/lib/creditCardStatements.ts` | faturas por ciclo (total/aberto/status) |
 
 As telas **não** calculam: consomem estes módulos. Exceção documentada: `StatementPage` (extrato)
 mostra TODAS as transações da conta — inclusive pendentes — porque reproduz o extrato bancário,
 não apura resultado. A trava `src/lib/travaCalculos.test.ts` garante isso.
+
+> **Migração em curso (backend como fonte única — `docs/plano-backend-fonte-unica.md`):** o saldo já
+> é do servidor (§F1: `domain/balances.py`; `AppContext` não aplica mais efeito) e a DRE também
+> (§F2: `domain/dre.py` + `DREPage` lendo o payload, com o `dre.ts` acima só como fallback). Os
+> demais módulos desta tabela seguem no front até a fase C3/C4 do plano.
 
 Antecipação de parcelas: `InstallmentsPage` chama `anteciparParcelas` (AppContext →
 `POST /api/transactions/anticipate`) — ação de domínio, porque `date`/`status` de lançamento

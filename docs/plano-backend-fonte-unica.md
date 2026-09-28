@@ -351,6 +351,14 @@ indefinido. Ordem por **risco decrescente** (o que mais dói quando diverge prim
 
 ## §8 — Fase C5: travas, contrato único e bússola
 
+> **Executado:** a trava estática do saldo entrou na **C1** (`src/lib/saldo.test.ts`: nenhum arquivo
+> do front grava `balance` nem aplica efeito no saldo). O contrato único da regra de FATO está em
+> `src/tests/contratoFatos.test.ts`: lê `backend/app/domain/provenance.py` como texto (`?raw`) e
+> exige que todo campo travado na tela seja fato no servidor (front ⊂ back), que o vínculo com a
+> importação esteja nos dois lados e que `status` NÃO seja fato. A bússola foi atualizada em todas
+> as fases; `docs/operacao.md` (§12) registra a posse do saldo e `docs/frontend.md` o papel de cada
+> módulo de cálculo depois da migração (§C4).
+
 1. **Trava anti-regressão (estática):** teste que falha se algum arquivo fizer `accounts.update(...)`
    com `balance` — ou se `adjustAccount` voltar a enfileirar escrita. Fecha o **F1** para sempre.
 2. **Contrato único da regra de FATO (F4):** teste no front que lê `backend/app/domain/provenance.py`
@@ -391,7 +399,7 @@ cd backend; .\.venv\Scripts\python.exe -m alembic heads   # deve continuar UMA l
 - [x] **C3** `dashboard/summary` estendido (saldo correntes, patrimônio, faturas abertas, movimentação)
 - [x] **C3** `useDashboardSummary` (cache + invalidação) e os cards lendo do payload
 - [x] **C4** decisão registrada para **cada** linha do §1.4
-- [ ] **C5** trava estática do saldo + contrato único de `FACT_FIELDS` + docs/bússola
+- [x] **C5** trava estática do saldo + contrato único de `FACT_FIELDS` + docs/bússola
 - [ ] `antes-do-push` **3 etapas verdes** e `alembic heads` com **uma** linha
 
 ---

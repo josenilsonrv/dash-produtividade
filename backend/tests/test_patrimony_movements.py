@@ -165,6 +165,48 @@ def test_desfazer_recompoe_a_subcategoria_e_a_conta(client: TestClient) -> None:
 # 🧪 [FIM: TESTE - DESFAZER MOVIMENTACAO]
 
 
+# 🧪 [INÍCIO: TESTE - DESFAZER RENDIMENTO E RESGATE]
+def test_desfazer_rendimento_reduz_o_valor_atual(client: TestClient) -> None:
+    """Desfazer um RENDIMENTO subtrai do valor atual (não soma de novo).
+
+    `aporte` e `rendimento` somam ao valor da subcategoria; o inverso dos dois é reduzir. Sem isso,
+    apagar o lançamento de um rendimento AUMENTAVA o investimento outra vez.
+    """
+    _conta(client)
+    _investimento(client)
+    corpo = _movimentar(
+        client, alvo="investment", alvoId="inv1", tipo="rendimento", valor=30, categoryId="catRend"
+    )
+    assert corpo["alvo"]["currentValue"] == 630.0
+
+    resposta = client.delete(f"/api/patrimony/movements/{corpo['transaction']['id']}")
+
+    assert resposta.status_code == 200, resposta.text
+    assert resposta.json()["alvo"]["currentValue"] == 600.0
+    # O principal nunca é tocado por rendimento — nem no desfazer.
+    assert resposta.json()["alvo"]["amount"] == 500.0
+    assert _saldo(client) == 1000.0
+
+
+def test_desfazer_resgate_devolve_o_valor_ao_investimento(client: TestClient) -> None:
+    """Desfazer um RESGATE devolve valor e principal ao investimento e estorna a conta."""
+    _conta(client)
+    _investimento(client)
+    corpo = _movimentar(
+        client, alvo="investment", alvoId="inv1", tipo="resgate", valor=50, accountId="acc1"
+    )
+    assert corpo["alvo"]["currentValue"] == 550.0
+    assert _saldo(client) == 1050.0
+
+    resposta = client.delete(f"/api/patrimony/movements/{corpo['transaction']['id']}")
+
+    assert resposta.status_code == 200, resposta.text
+    assert resposta.json()["alvo"]["currentValue"] == 600.0
+    assert resposta.json()["alvo"]["amount"] == 500.0
+    assert _saldo(client) == 1000.0
+# 🧪 [FIM: TESTE - DESFAZER RENDIMENTO E RESGATE]
+
+
 # 🧪 [INÍCIO: TESTE - MOVIMENTACAO DE ITEM DE PATRIMONIO]
 def test_movimentacao_de_item_de_patrimonio(client: TestClient) -> None:
     """Item de patrimonio segue a mesma regra, vinculado por `patrimonyItemId`."""

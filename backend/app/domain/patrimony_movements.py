@@ -71,6 +71,21 @@ def novo_valor(tipo: str, valor: float, valor_atual: float) -> float:
 # ⚙️ [FIM: DOMÍNIO - PATRIMONY MOVEMENTS - NOVO VALOR]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - PATRIMONY MOVEMENTS - TIPO INVERSO]
+def tipo_inverso(tipo: str) -> str:
+    """Tipo que DESFAZ a movimentacao no VALOR da subcategoria.
+
+    `aporte` e `rendimento` SOMAM ao valor; `resgate` SUBTRAI. O inverso, portanto, e o `resgate`
+    para os dois primeiros e o `aporte` para o ultimo: desfazer um rendimento e REDUZIR o valor,
+    como um resgate (nao existe "rendimento negativo").
+
+    Espelhar pelo SINAL do efeito (e nao pelo rotulo) e o que evita o erro de desfazer um
+    rendimento somando de novo.
+    """
+    return RESGATE if tipo in (APORTE, RENDIMENTO) else APORTE
+# ⚙️ [FIM: DOMÍNIO - PATRIMONY MOVEMENTS - TIPO INVERSO]
+
+
 # ⚙️ [INÍCIO: DOMÍNIO - PATRIMONY MOVEMENTS - CATEGORIA DA TRANSFERENCIA]
 def categoria_de_transferencia(db: Session) -> str:
     """Categoria "Transferencias" (chave estavel §48) — `""` quando o usuario ainda nao tem.

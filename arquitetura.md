@@ -98,7 +98,7 @@
 | `mercadopago.py` | 565 | `DOMÍNIO - MERCADOPAGO` |
 | `naming.py` | 331 | `DOMÍNIO - NAMING` |
 | `openfinance.py` | 454 | `DOMÍNIO - OPENFINANCE` |
-| `patrimony_movements.py` | 175 | `DOMÍNIO - PATRIMONY MOVEMENTS` |
+| `patrimony_movements.py` | 190 | `DOMÍNIO - PATRIMONY MOVEMENTS` |
 | `payroll.py` | 116 | `DOMÍNIO - PAYROLL` |
 | `pdf.py` | 597 | `DOMÍNIO - PDF` |
 | `pdf_config.py` | 243 | `DOMÍNIO - PDF CONFIG` |
@@ -129,7 +129,7 @@
 | `maintenance.py` | 144 | `ROTA - MAINTENANCE` |
 | `mercadopago.py` | 1027 | `ROTA - MERCADOPAGO` |
 | `openfinance.py` | 698 | `ROTA - OPENFINANCE` |
-| `patrimony.py` | 141 | `ROTA - PATRIMONY` |
+| `patrimony.py` | 142 | `ROTA - PATRIMONY` |
 | `payroll.py` | 183 | `ROTA - PAYROLL` |
 | `realtime.py` | 55 | `ROTA - REALTIME` |
 | `recurrences.py` | 125 | `ROTA - RECURRENCES` |

@@ -20,6 +20,7 @@ from ..domain.patrimony_movements import (
     RENDIMENTO,
     novo_valor,
     registrar,
+    tipo_inverso,
 )
 from ..models import Transaction
 from ..security import get_current_user_id, owned_workspace_ids
@@ -116,10 +117,10 @@ def delete_movement(
     tipo = RENDIMENTO if lancamento.type == "income" else (APORTE if lancamento.accountId else "resgate")
     valor = float(lancamento.amount or 0)
 
-    # Recompõe a subcategoria com a operação inversa.
+    # Recompõe a subcategoria com a operação inversa — pelo SINAL do efeito, não pelo rótulo:
+    # desfazer um rendimento REDUZ o valor (como um resgate), não soma de novo.
     campo_valor = CAMPO_DE_VALOR[alvo]
-    inverso = "resgate" if tipo == "aporte" else "aporte"
-    atualizado = novo_valor(inverso, valor, float(getattr(alvo_row, campo_valor) or 0))
+    atualizado = novo_valor(tipo_inverso(tipo), valor, float(getattr(alvo_row, campo_valor) or 0))
     if alvo == "investment":
         alvo_row.currentValue = atualizado
         if tipo != RENDIMENTO:

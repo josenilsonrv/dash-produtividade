@@ -262,33 +262,16 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
 
   const clearToast = useCallback(() => setToast(null), []);
 
-  /** Ajusta o saldo de uma conta somando `delta`. */
-  const adjustAccount = useCallback((accountId: string | undefined, delta: number) => {
-    if (!accountId || delta === 0) return;
-    const account = db.accounts.find(accountId);
-    if (!account) return;
-    // Conta cujo saldo vem da INSTITUIÇÃO (§48): quem manda é o banco — o app não soma
-    // lançamentos nela (senão o saldo divergiria até a próxima sincronização).
-    if (account.balanceSource === 'institution') return;
-    db.accounts.update(accountId, { balance: account.balance + delta });
-  }, []);
-
-  /**
-   * Aplica (1) ou reverte (-1) o efeito de uma transação paga nos saldos.
+  // 🔄 [INÍCIO: APPCONTEXT - ESCRITA DE LANCAMENTO]
+  /*
+   * O SALDO não é calculado aqui (§F1 — fonte única).
    *
-   * Compra de CARTAO (`cardId`) fica de fora (§D2): ela nao movimenta a conta — o dinheiro sai
-   * UMA vez, no pagamento da fatura. Espelho de `domain/balances.py::apply_effect`.
+   * Antes esta camada aplicava o efeito do lançamento no saldo da conta (`adjustAccount` +
+   * `applyEffect`) e a coleção ENFILEIRAVA um `PUT /api/accounts/{id}` com `balance`: DOIS
+   * escritores do mesmo número e um cliente desatualizado sobrescrevia o saldo do servidor.
+   * Agora quem calcula e persiste é `domain/balances.py` — ao escrever, recarregamos as contas
+   * (`accounts.refresh()`) e a tela exibe o número que o SERVIDOR devolveu, sem conta paralela.
    */
-  const applyEffect = useCallback((t: Transaction, sign: 1 | -1) => {
-    if (t.status !== 'paid') return;
-    if (t.cardId) return;
-    if (t.type === 'income') adjustAccount(t.accountId, sign * t.amount);
-    else if (t.type === 'expense') adjustAccount(t.accountId, -sign * t.amount);
-    else if (t.type === 'transfer') {
-      adjustAccount(t.accountId, -sign * t.amount);
-      adjustAccount(t.toAccountId, sign * t.amount);
-    }
-  }, [adjustAccount]);
 
   const addTransaction = useCallback((t: Transaction, message = 'Transação adicionada com sucesso!') => {
     /*
@@ -304,10 +287,10 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
       categorySource: t.categoryId && !t.categorySource ? 'manual' : t.categorySource,
     };
     transactions.create({ ...comNomeOriginal, workspaceId: currentWorkspace.id });
-    applyEffect(comNomeOriginal, 1);
+    // O efeito no saldo é do SERVIDOR: recarregamos as contas e exibimos o que ele devolveu.
     accounts.refresh();
     pushToast(message, 'success');
-  }, [transactions, applyEffect, accounts, pushToast, currentWorkspace]);
+  }, [transactions, accounts, pushToast, currentWorkspace]);
 
   const updateTransaction = useCallback((t: Transaction) => {
     const previous = db.transactions.find(t.id);
@@ -328,20 +311,17 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
       originalDescription: nomeOriginal,
       userEdited: previous?.userEdited || assumiu,
     };
-    if (previous) applyEffect(previous, -1);
     transactions.update(salvar.id, salvar);
-    applyEffect(salvar, 1);
     accounts.refresh();
     pushToast('Transação atualizada!', 'success');
-  }, [transactions, applyEffect, accounts, pushToast]);
+  }, [transactions, accounts, pushToast]);
 
   const deleteTransaction = useCallback((id: string) => {
-    const previous = db.transactions.find(id);
-    if (previous) applyEffect(previous, -1);
     transactions.remove(id);
     accounts.refresh();
     pushToast('Transação excluída.', 'info');
-  }, [transactions, applyEffect, accounts, pushToast]);
+  }, [transactions, accounts, pushToast]);
+  // 🔄 [FIM: APPCONTEXT - ESCRITA DE LANCAMENTO]
 
   /**
    * Quita a fatura de um ciclo pelo SERVIDOR (§D3).
@@ -1277,7 +1257,7 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
     addTransaction, updateTransaction, deleteTransaction, pushToast,
     importJobs, undoImport, importTransactions, importarLoteAssincrono,
     confirmPossibleItem, dismissPossibleItem, setTransactionReconciliation, refreshAfterSync,
-    adjustAccount, accounts, cards, cardStatementPayments, payCardStatement, categories, costCenters, budgets, goals, investments, clients, receivables, notifications,
+    accounts, cards, cardStatementPayments, payCardStatement, categories, costCenters, budgets, goals, investments, clients, receivables, notifications,
     recurrenceRules, runRecurrences, patrimonyItems, goalMovements, addGoalMovement, deleteGoalMovement,
     employees, proLaboreList, inventoryProducts, inventoryMovements, addInventoryMovement, deleteInventoryMovement, lancarMovimentoDeEstoque, gerarFolhaDaCompetencia, reprocessarLancamentos, profitDistributions,
   ]);

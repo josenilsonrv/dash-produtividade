@@ -9,9 +9,12 @@ from __future__ import annotations
 
 from fastapi.testclient import TestClient
 
+from backend.tests.conftest import semear_saldo
+
 
 # 🧪 [INÍCIO: TESTE - PREPARAR MOVIMENTACAO]
 def _conta(client: TestClient, account_id: str = "acc1", balance: float = 1000) -> None:
+    """Cria a conta SEM saldo (o CRUD ignora `balance`) e semeia o valor no SERVIDOR (§F1)."""
     resposta = client.post(
         "/api/accounts",
         json={
@@ -20,13 +23,13 @@ def _conta(client: TestClient, account_id: str = "acc1", balance: float = 1000) 
             "name": "Conta Corrente",
             "institution": "Nubank",
             "type": "checking",
-            "balance": balance,
             "color": "#8b5cf6",
             "icon": "wallet",
             "currency": "BRL",
         },
     )
     assert resposta.status_code == 201, resposta.text
+    semear_saldo(account_id, balance)
 
 
 def _investimento(client: TestClient, investment_id: str = "inv1") -> dict:

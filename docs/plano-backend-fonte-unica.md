@@ -32,7 +32,7 @@ recalcula para exibir (src/lib/, 51 arquivos de regra), com 5 testes de paridade
 divergência. O custo disso é regra duplicada, e há dois furos concretos de posse:
 
 (F1) o front ESCREVE o saldo: `AppContext.adjustAccount` faz `db.accounts.update({balance})`, a
-     coleção enfileira `PATCH /api/accounts/{id}` com `balance`, e o CRUD genérico NÃO protege o
+     coleção enfileira `PUT /api/accounts/{id}` com `balance`, e o CRUD genérico NÃO protege o
      campo — ou seja, o número mais importante do app tem DOIS escritores (cliente e servidor).
 (F2) o cálculo está no front onde não deveria: o DRE existe só em `src/lib/dre.ts` (não há
      `domain/dre.py`), então nenhum relatório gerado no servidor consegue usar o DRE.
@@ -116,7 +116,7 @@ O espelho do backend e a leitura de agregados **já existem** — esta iniciativ
 | Front | Espelho no backend |
 |---|---|
 | `financeRules.ts` | `domain/finance_rules.py` |
-| `saldo.ts` · `AppContext.applyEffect`/`adjustAccount` | `domain/balances.py` |
+| `saldo.ts` · `AppContext.applyEffect`/`adjustAccount` (este último **removido na C1/D8**) | `domain/balances.py` |
 | `transactionSource.ts` | `domain/provenance.py` |
 | `categorizer.ts` | `domain/categorization.py` + `naming.py` |
 | `importDedup.ts` | `domain/dedup.py` |
@@ -165,6 +165,7 @@ O espelho do backend e a leitura de agregados **já existem** — esta iniciativ
 | **D5** | Enquanto houver duplicação, a **paridade Node↔Python** é a rede de segurança e **continua**. |
 | **D6** | Operação que mexe em **mais de uma entidade** é **ação de domínio** (não CRUD genérico) — prática já vigente. |
 | **D7** | **Escrita continua na fila** (offline-first preservado). **Leitura** passa a vir do servidor, com o último payload em cache como fallback. |
+| **D8** | **Modelo puro (decidido na execução da C1):** o front **não calcula dinheiro** — nem para exibir. O front captura o dado e desenha; o backend calcula, persiste, organiza e devolve. Consequências: (a) o saldo **não** tem número provisório na tela — ao escrever, a tela mantém o último número oficial e adota o novo quando o servidor responde; (b) `AppContext.applyEffect`/`adjustAccount` são **removidos** (não há segunda implementação do efeito no saldo); (c) o backend descarta `balance` também no **POST** (não só no PUT): criar conta não define saldo; (d) `src/lib/saldo.ts` vira exibição/fallback até a C3, quando as telas leem `balance` do payload. |
 
 ## §3 — O princípio
 
@@ -187,36 +188,45 @@ faça esta primeiro, mesmo que as outras esperem.
 
 ### 4.1 Mudanças
 
-1. **`src/services/collection.ts`** — novo `updateLocal(id, changes)`: atualiza o cache em memória +
-   `localStorage` **sem** `enqueue` (não gera escrita). É o "otimismo de tela" legítimo: o próximo
-   `refresh()` traz o número do servidor.
-2. **`src/context/AppContext.tsx::adjustAccount` (L266-274)** — passa a usar `updateLocal`. O
-   `applyEffect` continua igual (a tela responde na hora); o que **sai** é o `PATCH` com `balance`.
-3. **`backend/app/routers/generic.py`** — em `accounts`, **ignorar campos de domínio do servidor**
-   vindos do cliente no POST/PUT: `balance`, `balanceAnchor`, `balanceAnchorDate`, `balanceCheckedAt`,
-   `balanceDivergence` (o servidor é quem os mantém). Não usar `DOMAIN_MANAGED` (ele bloqueia a
-   **edição da conta** pelo formulário); a correção é **remover o campo do payload aceito**.
-4. **`backend/app/domain/balances.py`** — nova `saldo_das_contas_correntes(db, workspace_id | accounts)`
-   como **dono do Saldo no backend** (espelho declarado de `src/lib/saldo.ts`).
-5. **`backend/app/routers/admin.py::dashboard_summary` (L1019)** — usar essa função (só `checking`).
+> **Executado no MODELO PURO (D8):** o front não calcula saldo **nem para exibir**. Por isso não
+> existe `updateLocal`/número provisório — a lista abaixo é o que foi feito.
+
+1. **`src/context/AppContext.tsx`** — **removidos** `adjustAccount` e `applyEffect` (e as chamadas
+   nos fluxos de `addTransaction`/`updateTransaction`/`deleteTransaction`). Escrever passou a ser:
+   gravar + `accounts.refresh()` → a tela exibe o número que o **servidor** devolveu.
+2. **`backend/app/routers/generic.py`** — `DOMAIN_FIELDS["accounts"]` = `{balance, balanceAnchor,
+   balanceAnchorDate, balanceCheckedAt, balanceDivergence}`, **descartado do payload aceito** em
+   POST, PUT e no `replace` (o servidor é quem os mantém). Não se usa `DOMAIN_MANAGED`: ele
+   bloquearia a **edição da conta** pelo formulário (nome, instituição, tipo, cor).
+3. **`backend/app/domain/balances.py`** — `TIPO_CONTA_CORRENTE` + `saldo_das_contas_correntes(accounts)`
+   como **dono do Saldo no backend** (aceita `dict` ou linha ORM; mesma definição do `src/lib/saldo.ts`,
+   que fica como exibição/fallback). O docstring do módulo deixou de citar o espelho no front.
+4. **`backend/app/routers/admin.py::dashboard_summary`** — usa essa função (só `checking`).
+5. **Testes** — `conftest.semear_saldo` (o saldo inicial passa a ser semeado **dentro do servidor**),
+   os 8 helpers `_account`/`_create_account`/`_conta` deixam de mandar `balance`, o teste do CRUD
+   inverteu o assert (mandar `balance` **não** muda o saldo) e entrou `test_balances.py`.
 
 ### 4.2 Testes dedicados
 
 | Teste | O que trava |
 |---|---|
-| `src/services/collection.test.ts` | `updateLocal` **não** enfileira escrita; `update` continua enfileirando |
-| `src/lib/saldo.test.ts` (estender a trava) | nenhum arquivo faz `accounts.update(...)` com `balance` no payload |
-| `backend/tests/test_api_domain.py` | `PUT /api/accounts/{id}` com `balance` → valor **ignorado** (o saldo segue o do servidor) |
-| `backend/tests/test_patrimony_movements.py` (ou novo `test_balances.py`) | `saldo_das_contas_correntes` ignora `savings`/`digital`/`cash`/`investment` |
-| `backend/tests/test_api_domain.py::test_dashboard_summary` | `balance` do resumo = só contas correntes |
+| `src/lib/saldo.test.ts` (trava estendida) | nenhum arquivo do front **grava** `balance` (`accounts.update`/`updateLocal`); nenhum arquivo do front **aplica efeito** no saldo (`applyEffect`/`adjustAccount`) |
+| `backend/tests/test_api_transactions.py::test_crud_generico_de_contas` | `PUT /api/accounts/{id}` com `balance` → valor **ignorado** (o saldo segue o do servidor) |
+| `backend/tests/test_api_transactions.py::test_criar_conta_ignora_balance_do_cliente` | `POST /api/accounts` com `balance: 999` → conta nasce com **0** |
+| `backend/tests/test_api_transactions.py::test_replace_de_contas_ignora_balance` | `PUT /api/accounts` (coleção) também descarta `balance` |
+| `backend/tests/test_balances.py` | paridade do Saldo com o `saldo.test.ts`: ignora `savings`/`digital`/`cash`/`investment`, aceita negativa, arredonda a 2 casas, lê dict **e** linha ORM |
+| `backend/tests/test_api_domain.py::test_dashboard_summary` | `balance` do resumo = só contas correntes (uma poupança de 999.999 não entra) |
+| `backend/tests/conftest.py::semear_saldo` | usado pelos 8 helpers: o saldo inicial dos testes vem do **servidor**, não do cliente |
 
 ### 4.3 Critério de aceite
 
-- Lançar um pagamento em conta corrente: o saldo **muda na hora** na tela e **continua igual** depois
-  do `refresh()` (sem "pulo" de número).
-- Nenhuma requisição de escrita carrega `balance` (conferir na fila/`localStorage`).
+- Lançar um pagamento em conta corrente: a tela adota o saldo **do servidor** quando a resposta chega
+  (modelo puro, §D8 — **não** há número provisório calculado pelo front).
+- Nenhuma requisição de escrita carrega `balance` (conferir na fila/`localStorage`) — e o backend o
+  descarta mesmo se um cliente antigo o enviar.
 - `GET /api/dashboard/summary?workspaceId=X` devolve o **mesmo** saldo do card do Dashboard.
 - Transferir para poupança **derruba** o saldo nos dois lados.
+- Criar conta **não** define saldo (nasce 0; o "saldo inicial" é lançamento de receita).
 
 ### 4.4 Risco e mitigação
 
@@ -348,9 +358,9 @@ cd backend; .\.venv\Scripts\python.exe -m alembic heads   # deve continuar UMA l
 
 ## §10 — Checklist
 
-- [ ] **C1** `collection.updateLocal` + `adjustAccount` sem escrita; backend **ignora** `balance` no PUT
-- [ ] **C1** `saldo_das_contas_correntes` no domínio + `dashboard_summary` corrigido (**F3**)
-- [ ] **C1** travas: nenhum `accounts.update` com `balance`; `updateLocal` não enfileira
+- [x] **C1** `applyEffect`/`adjustAccount` **removidos** do front; backend **descarta** `balance` (POST/PUT/replace)
+- [x] **C1** `saldo_das_contas_correntes` no domínio + `dashboard_summary` corrigido (**F3**)
+- [x] **C1** travas: nenhum `accounts.update` com `balance`; front não aplica efeito no saldo
 - [ ] **C2** `domain/dre.py` + `GET /api/analytics/dre` + `test_dre_parity.py`
 - [ ] **C2** `DREPage` lendo do servidor (com fallback offline)
 - [ ] **C3** `dashboard/summary` estendido (saldo correntes, patrimônio, faturas abertas, movimentação)
@@ -367,6 +377,7 @@ cd backend; .\.venv\Scripts\python.exe -m alembic heads   # deve continuar UMA l
 |---|---|
 | Regressão nos números já exibidos | Paridades + as 3 travas rodam a **cada** fase; nunca migrar com teste vermelho |
 | Latência/UX pior por ida ao servidor | Cache por `(workspace, mês)`, 1 request por tela, otimismo **na escrita** |
+| Sensação de "instantâneo" no saldo | Decisão consciente da **C1/D8**: o front não calcula — a tela adota o número do servidor quando ele responde (a alternativa, um número provisório, é uma segunda implementação da regra) |
 | Perder o offline | Escrita continua na fila (D7); leitura cai no último payload conhecido |
 | Big-bang disfarçado ("aproveitar e já mexer") | Uma fase por vez, com critério de aceite próprio |
 | O front voltar a decidir | Trava estática do §8 + registro na bússola |

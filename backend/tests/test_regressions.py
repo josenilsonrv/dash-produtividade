@@ -8,14 +8,18 @@ from __future__ import annotations
 
 from fastapi.testclient import TestClient
 
+from backend.tests.conftest import semear_saldo
+
 
 # 🧪 [INÍCIO: TESTE - ACCOUNT]
 def _account(client: TestClient, account_id: str = "acc1", balance: float = 1000) -> None:
+    """Cria a conta SEM saldo (o CRUD ignora `balance`) e semeia o valor no SERVIDOR (§F1)."""
     response = client.post(
         "/api/accounts",
-        json={"id": account_id, "workspaceId": "w1", "name": "Conta", "balance": balance},
+        json={"id": account_id, "workspaceId": "w1", "name": "Conta"},
     )
     assert response.status_code == 201, response.text
+    semear_saldo(account_id, balance)
 # 🧪 [FIM: TESTE - ACCOUNT]
 
 
@@ -46,12 +50,16 @@ def test_criar_transacao_sem_status_explicito_deve_ajustar_o_saldo(client: TestC
 def test_put_com_null_em_coluna_obrigatoria_e_ignorado(client: TestClient) -> None:
     """BUG CORRIGIDO: `null` num campo OBRIGATORIO estourava no banco (resposta 500). Agora
     e tratado como "nao informado" (mantem o valor atual), e campo OPCIONAL ainda pode ser
-    limpo com `null`."""
+    limpo com `null`.
+
+    O `balance` aqui tambem nao muda — mas por um motivo ainda mais forte (§F1): ele e do
+    SERVIDOR e nem entra no payload aceito.
+    """
     _account(client, "acc1", 1000)
 
     response = client.put("/api/accounts/acc1", json={"balance": None, "name": "Apelido"})
     assert response.status_code == 200, response.text
-    assert response.json()["balance"] == 1000  # nao virou null
+    assert response.json()["balance"] == 1000  # nao virou null (e o campo e do servidor)
     assert response.json()["name"] == "Apelido"  # o resto do payload foi aplicado
 
     # `notes` e opcional: `null` continua servindo para limpar.

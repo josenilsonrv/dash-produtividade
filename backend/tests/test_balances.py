@@ -1,0 +1,74 @@
+# 🧪 [INÍCIO: TESTE - BALANCES]
+"""SALDO no servidor — paridade com `src/lib/saldo.ts` (§Saldo / §F1).
+
+O Saldo (soma das contas `checking`, acumulado de todos os meses) passou a ser calculado e
+gravado no BACKEND: o frontend nao soma mais por conta propria no caminho principal
+(`docs/plano-backend-fonte-unica.md`). Os casos abaixo sao os MESMOS do `src/lib/saldo.test.ts`,
+para as duas definicoes nao divergirem enquanto o `saldo.ts` existir como exibicao/fallback.
+"""
+from __future__ import annotations
+
+from types import SimpleNamespace
+
+from backend.app.domain.balances import TIPO_CONTA_CORRENTE, saldo_das_contas_correntes
+
+
+# 🧪 [INÍCIO: TESTE - CONTA DE TESTE]
+def _conta(account_id: str, tipo: str, saldo: float) -> dict:
+    return {"id": account_id, "type": tipo, "balance": saldo}
+# 🧪 [FIM: TESTE - CONTA DE TESTE]
+
+
+# 🧪 [INÍCIO: TESTE - SO CONTA CORRENTE]
+def test_ignora_poupanca_carteira_dinheiro_e_investimento() -> None:
+    contas = [
+        _conta("a", "checking", 1000),
+        _conta("b", "savings", 999999),
+        _conta("c", "digital", 999999),
+        _conta("d", "cash", 999999),
+        _conta("e", "investment", 999999),
+    ]
+    assert saldo_das_contas_correntes(contas) == 1000
+
+
+def test_soma_todas_as_contas_correntes() -> None:
+    contas = [_conta("a", "checking", 1000), _conta("b", "checking", 250.5)]
+    assert saldo_das_contas_correntes(contas) == 1250.5
+
+
+def test_sem_conta_corrente_o_saldo_e_zero() -> None:
+    assert saldo_das_contas_correntes([_conta("a", "savings", 500)]) == 0
+    assert saldo_das_contas_correntes([]) == 0
+
+
+def test_aceita_conta_corrente_negativa_cheque_especial() -> None:
+    contas = [_conta("a", "checking", 100), _conta("b", "checking", -250)]
+    assert saldo_das_contas_correntes(contas) == -150
+
+
+def test_arredonda_a_duas_casas_ruido_de_ponto_flutuante() -> None:
+    contas = [_conta("a", "checking", 0.1), _conta("b", "checking", 0.2)]
+    assert saldo_das_contas_correntes(contas) == 0.3
+
+
+def test_le_tanto_dict_quanto_linha_orm() -> None:
+    """A funcao serve para a resposta (`to_dict`) e para a linha do banco."""
+    linhas = [
+        SimpleNamespace(id="a", type="checking", balance=300),
+        SimpleNamespace(id="b", type="savings", balance=9999),
+    ]
+    assert saldo_das_contas_correntes(linhas) == 300
+
+
+def test_saldo_nulo_conta_como_zero() -> None:
+    assert saldo_das_contas_correntes([_conta("a", "checking", None)]) == 0
+    assert saldo_das_contas_correntes([{"id": "a", "type": "checking"}]) == 0
+# 🧪 [FIM: TESTE - SO CONTA CORRENTE]
+
+
+# 🧪 [INÍCIO: TESTE - TIPO DA CONTA CORRENTE]
+def test_tipo_da_conta_corrente_e_checking() -> None:
+    """O tipo base do Saldo e `checking` — o mesmo do frontend (`TIPO_CONTA_CORRENTE`)."""
+    assert TIPO_CONTA_CORRENTE == "checking"
+# 🧪 [FIM: TESTE - TIPO DA CONTA CORRENTE]
+# 🧪 [FIM: TESTE - BALANCES]

@@ -19,10 +19,12 @@ from backend.app.domain.provenance import (
     mark_user_edited,
 )
 from backend.app.models import Category, Transaction
+from backend.tests.conftest import semear_saldo
 
 
 # 🧪 [INÍCIO: TESTE - CREATE ACCOUNT]
 def _create_account(client: TestClient, account_id: str = "acc1", balance: float = 1000, workspace: str = "w1") -> None:
+    """Cria a conta SEM saldo (o CRUD ignora `balance`) e semeia o valor no SERVIDOR (§F1)."""
     response = client.post(
         "/api/accounts",
         json={
@@ -31,13 +33,13 @@ def _create_account(client: TestClient, account_id: str = "acc1", balance: float
             "name": "Conta Corrente",
             "institution": "Nubank",
             "type": "checking",
-            "balance": balance,
             "color": "#8b5cf6",
             "icon": "wallet",
             "currency": "BRL",
         },
     )
     assert response.status_code == 201, response.text
+    semear_saldo(account_id, balance)
 # 🧪 [FIM: TESTE - CREATE ACCOUNT]
 
 

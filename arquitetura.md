@@ -82,7 +82,7 @@
 | Arquivo | Linhas | Marcador (âncora) |
 | --- | --- | --- |
 | `__init__.py` | 2 | `` |
-| `balances.py` | 117 | `DOMÍNIO - BALANCES` |
+| `balances.py` | 122 | `DOMÍNIO - BALANCES` |
 | `categorization.py` | 427 | `DOMÍNIO - CATEGORIZATION` |
 | `dates.py` | 92 | `DOMÍNIO - DATES` |
 | `dedup.py` | 333 | `DOMÍNIO - DEDUP` |
@@ -113,18 +113,20 @@
 
 > **§D2 — fatura de cartão**: a compra no cartão (`cardId`) **não move a conta** (o caixa sai no pagamento da fatura). Pagar a fatura (`POST /api/statements/pay`) faz duas coisas na **mesma transação**: grava o `CardStatementPayment` do ciclo (o histórico, com a **conta escolhida**) e cria o **lançamento `transfer` vinculado** (`cardStatementPaymentId`) — neutro no resultado (as compras já eram as despesas), mas com **rastro em Transações**. `DELETE /api/statements/payments/{id}` desfaz (estorna a conta e reabre o ciclo). A categoria neutra de todo lançamento gerado pelo app vem de `lancamentos.categoria_de_transferencia`, que **garante** a categoria de sistema "Transferências" (`system_categories.CHAVE_TRANSFERENCIA`).
 
+> **§F1 — o SALDO tem um escritor: o SERVIDOR** (fonte única do número mais importante do app): `domain/balances.py` calcula o efeito dos lançamentos (`apply_effect`) **e** o Saldo do produto (`saldo_das_contas_correntes`: soma só as contas `checking`, acumulado — §Saldo). O **frontend não calcula saldo**: ao escrever, ele recarrega as contas (`accounts.refresh()`) e exibe o número devolvido; `AppContext` não tem mais `applyEffect`/`adjustAccount` (trava em `src/lib/saldo.test.ts`). O CRUD genérico **descarta** os campos do servidor em `accounts` (`DOMAIN_FIELDS` em `routers/generic.py`: `balance`, `balanceAnchor`, `balanceAnchorDate`, `balanceCheckedAt`, `balanceDivergence`) — o formulário de conta continua editando nome/instituição/tipo/cor. `GET /api/dashboard/summary` usa o dono no domínio (antes somava **todas** as contas). Nos testes, o saldo inicial é semeado **dentro do servidor** (`conftest.semear_saldo`), não pelo cliente.
+
 ## Implementação: 🔄 Rotas HTTP — `backend/app/routers/` (20 arquivos, ~5,9 mil linhas)
 > Camada fina: valida entrada, resolve o usuário (`security.py`) e delega ao domínio. Par `# 🔄 [INÍCIO: ROTA - <NOME>]`.
 
 | Arquivo | Linhas | Marcador (âncora) |
 | --- | --- | --- |
 | `__init__.py` | 1 | `` |
-| `admin.py` | 1052 | `ROTA - ADMIN` |
+| `admin.py` | 926 | `ROTA - ADMIN` |
 | `analytics.py` | 219 | `ROTA - ANALYTICS` |
 | `audit.py` | 62 | `ROTA - AUDIT` |
 | `categories.py` | 160 | `ROTA - CATEGORIES` |
 | `category_rules.py` | 242 | `ROTA - CATEGORY RULES` |
-| `generic.py` | 244 | `ROTA - GENERIC` |
+| `generic.py` | 235 | `ROTA - GENERIC` |
 | `goals.py` | 130 | `ROTA - GOALS` |
 | `imports.py` | 705 | `ROTA - IMPORTS` |
 | `inventory.py` | 257 | `ROTA - INVENTORY` |
@@ -223,11 +225,11 @@
 | `supabase.ts` | 32 | `SERVIÇO - SUPABASE` |
 
 ## Implementação: 🔄 Estado global e hooks — `src/context/` e `src/hooks/`
-> Bootstrap e estado compartilhado; o `AppContext` hidrata do backend e distribui para as páginas.
+> Bootstrap e estado compartilhado; o `AppContext` hidrata do backend e distribui para as páginas. **O saldo não é calculado aqui** (§F1): escrever um lançamento significa gravar + recarregar as contas e exibir o número do servidor.
 
 | Arquivo | Linhas | Marcador (âncora) |
 | --- | --- | --- |
-| `AppContext.tsx` | 1296 | `CONTEXTO - APPCONTEXT` |
+| `AppContext.tsx` | 1164 | `CONTEXTO - APPCONTEXT` |
 | `AuthContext.tsx` | 206 | `CONTEXTO - AUTHCONTEXT` |
 | `useFinancialChartModel.ts` | 36 | `HOOK - USEFINANCIALCHARTMODEL` |
 | `useWorkspaceConfig.ts` | 15 | `HOOK - USEWORKSPACECONFIG` |
@@ -236,7 +238,7 @@
 > Cálculos e regras **puras** usados pelas telas (dedup, recorrência, faturas, DRE, impostos, formatação). Cada arquivo tem o par `// ⚙️ [INÍCIO: LIB - <NOME>]` na linha 1 — localize pelo nome do arquivo (`Ctrl+Shift+F` por `[INÍCIO: LIB -`).
 > **É aqui que os testes de `src/**/*.test.ts` batem:** ao mudar uma regra em `lib/`, rode `npm run test:frontend`.
 
-> **`saldo.ts`** — dono do SALDO: soma só as contas de tipo "Conta corrente" (`checking`), acumulado; os demais tipos compõem o patrimônio (`patrimony.ts`, que expõe `checkingTotal` = Saldo e `bankTotal` = todas as contas). Consumido por `DashboardPage`, `AccountsPage`, `StatementPage`, `CashFlowPage`, `AIAssistantPage` e `financialSeries.ts`; a trava anti-regressão está em `src/lib/saldo.test.ts`.
+> **`saldo.ts`** — EXIBIÇÃO/fallback do SALDO: soma só as contas de tipo "Conta corrente" (`checking`), acumulado; os demais tipos compõem o patrimônio (`patrimony.ts`, que expõe `checkingTotal` = Saldo e `bankTotal` = todas as contas). Consumido por `DashboardPage`, `AccountsPage`, `StatementPage`, `CashFlowPage`, `AIAssistantPage` e `financialSeries.ts`; a trava anti-regressão está em `src/lib/saldo.test.ts` (que agora também falha se algum arquivo do front **gravar** `balance` ou **aplicar efeito** no saldo). O dono do número é o servidor (`domain/balances.py::saldo_das_contas_correntes`, §F1) — o plano é as telas lerem o `balance` do payload na fase C3.
 
 > **`openingBalance.ts`** — o SALDO INICIAL como **lançamento de receita** (não é campo da conta): `lancamentoDeSaldoInicial` devolve o lançamento canônico (`income`, `paid`, `categorySource: 'system'`) e `categoriaSaldoInicial` acha a categoria de sistema pela chave `saldo-inicial`. Chamado só pelo `AppContext.registrarSaldoInicial` (ação rápida em `AccountsPage`); a definição da categoria é espelhada em `backend/app/domain/system_categories.py::garantir_categoria_saldo_inicial` (paridade travada em `src/lib/systemCategories.test.ts` + `backend/tests/test_system_categories.py`).
 
@@ -248,7 +250,7 @@
 ## Implementação: 🧪 Testes
 | Grupo | Arquivos | Linhas | Marcador (âncora) |
 | --- | --- | --- | --- |
-| `backend/tests/` (pytest) | 48 | ~13,7 mil | `# 🧪 [INÍCIO: TESTE - <NOME>]` |
+| `backend/tests/` (pytest) | 51 | ~12,4 mil | `# 🧪 [INÍCIO: TESTE - <NOME>]` |
 | `src/tests/` (auditorias) | 7 | ~735 | `// 🧪 [INÍCIO: TESTE - <NOME>]` |
 | `src/**/*.test.ts(x)` (vitest) | 41 | ~4,4 mil | `// 🧪 [INÍCIO: TESTE - <NOME>]` |
 

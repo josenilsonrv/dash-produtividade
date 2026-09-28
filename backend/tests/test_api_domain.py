@@ -4,14 +4,18 @@ from __future__ import annotations
 
 from fastapi.testclient import TestClient
 
+from backend.tests.conftest import semear_saldo
+
 
 # 🧪 [INÍCIO: TESTE - ACCOUNT]
 def _account(client: TestClient, account_id: str, balance: float, workspace: str = "w1") -> None:
+    """Cria a conta SEM saldo (o CRUD ignora `balance`) e semeia o valor no SERVIDOR (§F1)."""
     response = client.post(
         "/api/accounts",
-        json={"id": account_id, "workspaceId": workspace, "name": account_id, "balance": balance},
+        json={"id": account_id, "workspaceId": workspace, "name": account_id},
     )
     assert response.status_code == 201, response.text
+    semear_saldo(account_id, balance)
 # 🧪 [FIM: TESTE - ACCOUNT]
 
 
@@ -565,11 +569,17 @@ def test_dashboard_summary(client: TestClient) -> None:
         },
     )
 
+    # SALDO = SO contas correntes (§Saldo): uma POUPANCA com saldo alto nao entra no resumo. Antes
+    # o resumo somava TODAS as contas e divergia do card do Dashboard (que sempre usou `checking`).
+    _account(client, "accPoupanca", 999999)
+    client.put("/api/accounts/accPoupanca", json={"type": "savings"})
+
     summary = client.get("/api/dashboard/summary?workspaceId=w1").json()
     assert summary["income"] == 500
     assert summary["expense"] == 500  # 200 pago + 300 do cartao
     assert summary["result"] == 0
-    assert summary["balance"] == 1300  # 1000 + 500 - 200 (a compra no cartao nao debita a conta)
+    # 1000 + 500 - 200 (a compra no cartao nao debita a conta) — a poupanca (999999) NAO entra.
+    assert summary["balance"] == 1300
     # `pending` e o VALOR em R$ do previsto de caixa: Aluguel (400) + Mensalidade (150). A compra
     # do cartao NAO entra (o previsto dela e a FATURA) e `overdue` ENTRA.
     assert summary["pending"] == 550

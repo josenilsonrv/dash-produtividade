@@ -4,9 +4,12 @@ from __future__ import annotations
 
 from fastapi.testclient import TestClient
 
+from backend.tests.conftest import semear_saldo
+
 
 # 🧪 [INÍCIO: TESTE - CREATE ACCOUNT]
 def _create_account(client: TestClient, account_id: str = "acc1", balance: float = 1000, workspace: str = "w1") -> None:
+    """Cria a conta SEM saldo (o CRUD ignora `balance`) e semeia o valor no SERVIDOR (§F1)."""
     response = client.post(
         "/api/accounts",
         json={
@@ -15,13 +18,13 @@ def _create_account(client: TestClient, account_id: str = "acc1", balance: float
             "name": "Conta Corrente",
             "institution": "Nubank",
             "type": "checking",
-            "balance": balance,
             "color": "#8b5cf6",
             "icon": "wallet",
             "currency": "BRL",
         },
     )
     assert response.status_code == 201, response.text
+    semear_saldo(account_id, balance)
 # 🧪 [FIM: TESTE - CREATE ACCOUNT]
 
 
@@ -75,6 +78,12 @@ def test_health_indica_banco_nao_configurado_no_ambiente_de_teste(client: TestCl
 
 # 🧪 [INÍCIO: TESTE - CRUD GENERICO DE CONTAS]
 def test_crud_generico_de_contas(client: TestClient) -> None:
+    """O CRUD edita a CONTA; o SALDO e do servidor (§F1) e o cliente nao o escreve.
+
+    Antes este teste provava o contrario (mandar `balance: 2500` no PUT mudava o saldo): era
+    justamente o furo de dois escritores — um cliente desatualizado sobrescrevia o saldo do
+    servidor. Agora o campo enviado pelo cliente e DESCARTADO, e o resto do payload e aplicado.
+    """
     _create_account(client)
 
     listed = client.get("/api/accounts").json()
@@ -84,11 +93,39 @@ def test_crud_generico_de_contas(client: TestClient) -> None:
     updated = client.put("/api/accounts/acc1", json={"name": "Conta Poupanca", "balance": 2500})
     assert updated.status_code == 200
     assert updated.json()["name"] == "Conta Poupanca"
-    assert client.get("/api/accounts/acc1").json()["balance"] == 2500
+    # `balance` ignorado: continua o que o SERVIDOR tem (o valor semeado por `semear_saldo`).
+    assert updated.json()["balance"] == 1000
+    assert client.get("/api/accounts/acc1").json()["balance"] == 1000
 
     assert client.delete("/api/accounts/acc1").json() == {"ok": True}
     assert client.get("/api/accounts/acc1").status_code == 404
 # 🧪 [FIM: TESTE - CRUD GENERICO DE CONTAS]
+
+
+# 🧪 [INÍCIO: TESTE - BALANCE DO CLIENTE E DESCARTADO]
+def test_criar_conta_ignora_balance_do_cliente(client: TestClient) -> None:
+    """O saldo nasce ZERO: quem o mantem e o SERVIDOR (§F1).
+
+    Antes, criar a conta com `balance: 999` gravava 999 — o cliente escrevia o saldo mais
+    importante do app. O "saldo inicial" do produto e um LANCAMENTO de receita
+    (`src/lib/openingBalance.ts`), nao um campo da conta.
+    """
+    created = client.post(
+        "/api/accounts",
+        json={"id": "acc1", "workspaceId": "w1", "name": "Conta", "balance": 999},
+    )
+    assert created.status_code == 201, created.text
+    assert created.json()["balance"] == 0
+    assert client.get("/api/accounts/acc1").json()["balance"] == 0
+
+
+def test_replace_de_contas_ignora_balance(client: TestClient) -> None:
+    """O `PUT /api/accounts` (substitui a colecao inteira) tambem descarta `balance`."""
+    replaced = client.put("/api/accounts", json=[{"id": "acc1", "name": "Conta", "balance": 10}])
+    assert replaced.status_code == 200
+    assert replaced.json() == {"replaced": 1}
+    assert client.get("/api/accounts/acc1").json()["balance"] == 0
+# 🧪 [FIM: TESTE - BALANCE DO CLIENTE E DESCARTADO]
 
 
 # 🧪 [INÍCIO: TESTE - CRIAR CONTA COM ID DUPLICADO DEVOLVE 40]

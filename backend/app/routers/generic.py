@@ -50,6 +50,28 @@ DOMAIN_MANAGED = {
 # do OpenAPI para nao duplicar o operationId.
 DOMAIN_READ = {"transactions", "workspaces"}
 
+# 🔄 [INÍCIO: ROTA - GENERIC - DOMAIN FIELDS]
+# Campos que o SERVIDOR mantem: o cliente NAO os escreve (nem ao criar, nem ao atualizar, nem no
+# `replace`) — o valor que vier no payload e DESCARTADO.
+#
+# Em `accounts` o saldo e calculado e gravado por `domain/balances.py` (e a divergencia por
+# `domain/divergence.py`). Aceitar o numero que o cliente manda daria DOIS escritores ao valor mais
+# importante do app: um cliente desatualizado (outro dispositivo, sincronizacao no meio) sobrescrevia
+# o saldo correto do servidor (§F1, `docs/plano-backend-fonte-unica.md`).
+#
+# Nao se usa `DOMAIN_MANAGED` de proposito: ele bloqueia a rota inteira, e a EDICAO da conta pelo
+# formulario (nome, instituicao, tipo, cor) precisa continuar funcionando.
+DOMAIN_FIELDS: dict[str, set[str]] = {
+    "accounts": {
+        "balance",
+        "balanceAnchor",
+        "balanceAnchorDate",
+        "balanceCheckedAt",
+        "balanceDivergence",
+    },
+}
+# 🔄 [FIM: ROTA - GENERIC - DOMAIN FIELDS]
+
 router = APIRouter(prefix="/api", tags=["recursos"])
 
 
@@ -69,6 +91,12 @@ def validate_payload(name: str, model: type, payload: dict[str, Any]) -> dict[st
         raise HTTPException(422, exc.errors()) from exc
 
     data = parsed.model_dump(exclude_unset=True)
+
+    # Campo que o SERVIDOR mantem (ex.: o saldo da conta) nunca entra no payload aceito — nem no
+    # create, nem no update, nem no `replace`. A rota continua existindo (a edicao da conta pelo
+    # formulario passa por aqui); o que sai e so o valor enviado pelo cliente.
+    for campo in DOMAIN_FIELDS.get(name, ()):
+        data.pop(campo, None)
 
     # `null` num campo OBRIGATORIO estourava no banco (resposta 500). Como o campo e
     # obrigatorio, `null` passa a ser tratado como "nao informado": o default da coluna (ou

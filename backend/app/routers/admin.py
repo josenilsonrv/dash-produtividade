@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 
 from ..config import env_summary, settings
 from ..db import engine, get_db, revisoes_do_banco
+from ..domain.balances import saldo_das_contas_correntes
 from ..domain.finance_rules import e_previsto, totais as totais_do_contrato
 from ..domain.mercadopago import (
     direcao_do_pagamento,
@@ -1016,7 +1017,9 @@ def dashboard_summary(
     resumo = totais_do_contrato(transactions)
     income = resumo["receitas"]
     expense = resumo["despesas"]
-    balance = sum(float(account.get("balance") or 0) for account in accounts)
+    # SALDO = soma das contas CORRENTES (§Saldo), pelo dono no dominio (`domain/balances.py`). Antes
+    # somava TODAS as contas, divergindo do card do Dashboard (que sempre usou so `checking`).
+    balance = saldo_das_contas_correntes(accounts)
 
     # "Pendente" pelo CONTRATO (§M5/§3): previsto de CAIXA = pendente/atrasado SEM cartao e SEM
     # transferencia. Antes contava qualquer `status == "pending"` (incluia cartao e ignorava

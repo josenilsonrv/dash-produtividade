@@ -648,9 +648,10 @@ O provedor conhece só **um lado**:
 | **Saiu** da conta (ex.: Pix do MP para o seu banco) | preenchido | vazio |
 | **Entrou** na conta (ex.: carga da carteira) | vazio | preenchido |
 
-O `apply_effect` (backend e frontend) ajusta os dois lados, e o saldo da carteira do Mercado
-Pago (`saldo_das_movimentacoes`, em `domain/balances.py`) considera origem **e** destino — o que
-é obrigatório para uma transferência ganhar saldo no lado do destino.
+O `apply_effect` (`domain/balances.py`) ajusta os dois lados — **o frontend não recalcula o
+saldo** (§F1): ao escrever, ele recarrega as contas e exibe o número devolvido pelo servidor. O
+saldo da carteira do Mercado Pago (`saldo_das_movimentacoes`, no mesmo módulo) considera origem
+**e** destino — o que é obrigatório para uma transferência ganhar saldo no lado do destino.
 
 
 > Sem a outra conta conectada, a soma **global** parece variar nesse valor (o app ainda não
@@ -705,6 +706,14 @@ Isso é o que permite:
 
 > O Mercado Pago é `app` **calculado**: a API não informa o saldo, então o app refaz a soma
 > das movimentações a cada sincronização.
+
+> **Posse do número (§F1).** Quem **grava** o saldo é o SERVIDOR (`backend/app/domain/balances.py`:
+> `apply_effect` para o efeito de cada lançamento e `saldo_das_contas_correntes` para o Saldo do
+> produto — só contas `checking`, acumulado). O frontend **não calcula** saldo: ao escrever, ele
+> recarrega as contas (`accounts.refresh()`) e exibe o número devolvido; o CRUD genérico
+> **descarta** `balance` e os anexos de divergência vindos do cliente (`DOMAIN_FIELDS` em
+> `backend/app/routers/generic.py`). O formulário de conta continua editando nome, instituição,
+> tipo, cor e moeda — o que saiu foi só o saldo.
 
 ### Conta padrão
 Em **Contas**, o botão de marcar define a **conta padrão**. Ela é usada como valor inicial na
@@ -1021,8 +1030,8 @@ fatura** — nunca na compra.
 - o cartão do **Open Finance** passa a mostrar **limite usado** e **passivo** reais (antes, com
   todas as compras `paid`, os dois ficavam zerados);
 - nenhum caminho debita a mesma compra duas vezes (uma na compra, outra na fatura): o
-  `apply_effect` (backend) e o `AppContext.applyEffect` (frontend) **ignoram** lançamento com
-  `cardId`;
+  `apply_effect` (`domain/balances.py`) **ignora** lançamento com `cardId` — e o frontend não
+  calcula saldo (§F1), então não existe um segundo lugar para divergir;
 - o pagamento da fatura é **caixa real** debitado na conta, mas **não** é lançamento: ele vive no
   `CardStatementPayment`. Por isso os gráficos derivados de **transações** mostram a fatura como
   queda do **saldo de abertura** do período, nunca como `outflow` datado — o gráfico fecha porque o
@@ -1031,7 +1040,8 @@ fatura** — nunca na compra.
 
 **Paridade:** a regra existe nos dois lados — `backend/app/domain/statements.py` ⇄
 `src/lib/creditCardStatements.ts` e `backend/app/domain/balances.py` ⇄
-`src/lib/financialSeries.ts`/`AppContext.applyEffect` — coberta por testes.
+`src/lib/financialSeries.ts` (série de gráfico; desde a C1 o front **não** aplica efeito no
+saldo, §F1) — coberta por testes.
 
 ### Importar a fatura do cartão (PDF)
 

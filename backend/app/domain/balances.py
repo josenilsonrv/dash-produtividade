@@ -1,16 +1,21 @@
 # ⚙️ [INÍCIO: DOMÍNIO - BALANCES]
-"""Efeito dos lancamentos pagos nos saldos das contas (port de `AppContext.applyEffect`).
+"""Efeito dos lancamentos pagos nos saldos das contas — FONTE UNICA (§F1).
 
-Regras (identicas as do frontend):
+O frontend NAO calcula mais este efeito: ao escrever um lancamento ele recarrega as contas e
+exibe o numero que o servidor devolveu (`docs/plano-backend-fonte-unica.md`). Por isso nao ha
+mais espelho em `AppContext.applyEffect` — quem decidir mudar a regra, muda AQUI.
+
+Regras:
 - `income`  pago: soma o valor na conta.
 - `expense` pago: subtrai o valor da conta.
 - `transfer` pago: subtrai da origem e soma no destino.
 - Status diferente de `paid` nao altera saldo.
 - Compra de CARTAO (`cardId`): NAO altera saldo — o dinheiro sai no pagamento da fatura (§D2).
+- Conta cujo saldo vem da INSTITUICAO (`balanceSource == "institution"`): nao e ajustada (§48).
 """
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from typing import Any
 
 from sqlalchemy.orm import Session
@@ -114,4 +119,35 @@ def saldo_das_movimentacoes(db: Session, account_id: str) -> float:
             total += valor if linha.toAccountId == account_id else -valor
     return round(total, 2)
 # ⚙️ [FIM: DOMÍNIO - BALANCES - SALDO DAS MOVIMENTACOES]
+
+
+# ⚙️ [INÍCIO: DOMÍNIO - BALANCES - SALDO DAS CONTAS CORRENTES]
+# Tipo de conta que representa a CONTA CORRENTE: a base do Saldo (§Saldo).
+TIPO_CONTA_CORRENTE = "checking"
+
+
+def _campo(account: Mapping[str, Any] | Account, nome: str) -> Any:
+    """Le um campo tanto de um dict (resposta/to_dict) quanto de uma linha ORM."""
+    if isinstance(account, Mapping):
+        return account.get(nome)
+    return getattr(account, nome, None)
+
+
+def saldo_das_contas_correntes(accounts: Iterable[Mapping[str, Any] | Account]) -> float:
+    """SALDO = soma dos saldos das contas CORRENTES, acumulado (§Saldo).
+
+    O dono do numero e o SERVIDOR (antes o frontend somava por conta propria). Poupanca, carteira
+    digital, dinheiro e investimento NAO entram no Saldo — eles compõem o PATRIMONIO. Consequencia
+    direta: transferir da corrente para a poupanca REDUZ o Saldo.
+
+    Mesma definicao e mesmo arredondamento (2 casas) do modulo `src/lib/saldo.ts`, que passa a ser
+    apenas EXIBICAO/fallback offline.
+    """
+    total = 0.0
+    for account in accounts:
+        if _campo(account, "type") != TIPO_CONTA_CORRENTE:
+            continue
+        total += float(_campo(account, "balance") or 0)
+    return round(total, 2)
+# ⚙️ [FIM: DOMÍNIO - BALANCES - SALDO DAS CONTAS CORRENTES]
 # ⚙️ [FIM: DOMÍNIO - BALANCES]

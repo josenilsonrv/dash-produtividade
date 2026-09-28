@@ -15,6 +15,7 @@ from backend.app.domain.statements import reference_month_for_date
 
 # 🧪 [INÍCIO: TESTE - ACCOUNT]
 def _account(client: TestClient) -> None:
+    """Cria a conta SEM `balance` — o campo é do SERVIDOR (§F1) e a conta nasce com 0."""
     resposta = client.post(
         "/api/accounts",
         json={
@@ -23,7 +24,6 @@ def _account(client: TestClient) -> None:
             "name": "Conta",
             "institution": "Nubank",
             "type": "checking",
-            "balance": 0,
             "color": "#000000",
             "icon": "wallet",
             "currency": "BRL",

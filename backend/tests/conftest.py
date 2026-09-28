@@ -65,6 +65,31 @@ engine = create_engine(
 TestingSession = sessionmaker(bind=engine, autocommit=False, autoflush=False)
 
 
+# 🧪 [INÍCIO: TESTE - CONFTEST - SEMEAR SALDO]
+def semear_saldo(account_id: str, valor: float) -> None:
+    """Semeia o saldo de uma conta DENTRO do servidor.
+
+    O CRUD generico passou a DESCARTAR `balance` vindo do cliente (§F1: o saldo tem um unico dono,
+    `domain/balances.py`). Nos testes, quem "da" o saldo inicial continua sendo o servidor: aqui a
+    linha e gravada direto na sessao — o mesmo papel que `domain/divergence.py` faz ao receber a
+    foto do banco. Assim os testes conferem os MESMOS numeros de antes, sem usar o caminho de
+    escrita do cliente (que deixou de existir).
+
+    Importavel pelos arquivos de teste (`from backend.tests.conftest import semear_saldo`): o
+    pacote `backend.tests` garante que todos vejam a MESMA fabrica de sessao — e, portanto, o
+    mesmo banco em memoria do teste.
+    """
+    session = TestingSession()
+    try:
+        conta = session.get(models.Account, account_id)
+        assert conta is not None, f"conta {account_id} nao foi criada"
+        conta.balance = float(valor)
+        session.commit()
+    finally:
+        session.close()
+# 🧪 [FIM: TESTE - CONFTEST - SEMEAR SALDO]
+
+
 @pytest.fixture
 # 🧪 [INÍCIO: TESTE - DB SESSION]
 def db_session() -> Iterator[Session]:

@@ -10,10 +10,12 @@ from fastapi.testclient import TestClient
 
 from backend.app.domain.dates import today_iso
 from backend.app.domain.statements import reference_month_for_date
+from backend.tests.conftest import semear_saldo
 
 
 # 🧪 [INÍCIO: TESTE - ACCOUNT]
 def _account(client: TestClient, balance: float = 1000.0) -> None:
+    """Cria a conta SEM saldo (o CRUD ignora `balance`) e semeia o valor no SERVIDOR (§F1)."""
     resposta = client.post(
         "/api/accounts",
         json={
@@ -22,13 +24,13 @@ def _account(client: TestClient, balance: float = 1000.0) -> None:
             "name": "Conta",
             "institution": "Nubank",
             "type": "checking",
-            "balance": balance,
             "color": "#000000",
             "icon": "wallet",
             "currency": "BRL",
         },
     )
     assert resposta.status_code == 201, resposta.text
+    semear_saldo("acc1", balance)
 # 🧪 [FIM: TESTE - ACCOUNT]
 
 

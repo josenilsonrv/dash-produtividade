@@ -118,6 +118,18 @@ describe('trava — o Saldo tem dono único', () => {
   const fonte = (nome: string): string =>
     Object.entries(TELAS).find(([arquivo]) => arquivo.endsWith('/' + nome))?.[1] ?? '';
 
+  /** Todo o código de PRODUÇÃO do front (os próprios testes ficam de fora). */
+  const FONTES: Record<string, string> = Object.fromEntries(
+    Object.entries({
+      ...(import.meta.glob('../pages/**/*.tsx', { query: '?raw', import: 'default', eager: true }) as Record<string, string>),
+      ...(import.meta.glob('../components/**/*.tsx', { query: '?raw', import: 'default', eager: true }) as Record<string, string>),
+      ...(import.meta.glob('../context/**/*.tsx', { query: '?raw', import: 'default', eager: true }) as Record<string, string>),
+      ...(import.meta.glob('../hooks/**/*.ts', { query: '?raw', import: 'default', eager: true }) as Record<string, string>),
+      ...(import.meta.glob('../lib/**/*.ts', { query: '?raw', import: 'default', eager: true }) as Record<string, string>),
+      ...(import.meta.glob('../services/**/*.ts', { query: '?raw', import: 'default', eager: true }) as Record<string, string>),
+    }).filter(([arquivo]) => !/\.test\./.test(arquivo)),
+  );
+
   it('as telas que mostram Saldo usam o dono do cálculo, sem soma local', () => {
     const infratores: string[] = [];
     for (const nome of [
@@ -135,6 +147,30 @@ describe('trava — o Saldo tem dono único', () => {
       if (!texto.includes('saldoEmContasCorrentes')) infratores.push(nome + ': nao usa saldoEmContasCorrentes');
       if (/accounts\.reduce\([^;]{0,80}?\.balance/.test(texto)) infratores.push(nome + ': soma saldo localmente');
     }
+    expect(infratores).toEqual([]);
+  });
+
+  /**
+   * §F1: o saldo tem UM escritor — o SERVIDOR (`domain/balances.py`). O front que voltar a
+   * gravar `balance` (com `update`/`updateLocal`) recria os dois escritores do número mais
+   * importante do app.
+   */
+  it('nenhum arquivo do front GRAVA o saldo da conta', () => {
+    const infratores = Object.entries(FONTES)
+      .filter(([, texto]) => /accounts\.update(Local)?\([\s\S]{0,80}?balance/.test(texto))
+      .map(([arquivo]) => arquivo);
+    expect(infratores).toEqual([]);
+  });
+
+  /**
+   * O front também não APLICA o efeito no saldo: ao escrever, ele recarrega as contas e exibe o
+   * número que o servidor devolveu (`accounts.refresh()`). Se `applyEffect`/`adjustAccount`
+   * voltarem, a conta paralela volta junto.
+   */
+  it('nenhum arquivo do front aplica efeito no saldo', () => {
+    const infratores = Object.entries(FONTES)
+      .filter(([, texto]) => /\b(applyEffect|adjustAccount)\s*\(/.test(texto))
+      .map(([arquivo]) => arquivo);
     expect(infratores).toEqual([]);
   });
 });

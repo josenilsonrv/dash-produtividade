@@ -111,26 +111,26 @@ O espelho do backend e a leitura de agregados **já existem** — esta iniciativ
 
 ### 1.4 Inventário: espelha decisão × derivação de apresentação
 
-**Espelham uma DECISÃO do domínio** (candidatos a consumir o servidor — Fase C4):
+**Espelham uma DECISÃO do domínio** — inventário fechado na **C4** (decisão por arquivo):
 
-| Front | Espelho no backend |
-|---|---|
-| `financeRules.ts` | `domain/finance_rules.py` |
-| `saldo.ts` · `AppContext.applyEffect`/`adjustAccount` (este último **removido na C1/D8**) | `domain/balances.py` |
-| `transactionSource.ts` | `domain/provenance.py` |
-| `categorizer.ts` | `domain/categorization.py` + `naming.py` |
-| `importDedup.ts` | `domain/dedup.py` |
-| `recurrence.ts` | `domain/recurrence.py` |
-| `creditCardStatements.ts` · `faturaPeriodo.ts` | `domain/statements.py` |
-| `installments.ts` | `domain/installments.py` |
-| `inventoryFlow.ts` · `inventoryLaunch.ts` | `domain/inventory.py` |
-| `payroll.ts` · `payrollFlow.ts` | `domain/payroll.py` |
-| `patrimony.ts` · `patrimonyMovements.ts` | `domain/patrimony_movements.py` |
-| `divergence.ts` | `domain/divergence.py` |
-| `systemCategories.ts` | `domain/system_categories.py` |
-| `receivables.ts` | *(sem domínio: regra só no front + CRUD genérico)* |
-| `dre.ts` | *(**não existe** — é o furo F2)* |
-| `tax.ts` · `reportSections.ts` | *(não existem no backend)* |
+| Front | Espelho no backend | Decisão (C4) |
+|---|---|---|
+| `financeRules.ts` | `domain/finance_rules.py` | **contrato + fallback**: o módulo segue como a referência documentada do front (paridade travada nos `*_parity.py`); os números que a tela exibe passam a vir do servidor quando ela consome um payload |
+| `saldo.ts` | `domain/balances.py` | **fallback/exibição**: o dono é `saldo_das_contas_correntes`; o Dashboard já lê `balance` do payload (C3) e as demais telas de Saldo leem na continuação da C3 |
+| `transactionSource.ts` | `domain/provenance.py` | **contrato único testado** (C5): a igualdade `FACT_FIELDS` front ⊂ back é verificada lendo o `.py` como texto |
+| `categorizer.ts` | `domain/categorization.py` + `naming.py` | **prévia**: sugere na importação ANTES de existir estado; a decisão persistida é do servidor |
+| `importDedup.ts` | `domain/dedup.py` | **prévia**: idem — decide antes de enviar; o servidor deduplica de verdade |
+| `recurrence.ts` | `domain/recurrence.py` | **prévia**; a idempotência é do servidor |
+| `creditCardStatements.ts` · `faturaPeriodo.ts` | `domain/statements.py` | **consome** (`GET /api/statements` já existe) — pendente: hook/tela lendo o payload |
+| `installments.ts` | `domain/installments.py` | **consome** as parcelas em aberto (as ações já são de domínio) — pendente: endpoint de leitura + tela |
+| `inventoryFlow.ts` · `inventoryLaunch.ts` | `domain/inventory.py` | **prévia**: as ações de estoque já são de domínio; o front só simula antes de enviar |
+| `payroll.ts` · `payrollFlow.ts` | `domain/payroll.py` | **prévia**: idem (gerar folha é ação de domínio) |
+| `patrimony.ts` · `patrimonyMovements.ts` | `domain/patrimony.py` · `domain/patrimony_movements.py` | **fallback**: o dono é o backend (C3) — o Dashboard exibe o payload; Metas/Investimentos/Patrimônio exibem os cadastros, não recalculam o patrimônio |
+| `divergence.ts` | `domain/divergence.py` | **exibição**: o servidor calcula `balanceDivergence`; aqui só o rótulo/tom do aviso |
+| `systemCategories.ts` | `domain/system_categories.py` | **contrato + fallback**: as chaves de sistema são espelhadas (`systemCategories.test.ts` + `test_system_categories.py`) |
+| `receivables.ts` | *(sem domínio)* | **exibição**: soma os recebíveis CADASTRADOS (não é regra de dinheiro do servidor). Criar `domain/receivables.py` só se virar número de relatório/automação do servidor |
+| `dre.ts` | `domain/dre.py` (**criado na C2**) | **fallback offline** ✅ |
+| `tax.ts` · `reportSections.ts` | *(não existem no backend)* | **exibição**: portar quando houver relatório gerado no servidor |
 
 **Derivação de APRESENTAÇÃO — fica no front** (mover só adicionaria latência):
 
@@ -337,6 +337,16 @@ indefinido. Ordem por **risco decrescente** (o que mais dói quando diverge prim
 
 **Saída da fase:** o §1.4 atualizado com `consome` / `prévia` / `fallback` ao lado de cada arquivo.
 
+> **Resultado (C4):** o inventário do §1.4 está fechado — **nenhuma linha ficou indefinida**. O que
+> já consome o servidor: `dre.ts` (fallback, C2), `saldo.ts`/`patrimony.ts`/`patrimonyMovements.ts`
+> no caminho do Dashboard (C3), `divergence.ts` e `systemCategories.ts` (exibição/contrato).
+> Prévia (legítima, decide antes de existir estado): `categorizer.ts`, `importDedup.ts`,
+> `recurrence.ts`, `inventoryFlow.ts`, `payroll.ts`. Seguem **pendentes de implementação** (a
+> decisão está tomada; falta o mesmo padrão da C3 — endpoint de leitura + hook + fallback):
+> `creditCardStatements.ts`/`faturaPeriodo.ts` (fatura do ciclo) e `installments.ts` (parcelas em
+> aberto). `tax.ts` e `reportSections.ts` só entram quando houver relatório gerado no servidor.
+> Nenhuma migração de schema foi necessária em nenhuma fase (D4 confirmado).
+
 ---
 
 ## §8 — Fase C5: travas, contrato único e bússola
@@ -380,7 +390,7 @@ cd backend; .\.venv\Scripts\python.exe -m alembic heads   # deve continuar UMA l
 - [x] **C2** `DREPage` lendo do servidor (cache do último payload por mês + fallback `src/lib/dre.ts`)
 - [x] **C3** `dashboard/summary` estendido (saldo correntes, patrimônio, faturas abertas, movimentação)
 - [x] **C3** `useDashboardSummary` (cache + invalidação) e os cards lendo do payload
-- [ ] **C4** decisão registrada para **cada** linha do §1.4
+- [x] **C4** decisão registrada para **cada** linha do §1.4
 - [ ] **C5** trava estática do saldo + contrato único de `FACT_FIELDS` + docs/bússola
 - [ ] `antes-do-push` **3 etapas verdes** e `alembic heads` com **uma** linha
 

@@ -862,15 +862,15 @@ atualize a seção correspondente._
 
 ## Cálculos de fonte única (inventário)
 
-| Módulo | Dono de |
-|---|---|
-| `src/lib/financeRules.ts` | classificação do lançamento (receita/despesa/caixa/previsto/fatura/parcela) |
-| `src/lib/totals.ts` | totais de receita/despesa, fixas, maior despesa, compras no cartão, total por categoria |
-| `src/lib/financialSeries.ts` | séries do gráfico (competência × caixa) e `expectedTotals` |
-| `src/lib/installments.ts` | parcelamentos (quitação pelo ciclo da fatura) |
-| `src/lib/dre.ts` | DRE — **fallback offline**: o dono é `GET /api/analytics/dre` (`backend/app/domain/dre.py`), paridade em `backend/tests/test_dre_parity.py` |
-| `src/lib/reportSections.ts` | agregações dos Relatórios (status/categoria/centro/ticket/variação) |
-| `src/lib/creditCardStatements.ts` | faturas por ciclo (total/aberto/status) |
+| Módulo | Dono de | Papel depois da migração (C4) |
+|---|---|---|
+| `src/lib/financeRules.ts` | classificação do lançamento (receita/despesa/caixa/previsto/fatura/parcela) | **contrato + fallback** (paridade travada) |
+| `src/lib/totals.ts` | totais de receita/despesa, fixas, maior despesa, compras no cartão, total por categoria | **exibição** (totais do que o servidor decidiu) |
+| `src/lib/financialSeries.ts` | séries do gráfico (competência × caixa) e `expectedTotals` | **exibição** (séries derivadas para desenhar) |
+| `src/lib/installments.ts` | parcelamentos (quitação pelo ciclo da fatura) | **a consumir** as parcelas em aberto do servidor (ações já são de domínio) |
+| `src/lib/dre.ts` | DRE — **fallback offline**: o dono é `GET /api/analytics/dre` (`backend/app/domain/dre.py`), paridade em `backend/tests/test_dre_parity.py` | **fallback** ✅ |
+| `src/lib/reportSections.ts` | agregações dos Relatórios (status/categoria/centro/ticket/variação) | **exibição** (portar quando houver relatório no servidor) |
+| `src/lib/creditCardStatements.ts` | faturas por ciclo (total/aberto/status) | **a consumir** (`GET /api/statements` já existe; falta a tela ler o payload) |
 
 As telas **não** calculam: consomem estes módulos. Exceção documentada: `StatementPage` (extrato)
 mostra TODAS as transações da conta — inclusive pendentes — porque reproduz o extrato bancário,

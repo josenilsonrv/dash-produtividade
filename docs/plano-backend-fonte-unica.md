@@ -400,7 +400,25 @@ cd backend; .\.venv\Scripts\python.exe -m alembic heads   # deve continuar UMA l
 - [x] **C3** `useDashboardSummary` (cache + invalidação) e os cards lendo do payload
 - [x] **C4** decisão registrada para **cada** linha do §1.4
 - [x] **C5** trava estática do saldo + contrato único de `FACT_FIELDS` + docs/bússola
-- [ ] `antes-do-push` **3 etapas verdes** e `alembic heads` com **uma** linha
+- [x] `antes-do-push` **3 etapas verdes** e `alembic heads` com **uma** linha
+
+> **Revisão final (executada depois da C5):**
+> - `node scripts/antes-do-push.mjs` → `VERIFICACAO: OK (3 etapas verdes)`; `npm run smoke` →
+>   `ALL PAGES OK` (as 33 telas); `alembic heads` → **uma** linha (`a9b8c7d6e5f4`) — nenhuma
+>   migração foi necessária em nenhuma fase (D4 confirmado);
+> - auditoria de marcadores `[INÍCIO/FIM]` em `backend/`, `src/` e `scripts/` → **0 arquivos
+>   desbalanceados**;
+> - as duas travas foram validadas por **MUTAÇÃO**: reintroduzir `db.accounts.update(id, { balance })`
+>   faz `saldo.test.ts` falhar (\"nenhum arquivo do front GRAVA o saldo da conta\") e adicionar
+>   `description` ao `FACT_FIELDS` do front faz `contratoFatos.test.ts` falhar;
+> - **F1–F4 fechados** (evidência no §1.3): F1 removido na C1, F2 na C2 (DRE com dono), F3 na C1
+>   (`dashboard_summary` só conta corrente), F4 na C5 (contrato testado);
+> - **bug extra encontrado e corrigido na C3:** `statement_open_amount` não filtrava o pagamento por
+>   cartão (o espelho do front sempre filtrou) — o ciclo pago de um cartão zerava o ciclo de mesmo
+>   nome de outro. Achado pelo teste novo de faturas abertas;
+> - **resíduo declarado:** as telas que ainda somam/exibem cálculo local (`AccountsPage`,
+>   `StatementPage`, `CashFlowPage`, `AIAssistantPage`, `ReportsPage`, séries do gráfico) seguem com
+>   o fallback do front até a continuação da C3/C4 (`consome` registrado no §1.4).
 
 ---
 

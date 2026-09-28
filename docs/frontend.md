@@ -877,9 +877,13 @@ mostra TODAS as transações da conta — inclusive pendentes — porque reprodu
 não apura resultado. A trava `src/lib/travaCalculos.test.ts` garante isso.
 
 > **Migração em curso (backend como fonte única — `docs/plano-backend-fonte-unica.md`):** o saldo já
-> é do servidor (§F1: `domain/balances.py`; `AppContext` não aplica mais efeito) e a DRE também
-> (§F2: `domain/dre.py` + `DREPage` lendo o payload, com o `dre.ts` acima só como fallback). Os
-> demais módulos desta tabela seguem no front até a fase C3/C4 do plano.
+> é do servidor (§F1: `domain/balances.py`; `AppContext` não aplica mais efeito), a DRE também
+> (§F2: `domain/dre.py` + `DREPage` lendo o payload, com o `dre.ts` acima só como fallback) e o
+> **resumo do Dashboard** vem pronto de `GET /api/dashboard/summary` (saldo, patrimônio líquido,
+> faturas abertas e movimentação de patrimônio do mês — `useDashboardSummary` com cache por
+> workspace/mês). Seguem no front até a C4: totais e séries (`totals.ts`, `financialSeries.ts`),
+> faturas por tela (`creditCardStatements.ts`), parcelas (`installments.ts`), `reportSections.ts`,
+> `tax.ts` e `receivables.ts`.
 
 Antecipação de parcelas: `InstallmentsPage` chama `anteciparParcelas` (AppContext →
 `POST /api/transactions/anticipate`) — ação de domínio, porque `date`/`status` de lançamento

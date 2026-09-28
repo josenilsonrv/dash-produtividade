@@ -280,6 +280,15 @@ onde a rede não chega.
 
 ### 6.1 Mudanças
 
+> **Executado:** `GET /api/dashboard/summary` passou a devolver `balance`, `patrimonyNet`, `cardOpen`
+> e `movement`, cada um com dono no domínio (`saldo_das_contas_correntes`, `patrimonio_liquido`,
+> `faturas_abertas`, `movimentacao_do_mes` — os dois últimos criados nesta fase). O hook
+> `src/hooks/useDashboardSummary.ts` busca por `(workspace, mês)` com cache do último payload e
+> invalidação pelo `refresh()` das coleções; `DashboardPage` exibe o payload nos cards de Saldo,
+> Patrimônio e Movimentação de patrimônio (o cálculo local fica como fallback e para as séries do
+> gráfico). `ReportsPage` fica para a C4, junto com o resto do inventário (§1.4).
+> **Bug encontrado e corrigido:** `statement_open_amount` não filtrava o pagamento por cartão.
+
 1. **Estender `GET /api/dashboard/summary`** para o que a tela realmente usa, tudo com **dono no
    domínio**: `balance` (só `checking` — C1), `patrimonyNet`, `cardOpen` (faturas abertas),
    `movement` (movimentação de patrimônio do mês) e `result`.
@@ -369,8 +378,8 @@ cd backend; .\.venv\Scripts\python.exe -m alembic heads   # deve continuar UMA l
 - [x] **C1** travas: nenhum `accounts.update` com `balance`; front não aplica efeito no saldo
 - [x] **C2** `domain/dre.py` + `GET /api/analytics/dre` + `test_dre_parity.py` (vetores gerados no Node)
 - [x] **C2** `DREPage` lendo do servidor (cache do último payload por mês + fallback `src/lib/dre.ts`)
-- [ ] **C3** `dashboard/summary` estendido (saldo correntes, patrimônio, faturas abertas, movimentação)
-- [ ] **C3** `useDashboardSummary` (cache + invalidação) e os cards lendo do payload
+- [x] **C3** `dashboard/summary` estendido (saldo correntes, patrimônio, faturas abertas, movimentação)
+- [x] **C3** `useDashboardSummary` (cache + invalidação) e os cards lendo do payload
 - [ ] **C4** decisão registrada para **cada** linha do §1.4
 - [ ] **C5** trava estática do saldo + contrato único de `FACT_FIELDS` + docs/bússola
 - [ ] `antes-do-push` **3 etapas verdes** e `alembic heads` com **uma** linha

@@ -1,0 +1,114 @@
+# 🧪 [INÍCIO: TESTE - PATRIMONY_PARITY]
+"""Paridade do PATRIMONIO LIQUIDO e da MOVIMENTACAO DE PATRIMONIO com o frontend (§22 / §F3).
+
+Vetores gerados no NODE (rodando `buildPatrimony` e `movimentacaoPatrimonioDoMes` sobre o mesmo
+dataset) e conferidos contra os donos no servidor: `domain/patrimony.py` e
+`domain/patrimony_movements.py`.
+"""
+from __future__ import annotations
+
+from types import SimpleNamespace
+from typing import Any
+
+from backend.app.domain.patrimony import patrimonio_liquido
+from backend.app.domain.patrimony_movements import movimentacao_do_mes, tipo_da_movimentacao
+
+
+# 🧪 [INÍCIO: TESTE - DATASET DO PATRIMONIO]
+CONTAS: list[dict[str, Any]] = [
+    {"id": "corrente", "type": "checking", "balance": 4000},
+    {"id": "poupanca", "type": "savings", "balance": 1000},
+    {"id": "carteira", "type": "digital", "balance": 250},
+]
+
+INVESTIMENTOS: list[dict[str, Any]] = [{"id": "inv1", "amount": 2500, "currentValue": 3000}]
+
+ITENS: list[dict[str, Any]] = [
+    {"id": "i1", "kind": "asset", "category": "property", "amount": 500000},
+    {"id": "i2", "kind": "asset", "category": "bank", "amount": 999},
+    {"id": "i3", "kind": "asset", "category": "investment", "amount": 777},
+    {"id": "i4", "kind": "liability", "category": "loan", "amount": 12000},
+]
+
+PATRIMONIO_DO_NODE = {
+    "bankTotal": 5250,
+    "checkingTotal": 4000,
+    "investmentTotal": 3000,
+    "manualAssets": 500000,
+    "cardDebt": 700,
+    "assets": 508250,
+    "liabilities": 12700,
+    "net": 495550,
+}
+# 🧪 [FIM: TESTE - DATASET DO PATRIMONIO]
+
+
+# 🧪 [INÍCIO: TESTE - PATRIMONIO LIQUIDO]
+def test_patrimonio_liquido_bate_com_o_node() -> None:
+    assert patrimonio_liquido(CONTAS, INVESTIMENTOS, ITENS, 700) == PATRIMONIO_DO_NODE
+
+
+def test_ativos_manuais_ignoram_categorias_derivadas() -> None:
+    """Item de categoria `bank`/`investment` ja esta nas contas/carteira: nao soma duas vezes."""
+    manuais = patrimonio_liquido([], [], ITENS)["manualAssets"]
+    assert manuais == 500000  # so o imovel; os itens 999 e 777 ficam fora
+
+
+def test_saldo_vem_do_dono_do_calculo() -> None:
+    """`checkingTotal` e o SALDO (so conta corrente) — nunca somado aqui na mao (§F1)."""
+    assert patrimonio_liquido(CONTAS, [], [])["checkingTotal"] == 4000
+    assert patrimonio_liquido(CONTAS, [], [])["bankTotal"] == 5250  # riqueza = TODAS as contas
+
+
+def test_patrimonio_aceita_linha_orm() -> None:
+    """A funcao serve para a resposta (`to_dict`) e para a linha do banco."""
+    contas = [SimpleNamespace(id="a", type="checking", balance=300)]
+    investimentos = [SimpleNamespace(id="i", currentValue=100)]
+    itens = [SimpleNamespace(id="p", kind="liability", category="loan", amount=50)]
+    assert patrimonio_liquido(contas, investimentos, itens, 25)["net"] == 325
+# 🧪 [FIM: TESTE - PATRIMONIO LIQUIDO]
+
+
+# 🧪 [INÍCIO: TESTE - MOVIMENTACAO DE PATRIMONIO]
+LANCAMENTOS: list[dict[str, Any]] = [
+    {"type": "transfer", "amount": 300, "date": "2026-09-05", "accountId": "corrente", "goalId": "g1"},
+    {"type": "transfer", "amount": 100, "date": "2026-09-06", "toAccountId": "corrente", "investmentId": "inv1"},
+    {"type": "income", "amount": 50, "date": "2026-09-07", "patrimonyItemId": "i1"},
+    {"type": "transfer", "amount": 25, "date": "2026-09-08", "goalId": "g1"},
+    {"type": "expense", "amount": 999, "date": "2026-09-09", "investmentId": "inv1"},
+    {"type": "transfer", "amount": 999, "date": "2026-09-10"},
+    {"type": "transfer", "amount": 999, "date": "2026-08-10", "accountId": "corrente", "goalId": "g1"},
+]
+
+
+def test_movimentacao_do_mes_bate_com_o_node() -> None:
+    assert movimentacao_do_mes(LANCAMENTOS, "2026-09") == {
+        "aportes": 300,
+        "resgates": 125,
+        "liquido": 175,
+        "rendimentos": 50,
+    }
+
+
+def test_tipo_da_movimentacao_deriva_do_lancamento() -> None:
+    """`transfer` com ORIGEM e aporte; com DESTINO e resgate; `income` e rendimento."""
+    assert tipo_da_movimentacao(LANCAMENTOS[0]) == "aporte"
+    assert tipo_da_movimentacao(LANCAMENTOS[1]) == "resgate"
+    assert tipo_da_movimentacao(LANCAMENTOS[2]) == "rendimento"
+    # Sem conta de origem nem destino, o lancamento vinculado e um RESGATE.
+    assert tipo_da_movimentacao(LANCAMENTOS[3]) == "resgate"
+    # Despesa vinculada e transferencia SEM vinculo nao sao movimentacao de patrimonio.
+    assert tipo_da_movimentacao(LANCAMENTOS[4]) == ""
+    assert tipo_da_movimentacao(LANCAMENTOS[5]) == ""
+    assert tipo_da_movimentacao({"type": "income"}) == ""
+
+
+def test_mes_sem_movimentacao_e_zero() -> None:
+    assert movimentacao_do_mes(LANCAMENTOS, "2026-01") == {
+        "aportes": 0,
+        "resgates": 0,
+        "liquido": 0,
+        "rendimentos": 0,
+    }
+# 🧪 [FIM: TESTE - MOVIMENTACAO DE PATRIMONIO]
+# 🧪 [FIM: TESTE - PATRIMONY_PARITY]

@@ -6,6 +6,7 @@ import { PageMetrics } from '../components/layout/PageMetrics.tsx';
 import { FinancialTimeSeriesChart } from '../components/charts/FinancialTimeSeriesChart.tsx';
 import { FinancialDonutChart } from '../components/charts/FinancialDonutChart.tsx';
 import { useFinancialChartModel } from '../hooks/useFinancialChartModel.ts';
+import { useDashboardSummary } from '../hooks/useDashboardSummary.ts';
 import { expectedTotals, monthlyTotals } from '../lib/financialSeries.ts';
 import { installmentsRemaining } from '../lib/installments.ts';
 import { movimentacaoPatrimonioDoMes } from '../lib/patrimonyMovements.ts';
@@ -93,10 +94,18 @@ export const Dashboard: React.FC = () => {
   const totalExpenses = totals.despesas;
 
   // Saldo = só as contas correntes: o dono do cálculo é src/lib/saldo.ts.
-  const totalBalance = useMemo(
+  const totalBalanceLocal = useMemo(
     () => saldoEmContasCorrentes(accounts),
     [accounts]
   );
+
+  /*
+   * C3 — os cards leem o payload do SERVIDOR (uma requisição por mês, com cache/invalidação no
+   * hook): saldo, patrimônio líquido e movimentação de patrimônio. O cálculo local continua como
+   * FALLBACK (primeira carga offline) e para as SÉRIES do gráfico, que seguem derivadas aqui.
+   */
+  const resumo = useDashboardSummary(currentMonth);
+  const totalBalance = resumo?.balance ?? totalBalanceLocal;
 
   const totalInvestments = useMemo(() =>
     investments.reduce((sum, i) => sum + i.currentValue, 0),
@@ -114,7 +123,8 @@ export const Dashboard: React.FC = () => {
     () => buildPatrimony(accounts, investments, patrimonyItems, cardDebtTotal),
     [accounts, investments, patrimonyItems, cardDebtTotal],
   );
-  const netWorth = patrimony.net;
+  // C3: o card de Patrimônio exibe o número do SERVIDOR; o local fica como fallback offline.
+  const netWorth = resumo?.patrimonyNet ?? patrimony.net;
 
   const result = totalIncome - totalExpenses;
 
@@ -129,6 +139,8 @@ export const Dashboard: React.FC = () => {
     () => movimentacaoPatrimonioDoMes(transactions, currentMonth),
     [transactions, currentMonth],
   );
+  // C3: a linha de movimentação vem do payload (mesma regra no servidor); local como fallback.
+  const movimentacaoLiquida = resumo?.movement.liquido ?? movimentacaoDoMes.liquido;
 
   // Composicao por categoria: fonte UNICA (§3) e com a COR da categoria (§5A) — trocar a cor em
   // Configuracoes vale aqui, nos Relatorios e nas listas. Agrupa por id e rotula "Sem categoria":
@@ -356,7 +368,7 @@ export const Dashboard: React.FC = () => {
         {/* Neutra no resultado: aporte/resgate não é gasto nem ganho — só muda de lugar. */}
         <MetricCard
           title="Movimentação de patrimônio"
-          value={formatCurrency(movimentacaoDoMes.liquido)}
+          value={formatCurrency(movimentacaoLiquida)}
           icon="switch"
           color="#6366f1"
         />

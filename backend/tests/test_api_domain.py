@@ -598,6 +598,93 @@ def test_dashboard_summary(client: TestClient) -> None:
 # 🧪 [FIM: TESTE - DASHBOARD SUMMARY]
 
 
+# 🧪 [INÍCIO: TESTE - DASHBOARD SUMMARY COM PATRIMONIO E FATURAS]
+def test_dashboard_summary_traz_patrimonio_faturas_e_movimentacao(client: TestClient) -> None:
+    """C3: os cards da tela leem UM payload, com cada número tendo dono no domínio.
+
+    `balance` (§Saldo, só conta corrente), `patrimonyNet` (§22), `cardOpen` (§11.3) e `movement`
+    (§22). Patriminônio e faturas são SNAPSHOTS: o recorte de `month` não os altera.
+    """
+    _account(client, "acc1", 1000)
+    client.post(
+        "/api/investments",
+        json={
+            "id": "inv1",
+            "workspaceId": "w1",
+            "name": "CDB",
+            "type": "renda_fixa",
+            "institution": "Inter",
+            "amount": 2500,
+            "currentValue": 3000,
+            "date": "2025-01-01",
+        },
+    )
+    client.post(
+        "/api/patrimonyItems",
+        json={
+            "id": "i1",
+            "workspaceId": "w1",
+            "kind": "liability",
+            "name": "Financiamento",
+            "category": "financing",
+            "amount": 500,
+        },
+    )
+    _card(client)
+
+    # Compra no CARTAO pendente: entra na fatura aberta (passivo) e NAO move a conta (§D2).
+    client.post(
+        "/api/transactions",
+        json={
+            "type": "expense",
+            "description": "Compra no cartao",
+            "amount": 300,
+            "date": "2025-01-10",
+            "workspaceId": "w1",
+            "cardId": "card1",
+            "accountId": "",
+            "status": "pending",
+            "categorySource": "manual",
+            "tags": [],
+        },
+    )
+    # MOVIMENTACAO DE PATRIMONIO: aporte (transfer com ORIGEM na conta, vinculado a uma meta).
+    client.post(
+        "/api/goals",
+        json={"id": "g1", "workspaceId": "w1", "name": "Reserva", "targetAmount": 1000},
+    )
+    client.post(
+        "/api/transactions",
+        json={
+            "type": "transfer",
+            "description": "Aporte — Reserva",
+            "amount": 200,
+            "date": "2025-01-15",
+            "workspaceId": "w1",
+            "accountId": "acc1",
+            "goalId": "g1",
+            "status": "paid",
+            "categorySource": "system",
+            "tags": [],
+        },
+    )
+
+    resumo = client.get("/api/dashboard/summary?workspaceId=w1&month=2025-01").json()
+    assert resumo["balance"] == 800  # 1000 - 200 do aporte (a compra no cartao nao debita a conta)
+    assert resumo["cardOpen"] == 300  # fatura em aberto (nada pago no ciclo)
+    # patrimonio = (800 + 3000) - (500 + 300) = 3000
+    assert resumo["patrimonyNet"] == 3000
+    assert resumo["movement"] == {"aportes": 200, "resgates": 0, "liquido": 200, "rendimentos": 0}
+
+    # Snapshot nao depende do mes escolhido; a movimentacao, sim.
+    sem_movimento = client.get("/api/dashboard/summary?workspaceId=w1&month=2024-12").json()
+    assert sem_movimento["balance"] == 800
+    assert sem_movimento["cardOpen"] == 300
+    assert sem_movimento["patrimonyNet"] == 3000
+    assert sem_movimento["movement"] == {"aportes": 0, "resgates": 0, "liquido": 0, "rendimentos": 0}
+# 🧪 [FIM: TESTE - DASHBOARD SUMMARY COM PATRIMONIO E FATURAS]
+
+
 # 🧪 [INÍCIO: TESTE - RECURSOS GLOBAIS AGORA SAO POR USUARIO]
 def test_recursos_globais_agora_sao_por_usuario(client: TestClient) -> None:
     """Categorias/notificacoes/modelos passaram a ter dono (userId)."""

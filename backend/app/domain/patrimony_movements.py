@@ -17,6 +17,7 @@ O EFEITO NO SALDO nao e feito aqui na mao: quem aplica e o fluxo unico de lancam
 """
 from __future__ import annotations
 
+from collections.abc import Iterable, Mapping
 from typing import Any
 
 from sqlalchemy.orm import Session
@@ -173,4 +174,64 @@ def registrar(
     )
     return lancamento, alvo_row
 # ⚙️ [FIM: DOMÍNIO - PATRIMONY MOVEMENTS - REGISTRAR]
+
+
+# ⚙️ [INÍCIO: DOMÍNIO - PATRIMONY MOVEMENTS - TIPO DA MOVIMENTACAO]
+def eh_movimentacao(transaction: Mapping[str, Any]) -> bool:
+    """O lancamento tem vinculo com uma SUBcategoria (meta, investimento ou item)? (§22)"""
+    return bool(
+        transaction.get("goalId")
+        or transaction.get("investmentId")
+        or transaction.get("patrimonyItemId")
+    )
+
+
+def tipo_da_movimentacao(transaction: Mapping[str, Any]) -> str:
+    """Tipo derivado do PROPRIO lancamento (espelho de `tipoDaMovimentacao` do front).
+
+    `transfer` com conta de ORIGEM = **aporte** (o dinheiro saiu da conta); com DESTINO =
+    **resgate** (entrou). `income` = **rendimento**. Qualquer outro lancamento devolve `""`.
+    """
+    if not eh_movimentacao(transaction):
+        return ""
+    if transaction.get("type") == "income":
+        return RENDIMENTO
+    if transaction.get("type") != "transfer":
+        return ""
+    return APORTE if transaction.get("accountId") else RESGATE
+# ⚙️ [FIM: DOMÍNIO - PATRIMONY MOVEMENTS - TIPO DA MOVIMENTACAO]
+
+
+# ⚙️ [INÍCIO: DOMÍNIO - PATRIMONY MOVEMENTS - MOVIMENTACAO DO MES]
+def movimentacao_do_mes(
+    transactions: Iterable[Mapping[str, Any]], mes: str
+) -> dict[str, float]:
+    """Resumo do mes: quanto se moveu entre a CONTA e o PATRIMONIO (+ rendimentos).
+
+    O RENDIMENTO nao entra no `liquido` — ele nao passou pelo caixa e ja aparece em RECEITAS.
+    E a linha "Movimentacao de patrimonio do mes" do Dashboard (paridade com
+    `movimentacaoPatrimonioDoMes` de `src/lib/patrimonyMovements.ts`).
+    """
+    aportes = 0.0
+    resgates = 0.0
+    rendimentos = 0.0
+    for transacao in transactions:
+        if not str(transacao.get("date") or "").startswith(mes):
+            continue
+        valor = float(transacao.get("amount") or 0)
+        tipo = tipo_da_movimentacao(transacao)
+        if tipo == APORTE:
+            aportes += valor
+        elif tipo == RESGATE:
+            resgates += valor
+        elif tipo == RENDIMENTO:
+            rendimentos += valor
+
+    return {
+        "aportes": round(aportes, 2),
+        "resgates": round(resgates, 2),
+        "liquido": round(aportes - resgates, 2),
+        "rendimentos": round(rendimentos, 2),
+    }
+# ⚙️ [FIM: DOMÍNIO - PATRIMONY MOVEMENTS - MOVIMENTACAO DO MES]
 # ⚙️ [FIM: DOMÍNIO - PATRIMONY MOVEMENTS]

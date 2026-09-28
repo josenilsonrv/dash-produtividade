@@ -16,6 +16,9 @@ from ..config import env_summary, settings
 from ..db import engine, get_db, revisoes_do_banco
 from ..domain.balances import saldo_das_contas_correntes
 from ..domain.finance_rules import e_previsto, totais as totais_do_contrato
+from ..domain.patrimony import patrimonio_liquido
+from ..domain.patrimony_movements import movimentacao_do_mes
+from ..domain.statements import faturas_abertas
 from ..domain.mercadopago import (
     direcao_do_pagamento,
     external_id_do_usuario,
@@ -31,7 +34,19 @@ from ..domain.seed import (
     palavras_chave_padrao,
     seed_database,
 )
-from ..models import Account, Category, CategoryKeyword, Goal, Institution, Transaction, Workspace
+from ..models import (
+    Account,
+    CardStatementPayment,
+    Category,
+    CategoryKeyword,
+    CreditCard,
+    Goal,
+    Institution,
+    Investment,
+    PatrimonyItem,
+    Transaction,
+    Workspace,
+)
 from ..registry import RESOURCES
 from ..security import (
     CurrentUser,
@@ -997,22 +1012,32 @@ def dashboard_summary(
     `pending` é o previsto de CAIXA em R$ (não mais a contagem de `status == "pending"`):
     pendente/atrasado SEM cartão e SEM transferência (`e_previsto`). `pendingCount` dá a
     quantidade e `pendingItems` diz QUAIS lançamentos entraram no cálculo.
+
+    O payload já traz os números que os CARDS da tela usam, cada um com dono no domínio:
+    `balance` (só contas correntes, §Saldo), `patrimonyNet` (§22), `cardOpen` (faturas abertas,
+    §11.3) e `movement` (movimentação de patrimônio do mês, §22). Nenhuma regra nova mora aqui —
+    o router só MONTA números que já existem no domínio (C3 do plano backend-fonte-unica).
     """
-    transaction_statement = select(Transaction)
-    account_statement = select(Account)
-    if workspaceId:
-        transaction_statement = transaction_statement.where(Transaction.workspaceId == workspaceId)
-        account_statement = account_statement.where(Account.workspaceId == workspaceId)
-    elif user_id is not None:
-        allowed = owned_workspace_ids(db, user_id)
-        transaction_statement = transaction_statement.where(Transaction.workspaceId.in_(allowed))
-        account_statement = account_statement.where(Account.workspaceId.in_(allowed))
+    def _linhas(model: Any) -> list[dict[str, Any]]:
+        """Registros AUTORIZADOS (workspace do dono, ou todos os do dono) — mesma regra das rotas."""
+        consulta = select(model)
+        if workspaceId:
+            consulta = consulta.where(model.workspaceId == workspaceId)
+        elif user_id is not None:
+            consulta = consulta.where(model.workspaceId.in_(owned_workspace_ids(db, user_id)))
+        return [row.to_dict() for row in db.execute(consulta).scalars().all()]
 
-    transactions = [row.to_dict() for row in db.execute(transaction_statement).scalars().all()]
-    accounts = [row.to_dict() for row in db.execute(account_statement).scalars().all()]
-
-    if month:
-        transactions = [t for t in transactions if str(t.get("date") or "").startswith(month)]
+    # `todos` guarda a lista INTEIRA: a fatura aberta e a movimentação de patrimônio são
+    # snapshots — não podem ser recortados pela janela do mês escolhido.
+    todos = _linhas(Transaction)
+    transactions = (
+        [t for t in todos if str(t.get("date") or "").startswith(month)] if month else todos
+    )
+    accounts = _linhas(Account)
+    cards = _linhas(CreditCard)
+    payments = _linhas(CardStatementPayment)
+    investimentos = _linhas(Investment)
+    itens_de_patrimonio = _linhas(PatrimonyItem)
 
     resumo = totais_do_contrato(transactions)
     income = resumo["receitas"]
@@ -1020,6 +1045,12 @@ def dashboard_summary(
     # SALDO = soma das contas CORRENTES (§Saldo), pelo dono no dominio (`domain/balances.py`). Antes
     # somava TODAS as contas, divergindo do card do Dashboard (que sempre usou so `checking`).
     balance = saldo_das_contas_correntes(accounts)
+
+    # PATRIMONIO LIQUIDO (§22) e FATURAS ABERTAS (§11.3): donos no dominio; aqui so montamos.
+    card_open = faturas_abertas(cards, todos, payments)
+    patrimonio = patrimonio_liquido(accounts, investimentos, itens_de_patrimonio, card_open)
+    # MOVIMENTACAO DE PATRIMONIO do mes (ou all-time, sem `month`) — neutra no resultado (§22).
+    movement = movimentacao_do_mes(todos, month or "")
 
     # "Pendente" pelo CONTRATO (§M5/§3): previsto de CAIXA = pendente/atrasado SEM cartao e SEM
     # transferencia. Antes contava qualquer `status == "pending"` (incluia cartao e ignorava
@@ -1044,6 +1075,11 @@ def dashboard_summary(
         "expense": expense,
         "result": income - expense,
         "balance": balance,
+        # Numeros dos CARDS, com dono no dominio (C3): patrimonio liquido, faturas abertas e a
+        # movimentacao de patrimonio do mes.
+        "patrimonyNet": patrimonio["net"],
+        "cardOpen": card_open,
+        "movement": movement,
         "accounts": len(accounts),
         "transactions": len(transactions),
         "pending": pending,

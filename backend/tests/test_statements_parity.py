@@ -7,6 +7,7 @@ from backend.app.domain.statements import (
     build_statement,
     card_purchases,
     cycle_for_month,
+    faturas_abertas,
     purchases_for_ciclo,
     reference_month_for_date,
     statement_open_amount,
@@ -158,6 +159,25 @@ def test_build_statement_futura_esta_aberta() -> None:
     assert statement["status"] == "open"
     assert statement["purchases"][0]["id"] == "t1"
 # 🧪 [FIM: TESTE - BUILD STATEMENT FUTURA ESTA ABERTA]
+
+
+# 🧪 [INÍCIO: TESTE - FATURAS ABERTAS]
+def test_faturas_abertas_soma_o_aberto_de_todos_os_cartoes() -> None:
+    """O passivo das faturas do resumo/Dashboard (§11.3) e a soma do aberto de cada cartao."""
+    outro = {"id": "card2", "closingDay": 10, "dueDay": 20, "workspaceId": "w1"}
+    compras = [
+        {"cardId": "card1", "type": "expense", "status": "pending", "amount": 100, "date": "2025-01-10"},
+        {"cardId": "card2", "type": "expense", "status": "pending", "amount": 40, "date": "2025-01-05"},
+        {"cardId": "card2", "type": "expense", "status": "cancelled", "amount": 999, "date": "2025-01-06"},
+        {"accountId": "acc1", "type": "expense", "status": "paid", "amount": 777, "date": "2025-01-07"},
+    ]
+    assert faturas_abertas([CARD, outro], compras) == 140
+
+    # Ciclo pago sai do total (o pagamento zera aquele ciclo, nao a fatura inteira).
+    pagamentos = [{"cardId": "card1", "referenceMonth": "2025-01", "amount": 100}]
+    assert faturas_abertas([CARD, outro], compras, pagamentos) == 40
+    assert faturas_abertas([], compras) == 0
+# 🧪 [FIM: TESTE - FATURAS ABERTAS]
 
 
 # 🧪 [INÍCIO: TESTE - HOJE DO SERVIDOR E ISO]

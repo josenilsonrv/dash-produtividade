@@ -88,12 +88,22 @@ def statement_open_amount(
     que veio `paid` do provedor nao quita a fatura; um ciclo pago zera o valor em aberto e um
     ciclo sem pagamento entra pelo total. Assim o cartao do Open Finance mostra limite usado e
     passivo reais (antes, com tudo `paid`, os dois ficavam zerados).
+
+    O pagamento e filtrado pelo CARTAO (`cardId`): o ciclo pago de um cartao nao pode zerar o
+    ciclo de mesmo nome de OUTRO cartao. Era exatamente a divergencia com o espelho do front
+    (`openCardAmount`, que sempre filtrou) — corrigida na C3, com teste em
+    `test_statements_parity.py::test_faturas_abertas_soma_o_aberto_de_todos_os_cartoes`.
     """
     closing_day = int(card.get("closingDay") or 1)
-    pagos = {str(p.get("referenceMonth") or "") for p in (payments or [])}
+    card_id = str(card.get("id") or "")
+    pagos = {
+        str(p.get("referenceMonth") or "")
+        for p in (payments or [])
+        if str(p.get("cardId") or "") == card_id
+    }
     return sum(
         float(t.get("amount") or 0)
-        for t in card_purchases(str(card.get("id")), transactions)
+        for t in card_purchases(card_id, transactions)
         if reference_month_for_date(str(t.get("date") or ""), closing_day) not in pagos
     )
 # ⚙️ [FIM: DOMÍNIO - STATEMENTS - STATEMENT OPEN AMOUNT]
@@ -156,6 +166,21 @@ def purchases_for_ciclo(
 # ⚙️ [FIM: DOMÍNIO - STATEMENTS - PURCHASES FOR CICLO]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - STATEMENTS - FATURAS ABERTAS]
+def faturas_abertas(
+    cards: list[Mapping[str, Any]],
+    transactions: list[Mapping[str, Any]],
+    payments: list[Mapping[str, Any]] | None = None,
+) -> float:
+    """Soma do valor EM ABERTO de TODOS os cartoes — o passivo das faturas (§11.3).
+
+    Mesma definicao por cartao de `statement_open_amount` (o dono), que o front espelha em
+    `openCardAmount`; aqui e o total que o resumo/Dashboard exibe.
+    """
+    return round(sum(statement_open_amount(card, transactions, payments) for card in cards), 2)
+# ⚙️ [FIM: DOMÍNIO - STATEMENTS - FATURAS ABERTAS]
+
+
 # ⚙️ [INÍCIO: DOMÍNIO - STATEMENTS - CURRENT REFERENCE MONTH]
 def current_reference_month(closing_day: int) -> str:
     return reference_month_for_date(today_iso(), closing_day)
@@ -167,6 +192,7 @@ __all__ = [
     "cycle_for_month",
     "card_purchases",
     "statement_open_amount",
+    "faturas_abertas",
     "build_statement",
     "purchases_for_ciclo",
     "current_reference_month",

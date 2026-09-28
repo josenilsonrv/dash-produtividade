@@ -76,7 +76,7 @@
 - **[src/index.css · Linhas 1-N ~]** `/* 🎨 [INÍCIO: ESTILO - INDEX] */` -> camadas Tailwind + tokens visuais
 - **[src/types/index.ts · Linhas 1-1171 ~]** `// ⚙️ [INÍCIO: TIPOS - INDEX]` -> contratos de tipo do domínio (fonte de verdade no front)
 
-## Implementação: ⚙️ Regras de negócio — `backend/app/domain/` (28 arquivos, ~7,7 mil linhas)
+## Implementação: ⚙️ Regras de negócio — `backend/app/domain/` (29 arquivos, ~7,8 mil linhas)
 > Regras puras do domínio financeiro, sem HTTP. Cada arquivo tem o par `# ⚙️ [INÍCIO: DOMÍNIO - <NOME>]`.
 
 | Arquivo | Linhas | Marcador (âncora) |
@@ -89,7 +89,7 @@
 | `defaults.py` | 25 | `DOMÍNIO - DEFAULTS` |
 | `divergence.py` | 103 | `DOMÍNIO - DIVERGENCE` |
 | `dre.py` | 175 | `DOMÍNIO - DRE` |
-| `finance_rules.py` | 117 | `DOMÍNIO - FINANCE RULES` |
+| `finance_rules.py` | 92 | `DOMÍNIO - FINANCE RULES` |
 | `ignored.py` | 154 | `DOMÍNIO - IGNORED` |
 | `ingest.py` | 455 | `DOMÍNIO - INGEST` |
 | `installments.py` | 262 | `DOMÍNIO - INSTALLMENTS` |
@@ -99,7 +99,8 @@
 | `mercadopago.py` | 565 | `DOMÍNIO - MERCADOPAGO` |
 | `naming.py` | 331 | `DOMÍNIO - NAMING` |
 | `openfinance.py` | 454 | `DOMÍNIO - OPENFINANCE` |
-| `patrimony_movements.py` | 176 | `DOMÍNIO - PATRIMONY MOVEMENTS` |
+| `patrimony.py` | 62 | `DOMÍNIO - PATRIMONY` |
+| `patrimony_movements.py` | 200 | `DOMÍNIO - PATRIMONY MOVEMENTS` |
 | `payroll.py` | 116 | `DOMÍNIO - PAYROLL` |
 | `pdf.py` | 597 | `DOMÍNIO - PDF` |
 | `pdf_config.py` | 243 | `DOMÍNIO - PDF CONFIG` |
@@ -107,7 +108,7 @@
 | `provenance.py` | 172 | `DOMÍNIO - PROVENANCE` |
 | `recurrence.py` | 161 | `DOMÍNIO - RECURRENCE` |
 | `seed.py` | 469 | `DOMÍNIO - SEED` |
-| `statements.py` | 176 | `DOMÍNIO - STATEMENTS` |
+| `statements.py` | 171 | `DOMÍNIO - STATEMENTS` |
 | `system_categories.py` | 144 | `DOMÍNIO - SYSTEM CATEGORIES` |
 
 > **§50 — o que é FATO num lançamento importado** (`domain/provenance.py`): **valor, data, conta, cartão** e o **VÍNCULO** com a importação (`importJobId`, `externalId`, `originalDescription`, `counterparties`) não se reescrevem. **Tipo, destino, título, categoria, subcategoria, centro de custo, anotações e situação são do USUÁRIO** — ajustá-los marca `userEdited`, e o pareamento (§52) não desfaz a escolha. Espelho no front: `src/lib/transactionSource.ts` (`FACT_FIELDS` + `keepFacts`, que também preserva o vínculo). A memória do `learned` (`domain/categorization.py`) é por **DESCRIÇÃO** (o estabelecimento/nome), não por tipo: ajustar o tipo de um lançamento antigo não apaga a categoria daquele estabelecimento.
@@ -118,13 +119,15 @@
 
 > **§F2 — a DRE tem dono no servidor:** `domain/dre.py::build_dre` é o dono da Demonstração do Resultado (porte fiel de `src/lib/dre.ts`; reusa `conta_como_receita`/`conta_como_despesa` do `finance_rules.py` e classifica por **`categoryKey` + nome**). `GET /api/analytics/dre?workspaceId=&month=` monta as entradas autorizadas (lançamentos, categorias e centros de custo) e devolve a DRE pronta; `src/services/analytics.ts::fetchDre` é o cliente e `DREPage.tsx` só desenha, com o último payload por mês em cache e `src/lib/dre.ts` como fallback offline. Paridade travada em `backend/tests/test_dre_parity.py` (vetores gerados no Node) + `src/lib/dre.test.ts`.
 
+> **§C3 — os cards leem UM payload do servidor:** `GET /api/dashboard/summary` (em `routers/admin.py`) monta, sem regra nova, os números com dono no domínio: `balance` (`balances.saldo_das_contas_correntes`), `patrimonyNet` (`patrimony.patrimonio_liquido`), `cardOpen` (`statements.faturas_abertas`) e `movement` (`patrimony_movements.movimentacao_do_mes`). No front, `src/hooks/useDashboardSummary.ts` busca por `(workspace, mês)` com cache do último payload e invalidação no `refresh()` das coleções; `DashboardPage` exibe o payload e mantém o cálculo local apenas como fallback/para as séries do gráfico. Paridade: `test_patrimony_parity.py` e `test_statements_parity.py` (vetores do Node). **Bug corrigido aqui:** `statement_open_amount` não filtrava o pagamento por CARTÃO (o espelho do front, `openCardAmount`, sempre filtrou) — o ciclo pago de um cartão zerava o ciclo de mesmo nome de outro.
+
 ## Implementação: 🔄 Rotas HTTP — `backend/app/routers/` (20 arquivos, ~5,9 mil linhas)
 > Camada fina: valida entrada, resolve o usuário (`security.py`) e delega ao domínio. Par `# 🔄 [INÍCIO: ROTA - <NOME>]`.
 
 | Arquivo | Linhas | Marcador (âncora) |
 | --- | --- | --- |
 | `__init__.py` | 1 | `` |
-| `admin.py` | 926 | `ROTA - ADMIN` |
+| `admin.py` | 961 | `ROTA - ADMIN` |
 | `analytics.py` | 229 | `ROTA - ANALYTICS` |
 | `audit.py` | 62 | `ROTA - AUDIT` |
 | `categories.py` | 160 | `ROTA - CATEGORIES` |
@@ -171,7 +174,7 @@
 | `ClientsPage.tsx` | 232 | `PÁGINA - CLIENTS` |
 | `CostCentersPage.tsx` | 294 | `PÁGINA - COSTCENTERS` |
 | `CreditCardsPage.tsx` | 138 | `PÁGINA - CREDITCARDS` |
-| `DashboardPage.tsx` | 578 | `PÁGINA - DASHBOARD` |
+| `DashboardPage.tsx` | 540 | `PÁGINA - DASHBOARD` |
 | `DREPage.tsx` | 127 | `PÁGINA - DRE` |
 | `EmployeesPage.tsx` | 361 | `PÁGINA - EMPLOYEES` |
 | `ExpensesPage.tsx` | 339 | `PÁGINA - EXPENSES` |
@@ -200,8 +203,8 @@
 
 | Arquivo | Linhas | Marcador (âncora) |
 | --- | --- | --- |
-| `analytics.test.ts` | 54 | `TESTE - ANALYTICS` |
-| `analytics.ts` | 17 | `SERVIÇO - ANALYTICS` |
+| `analytics.test.ts` | 88 | `TESTE - ANALYTICS` |
+| `analytics.ts` | 45 | `SERVIÇO - ANALYTICS` |
 | `api.ts` | 156 | `SERVIÇO - API` |
 | `categoryRules.ts` | 56 | `SERVIÇO - CATEGORYRULES` |
 | `collection.test.ts` | 136 | `TESTE - COLLECTION` |
@@ -237,6 +240,7 @@
 | `AppContext.tsx` | 1164 | `CONTEXTO - APPCONTEXT` |
 | `AuthContext.tsx` | 206 | `CONTEXTO - AUTHCONTEXT` |
 | `useFinancialChartModel.ts` | 36 | `HOOK - USEFINANCIALCHARTMODEL` |
+| `useDashboardSummary.ts` | 44 | `HOOK - USEDASHBOARDSUMMARY` |
 | `useWorkspaceConfig.ts` | 15 | `HOOK - USEWORKSPACECONFIG` |
 
 ## Implementação: ⚙️ Regras puras do front — `src/lib/` (92 arquivos, ~10,3 mil linhas)
@@ -257,7 +261,7 @@
 ## Implementação: 🧪 Testes
 | Grupo | Arquivos | Linhas | Marcador (âncora) |
 | --- | --- | --- | --- |
-| `backend/tests/` (pytest) | 52 | ~12,6 mil | `# 🧪 [INÍCIO: TESTE - <NOME>]` |
+| `backend/tests/` (pytest) | 53 | ~12,8 mil | `# 🧪 [INÍCIO: TESTE - <NOME>]` |
 | `src/tests/` (auditorias) | 7 | ~735 | `// 🧪 [INÍCIO: TESTE - <NOME>]` |
 | `src/**/*.test.ts(x)` (vitest) | 58 | ~5,9 mil | `// 🧪 [INÍCIO: TESTE - <NOME>]` |
 

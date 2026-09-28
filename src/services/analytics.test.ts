@@ -1,6 +1,6 @@
 // 🧪 [INÍCIO: TESTE - ANALYTICS]
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { fetchDre } from './analytics.ts';
+import { fetchDashboardSummary, fetchDre } from './analytics.ts';
 import type { DreResult } from '../lib/dre.ts';
 
 /**
@@ -57,4 +57,42 @@ describe('fetchDre', () => {
     await expect(fetchDre('w1', '2025-01')).rejects.toThrow();
   });
 });
+
+// 🧪 [INÍCIO: TESTE - ANALYTICS - DASHBOARD SUMMARY]
+describe('fetchDashboardSummary', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it('pede o resumo do Dashboard (1 request por tela) com workspace e mês', async () => {
+    const urls: string[] = [];
+    const payload = {
+      income: 500, expense: 200, result: 300, balance: 800, patrimonyNet: 3000, cardOpen: 300,
+      movement: { aportes: 200, resgates: 0, liquido: 200, rendimentos: 0 },
+      pending: 0, pendingCount: 0, month: '2025-01',
+    };
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => {
+        urls.push(url);
+        return new Response(JSON.stringify(payload), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }),
+    );
+
+    const resumo = await fetchDashboardSummary('w1', '2025-01');
+
+    expect(urls).toHaveLength(1);
+    expect(urls[0].endsWith('/dashboard/summary?workspaceId=w1&month=2025-01')).toBe(true);
+    // Os números do card vêm prontos do servidor (o front não recalcula).
+    expect(resumo.balance).toBe(800);
+    expect(resumo.patrimonyNet).toBe(3000);
+    expect(resumo.cardOpen).toBe(300);
+    expect(resumo.movement.liquido).toBe(200);
+  });
+});
+// 🧪 [FIM: TESTE - ANALYTICS - DASHBOARD SUMMARY]
 // 🧪 [FIM: TESTE - ANALYTICS]

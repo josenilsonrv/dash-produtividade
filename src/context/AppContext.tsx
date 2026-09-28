@@ -48,13 +48,18 @@ import { categoriaSaldoInicial, lancamentoDeSaldoInicial } from '../lib/openingB
 import { contaPadrao } from '../services/settings.ts';
 import { reprocessarRequest } from '../services/maintenance.ts';
 import { criarMovimentacaoDeMeta, excluirMovimentacaoDeMeta } from '../services/goalMovements.ts';
+import {
+  excluirMovimentacaoDePatrimonio,
+  registrarMovimentacaoDePatrimonio,
+} from '../services/patrimonyMovements.ts';
 import { assinarMudanca, conectarTempoReal } from '../services/realtime.ts';
 import { Toast } from '../components/ui/Toast.tsx';
 import { Spinner } from '../components/ui/Spinner.tsx';
 import type {
   Account, AppContextType, Budget, Category, Client, CostCenter, CreditCard, Employee, Goal, GoalMovementInput, ImportJob,
   InventoryMovement, InventoryProduct, Investment, LancamentoDeEstoqueResult, GerarFolhaInput, GerarFolhaResult, ReprocessarInput, ReprocessarResult,
-  Notification, PatrimonyItem, ProLabore, ProfitDistribution, Receivable, RecurrenceRule, SaldoInicialInput, TaxProfile, ThemeMode, ToastType, Transaction, Workspace,
+  Notification, PatrimonyItem, ProLabore, ProfitDistribution, Receivable, RecurrenceRule, SaldoInicialInput,
+  MovimentacaoDePatrimonioInput, MovimentacaoDePatrimonioSalva, TaxProfile, ThemeMode, ToastType, Transaction, Workspace,
 } from '../types/index.ts';
 
 const THEME_KEY = 'fincontrol-theme';
@@ -484,7 +489,13 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
     void (async () => {
       try {
         await criarMovimentacaoDeMeta(input);
-        await Promise.all([goals.refresh(), goalMovements.refresh(), accounts.refresh()]);
+        // A movimentacao TAMBEM gera o lancamento vinculado (§22) — o extrato precisa recarregar.
+        await Promise.all([
+          goals.refresh(),
+          goalMovements.refresh(),
+          accounts.refresh(),
+          transactions.refresh(),
+        ]);
         pushToast(
           input.type === 'deposit' ? 'Depósito registrado na meta!' : 'Retirada registrada na meta!',
           'success',
@@ -503,7 +514,12 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
     void (async () => {
       try {
         await excluirMovimentacaoDeMeta(id);
-        await Promise.all([goals.refresh(), goalMovements.refresh(), accounts.refresh()]);
+        await Promise.all([
+          goals.refresh(),
+          goalMovements.refresh(),
+          accounts.refresh(),
+          transactions.refresh(),
+        ]);
         pushToast('Movimentação excluída.', 'info');
       } catch (erro) {
         pushToast(
@@ -513,6 +529,68 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
       }
     })();
   }, [goals, goalMovements, accounts, pushToast]);
+
+  /**
+   * MOVIMENTAÇÃO DE PATRIMÔNIO (§22): aporte/resgate/rendimento de uma subcategoria.
+   *
+   * A gravação é do SERVIDOR (`POST /api/patrimony/movements`): ele mexe na subcategoria E cria o
+   * lançamento vinculado na MESMA transação. Depois, as quatro coleções são recarregadas — a
+   * verdade é a do servidor.
+   */
+  const registrarMovimentacaoPatrimonio = useCallback(
+    (input: MovimentacaoDePatrimonioInput) =>
+      new Promise<MovimentacaoDePatrimonioSalva>((resolve, reject) => {
+        void (async () => {
+          try {
+            const salva = await registrarMovimentacaoDePatrimonio(input);
+            await Promise.all([
+              investments.refresh(),
+              patrimonyItems.refresh(),
+              goals.refresh(),
+              accounts.refresh(),
+              transactions.refresh(),
+            ]);
+            pushToast('Movimentação registrada!', 'success');
+            resolve(salva);
+          } catch (erro) {
+            pushToast(
+              erro instanceof Error ? erro.message : 'Não foi possível registrar a movimentação.',
+              'error',
+            );
+            reject(erro instanceof Error ? erro : new Error(String(erro)));
+          }
+        })();
+      }),
+    [investments, patrimonyItems, goals, accounts, transactions, pushToast],
+  );
+
+  /** DESFAZ a movimentação pelo lançamento vinculado: o servidor recompõe a subcategoria. */
+  const excluirMovimentacaoPatrimonio = useCallback(
+    (transactionId: string) =>
+      new Promise<void>((resolve, reject) => {
+        void (async () => {
+          try {
+            await excluirMovimentacaoDePatrimonio(transactionId);
+            await Promise.all([
+              investments.refresh(),
+              patrimonyItems.refresh(),
+              goals.refresh(),
+              accounts.refresh(),
+              transactions.refresh(),
+            ]);
+            pushToast('Movimentação desfeita.', 'info');
+            resolve();
+          } catch (erro) {
+            pushToast(
+              erro instanceof Error ? erro.message : 'Não foi possível desfazer a movimentação.',
+              'error',
+            );
+            reject(erro instanceof Error ? erro : new Error(String(erro)));
+          }
+        })();
+      }),
+    [investments, patrimonyItems, goals, accounts, transactions, pushToast],
+  );
 
   /** Registra movimento de estoque e recalcula o saldo do produto (§35). */
   const addInventoryMovement = useCallback((input: Omit<InventoryMovement, 'id'>) => {
@@ -1125,6 +1203,9 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
     goalMovements: goalMovements.items.filter((m) => m.workspaceId === currentWorkspace.id),
     addGoalMovement,
     deleteGoalMovement,
+
+    registrarMovimentacaoDePatrimonio: registrarMovimentacaoPatrimonio,
+    excluirMovimentacaoDePatrimonio: excluirMovimentacaoPatrimonio,
 
     addInvestment: (input: Omit<Investment, 'id'>) => investments.create({ ...input, id: generateId(), workspaceId: currentWorkspace.id }),
     updateInvestment: (investment: Investment) => { investments.update(investment.id, investment); pushToast('Investimento atualizado!', 'success'); },

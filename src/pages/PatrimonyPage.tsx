@@ -10,6 +10,7 @@ import { QuickEntryPanel } from '../components/layout/QuickEntryPanel.tsx';
 import { DataListPanel } from '../components/layout/DataListPanel.tsx';
 import { PageMetrics } from '../components/layout/PageMetrics.tsx';
 import { Icon } from '../lib/icons.tsx';
+import { PatrimonyMovementModal } from '../components/forms/PatrimonyMovementModal.tsx';
 import { buildPatrimony, PATRIMONY_CATEGORY_LABEL } from '../lib/patrimony.ts';
 import { openCardAmount } from '../lib/creditCardStatements.ts';
 import type { PatrimonyCategory, PatrimonyItem } from '../types/index.ts';
@@ -33,6 +34,8 @@ export const PatrimonyPage: React.FC = () => {
   const [amount, setAmount] = useState('0,00');
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [toDelete, setToDelete] = useState<PatrimonyItem | null>(null);
+  /** MOVIMENTAÇÃO (§22): aporte/resgate do ITEM escolhido (ativos). */
+  const [movendo, setMovendo] = useState<PatrimonyItem | null>(null);
 
   // Fatura aberta dos cartões entra como PASSIVO (mesma fonte do módulo de cartões).
   const cardDebt = useMemo(
@@ -174,6 +177,17 @@ export const PatrimonyPage: React.FC = () => {
                     <span className="font-medium text-gray-900 dark:text-white whitespace-nowrap">
                       {formatCurrency(item.amount)}
                     </span>
+                    {/* MOVIMENTAÇÃO (§22): aporte (dinheiro vira patrimônio) ou resgate (o
+                        patrimônio volta a ser dinheiro). Só para ATIVOS — passivo se paga por
+                        despesa, não por movimentação. */}
+                    <button
+                      onClick={() => setMovendo(item)}
+                      title="Movimentar (aporte ou resgate)"
+                      aria-label="Movimentar item de patrimônio"
+                      className="p-1 rounded-lg text-gray-400 hover:text-indigo-600 hover:bg-indigo-50 dark:hover:bg-indigo-900/20 transition-colors"
+                    >
+                      <Icon name="switch" size={14} />
+                    </button>
                     <button
                       onClick={() => setToDelete(item)}
                       title="Excluir"
@@ -230,6 +244,16 @@ export const PatrimonyPage: React.FC = () => {
           </div>
         </div>
       </DataListPanel>
+
+      <PatrimonyMovementModal
+        isOpen={!!movendo}
+        onClose={() => setMovendo(null)}
+        alvo="patrimonyItem"
+        alvoId={movendo?.id ?? ''}
+        nome={movendo?.name ?? ''}
+        valorAtual={movendo?.amount ?? 0}
+        tipos={['aporte', 'resgate']}
+      />
 
       <ConfirmDialog
         isOpen={!!toDelete}

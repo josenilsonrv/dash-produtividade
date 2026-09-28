@@ -8,6 +8,7 @@ import { FinancialDonutChart } from '../components/charts/FinancialDonutChart.ts
 import { useFinancialChartModel } from '../hooks/useFinancialChartModel.ts';
 import { expectedTotals, monthlyTotals } from '../lib/financialSeries.ts';
 import { installmentsRemaining } from '../lib/installments.ts';
+import { movimentacaoPatrimonioDoMes } from '../lib/patrimonyMovements.ts';
 import { currentStatementForCard, openCardAmount } from '../lib/creditCardStatements.ts';
 import { buildPatrimony } from '../lib/patrimony.ts';
 import { receivableTotals } from '../lib/receivables.ts';
@@ -116,6 +117,18 @@ export const Dashboard: React.FC = () => {
   const netWorth = patrimony.net;
 
   const result = totalIncome - totalExpenses;
+
+  /*
+   * MOVIMENTAÇÃO DE PATRIMÔNIO DO MÊS (§22): aportes − resgates dos lançamentos VINCULADOS
+   * (metas, investimentos e itens). É NEUTRA em receitas/despesas — por isso tem linha própria:
+   * o dinheiro não foi gasto nem ganho, só mudou de lugar (para dentro ou para fora da conta).
+   *
+   * O RENDIMENTO não entra aqui: é ganho real e já aparece em "Receitas do mês".
+   */
+  const movimentacaoDoMes = useMemo(
+    () => movimentacaoPatrimonioDoMes(transactions, currentMonth),
+    [transactions, currentMonth],
+  );
 
   // Composicao por categoria: fonte UNICA (§3) e com a COR da categoria (§5A) — trocar a cor em
   // Configuracoes vale aqui, nos Relatorios e nas listas. Agrupa por id e rotula "Sem categoria":
@@ -336,10 +349,17 @@ export const Dashboard: React.FC = () => {
       </div>
 
       {/* Metric Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-5 lg:gap-6">
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-5 lg:gap-6">
         <MetricCard title="Saldo em Conta Corrente" value={formatCurrency(totalBalance)} icon="wallet" color="#3b82f6" />
         <MetricCard title={isBusinessWorkspace ? 'Receita' : 'Receitas'} value={formatCurrency(totalIncome)} icon="trendingUp" color="#22c55e" trend={incomeTrend} />
         <MetricCard title={isBusinessWorkspace ? 'Custos' : 'Despesas'} value={formatCurrency(totalExpenses)} icon="trendingDown" color="#ef4444" trend={expenseTrend} />
+        {/* Neutra no resultado: aporte/resgate não é gasto nem ganho — só muda de lugar. */}
+        <MetricCard
+          title="Movimentação de patrimônio"
+          value={formatCurrency(movimentacaoDoMes.liquido)}
+          icon="switch"
+          color="#6366f1"
+        />
         <MetricCard title="Resultado" value={formatCurrency(result)} icon={result >= 0 ? 'check' : 'alert'} color={result >= 0 ? '#22c55e' : '#ef4444'} />
         <MetricCard title="Investimentos" value={formatCurrency(totalInvestments)} icon="chartColumn" color="#0ea5e9" trend={investmentReturn} />
         <MetricCard title="Patrimônio" value={formatCurrency(netWorth)} icon="landmark" color="#06b6d4" />

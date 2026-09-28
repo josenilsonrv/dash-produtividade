@@ -7,6 +7,7 @@ import { ItemActionsMenu } from '../components/ui/ItemActionsMenu.tsx';
 import { ConfirmDialog } from '../components/ui/ConfirmDialog.tsx';
 import { FinancialDonutChart } from '../components/charts/FinancialDonutChart.tsx';
 import { InvestmentFormModal } from '../components/forms/InvestmentFormModal.tsx';
+import { PatrimonyMovementModal } from '../components/forms/PatrimonyMovementModal.tsx';
 import { OperationalPageLayout } from '../components/layout/OperationalPageLayout.tsx';
 import { Icon } from '../lib/icons.tsx';
 import { formatPercent, percentual } from '../lib/format.ts';
@@ -18,6 +19,8 @@ export const InvestmentsPage: React.FC = () => {
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<Investment | null>(null);
   const [toDelete, setToDelete] = useState<Investment | null>(null);
+  /** MOVIMENTAÇÃO (§22): aporte/resgate/rendimento da subcategoria escolhida. */
+  const [movendo, setMovendo] = useState<Investment | null>(null);
 
   const totalInvested = investments.reduce((s, i) => s + i.amount, 0);
   const totalCurrent = investments.reduce((s, i) => s + i.currentValue, 0);
@@ -76,6 +79,16 @@ export const InvestmentsPage: React.FC = () => {
                       {returnPercent >= 0 ? '+' : ''}{formatPercent(returnPercent, 2)}%
                     </p>
                   </div>
+                  {/* MOVIMENTAÇÃO (§22): aporte/resgate/rendimento na modal da própria
+                      subcategoria — gera o lançamento vinculado que aparece em Transações. */}
+                  <button
+                    onClick={() => setMovendo(inv)}
+                    title="Movimentar (aporte, resgate, rendimento)"
+                    aria-label="Movimentar investimento"
+                    className="p-1.5 rounded-lg text-gray-400 hover:text-indigo-600 hover:bg-indigo-50 dark:hover:bg-indigo-900/20 transition-colors flex-shrink-0"
+                  >
+                    <Icon name="switch" size={16} />
+                  </button>
                   <ItemActionsMenu
                     onEdit={() => { setEditing(inv); setModalOpen(true); }}
                     onDelete={() => setToDelete(inv)}
@@ -92,6 +105,16 @@ export const InvestmentsPage: React.FC = () => {
 
       {/* Modais fora do empilhamento, como nas demais seções. */}
       <InvestmentFormModal isOpen={modalOpen} onClose={() => setModalOpen(false)} editing={editing} />
+
+      <PatrimonyMovementModal
+        isOpen={!!movendo}
+        onClose={() => setMovendo(null)}
+        alvo="investment"
+        alvoId={movendo?.id ?? ''}
+        nome={movendo?.name ?? ''}
+        valorAtual={movendo?.currentValue ?? 0}
+        tipos={['aporte', 'resgate', 'rendimento']}
+      />
 
       <ConfirmDialog
         isOpen={!!toDelete}

@@ -60,7 +60,7 @@
 - **[registry.py · Linhas 1-69 ~]** `# 🚀 [INÍCIO: BACKEND - REGISTRY]` -> inventário de recursos + `def resource_for(name: str)`
 - **[schemas.py · Linhas 18-37 ~]** `# 🚀 [INÍCIO: BACKEND - SCHEMAS - PYTHON TYPE]` -> `def _python_type(column: Any) -> Any:`
 - **[schemas.py · Linhas 38-74 ~]** `# 🚀 [INÍCIO: BACKEND - SCHEMAS - SCHEMA FOR]` -> `def schema_for(model) -> type[BaseModel]:`
-- **[models.py · Linhas 1-N ~]** `# 💾 [INÍCIO: BANCO DE DADOS - MODELS]` -> tabelas (contas, lançamentos, faturas, DRE, folha, patrimônio, importações, auditoria, workspace)
+- **[models.py · Linhas 1-761 ~]** `# 💾 [INÍCIO: BANCO DE DADOS - MODELS]` -> tabelas (contas, lançamentos, faturas, DRE, folha, patrimônio, importações, auditoria, workspace)
 - **[migrations/env.py · Linhas 1-N ~]** `# 💾 [INÍCIO: MIGRAÇÃO - ENV]` -> Alembic (⚠️ `versions/` é gerado — não marcar)
 
 ## Implementação: 🚨 Segurança e 🔍 Logs
@@ -74,9 +74,9 @@
 - **[src/main.tsx · Linhas 1-N ~]** `// 🚀 [INÍCIO: APP - MAIN]` -> `createRoot(...).render(<App />)` + providers
 - **[src/App.tsx · Linhas 1-N ~]** `// 🚀 [INÍCIO: APP - APP]` -> roteamento entre páginas
 - **[src/index.css · Linhas 1-N ~]** `/* 🎨 [INÍCIO: ESTILO - INDEX] */` -> camadas Tailwind + tokens visuais
-- **[src/types/index.ts · Linhas 1-1104 ~]** `// ⚙️ [INÍCIO: TIPOS - INDEX]` -> contratos de tipo do domínio (fonte de verdade no front)
+- **[src/types/index.ts · Linhas 1-1159 ~]** `// ⚙️ [INÍCIO: TIPOS - INDEX]` -> contratos de tipo do domínio (fonte de verdade no front)
 
-## Implementação: ⚙️ Regras de negócio — `backend/app/domain/` (26 arquivos, ~7,3 mil linhas)
+## Implementação: ⚙️ Regras de negócio — `backend/app/domain/` (27 arquivos, ~7,5 mil linhas)
 > Regras puras do domínio financeiro, sem HTTP. Cada arquivo tem o par `# ⚙️ [INÍCIO: DOMÍNIO - <NOME>]`.
 
 | Arquivo | Linhas | Marcador (âncora) |
@@ -98,6 +98,7 @@
 | `mercadopago.py` | 565 | `DOMÍNIO - MERCADOPAGO` |
 | `naming.py` | 331 | `DOMÍNIO - NAMING` |
 | `openfinance.py` | 454 | `DOMÍNIO - OPENFINANCE` |
+| `patrimony_movements.py` | 175 | `DOMÍNIO - PATRIMONY MOVEMENTS` |
 | `payroll.py` | 116 | `DOMÍNIO - PAYROLL` |
 | `pdf.py` | 597 | `DOMÍNIO - PDF` |
 | `pdf_config.py` | 243 | `DOMÍNIO - PDF CONFIG` |
@@ -110,7 +111,7 @@
 
 > **§50 — o que é FATO num lançamento importado** (`domain/provenance.py`): **valor, data, conta, cartão** e o **VÍNCULO** com a importação (`importJobId`, `externalId`, `originalDescription`, `counterparties`) não se reescrevem. **Tipo, destino, título, categoria, subcategoria, centro de custo, anotações e situação são do USUÁRIO** — ajustá-los marca `userEdited`, e o pareamento (§52) não desfaz a escolha. Espelho no front: `src/lib/transactionSource.ts` (`FACT_FIELDS` + `keepFacts`, que também preserva o vínculo). A memória do `learned` (`domain/categorization.py`) é por **DESCRIÇÃO** (o estabelecimento/nome), não por tipo: ajustar o tipo de um lançamento antigo não apaga a categoria daquele estabelecimento.
 
-## Implementação: 🔄 Rotas HTTP — `backend/app/routers/` (19 arquivos, ~5,7 mil linhas)
+## Implementação: 🔄 Rotas HTTP — `backend/app/routers/` (20 arquivos, ~5,9 mil linhas)
 > Camada fina: valida entrada, resolve o usuário (`security.py`) e delega ao domínio. Par `# 🔄 [INÍCIO: ROTA - <NOME>]`.
 
 | Arquivo | Linhas | Marcador (âncora) |
@@ -122,12 +123,13 @@
 | `categories.py` | 160 | `ROTA - CATEGORIES` |
 | `category_rules.py` | 242 | `ROTA - CATEGORY RULES` |
 | `generic.py` | 244 | `ROTA - GENERIC` |
-| `goals.py` | 102 | `ROTA - GOALS` |
+| `goals.py` | 130 | `ROTA - GOALS` |
 | `imports.py` | 705 | `ROTA - IMPORTS` |
 | `inventory.py` | 257 | `ROTA - INVENTORY` |
 | `maintenance.py` | 144 | `ROTA - MAINTENANCE` |
 | `mercadopago.py` | 1027 | `ROTA - MERCADOPAGO` |
 | `openfinance.py` | 698 | `ROTA - OPENFINANCE` |
+| `patrimony.py` | 141 | `ROTA - PATRIMONY` |
 | `payroll.py` | 183 | `ROTA - PAYROLL` |
 | `realtime.py` | 55 | `ROTA - REALTIME` |
 | `recurrences.py` | 125 | `ROTA - RECURRENCES` |
@@ -162,7 +164,7 @@
 | `ClientsPage.tsx` | 232 | `PÁGINA - CLIENTS` |
 | `CostCentersPage.tsx` | 294 | `PÁGINA - COSTCENTERS` |
 | `CreditCardsPage.tsx` | 138 | `PÁGINA - CREDITCARDS` |
-| `DashboardPage.tsx` | 558 | `PÁGINA - DASHBOARD` |
+| `DashboardPage.tsx` | 578 | `PÁGINA - DASHBOARD` |
 | `DREPage.tsx` | 99 | `PÁGINA - DRE` |
 | `EmployeesPage.tsx` | 361 | `PÁGINA - EMPLOYEES` |
 | `ExpensesPage.tsx` | 339 | `PÁGINA - EXPENSES` |
@@ -170,10 +172,10 @@
 | `ImportPage.tsx` | 319 | `PÁGINA - IMPORT` |
 | `InstallmentsPage.tsx` | 273 | `PÁGINA - INSTALLMENTS` |
 | `InventoryPage.tsx` | 532 | `PÁGINA - INVENTORY` |
-| `InvestmentsPage.tsx` | 107 | `PÁGINA - INVESTMENTS` |
+| `InvestmentsPage.tsx` | 130 | `PÁGINA - INVESTMENTS` |
 | `LoginPage.tsx` | 190 | `PÁGINA - LOGIN` |
 | `NotificationsPage.tsx` | 56 | `PÁGINA - NOTIFICATIONS` |
-| `PatrimonyPage.tsx` | 246 | `PÁGINA - PATRIMONY` |
+| `PatrimonyPage.tsx` | 270 | `PÁGINA - PATRIMONY` |
 | `ProfitDistributionPage.tsx` | 249 | `PÁGINA - PROFITDISTRIBUTION` |
 | `ProLaborePage.tsx` | 293 | `PÁGINA - PROLABORE` |
 | `ReceivablesPage.tsx` | 305 | `PÁGINA - RECEIVABLES` |
@@ -186,7 +188,7 @@
 | `TaxPlanningPage.tsx` | 507 | `PÁGINA - TAXPLANNING` |
 | `TransactionsPage.tsx` | 405 | `PÁGINA - TRANSACTIONS` |
 
-## Implementação: 🔄 Serviços do front — `src/services/` (25 arquivos, ~3 mil linhas)
+## Implementação: 🔄 Serviços do front — `src/services/` (26 arquivos, ~3 mil linhas)
 > Cliente `/api`, acesso a dados e integrações. Par `// 🔄 [INÍCIO: SERVIÇO - <NOME>]` (testes: `🧪 TESTE - <NOME>`).
 
 | Arquivo | Linhas | Marcador (âncora) |
@@ -207,6 +209,7 @@
 | `mercadoPago.test.ts` | 84 | `TESTE - MERCADOPAGO` |
 | `mercadoPago.ts` | 186 | `SERVIÇO - MERCADOPAGO` |
 | `openFinance.ts` | 118 | `SERVIÇO - OPENFINANCE` |
+| `patrimonyMovements.ts` | 26 | `SERVIÇO - PATRIMONYMOVEMENTS` |
 | `pdfExtractModels.test.ts` | 123 | `TESTE - PDFEXTRACTMODELS` |
 | `pdfExtractModels.ts` | 137 | `SERVIÇO - PDFEXTRACTMODELS` |
 | `realtime.test.ts` | 78 | `TESTE - REALTIME` |
@@ -222,12 +225,12 @@
 
 | Arquivo | Linhas | Marcador (âncora) |
 | --- | --- | --- |
-| `AppContext.tsx` | 1191 | `CONTEXTO - APPCONTEXT` |
+| `AppContext.tsx` | 1272 | `CONTEXTO - APPCONTEXT` |
 | `AuthContext.tsx` | 206 | `CONTEXTO - AUTHCONTEXT` |
 | `useFinancialChartModel.ts` | 36 | `HOOK - USEFINANCIALCHARTMODEL` |
 | `useWorkspaceConfig.ts` | 15 | `HOOK - USEWORKSPACECONFIG` |
 
-## Implementação: ⚙️ Regras puras do front — `src/lib/` (88 arquivos, ~10,1 mil linhas)
+## Implementação: ⚙️ Regras puras do front — `src/lib/` (92 arquivos, ~10,3 mil linhas)
 > Cálculos e regras **puras** usados pelas telas (dedup, recorrência, faturas, DRE, impostos, formatação). Cada arquivo tem o par `// ⚙️ [INÍCIO: LIB - <NOME>]` na linha 1 — localize pelo nome do arquivo (`Ctrl+Shift+F` por `[INÍCIO: LIB -`).
 > **É aqui que os testes de `src/**/*.test.ts` batem:** ao mudar uma regra em `lib/`, rode `npm run test:frontend`.
 
@@ -235,15 +238,17 @@
 
 > **`openingBalance.ts`** — o SALDO INICIAL como **lançamento de receita** (não é campo da conta): `lancamentoDeSaldoInicial` devolve o lançamento canônico (`income`, `paid`, `categorySource: 'system'`) e `categoriaSaldoInicial` acha a categoria de sistema pela chave `saldo-inicial`. Chamado só pelo `AppContext.registrarSaldoInicial` (ação rápida em `AccountsPage`); a definição da categoria é espelhada em `backend/app/domain/system_categories.py::garantir_categoria_saldo_inicial` (paridade travada em `src/lib/systemCategories.test.ts` + `backend/tests/test_system_categories.py`).
 
-## Implementação: 🎨 Componentes — `src/components/` (56 arquivos, ~8,9 mil linhas)
+> **`patrimonyMovements.ts`** — MOVIMENTAÇÃO DE PATRIMÔNIO (§22): deriva o tipo do PRÓPRIO lançamento vinculado (`tipoDaMovimentacao`), lista o histórico de uma subcategoria (`historicoDaSubcategoria`) e fecha a linha "Movimentação de patrimônio do mês" do Dashboard (`movimentacaoPatrimonioDoMes`). Aporte/resgate são `transfer` (NEUTROS em receitas/despesas) e o rendimento é `income` (já entra em Receitas). O par do servidor é `backend/app/domain/patrimony_movements.py` (paridade travada em `src/lib/patrimonyMovements.test.ts` + `backend/tests/test_patrimony_movements.py`); a modal é `src/components/forms/PatrimonyMovementModal.tsx` (Investimentos e Patrimônio).
+
+## Implementação: 🎨 Componentes — `src/components/` (57 arquivos, ~9,2 mil linhas)
 > UI reutilizável: layout (`components/layout/MainLayout.tsx` = shell/roteamento), formulários, gráficos (Recharts), modais e primitivos. Par `// 🎨 [INÍCIO: COMPONENTE - <NOME>]`.
 
 ## Implementação: 🧪 Testes
 | Grupo | Arquivos | Linhas | Marcador (âncora) |
 | --- | --- | --- | --- |
-| `backend/tests/` (pytest) | 49 | ~13,3 mil | `# 🧪 [INÍCIO: TESTE - <NOME>]` |
+| `backend/tests/` (pytest) | 48 | ~13,7 mil | `# 🧪 [INÍCIO: TESTE - <NOME>]` |
 | `src/tests/` (auditorias) | 7 | ~735 | `// 🧪 [INÍCIO: TESTE - <NOME>]` |
-| `src/**/*.test.ts(x)` (vitest) | 8 | ~1,0 mil | `// 🧪 [INÍCIO: TESTE - <NOME>]` |
+| `src/**/*.test.ts(x)` (vitest) | 41 | ~4,4 mil | `// 🧪 [INÍCIO: TESTE - <NOME>]` |
 
 > Destaques do backend: `test_inspecao_sistema.py` (saúde/avisos/tempo real/webhooks), `*_parity.py` (paridade de cálculo), `test_security.py`, `test_rate_limit.py`, `test_rls_integration.py` (exige Supabase).
 

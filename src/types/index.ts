@@ -50,6 +50,18 @@ export interface Transaction {
   /** FITID do OFX — segunda prioridade na deduplicação. */
   fitid?: string;
   /**
+   * MOVIMENTAÇÃO DE PATRIMÔNIO (§Saldo / §22): o lançamento VINCULADO a uma subcategoria —
+   * meta (`goalId`), investimento (`investmentId`) ou item de patrimônio (`patrimonyItemId`).
+   *
+   * Aporte/resgate nascem `transfer` (neutros no resultado: o dinheiro só mudou de lugar) e o
+   * rendimento nasce `income` com a categoria escolhida. É o vínculo que permite mostrar o
+   * histórico da subcategoria e separar a "Movimentação de patrimônio do mês" das receitas e
+   * despesas no Dashboard.
+   */
+  goalId?: string;
+  investmentId?: string;
+  patrimonyItemId?: string;
+  /**
    * NOME ORIGINAL (§53): a legenda que veio do provedor/arquivo — ou o próprio título, quando o
    * lançamento foi digitado. Gravado uma vez e **nunca** alterado: renomear o título não apaga de
    * onde o texto veio. É o que a janela de edição mostra e o que o "Restaurar" devolve.
@@ -323,6 +335,37 @@ export interface GoalMovementInput {
   accountId?: string;
 }
 // ⚙️ [FIM: TIPOS - INDEX - GOAL MOVEMENT INPUT]
+
+// ⚙️ [INÍCIO: TIPOS - INDEX - MOVIMENTACAO DE PATRIMONIO]
+/** Subcategorias de patrimônio que aceitam movimentação (§Saldo / §22). */
+export type AlvoDePatrimonio = 'goal' | 'investment' | 'patrimonyItem';
+
+/**
+ * Tipos de movimentação: **aporte/resgate** são `transfer` (NEUTROS no resultado — o dinheiro só
+ * mudou de lugar) e **rendimento** é `income` (ganho real, entra em Receitas).
+ */
+export type TipoDeMovimentacaoDePatrimonio = 'aporte' | 'resgate' | 'rendimento';
+
+/** O que o usuário informa para movimentar uma subcategoria de patrimônio. */
+export interface MovimentacaoDePatrimonioInput {
+  alvo: AlvoDePatrimonio;
+  alvoId: string;
+  tipo: TipoDeMovimentacaoDePatrimonio;
+  valor: number;
+  date?: string;
+  /** Conta que movimenta o dinheiro (aporte/resgate). No rendimento, ele não passa por ela. */
+  accountId?: string;
+  /** Só no RENDIMENTO (é receita: precisa de categoria). */
+  categoryId?: string;
+}
+
+/** O servidor devolve o lançamento criado e a subcategoria já atualizada. */
+export interface MovimentacaoDePatrimonioSalva {
+  transaction: Transaction;
+  alvo: Goal | Investment | PatrimonyItem;
+  alvoTipo: AlvoDePatrimonio;
+}
+// ⚙️ [FIM: TIPOS - INDEX - MOVIMENTACAO DE PATRIMONIO]
 
 // ⚙️ [INÍCIO: TIPOS - INDEX - INVESTMENT]
 export interface Investment {
@@ -885,6 +928,18 @@ export interface AppContextType {
   /** Edição de conta: o `id` identifica e o resto é PARCIAL — o merge preserva o que não veio. */
   updateAccount: (account: Partial<Account> & Pick<Account, 'id'>) => void;
   deleteAccount: (id: string) => void;
+
+  /**
+   * REGISTRA UMA MOVIMENTAÇÃO DE PATRIMÔNIO (§22): o servidor mexe na subcategoria (meta,
+   * investimento ou item) E cria o lançamento vinculado na MESMA transação. Depois, as coleções
+   * são recarregadas — a verdade é a do servidor.
+   */
+  registrarMovimentacaoDePatrimonio: (
+    input: MovimentacaoDePatrimonioInput,
+  ) => Promise<MovimentacaoDePatrimonioSalva>;
+
+  /** DESFAZ a movimentação: o servidor recompõe a subcategoria e apaga o lançamento vinculado. */
+  excluirMovimentacaoDePatrimonio: (transactionId: string) => Promise<void>;
 
   /**
    * REGISTRA O SALDO INICIAL de uma conta como RECEITA (§Saldo): garante a categoria de sistema

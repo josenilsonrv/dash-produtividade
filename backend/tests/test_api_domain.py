@@ -248,8 +248,9 @@ def test_previsao_de_recorrencias_pendentes(client: TestClient) -> None:
 # 🧪 [FIM: TESTE - PREVISAO DE RECORRENCIAS PENDENTES]
 
 
-# 🧪 [INÍCIO: TESTE - MOVIMENTACAO DE META NAO GERA DESPESA]
-def test_movimentacao_de_meta_nao_gera_despesa(client: TestClient) -> None:
+# 🧪 [INÍCIO: TESTE - MOVIMENTACAO DE META GERA LANCAMENTO VINCULADO]
+def test_movimentacao_de_meta_gera_lancamento_vinculado_sem_despesa(client: TestClient) -> None:
+    """§22: a movimentacao da meta TAMBEM gera lancamento — `transfer`, nunca receita/despesa."""
     _account(client, "acc1", 1000)
     client.post(
         "/api/goals",
@@ -271,15 +272,27 @@ def test_movimentacao_de_meta_nao_gera_despesa(client: TestClient) -> None:
         json={"goalId": "g1", "type": "deposit", "amount": 100, "accountId": "acc1", "workspaceId": "w1"},
     )
     assert created.status_code == 201, created.text
-    movement_id = created.json()["movement"]["id"]
-    assert created.json()["goal"]["currentAmount"] == 100
+    corpo = created.json()
+    movement_id = corpo["movement"]["id"]
+    assert corpo["goal"]["currentAmount"] == 100
     assert client.get("/api/accounts/acc1").json()["balance"] == 900
-    assert client.get("/api/transactions?workspaceId=w1").json() == []  # não é receita/despesa
+
+    # O RASTRO (§22): UM lancamento vinculado pela meta. `transfer` = NEUTRO — nao entra em
+    # receitas nem despesas, so mexe no saldo/patrimonio.
+    lancamentos = client.get("/api/transactions?workspaceId=w1").json()
+    assert len(lancamentos) == 1
+    assert lancamentos[0]["type"] == "transfer"
+    assert lancamentos[0]["goalId"] == "g1"
+    assert lancamentos[0]["accountId"] == "acc1"
+    # O historico da secao conhece o caminho de volta para o lancamento.
+    assert corpo["movement"]["transactionId"] == lancamentos[0]["id"]
 
     assert client.delete(f"/api/goals/movements/{movement_id}").status_code == 200
     assert client.get("/api/accounts/acc1").json()["balance"] == 1000
     assert client.get("/api/goals/g1").json()["currentAmount"] == 0
-# 🧪 [FIM: TESTE - MOVIMENTACAO DE META NAO GERA DESPESA]
+    # Desfazer o movimento desfaz o lancamento (nao sobra rastro solto).
+    assert client.get("/api/transactions?workspaceId=w1").json() == []
+# 🧪 [FIM: TESTE - MOVIMENTACAO DE META GERA LANCAMENTO VINCULADO]
 
 
 # 🧪 [INÍCIO: TESTE - MOVIMENTOS DE ESTOQUE RECALCULAM O SALD]

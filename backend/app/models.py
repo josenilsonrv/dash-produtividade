@@ -353,6 +353,10 @@ class GoalMovement(Base):
     amount: Mapped[float] = mapped_column(Money, nullable=False, default=0)
     date: Mapped[str] = mapped_column(String(10), nullable=False, default="")
     accountId: Mapped[str | None] = mapped_column("accountId", String(64), nullable=True)
+    # LANCAMENTO VINCULADO (§22/§Saldo): a movimentacao da meta TAMBEM nasce em Transacoes, com
+    # `goalId` apontando para a meta. Este campo guarda o caminho de volta — e o que permite
+    # desfazer a movimentacao pelo proprio lancamento (que reverte o saldo pelo fluxo unico).
+    transactionId: Mapped[str | None] = mapped_column("transactionId", String(64), nullable=True)
 # 🚀 [FIM: BACKEND - MODELS - GOAL MOVEMENT]
 
 
@@ -426,6 +430,24 @@ class Transaction(Base):
     )
     absorbedExternalIds: Mapped[list[str]] = mapped_column(
         "absorbedExternalIds", JsonType, nullable=False, default=list
+    )
+    # MOVIMENTACAO DE PATRIMONIO (§Saldo / §22). O aporte/resgate/rendimento de uma META, de um
+    # INVESTIMENTO ou de um ITEM de patrimonio gera um LANCAMENTO VINCULADO: e ele que da rastro —
+    # aparece em Transacoes, no historico da subcategoria e na linha "Movimentacao de patrimonio do
+    # mes" do Dashboard, separada de receitas/despesas.
+    #
+    # - aporte/resgate sao `transfer` (NEUTRO no resultado: o dinheiro so mudou de lugar). A ponta
+    #   que e CONTA vai em `accountId`/`toAccountId` (aporte: sai da conta; resgate: entra nela);
+    #   a outra ponta e a subcategoria, guardada aqui.
+    # - rendimento e `income` com a categoria que o usuario escolher: e ganho real (§50).
+    #
+    # Nullable porque um lancamento normal nao pertence a nenhuma subcategoria de patrimonio.
+    goalId: Mapped[str | None] = mapped_column("goalId", String(64), nullable=True, index=True)
+    investmentId: Mapped[str | None] = mapped_column(
+        "investmentId", String(64), nullable=True, index=True
+    )
+    patrimonyItemId: Mapped[str | None] = mapped_column(
+        "patrimonyItemId", String(64), nullable=True, index=True
     )
     # ORIGEM do lancamento (§46): `manual`, `ofx`, `csv`, `xlsx`, `pdf`, `mercadopago`,
     # `openfinance` ou `recurrence`. Da rastreabilidade de ponta a ponta: e por ela que a

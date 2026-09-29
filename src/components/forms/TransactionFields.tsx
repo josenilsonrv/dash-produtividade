@@ -187,12 +187,16 @@ export const TransactionFields: React.FC<TransactionFieldsProps> = ({
           </Select>
         </Field>
 
+        {/* 🎨 [INÍCIO: COMPONENTE - TRANSACTIONFIELDS - CONTA DE DESTINO] */}
         {form.type === 'transfer' && (
-          <Field label="Conta de destino" error={errors.toAccountId}>
+          <Field
+            label="Conta de destino"
+            error={errors.toAccountId}
+            hint="O outro lado da transferência. Mesmo em lançamento importado o destino é a sua organização — o vínculo com a importação continua registrado."
+          >
             <Select
               value={form.toAccountId}
               onChange={(e) => onChange('toAccountId', e.target.value)}
-              disabled={lockFacts}
               invalid={!!errors.toAccountId}
             >
               <option value="">Selecione...</option>
@@ -202,6 +206,7 @@ export const TransactionFields: React.FC<TransactionFieldsProps> = ({
             </Select>
           </Field>
         )}
+        {/* 🎨 [FIM: COMPONENTE - TRANSACTIONFIELDS - CONTA DE DESTINO] */}
 
         {showCard && form.type === 'expense' && (
           <Field

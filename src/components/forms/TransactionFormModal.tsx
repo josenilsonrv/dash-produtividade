@@ -280,8 +280,9 @@ export const TransactionFormModal: React.FC<TransactionFormModalProps> = ({ isOp
         lockFacts={Boolean(editing && isImported(editing))}
       />
 
-      {/* §45/§47: regra permanente. Numa transferência ela converte as próximas importações do
-          mesmo nome (tipo + conta de destino); nos demais tipos, categoriza. */}
+      {/* §45/§47: regra permanente. Numa transferência ela converte as importações futuras do
+          mesmo nome (tipo + conta de destino) e, com "aplicar aos anteriores", também os
+          lançamentos já gravados — reacertando o efeito no saldo; nos demais tipos, categoriza. */}
       <div className="mt-4 p-3 rounded-xl border border-indigo-200/70 dark:border-indigo-900/40 bg-indigo-50/60 dark:bg-indigo-950/20 space-y-2">
         <label className="flex items-start gap-2 text-sm text-gray-700 dark:text-gray-200">
           <input
@@ -294,9 +295,12 @@ export const TransactionFormModal: React.FC<TransactionFormModalProps> = ({ isOp
           <span>
             {ehTransferencia ? (
               <>
-                <strong>Regra permanente</strong> — as próximas importações que casarem com a
-                palavra abaixo entram como <strong>transferência</strong>
-                {form.toAccountId ? ' para esta conta de destino' : ''}.
+                <strong>Regra permanente</strong> — os lançamentos que casarem com a palavra
+                abaixo entram como <strong>transferência</strong>
+                {form.toAccountId ? ' para esta conta de destino' : ''}
+                {aplicarAnteriores
+                  ? ' — os que já existem também são convertidos, e o saldo, atualizado.'
+                  : '.'}
               </>
             ) : (
               <>
@@ -404,23 +408,17 @@ export const TransactionFormModal: React.FC<TransactionFormModalProps> = ({ isOp
               </p>
             )}
 
-            {ehTransferencia ? (
-              <p className="text-xs text-gray-500 dark:text-gray-400">
-                Vale para as próximas importações — o tipo e a conta de destino são aplicados nos
-                lançamentos que casarem daqui em diante.
-              </p>
-            ) : (
-              <label className="flex items-center gap-2 text-xs text-gray-600 dark:text-gray-300">
-                <input
-                  type="checkbox"
-                  checked={aplicarAnteriores}
-                  onChange={(e) => setAplicarAnteriores(e.target.checked)}
-                  className="w-3.5 h-3.5 rounded border-gray-300 text-indigo-600 focus:ring-indigo-500"
-                />
-                Aplicar também aos lançamentos anteriores que casarem (não sobrescreve categorias
-                definidas à mão).
-              </label>
-            )}
+            <label className="flex items-center gap-2 text-xs text-gray-600 dark:text-gray-300">
+              <input
+                type="checkbox"
+                checked={aplicarAnteriores}
+                onChange={(e) => setAplicarAnteriores(e.target.checked)}
+                className="w-3.5 h-3.5 rounded border-gray-300 text-indigo-600 focus:ring-indigo-500"
+              />
+              {ehTransferencia
+                ? 'Aplicar também aos lançamentos anteriores que casarem — o tipo e a conta de destino são convertidos e o saldo é atualizado (não mexe no que você ajustou à mão).'
+                : 'Aplicar também aos lançamentos anteriores que casarem (não sobrescreve categorias definidas à mão).'}
+            </label>
           </div>
         )}
 

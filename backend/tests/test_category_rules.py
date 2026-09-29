@@ -576,4 +576,160 @@ def test_regra_de_categoria_nao_toca_tipo_nem_destino(
 # 🧪 [FIM: TESTE - REGRA DE TRANSFERENCIA NA IMPORTACAO]
 
 
+# 🧪 [INÍCIO: TESTE - REGRA DE TRANSFERENCIA CONVERTE O HISTORICO]
+def _saldo(db: Session, account_id: str) -> float:
+    """Saldo da conta LIDO DO BANCO (o `expire_all` descarta o cache da sessao do teste)."""
+    db.expire_all()
+    conta = db.get(Account, account_id)
+    assert conta is not None, f"conta {account_id} nao existe"
+    return conta.balance
+
+
+def _lancamento(client: TestClient, *, tipo: str, valor: float = 100, nome: str = "Pix recebido") -> None:
+    """Cria um lancamento pela API (o efeito no saldo e' aplicado pelo SERVIDOR).
+
+    Id proprio (`t-pix`) porque o `_seed` ja' cria um `t1` (Uber) direto no banco.
+    """
+    resposta = client.post(
+        "/api/transactions",
+        json={
+            "id": "t-pix",
+            "workspaceId": "w1",
+            "type": tipo,
+            "description": nome,
+            "amount": valor,
+            "date": "2026-07-01",
+            "categoryId": "cat1",
+            # Nao e' decisao do usuario (`manual`/`system`): a regra nao sobrescreve essas (§M9).
+            "categorySource": "fallback",
+            "accountId": "acc-origem",
+            "status": "paid",
+            "tags": [],
+            "isFixed": False,
+        },
+    )
+    assert resposta.status_code == 201, resposta.text
+
+
+def _regra_de_transferencia(client: TestClient, *, apply_now: bool = True) -> dict[str, object]:
+    resposta = client.post(
+        "/api/categoryRules",
+        json={
+            "kind": "institution",
+            "pattern": "Pix recebido",
+            "type": "transfer",
+            "toAccountId": "acc-destino",
+            "applyNow": apply_now,
+        },
+    )
+    assert resposta.status_code == 201, resposta.text
+    return resposta.json()
+# 🧪 [FIM: TESTE - REGRA DE TRANSFERENCIA CONVERTE O HISTORICO]
+
+
+# 🧪 [INÍCIO: TESTE - CONVERTE DESPESA ANTERIOR E ACERTA O SALDO]
+def test_regra_de_transferencia_converte_despesa_e_acerta_o_saldo(
+    client: TestClient, db_session: Session
+) -> None:
+    """§47: ensinar o destino converte os lancamentos ANTERIORES do mesmo nome E o SALDO.
+
+    Caso limpo: o que entrou como DESPESA numa conta que nao e' a corrente era, na verdade, uma
+    transferencia para ela. A origem ja' estava debitada (a despesa), entao converte-la NAO muda o
+    saldo dela — e o destino passa a receber o credito, que e' o que faltava.
+    """
+    _seed(db_session)
+    _seed_contas(db_session)
+    _lancamento(client, tipo="expense")
+
+    assert _saldo(db_session, "acc-origem") == -100  # a despesa debitou a origem
+    assert _saldo(db_session, "acc-destino") == 0
+
+    dados = _regra_de_transferencia(client)
+
+    assert dados["applied"] == 1
+    linha = client.get("/api/transactions/t-pix").json()
+    assert linha["type"] == "transfer"
+    assert linha["toAccountId"] == "acc-destino"
+    assert linha["categoryId"] == dados["rule"]["categoryId"]
+
+    # A origem SEGUE debitada (era o sentido do lancamento) e o destino recebe o credito.
+    assert _saldo(db_session, "acc-origem") == -100
+    assert _saldo(db_session, "acc-destino") == 100
+# 🧪 [FIM: TESTE - CONVERTE DESPESA ANTERIOR E ACERTA O SALDO]
+
+
+# 🧪 [INÍCIO: TESTE - CONVERTE RECEITA ANTERIOR E ACERTA O SALDO]
+def test_regra_de_transferencia_converte_receita_e_acerta_o_saldo(
+    client: TestClient, db_session: Session
+) -> None:
+    """O caso ASSIMETRICO, documentado: `income` que era transferencia perde o sinal anterior.
+
+    A mesma troca de leitura vale para a receita: ela deixa de somar na origem e passa a ser uma
+    SAIDA dela para o destino (`-` na origem, `+` no destino) — identico ao que a regra faz nas
+    IMPORTACOES futuras. Sem reverter o efeito antigo, o valor ficaria contado dos dois jeitos.
+    """
+    _seed(db_session)
+    _seed_contas(db_session)
+    _lancamento(client, tipo="income")
+
+    assert _saldo(db_session, "acc-origem") == 100
+
+    _regra_de_transferencia(client)
+
+    assert _saldo(db_session, "acc-origem") == -100
+    assert _saldo(db_session, "acc-destino") == 100
+# 🧪 [FIM: TESTE - CONVERTE RECEITA ANTERIOR E ACERTA O SALDO]
+
+
+# 🧪 [INÍCIO: TESTE - CONVERSAO RESPEITA O LANCAMENTO ASSUMIDO]
+def test_conversao_de_transferencia_respeita_o_lancamento_assumido(
+    client: TestClient, db_session: Session
+) -> None:
+    """§50: o que o usuario AJUSTOU a mao (`userEdited`) nao e' convertido pela regra."""
+    _seed(db_session)
+    _seed_contas(db_session)
+    _lancamento(client, tipo="expense")
+    client.put("/api/transactions/t-pix", json={"notes": "conferido"})
+    db_session.expire_all()
+    assert db_session.get(Transaction, "t-pix").userEdited is True
+
+    dados = _regra_de_transferencia(client)
+
+    assert dados["applied"] == 0
+    assert dados["ignored"] == 1
+    linha = client.get("/api/transactions/t-pix").json()
+    assert linha["type"] == "expense"
+    assert linha["toAccountId"] is None
+    assert _saldo(db_session, "acc-destino") == 0
+# 🧪 [FIM: TESTE - CONVERSAO RESPEITA O LANCAMENTO ASSUMIDO]
+
+
+# 🧪 [INÍCIO: TESTE - REGRA JA EXISTENTE TAMBEM APLICA AOS ANTERIORES]
+def test_regra_ja_existente_tambem_aplica_aos_anteriores(
+    client: TestClient, db_session: Session
+) -> None:
+    """Ensinar de novo (regra que ja' existia) tambem converte o historico.
+
+    Antes a rota atualizava a regra e retornava cedo com `applied: 0`: o usuario ensinava a conta
+    de destino numa regra ja' existente e NADA acontecia com os lancamentos anteriores.
+    """
+    _seed(db_session)
+    _seed_contas(db_session)
+    _lancamento(client, tipo="expense")
+
+    primeira = _regra_de_transferencia(client, apply_now=False)
+    assert primeira["created"] is True
+    assert primeira["applied"] == 0
+    assert client.get("/api/transactions/t-pix").json()["type"] == "expense"
+
+    # Mesma regra (mesmo `matchKey` + `kind`): agora pedindo para aplicar aos anteriores.
+    segunda = _regra_de_transferencia(client)
+
+    assert segunda["created"] is False
+    assert segunda["applied"] == 1
+    assert client.get("/api/transactions/t-pix").json()["type"] == "transfer"
+    assert _saldo(db_session, "acc-destino") == 100
+# 🧪 [FIM: TESTE - REGRA JA EXISTENTE TAMBEM APLICA AOS ANTERIORES]
+
+
 # 🧪 [FIM: TESTE - CATEGORY_RULES]

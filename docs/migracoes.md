@@ -73,7 +73,7 @@ Isso aplica, **em ordem**, as revisões abaixo (as já aplicadas são puladas):
 | 15 | `d5f7a9b1c3e5` | **Log de auditoria**: cria `auditLog` (com RLS por workspace) — quem alterou o quê, com que ação e resultado, só metadados (F3) |
 | 16 | `f3e2d1c0b9a8` | **Movimentação de patrimônio**: `transactions` ganha o vínculo com a subcategoria (meta/investimento/item) — aporte/resgate/rendimento viram lançamento vinculado |
 | 17 | `a9b8c7d6e5f4` | **Pagamento de fatura com lançamento**: `transactions.pagamentoDeFatura` — o débito da fatura paga ganha rastro `transfer` em Transações |
-| 18 | `b1c2d3e4f5a6` | `categoryRules."toAccountId"` — conta de destino das regras de transferência (§47): as próximas importações do mesmo nome entram como `transfer` apontando para ela |
+| 18 | `b1c2d3e4f5a6` | `categoryRules."toAccountId"` — conta de destino das regras de transferência (§47): as próximas importações do mesmo nome entram como `transfer` apontando para ela e, com *"aplicar aos anteriores"*, os lançamentos já gravados do mesmo nome também são convertidos (o efeito no saldo é reacertado) |
 
 
 

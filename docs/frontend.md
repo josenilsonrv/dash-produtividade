@@ -908,5 +908,7 @@ Fatos (§50): `keepFacts(original, edited)` preserva os FATOS do extrato (`amoun
 a **conta de destino** de uma transferência importada continua **editável** (só a origem é fato) e o
 seletor de tipo segue liberado. A "Regra permanente" da transferência (§47) grava
 `type="transfer"` + `toAccountId` e faz as próximas importações do mesmo nome já entrarem como
-transferência para essa conta.
+transferência para essa conta **e** — marcando *"Aplicar também aos lançamentos anteriores"* —
+converte os que já existem, reacertando o efeito no saldo (o que o usuário assumiu à mão não é
+tocado).
 

@@ -8,8 +8,9 @@ import type { Transaction } from '../../types/index.ts';
 
 /**
  * §45/§47: a opção de persistência aparece TAMBÉM na transferência e, nela, o que se ensina é o
- * par: as próximas importações com o mesmo nome entram como transferência para a conta de destino.
- * (Antes o bloco era oculto quando o tipo era Transferência.)
+ * par: as importações do mesmo nome entram como transferência para a conta de destino — e, marcando
+ * "aplicar aos anteriores", os lançamentos já gravados do mesmo nome também são convertidos (o
+ * efeito no saldo é reacertado). (Antes o bloco era oculto quando o tipo era Transferência.)
  */
 const base = {
   amount: 100,
@@ -56,6 +57,9 @@ describe('TransactionFormModal — persistência na transferência (§47)', () =
     expect(html).toContain('Regra permanente');
     expect(html).toContain('entram como');
     expect(html).toContain('para esta conta de destino');
+    // A tela já anuncia que os anteriores também serão convertidos (a conversão reacerta o saldo);
+    // o checkbox do "aplicar aos anteriores" aparece quando a regra é marcada.
+    expect(html).toContain('os que já existem também são convertidos');
     // A categorização é do outro ramo: numa transferência não se categoriza.
     expect(html).not.toContain('Categorização permanente');
   });

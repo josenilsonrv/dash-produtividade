@@ -20,6 +20,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..db import get_db
+from ..domain.balances import apply_effect
 from ..domain.categorization import (
     LIMITE_DA_CHAVE,
     categoria_por_regra,
@@ -79,36 +80,70 @@ def _do_usuario(regra: CategoryRule, user_id: str | None) -> None:
 
 
 # 🔄 [INÍCIO: ROTA - CATEGORY RULES - REAPLICAR]
-def _reaplicar(db: Session, regra: CategoryRule, user_id: str | None) -> tuple[int, int]:
-    """Reclassifica os lancamentos que casam com a regra. Devolve `(reclassificados, ignorados)`.
+def _converter_para_transferencia(
+    db: Session, linha: Transaction, category_id: str, destino: str | None
+) -> None:
+    """Converte um lancamento EXISTENTE em transferencia e ACERTA O SALDO (§47).
 
-    E o que faz "categorizar uma vez" valer tambem para o historico. NUNCA sobrescreve:
+    Reverte o efeito do que ele era (receita/despesa) e aplica o da transferencia — debito na
+    ORIGEM (`accountId`, que e' o fato do extrato e NAO muda) e credito no DESTINO. Sem esse par o
+    numero da conta continuaria contando a leitura antiga: o usuario veria a transacao convertida
+    na tela com o saldo errado.
+
+    Contas cujo saldo vem da INSTITUICAO (Open Finance) nao sao tocadas — `apply_effect` ja' as
+    ignora (§48).
+    """
+    apply_effect(db, linha.to_dict(), -1)
+    linha.type = "transfer"
+    linha.toAccountId = destino
+    linha.categoryId = category_id
+    linha.categorySource = "rule"
+    db.flush()
+    apply_effect(db, linha.to_dict(), 1)
+
+
+def _reaplicar(db: Session, regra: CategoryRule, user_id: str | None) -> tuple[int, int]:
+    """Aplica a regra aos lancamentos que JA existem. Devolve `(alterados, ignorados)`.
+
+    E o que faz "ensinar uma vez" valer tambem para o historico. NUNCA sobrescreve:
 
     - `manual` (escolha do usuario) e `system` (acao de sistema) — §M9/D4;
-    - `userEdited` (§50): o que o usuario ASSUMIU (titulo/categoria/tags/notas...) vence a regra,
+    - `userEdited` (§50): o que o usuario ASSUMIU (titulo/categoria/tipo/destino...) vence a regra,
       igual ao "Reprocessar". `None`/`False` = nunca assumido, continua elegivel.
 
-    `ignorados` conta apenas os que CASARAM com a regra e seriam reclassificados de fato — ruido
-    de linhas sem relacao com a regra nao entra na conta.
+    Regra de CATEGORIA troca so a categoria. Regra de **TRANSFERENCIA** (§47) troca tambem o TIPO e
+    a CONTA DE DESTINO e, com eles, o **EFEITO NO SALDO** (`_converter_para_transferencia`): o
+    dinheiro deixa de ser receita/despesa e passa a ser movimentacao entre contas — as contas
+    precisam refletir isso, senao o Saldo seguiria contando a leitura antiga. Por isso a conversao
+    e' deliberada e so' acontece quando o usuario pede (`applyNow`).
+
+    `ignorados` conta apenas os que CASARAM com a regra e seriam alterados de fato — ruido de
+    linhas sem relacao com a regra nao entra na conta.
     """
-    if str(regra.type or "") == "transfer":
-        # Regra de TRANSFERENCIA (§47) vale para as PROXIMAS importacoes. Converter o historico
-        # mudaria o TIPO de lancamentos ja gravados e, com ele, o efeito no saldo — fora do que
-        # "aplicar aos anteriores" faz hoje (so reclassifica categoria). Fica para depois.
-        return 0, 0
+    regra_dict = regra.to_dict()
+    transferencia = str(regra_dict.get("type") or "") == "transfer"
+    destino = str(regra_dict.get("toAccountId") or "").strip() or None
+
     consulta = select(Transaction)
     if user_id is not None:
         consulta = consulta.where(
             Transaction.workspaceId.in_(owned_workspace_ids(db, user_id))
         )
 
-    regra_dict = regra.to_dict()
     alterados = 0
     ignorados = 0
     for linha in db.execute(consulta).scalars().all():
-        if decisao_nao_sobrescrivivel(linha.categorySource) or linha.categoryId == regra.categoryId:
+        if decisao_nao_sobrescrivivel(linha.categorySource):
             continue
-        if str(regra.type or "both") not in (linha.type, "both"):
+        if transferencia:
+            # Ja' e' exatamente o que a regra ensina (mesmo tipo e mesmo destino): nada a fazer.
+            if str(linha.type) == "transfer" and (linha.toAccountId or None) == destino:
+                continue
+        elif linha.categoryId == regra.categoryId:
+            continue
+        # Regra de transferencia casa QUALQUER tipo: a direcao de uma ponta unica importada e'
+        # leitura nossa, nao fato do extrato (§47) — e' ela que corrige essa leitura.
+        if not transferencia and str(regra.type or "both") not in (linha.type, "both"):
             continue
         casou, _ = categoria_por_regra(
             [regra_dict], list(linha.counterparties or []), linha.type, ""
@@ -118,8 +153,11 @@ def _reaplicar(db: Session, regra: CategoryRule, user_id: str | None) -> tuple[i
         if linha.userEdited:
             ignorados += 1
             continue
-        linha.categoryId = regra.categoryId
-        linha.categorySource = "rule"
+        if transferencia:
+            _converter_para_transferencia(db, linha, regra.categoryId, destino)
+        else:
+            linha.categoryId = regra.categoryId
+            linha.categorySource = "rule"
         alterados += 1
         if alterados >= LIMITE_DE_REAPLICACAO:
             break
@@ -181,9 +219,21 @@ def create_rule(
             existente.type = tipo
             existente.toAccountId = to_account_id
             existente.updatedAt = _agora()
-            db.commit()
-            db.refresh(existente)
-        return {"rule": existente.to_dict(), "created": False, "applied": 0, "ignored": 0}
+            db.flush()
+        # `applyNow` vale TAMBEM quando a regra ja' existia: antes a rota retornava cedo e o
+        # "Aplicar tambem aos lancamentos anteriores" era ignorado em silencio — o usuario ensinava
+        # a conta de destino e nada acontecia com o historico.
+        aplicados, ignorados = (
+            _reaplicar(db, existente, user_id) if payload.get("applyNow") else (0, 0)
+        )
+        db.commit()
+        db.refresh(existente)
+        return {
+            "rule": existente.to_dict(),
+            "created": False,
+            "applied": aplicados,
+            "ignored": ignorados,
+        }
 
     regra = CategoryRule(
         id=str(payload.get("id") or f"rule_{uuid.uuid4().hex[:20]}"),

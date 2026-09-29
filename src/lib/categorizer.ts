@@ -368,7 +368,8 @@ export function alcanceDaRegra(
   if (!alvo) return alcance;
 
   // Regra de transferencia (§47) alcanca QUALQUER tipo: a ponta unica importada entra como
-  // receita/despesa e passa a valer como transferencia — o usuario ve o total que seria convertido.
+  // receita/despesa e passa a valer como transferencia — o usuario ve o total que sera convertido
+  // ao marcar "aplicar aos anteriores" (a conversao reacerta o efeito no saldo).
   const semFiltroDeTipo = type === 'both' || type === 'transfer';
   for (const item of transactions) {
     if (!semFiltroDeTipo && item.type !== type) continue;

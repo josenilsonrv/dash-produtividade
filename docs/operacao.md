@@ -569,8 +569,13 @@ origem/destino fica rastreado sem reensinar. Dois cuidados:
 
 - a regra de transferência casa **qualquer direção**: a ponta única importada entra como
   receita/despesa e é a regra que corrige essa leitura (a direção não é fato do extrato);
-- ela vale para as **próximas importações** — o "aplicar aos anteriores" não aparece, porque
-  converter o histórico mudaria o efeito no **saldo** de lançamentos já gravados.
+- com **"Aplicar também aos lançamentos anteriores"** marcado, os lançamentos JÁ GRAVADOS de mesmo
+  nome também são convertidos — e o **saldo é reacertado** (o efeito antigo é revertido e o da
+  transferência, aplicado: débito na origem, crédito no destino). Uma despesa que era transferência
+  mantém a origem debitada e credita o destino; uma receita deixa de somar na origem e passa a ser
+  saída dela (igual às importações futuras);
+- o que você **assumiu à mão** não é convertido (`userEdited`) e contas sincronizadas pelo Open
+  Finance não são tocadas (§48 — quem manda no saldo delas é o banco).
 
 No modal, a **conta de origem** de um lançamento importado é fato (travada); a **conta de
 destino** é sua organização e continua editável — inclusive **igual à origem**: guardar e depois

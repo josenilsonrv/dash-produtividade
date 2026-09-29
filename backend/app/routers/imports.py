@@ -15,7 +15,7 @@ from starlette.concurrency import run_in_threadpool
 
 from ..config import settings
 from ..db import get_db
-from ..domain.balances import apply_effect
+from ..domain.balances import apply_effect, saldo_das_movimentacoes
 from ..domain.ignored import (
     origem_do_formato,
     registrar_desfeitos,
@@ -38,7 +38,7 @@ from ..domain.pdf_estrutura import (
     parse_com_configuracao,
     parse_extrato_automatico,
 )
-from ..models import ImportJob, ImportQueue, Transaction
+from ..models import Account, ImportJob, ImportQueue, Transaction
 from ..security import get_current_user_id, owned_workspace_ids
 from ..services import storage
 from .generic import validate_payload
@@ -667,6 +667,9 @@ def undo_import(
         raise HTTPException(403, "Acesso negado.")
 
     removed = 0
+    # Contas do PROVEDOR tocadas pelo lote: o saldo delas e DERIVADO das movimentacoes e precisa
+    # ser recalculado depois de remover as linhas (ver o bloco de recalculo abaixo).
+    contas_do_provedor: set[str] = set()
 
     # ANTES de apagar: guarda o `externalId` de cada lancamento — inclusive os ABSORVIDOS por
     # pareamento (`absorbedExternalIds`), que nao existem mais como linha propria. Sem isto o
@@ -695,10 +698,29 @@ def undo_import(
         # ignora conta `institution` (o banco manda no valor — Open Finance). Numa conta `app`
         # (manual, arquivo, Mercado Pago) o efeito e revertido normalmente. Um unico caminho.
         apply_effect(db, row.to_dict(), -1)
+        contas_do_provedor.update(
+            conta_id for conta_id in (row.accountId, row.toAccountId) if conta_id
+        )
         db.delete(row)
         removed += 1
 
     db.delete(job)
+    db.flush()
+
+    # RECALCULO DO SALDO DA CONTA DO PROVEDOR (§47/§F1): na conta sincronizada (ex.: Mercado Pago)
+    # o numero e a SOMA das movimentacoes, nao um acumulado de `apply_effect` — por isso um residuo
+    # antigo (transferencia para a MESMA conta, que e neutra) sobrevivia ao Desfazer e a conta
+    # aparecia com valor e ZERO transacoes. Recalcular aqui faz "desfazer importacao" zerar tudo de
+    # fato. Conta MANUAL fica de fora: nela o efeito ja foi revertido linha a linha por
+    # `apply_effect` (e o CRUD de contas nao deixa o saldo ser digitado).
+    for conta_id in contas_do_provedor:
+        conta = db.get(Account, conta_id)
+        if conta is None or not conta.externalId:
+            continue
+        if getattr(conta, "balanceSource", "app") != "app":
+            continue
+        conta.balance = saldo_das_movimentacoes(db, conta.id)
+
     db.commit()
     return {"removed": removed}
 # 🔄 [FIM: ROTA - IMPORTS - UNDO IMPORT]

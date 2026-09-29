@@ -20,7 +20,7 @@ from backend.app.config import settings
 from backend.app.domain import mercadopago
 from backend.app.domain.provenance import TAG_TRANSFERENCIA_INTERNA
 from backend.app.domain.seed import SEED_CATEGORY_KEYWORDS
-from backend.app.models import Transaction
+from backend.app.models import Account, Transaction
 from backend.app.routers import mercadopago as mercadopago_router
 from backend.app.services import mercadopago as mercadopago_service
 from backend.app.services.mercadopago import MercadoPagoClient, MercadoPagoError
@@ -648,6 +648,49 @@ def test_transferencia_para_a_mesma_conta_e_neutra_e_o_desfazer_zera(
 # 🧪 [FIM: TESTE - TRANSFERENCIA PARA A MESMA CONTA E NEUTRA]
 
 
+# 🧪 [INÍCIO: TESTE - DESFAZER RECALCULA O SALDO DA CONTA DO PROVEDOR]
+def test_desfazer_recalcula_o_saldo_da_conta_do_provedor(
+    client: TestClient,
+    db_session: Session,
+    mercadopago_ligado: None,
+    mercadopago_falsa: MercadoPagoFalsa,
+) -> None:
+    """§F1: o saldo da conta do provedor e DERIVADO das movimentacoes — o Desfazer recomputa.
+
+    Regressao do relato: sobrava 114,80 na conta do Mercado Pago mesmo com ZERO transacoes, porque
+    o Desfazer so revertia o efeito da linha (`apply_effect`).
+    """
+    _base(client)
+    client.post(
+        "/api/accounts",
+        json={
+            "id": "accDest",
+            "workspaceId": "wMP",
+            "name": "Conta Corrente",
+            "type": "checking",
+            "balance": 0,
+        },
+    )
+    mercadopago_falsa.pagamentos = [_pagamento_transferencia()]
+    _regra_de_transferencia(client, "accDest")
+    assert client.post("/api/mercadopago/sync", json={"workspaceId": "wMP"}).status_code == 200
+    conta = _conta_mp(client)
+
+    # Residuo legado: o saldo da conta do provedor fica "sujo" (foi o que o bug deixou gravado).
+    suja = db_session.get(Account, conta["id"])
+    assert suja is not None
+    suja.balance = 114.80
+    db_session.commit()
+
+    lote = client.get("/api/importJobs").json()[0]
+    assert client.post(f"/api/imports/{lote['id']}/undo").json()["removed"] == 1
+
+    # O Desfazer recomputa: sem movimentacoes, a conta do provedor vai a ZERO de verdade.
+    db_session.expire_all()
+    assert db_session.get(Account, conta["id"]).balance == 0.0
+# 🧪 [FIM: TESTE - DESFAZER RECALCULA O SALDO DA CONTA DO PROVEDOR]
+
+
 # 🧪 [INÍCIO: TESTE - PAGAMENTOS PAGINAM POR OFFSET]
 def test_pagamentos_paginam_por_offset(monkeypatch: pytest.MonkeyPatch) -> None:
     """O Mercado Pago usa `offset`/`limit` (nao o cursor da Pluggy) e exige datas ISO."""
@@ -865,8 +908,12 @@ def _base(client: TestClient, headers: dict[str, str] | None = None) -> None:
 
 # 🧪 [INÍCIO: TESTE - CONTA MP]
 def _conta_mp(client: TestClient) -> dict[str, Any]:
-    """A conta sincronizada do Mercado Pago no workspace do teste."""
-    contas = [a for a in client.get("/api/accounts").json() if a["workspaceId"] == "wMP"]
+    """A conta SINCRONIZADA do Mercado Pago no workspace do teste (e' a que tem `externalId`)."""
+    contas = [
+        a
+        for a in client.get("/api/accounts").json()
+        if a["workspaceId"] == "wMP" and a.get("externalId")
+    ]
     assert contas, "a conta sincronizada deveria existir"
     return contas[0]
 # 🧪 [FIM: TESTE - CONTA MP]

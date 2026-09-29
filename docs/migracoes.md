@@ -71,6 +71,9 @@ Isso aplica, **em ordem**, as revisões abaixo (as já aplicadas são puladas):
 | 13 | `b3c5d7e9f1a2` | `transactions.occurredAt` — a **hora** da transação (ISO do provedor), para o Histórico de Importações mostrar nome de origem, data e hora |
 | 14 | `c4e6f8a0b2d3` | **Fila de importação**: `importJobs` ganha `status`/`storagePath`/`error`/`startedAt`/`finishedAt`/`attempts` e nasce `importQueue` (com RLS por workspace) — o lote grande sai da requisição e vira um job consumido pelo worker (F1) |
 | 15 | `d5f7a9b1c3e5` | **Log de auditoria**: cria `auditLog` (com RLS por workspace) — quem alterou o quê, com que ação e resultado, só metadados (F3) |
+| 16 | `f3e2d1c0b9a8` | **Movimentação de patrimônio**: `transactions` ganha o vínculo com a subcategoria (meta/investimento/item) — aporte/resgate/rendimento viram lançamento vinculado |
+| 17 | `a9b8c7d6e5f4` | **Pagamento de fatura com lançamento**: `transactions.pagamentoDeFatura` — o débito da fatura paga ganha rastro `transfer` em Transações |
+| 18 | `b1c2d3e4f5a6` | `categoryRules."toAccountId"` — conta de destino das regras de transferência (§47): as próximas importações do mesmo nome entram como `transfer` apontando para ela |
 
 
 
@@ -81,8 +84,8 @@ Isso aplica, **em ordem**, as revisões abaixo (as já aplicadas são puladas):
 ## 3. Conferir
 
 ```powershell
-.venv\Scripts\python.exe -m alembic current   # deve mostrar d5f7a9b1c3e5 (head)
-.venv\Scripts\python.exe -m alembic heads     # deve mostrar UMA linha: d5f7a9b1c3e5 (head)
+.venv\Scripts\python.exe -m alembic current   # deve mostrar b1c2d3e4f5a6 (head)
+.venv\Scripts\python.exe -m alembic heads     # deve mostrar UMA linha: b1c2d3e4f5a6 (head)
 .venv\Scripts\python.exe -m alembic check     # deve dizer "No new upgrade operations detected."
 ```
 

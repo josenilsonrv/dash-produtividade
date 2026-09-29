@@ -901,9 +901,12 @@ rótulo (espelho da trava do backend). O modal de lançamento oferece "Categoriz
 informativo (`ehRotuloEstrutural`) com o número na mão. A mesma checagem vale para a ação em lote
 (*Transações → Tornar permanente*). Ver `docs/plano-correcao-categorizacao.md`.
 
-Fatos (§50): `keepFacts(original, edited, { liberar })` libera campos-fato **apenas** onde o domínio
-permite — hoje o **tipo** (e o destino) da transferência entre contas próprias (§47, `podeAjustarTipo`
-+ `FATOS_DA_TRANSFERENCIA_INTERNA`). `TransactionFields` recebe `lockFacts` (trava tudo) e `lockType`
-(trava só o seletor de tipo); quando a transferência interna libera o tipo, o painel *Origem* troca a
-mensagem (`FACT_LOCK_MESSAGE_TRANSFERENCIA`).
+Fatos (§50): `keepFacts(original, edited)` preserva os FATOS do extrato (`amount`, `date`, `accountId`,
+`cardId`) e o VÍNCULO com a importação (`importJobId`, `externalId`, `fitid`,
+`originalDescription`); **tipo** e **destino** não são revertidos — são organização do usuário. O
+`TransactionFields` recebe `lockFacts` (trava valor/data/conta/cartão de um lançamento importado);
+a **conta de destino** de uma transferência importada continua **editável** (só a origem é fato) e o
+seletor de tipo segue liberado. A "Regra permanente" da transferência (§47) grava
+`type="transfer"` + `toAccountId` e faz as próximas importações do mesmo nome já entrarem como
+transferência para essa conta.
 

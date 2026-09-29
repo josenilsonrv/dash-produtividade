@@ -548,6 +548,23 @@ O import por arquivo também grava o **rastro da categoria** — `rule`, `learne
 Ao marcar a opção, o usuário escolhe se aplica também aos lançamentos anteriores. A
 reclassificação **nunca sobrescreve** uma categoria definida à mão (`categorySource=manual`).
 
+### Transferência ensinada (§47)
+Ensinar uma **transferência entre contas próprias** é uma regra como as demais, mas com o que
+basta para reconhecê-la: **`type="transfer"`** e a **conta de destino** (`toAccountId`). A partir
+daí, toda importação cujo nome casar entra como `transfer` **já apontando para essa conta** — o par
+origem/destino fica rastreado sem reensinar. Dois cuidados:
+
+- a regra de transferência casa **qualquer direção**: a ponta única importada entra como
+  receita/despesa e é a regra que corrige essa leitura (a direção não é fato do extrato);
+- ela vale para as **próximas importações** — o "aplicar aos anteriores" não aparece, porque
+  converter o histórico mudaria o efeito no **saldo** de lançamentos já gravados.
+
+No modal, a **conta de origem** de um lançamento importado é fato (travada); a **conta de
+destino** é sua organização e continua editável.
+
+> Se o nome variar entre importações, ajuste a **palavra da regra** (ou confie nos aliases
+> aprendidos/regex de normalização) — como em qualquer regra de categorização.
+
 ### Excluir e renomear categoria
 - **Excluir** remove o que foi persistido DAQUELA categoria: as regras de categorização e os
   orçamentos. Os lançamentos continuam (são histórico), mas ficam sem categoria.

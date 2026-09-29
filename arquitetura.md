@@ -60,7 +60,7 @@
 - **[registry.py · Linhas 1-69 ~]** `# 🚀 [INÍCIO: BACKEND - REGISTRY]` -> inventário de recursos + `def resource_for(name: str)`
 - **[schemas.py · Linhas 18-37 ~]** `# 🚀 [INÍCIO: BACKEND - SCHEMAS - PYTHON TYPE]` -> `def _python_type(column: Any) -> Any:`
 - **[schemas.py · Linhas 38-74 ~]** `# 🚀 [INÍCIO: BACKEND - SCHEMAS - SCHEMA FOR]` -> `def schema_for(model) -> type[BaseModel]:`
-- **[models.py · Linhas 1-771 ~]** `# 💾 [INÍCIO: BANCO DE DADOS - MODELS]` -> tabelas (contas, lançamentos, faturas, DRE, folha, patrimônio, importações, auditoria, workspace)
+- **[models.py · Linhas 1-781 ~]** `# 💾 [INÍCIO: BANCO DE DADOS - MODELS]` -> tabelas (contas, lançamentos, faturas, DRE, folha, patrimônio, importações, auditoria, workspace)
 - **[migrations/env.py · Linhas 1-N ~]** `# 💾 [INÍCIO: MIGRAÇÃO - ENV]` -> Alembic (⚠️ `versions/` é gerado — não marcar)
 
 ## Implementação: 🚨 Segurança e 🔍 Logs
@@ -83,7 +83,7 @@
 | --- | --- | --- |
 | `__init__.py` | 2 | `` |
 | `balances.py` | 122 | `DOMÍNIO - BALANCES` |
-| `categorization.py` | 427 | `DOMÍNIO - CATEGORIZATION` |
+| `categorization.py` | 450 | `DOMÍNIO - CATEGORIZATION` |
 | `dates.py` | 92 | `DOMÍNIO - DATES` |
 | `dedup.py` | 333 | `DOMÍNIO - DEDUP` |
 | `defaults.py` | 25 | `DOMÍNIO - DEFAULTS` |
@@ -113,6 +113,8 @@
 
 > **§50 — o que é FATO num lançamento importado** (`domain/provenance.py`): **valor, data, conta, cartão** e o **VÍNCULO** com a importação (`importJobId`, `externalId`, `originalDescription`, `counterparties`) não se reescrevem. **Tipo, destino, título, categoria, subcategoria, centro de custo, anotações e situação são do USUÁRIO** — ajustá-los marca `userEdited`, e o pareamento (§52) não desfaz a escolha. Espelho no front: `src/lib/transactionSource.ts` (`FACT_FIELDS` + `keepFacts`, que também preserva o vínculo); o **contrato é testado** em `src/tests/contratoFatos.test.ts`, que lê o `.py` como texto e exige `FACT_FIELDS` (front) ⊆ `FACT_FIELDS` (servidor). A memória do `learned` (`domain/categorization.py`) é por **DESCRIÇÃO** (o estabelecimento/nome), não por tipo: ajustar o tipo de um lançamento antigo não apaga a categoria daquele estabelecimento.
 
+> **§47 — regra permanente de TRANSFERÊNCIA (tipo + conta de destino)**: ensinar uma transferência entre contas próprias cria uma `CategoryRule` com `type="transfer"` e `toAccountId` (coluna nova, migração `b1c2d3e4f5a6`). As próximas importações que casarem com a palavra entram como `transfer` **apontando para essa conta de destino** — o `_aplicar_regra_de_transferencia` (`domain/categorization.py`) decide isso junto da categoria, no MESMO ponto por onde passam arquivo, Mercado Pago e Open Finance. A regra de transferência casa **qualquer direção** (a direção de uma ponta única importada é leitura nossa, não fato do extrato) e **não se aplica ao histórico** (`applyNow` é no-op: converter o passado mudaria o efeito no saldo). Espelho no front: `src/lib/categorizer.ts` (`regraCasada`/`ruleCategoryId`, `alcanceDaRegra` sem filtro de tipo) e o bloco de persistência do `TransactionFormModal` (mostra "Regra permanente" na transferência e envia `type: "transfer"` + `toAccountId`). Na tela, a **conta de destino** de um lançamento importado continua EDITÁVEL (é organização do usuário, §50) — só a **conta de origem** (`accountId`) é fato travado.
+
 > **§D2 — fatura de cartão**: a compra no cartão (`cardId`) **não move a conta** (o caixa sai no pagamento da fatura). Pagar a fatura (`POST /api/statements/pay`) faz duas coisas na **mesma transação**: grava o `CardStatementPayment` do ciclo (o histórico, com a **conta escolhida**) e cria o **lançamento `transfer` vinculado** (`cardStatementPaymentId`) — neutro no resultado (as compras já eram as despesas), mas com **rastro em Transações**. `DELETE /api/statements/payments/{id}` desfaz (estorna a conta e reabre o ciclo). A categoria neutra de todo lançamento gerado pelo app vem de `lancamentos.categoria_de_transferencia`, que **garante** a categoria de sistema "Transferências" (`system_categories.CHAVE_TRANSFERENCIA`).
 
 > **§F1 — o SALDO tem um escritor: o SERVIDOR** (fonte única do número mais importante do app): `domain/balances.py` calcula o efeito dos lançamentos (`apply_effect`) **e** o Saldo do produto (`saldo_das_contas_correntes`: soma só as contas `checking`, acumulado — §Saldo). O **frontend não calcula saldo**: ao escrever, ele recarrega as contas (`accounts.refresh()`) e exibe o número devolvido; `AppContext` não tem mais `applyEffect`/`adjustAccount` (trava em `src/lib/saldo.test.ts`). O CRUD genérico **descarta** os campos do servidor em `accounts` (`DOMAIN_FIELDS` em `routers/generic.py`: `balance`, `balanceAnchor`, `balanceAnchorDate`, `balanceCheckedAt`, `balanceDivergence`) — o formulário de conta continua editando nome/instituição/tipo/cor. `GET /api/dashboard/summary` usa o dono no domínio (antes somava **todas** as contas). Nos testes, o saldo inicial é semeado **dentro do servidor** (`conftest.semear_saldo`), não pelo cliente.
@@ -131,7 +133,7 @@
 | `analytics.py` | 229 | `ROTA - ANALYTICS` |
 | `audit.py` | 62 | `ROTA - AUDIT` |
 | `categories.py` | 160 | `ROTA - CATEGORIES` |
-| `category_rules.py` | 242 | `ROTA - CATEGORY RULES` |
+| `category_rules.py` | 289 | `ROTA - CATEGORY RULES` |
 | `generic.py` | 235 | `ROTA - GENERIC` |
 | `goals.py` | 130 | `ROTA - GOALS` |
 | `imports.py` | 705 | `ROTA - IMPORTS` |

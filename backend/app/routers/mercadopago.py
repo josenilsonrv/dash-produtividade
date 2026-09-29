@@ -29,6 +29,7 @@ from sqlalchemy.orm import Session
 
 from ..config import settings
 from ..db import get_db
+from ..domain.accounts import atualizar_do_provedor
 from ..domain.balances import saldo_das_movimentacoes
 from ..domain.categorization import (
     FONTE_MERCADOPAGO,
@@ -651,8 +652,10 @@ def importar_do_provedor(
     else:
         if user_id is not None and conta.workspaceId not in owned_workspace_ids(db, user_id):
             raise HTTPException(403, "Conta sincronizada pertence a outro usuario.")
-        for chave, valor in campos_conta.items():
-            setattr(conta, chave, valor)
+        # A ORGANIZACAO da conta (nome, instituicao, tipo, cor, icone, moeda) e do USUARIO: o
+        # provedor CRIA, nunca reescreve (§50/§F3). Antes o `setattr` de todo o mapeamento apagava
+        # um nome renomeado — a conta voltava a se chamar "Mercado Pago" em cada sincronizacao.
+        atualizar_do_provedor(conta, campos_conta)
         conta_criada = False
     db.flush()  # garante os defaults da coluna antes de referenciar o id
 

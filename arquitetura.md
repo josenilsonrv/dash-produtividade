@@ -76,12 +76,13 @@
 - **[src/index.css · Linhas 1-N ~]** `/* 🎨 [INÍCIO: ESTILO - INDEX] */` -> camadas Tailwind + tokens visuais
 - **[src/types/index.ts · Linhas 1-1171 ~]** `// ⚙️ [INÍCIO: TIPOS - INDEX]` -> contratos de tipo do domínio (fonte de verdade no front)
 
-## Implementação: ⚙️ Regras de negócio — `backend/app/domain/` (29 arquivos, ~7,8 mil linhas)
+## Implementação: ⚙️ Regras de negócio — `backend/app/domain/` (30 arquivos, ~7,9 mil linhas)
 > Regras puras do domínio financeiro, sem HTTP. Cada arquivo tem o par `# ⚙️ [INÍCIO: DOMÍNIO - <NOME>]`.
 
 | Arquivo | Linhas | Marcador (âncora) |
 | --- | --- | --- |
 | `__init__.py` | 2 | `` |
+| `accounts.py` | 53 | `DOMÍNIO - ACCOUNTS` |
 | `balances.py` | 122 | `DOMÍNIO - BALANCES` |
 | `categorization.py` | 450 | `DOMÍNIO - CATEGORIZATION` |
 | `dates.py` | 92 | `DOMÍNIO - DATES` |
@@ -119,6 +120,8 @@
 
 > **§F1 — o SALDO tem um escritor: o SERVIDOR** (fonte única do número mais importante do app): `domain/balances.py` calcula o efeito dos lançamentos (`apply_effect`) **e** o Saldo do produto (`saldo_das_contas_correntes`: soma só as contas `checking`, acumulado — §Saldo). O **frontend não calcula saldo**: ao escrever, ele recarrega as contas (`accounts.refresh()`) e exibe o número devolvido; `AppContext` não tem mais `applyEffect`/`adjustAccount` (trava em `src/lib/saldo.test.ts`). O CRUD genérico **descarta** os campos do servidor em `accounts` (`DOMAIN_FIELDS` em `routers/generic.py`: `balance`, `balanceAnchor`, `balanceAnchorDate`, `balanceCheckedAt`, `balanceDivergence`) — o formulário de conta continua editando nome/instituição/tipo/cor. `GET /api/dashboard/summary` usa o dono no domínio (antes somava **todas** as contas). Nos testes, o saldo inicial é semeado **dentro do servidor** (`conftest.semear_saldo`), não pelo cliente.
 
+> **§F3 — a ORGANIZAÇÃO da conta é do USUÁRIO (o §50 espelhado nas contas):** o provedor (Mercado Pago, Open Finance) **cria** a conta com os campos dele, mas **não reescreve** o que o usuário ajustou no formulário de conta — **nome, instituição, tipo, cor, ícone e moeda**. A regra (e o porquê) vive em `domain/accounts.py` (`CAMPOS_DA_ORGANIZACAO` + `atualizar_do_provedor`), consumida por `routers/mercadopago.py` (bloco 647-659) e `routers/openfinance.py` (bloco 472-483); o `balance` também fica fora daí (quem escreve é o domínio: `balances` no app, `conciliar` no Open Finance, §51). Antes, o `setattr` de **todo** o mapeamento apagava um nome renomeado — a conta voltava a se chamar "Mercado Pago" a cada sincronização. `accountsUpdated` **não** mudou de sentido (segue "1 = a conta já existia/confirmou", e é assim que o front o descreve). Cobertura: `backend/tests/test_accounts.py` (unitário) + o teste de sync em `test_mercadopago.py` e `test_openfinance.py`.
+
 > **§F2 — a DRE tem dono no servidor:** `domain/dre.py::build_dre` é o dono da Demonstração do Resultado (porte fiel de `src/lib/dre.ts`; reusa `conta_como_receita`/`conta_como_despesa` do `finance_rules.py` e classifica por **`categoryKey` + nome**). `GET /api/analytics/dre?workspaceId=&month=` monta as entradas autorizadas (lançamentos, categorias e centros de custo) e devolve a DRE pronta; `src/services/analytics.ts::fetchDre` é o cliente e `DREPage.tsx` só desenha, com o último payload por mês em cache e `src/lib/dre.ts` como fallback offline. Paridade travada em `backend/tests/test_dre_parity.py` (vetores gerados no Node) + `src/lib/dre.test.ts`.
 
 > **§C3 — os cards leem UM payload do servidor:** `GET /api/dashboard/summary` (em `routers/admin.py`) monta, sem regra nova, os números com dono no domínio: `balance` (`balances.saldo_das_contas_correntes`), `patrimonyNet` (`patrimony.patrimonio_liquido`), `cardOpen` (`statements.faturas_abertas`) e `movement` (`patrimony_movements.movimentacao_do_mes`). No front, `src/hooks/useDashboardSummary.ts` busca por `(workspace, mês)` com cache do último payload e invalidação no `refresh()` das coleções; `DashboardPage` exibe o payload e mantém o cálculo local apenas como fallback/para as séries do gráfico. Paridade: `test_patrimony_parity.py` e `test_statements_parity.py` (vetores do Node). **Bug corrigido aqui:** `statement_open_amount` não filtrava o pagamento por CARTÃO (o espelho do front, `openCardAmount`, sempre filtrou) — o ciclo pago de um cartão zerava o ciclo de mesmo nome de outro.
@@ -139,8 +142,8 @@
 | `imports.py` | 705 | `ROTA - IMPORTS` |
 | `inventory.py` | 257 | `ROTA - INVENTORY` |
 | `maintenance.py` | 144 | `ROTA - MAINTENANCE` |
-| `mercadopago.py` | 1027 | `ROTA - MERCADOPAGO` |
-| `openfinance.py` | 698 | `ROTA - OPENFINANCE` |
+| `mercadopago.py` | 1030 | `ROTA - MERCADOPAGO` |
+| `openfinance.py` | 700 | `ROTA - OPENFINANCE` |
 | `patrimony.py` | 142 | `ROTA - PATRIMONY` |
 | `payroll.py` | 183 | `ROTA - PAYROLL` |
 | `realtime.py` | 55 | `ROTA - REALTIME` |
@@ -263,7 +266,7 @@
 ## Implementação: 🧪 Testes
 | Grupo | Arquivos | Linhas | Marcador (âncora) |
 | --- | --- | --- | --- |
-| `backend/tests/` (pytest) | 53 | ~12,8 mil | `# 🧪 [INÍCIO: TESTE - <NOME>]` |
+| `backend/tests/` (pytest) | 54 | ~13,2 mil | `# 🧪 [INÍCIO: TESTE - <NOME>]` |
 | `src/tests/` (auditorias) | 8 | ~770 | `// 🧪 [INÍCIO: TESTE - <NOME>]` |
 | `src/**/*.test.ts(x)` (vitest) | 59 | ~6 mil | `// 🧪 [INÍCIO: TESTE - <NOME>]` |
 

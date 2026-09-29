@@ -27,6 +27,7 @@ from sqlalchemy.orm import Session
 
 from ..config import settings
 from ..db import SessionLocal, get_db
+from ..domain.accounts import atualizar_do_provedor
 from ..domain.categorization import (
     FONTE_OPENFINANCE,
     categoria_por_regra,
@@ -471,12 +472,13 @@ def _sincronizar(
         else:
             if not _posso_usar(db, conta_local.workspaceId, user_id):
                 continue
-            # §51: o `balance` NAO entra no setattr: `conciliar` confere a foto NOVA contra a
-            # ancora ANTERIOR + os lancamentos que o app registrou desde ela, e so entao grava.
+            # §51: o `balance` NAO entra: `conciliar` confere a foto NOVA contra a ancora
+            # ANTERIOR + os lancamentos que o app registrou desde ela, e so entao grava.
             # E o que revela o furo (lancamento faltando ou duplicado) em vez de esconde-lo.
-            for chave, valor in campos_conta.items():
-                if chave != "balance":
-                    setattr(conta_local, chave, valor)
+            # A ORGANIZACAO da conta (nome/instituicao/tipo/cor/icone/moeda) tambem nao entra: e do
+            # USUARIO — o provedor CRIA, nunca reescreve (§50/§F3). Antes o `setattr` de todo o
+            # mapeamento apagava um nome renomeado a cada sincronizacao.
+            atualizar_do_provedor(conta_local, campos_conta)
             conciliar(db, conta_local, campos_conta["balance"], hoje)
             resumo["accountsUpdated"] += 1
         db.flush()

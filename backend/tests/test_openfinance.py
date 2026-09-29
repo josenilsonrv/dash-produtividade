@@ -569,6 +569,40 @@ def test_sincronizar_de_novo_nao_duplica_lancamento(
 # 🧪 [FIM: TESTE - SINCRONIZAR DE NOVO NAO DUPLICA LANCAME]
 
 
+# 🧪 [INÍCIO: TESTE - SYNC NAO REESCREVE A ORGANIZACAO DA CONTA]
+def test_sync_nao_reescreve_a_organizacao_da_conta(
+    client: TestClient, pluggy_falsa: PluggyFalsa
+) -> None:
+    """O nome que o usuario deu a conta sobrevive a sincronizacao (§50/§F3).
+
+    O Open Finance tinha o MESMO defeito do Mercado Pago: o `setattr` de todo o mapeamento
+    reescrevia a conta a cada sync — um nome renomeado voltava ao nome do provedor.
+    """
+    pluggy_falsa.contas = [CONTA]
+    pluggy_falsa.transacoes = {"acc-1": LANCAMENTOS}
+    conexao_id = _base(client)
+    client.post(f"/api/openfinance/connections/{conexao_id}/sync", json={"workspaceId": "wOF"})
+    conta = _do_workspace(client, "accounts")[0]
+
+    # O usuario ajusta a conta pelo formulario — e' o que e' DELE.
+    ajuste = client.put(
+        f"/api/accounts/{conta['id']}",
+        json={"name": "Conta do dia a dia", "color": "#f97316"},
+    )
+    assert ajuste.status_code == 200, ajuste.text
+
+    client.post(f"/api/openfinance/connections/{conexao_id}/sync", json={"workspaceId": "wOF"})
+
+    depois = _do_workspace(client, "accounts")[0]
+    assert depois["name"] == "Conta do dia a dia"
+    assert depois["color"] == "#f97316"
+    # O que e' do PROVEDOR segue entrando: identidade, dono do saldo (§48) e a foto do banco (§51).
+    assert depois["externalId"] == "acc-1"
+    assert depois["balanceSource"] == "institution"
+    assert depois["balance"] == 1500.0
+# 🧪 [FIM: TESTE - SYNC NAO REESCREVE A ORGANIZACAO DA CONTA]
+
+
 # 🧪 [INÍCIO: TESTE - CARTAO DE CREDITO VIRA CARTAO DO APP]
 def test_cartao_de_credito_vira_cartao_do_app(
     client: TestClient, pluggy_falsa: PluggyFalsa

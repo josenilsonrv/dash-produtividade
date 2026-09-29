@@ -823,6 +823,39 @@ def test_sync_de_novo_nao_duplica(
 # 🧪 [FIM: TESTE - SYNC DE NOVO NAO DUPLICA]
 
 
+# 🧪 [INÍCIO: TESTE - SYNC NAO REESCREVE A ORGANIZACAO DA CONTA]
+def test_sync_nao_reescreve_a_organizacao_da_conta(
+    client: TestClient, mercadopago_ligado: None, mercadopago_falsa: MercadoPagoFalsa
+) -> None:
+    """O nome que o usuario deu a conta sobrevive a sincronizacao (§50/§F3).
+
+    Antes o `setattr` de TODO o mapeamento reescrevia a conta a cada `POST /api/mercadopago/sync`:
+    um nome renomeado voltava a ser "Mercado Pago" (e a cor/icone/tipo tambem).
+    """
+    _base(client)
+    client.post("/api/mercadopago/sync", json={"workspaceId": "wMP"})
+    conta = _conta_mp(client)
+
+    # O usuario ajusta a conta pelo formulario — e' o que e' DELE.
+    ajuste = client.put(
+        f"/api/accounts/{conta['id']}",
+        json={"name": "Carteira MP", "color": "#22c55e", "type": "digital"},
+    )
+    assert ajuste.status_code == 200, ajuste.text
+
+    client.post("/api/mercadopago/sync", json={"workspaceId": "wMP"})
+
+    depois = _conta_mp(client)
+    assert depois["name"] == "Carteira MP"
+    assert depois["color"] == "#22c55e"
+    assert depois["type"] == "digital"
+    # O que e' do PROVEDOR continua sendo atualizado: a identidade que liga ao Mercado Pago.
+    assert depois["externalId"] == "mp:12345"
+    # E o saldo continua sendo recalculado pelo servidor (nao foi congelado pelo ajuste).
+    assert depois["balance"] == 9179.5
+# 🧪 [FIM: TESTE - SYNC NAO REESCREVE A ORGANIZACAO DA CONTA]
+
+
 # 🧪 [INÍCIO: TESTE - SYNC RECONCILIA O STATUS DO PAGAMENTO J]
 def test_sync_reconcilia_o_status_do_pagamento_ja_importado(
     client: TestClient, mercadopago_ligado: None, mercadopago_falsa: MercadoPagoFalsa

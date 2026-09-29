@@ -440,6 +440,19 @@ Se, ainda assim, a gravação do lote falhar por completo, a resposta é **502**
 no workspace e **pula** o que já está lá (`transactionsSkipped`). O que você **desfez** também é
 respeitado (`transactionsIgnored`) — só a opção *Trazer de volta* reverte isso.
 
+### O nome da conta é seu (o sync não reescreve)
+
+A conta do Mercado Pago é **criada** pela sincronização, mas **nome, instituição, tipo, cor, ícone e
+moeda** são a sua organização. Depois de renomear a conta no formulário (Contas), ela **continua com
+o seu nome** nas sincronizações seguintes — antes, `setattr` de todo o mapeamento a renomeava de volta
+para "Mercado Pago" a cada sync.
+
+É a mesma regra do §50 aplicada à conta, e vale igualmente para o **Open Finance**: o provedor cria,
+não reescreve. O que a sincronização mantém atualizado é a **identidade** (`externalId`) e o **saldo**
+(no Open Finance, pela `conciliar`/§51). A regra mora em `backend/app/domain/accounts.py`
+(`CAMPOS_DA_ORGANIZACAO`) e é coberta por `backend/tests/test_accounts.py`,
+`test_mercadopago.py` e `test_openfinance.py`.
+
 ### Rodar a importação sem você clicar (operador / cron)
 
 A ação **Importar do Mercado Pago** exige você logado. Para um conserto pontual ou para manter o

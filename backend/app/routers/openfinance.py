@@ -41,6 +41,7 @@ from ..domain.ignored import external_ids_ignorados
 from ..domain.ingest import ids_existentes, ingerir_candidatos
 from ..domain.naming import categoria_de_fallback, palavras_chave
 from ..domain.openfinance import (
+    STATUS_DA_TRANSACAO,
     categoria_do_banco,
     contrapartes_da_transacao,
     descricao_da_transacao,
@@ -56,6 +57,7 @@ from ..models import (
     Category,
     CreditCard,
     OpenFinanceConnection,
+    Transaction,
 )
 from ..security import get_current_user_id, owned_workspace_ids
 from ..services.pluggy import PluggyError, PluggyClient, pluggy_client
@@ -382,6 +384,43 @@ def _preparar_lancamentos(
 # 🔄 [FIM: ROTA - OPENFINANCE - PREPARAR LANCAMENTOS]
 
 
+# 🔄 [INÍCIO: ROTA - OPENFINANCE - RECONCILIAR STATUS]
+def _reconciliar_status(
+    db: Session, workspace_id: str, lancamentos: list[dict[str, Any]]
+) -> int:
+    """§58: alinha o `status` dos lancamentos JA importados com a regra do sincronizado.
+
+    O extrato do banco e o registro de algo que ACONTECEU. Quem entrou ANTES desta regra ficou
+    "Pendente" (o `PENDING` da Pluggy) e nunca mais seria tocado — a sincronizacao pula o que ja
+    existe, entao o lancamento ficava fora das Despesas e fora do saldo para sempre. Aqui muda SO
+    o `status` (valor/data/descricao/categoria sao fatos, §50); `userEdited` nunca e sobrescrito e
+    o saldo da conta sincronizada continua vindo da instituicao (§48).
+
+    Devolve quantos lancamentos mudaram.
+    """
+    mudancas = 0
+    for lancamento in lancamentos:
+        external_id = str(lancamento.get("id") or "")
+        if not external_id:
+            continue
+        alvo = STATUS_DA_TRANSACAO.get(str(lancamento.get("status") or "").upper(), "paid")
+        row = db.execute(
+            select(Transaction).where(
+                Transaction.workspaceId == workspace_id,
+                Transaction.externalId == external_id,
+                Transaction.source == FONTE_OPENFINANCE,
+            )
+        ).scalars().first()
+        if row is None or row.userEdited or row.status == alvo:
+            continue
+        row.status = alvo
+        mudancas += 1
+    if mudancas:
+        db.flush()
+    return mudancas
+# 🔄 [FIM: ROTA - OPENFINANCE - RECONCILIAR STATUS]
+
+
 # 🔄 [INÍCIO: ROTA - OPENFINANCE - SINCRONIZAR]
 def _sincronizar(
     db: Session,
@@ -428,6 +467,7 @@ def _sincronizar(
     account_ids: list[str] = []
     candidatos: list[dict[str, Any]] = []
     pulados_total = 0
+    status_atualizados = 0
     for conta in contas:
         external_id = str(conta.get("id") or "")
         if not external_id:
@@ -463,6 +503,8 @@ def _sincronizar(
             )
             candidatos.extend(unicos)
             pulados_total += pulados
+            # §58: o que ja estava importado como "Pendente" passa a valer como realizado.
+            status_atualizados += _reconciliar_status(db, workspace_id, lancamentos)
             continue
 
         conta_local = db.execute(
@@ -503,6 +545,8 @@ def _sincronizar(
         )
         candidatos.extend(unicos)
         pulados_total += pulados
+        # §58: o que ja estava importado como "Pendente" passa a valer como realizado.
+        status_atualizados += _reconciliar_status(db, workspace_id, lancamentos)
 
     # §1/§52/§R4: o TRATAMENTO unico cria os lancamentos, pareia as duas pontas (§52) e deixa as
     # duvidas para a Conciliacao — o MESMO caminho do arquivo e do Mercado Pago. O saldo NAO e
@@ -536,6 +580,8 @@ def _sincronizar(
     resumo["possible"] = resultado.possiveis
     if resultado.pareados:
         resumo["transfersPaired"] = resultado.pareados
+    if status_atualizados:
+        resumo["statusUpdated"] = status_atualizados
 
     conexao.accountIds = account_ids
     conexao.lastSyncAt = date.today().isoformat()

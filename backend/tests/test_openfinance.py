@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 
 from backend.app.config import settings
 from backend.app.domain import openfinance
+from backend.app.models import Transaction
 from backend.app.routers import openfinance as openfinance_router
 from backend.app.services.pluggy import PluggyClient, PluggyError
 
@@ -636,6 +637,37 @@ def test_transacao_pending_do_provedor_entra_paga(
     assert linha["type"] == "expense"
     assert linha["status"] == "paid"
 # 🧪 [FIM: TESTE - TRANSACAO PENDING DO PROVEDOR ENTRA PAGA]
+
+
+# 🧪 [INÍCIO: TESTE - SYNC RECONCILIA O STATUS DOS JA IMPORTADOS]
+def test_sync_reconcilia_o_status_dos_ja_importados(
+    client: TestClient, db_session: Session, pluggy_falsa: PluggyFalsa
+) -> None:
+    """§58: um lançamento importado antes da regra (ficou "Pendente") passa a realizado no sync.
+
+    A sincronização pula o que já existe (`externalId`), então sem esta reconciliação o lançamento
+    ficava fora das Despesas e fora do saldo para sempre.
+    """
+    pluggy_falsa.contas = [CONTA]
+    pluggy_falsa.transacoes = {"acc-1": LANCAMENTOS}
+    conexao_id = _base(client)
+    client.post(f"/api/openfinance/connections/{conexao_id}/sync", json={"workspaceId": "wOF"})
+
+    # Estado ANTERIOR a esta regra: o mesmo lançamento gravado como pendente.
+    antigo = db_session.query(Transaction).filter(Transaction.externalId == "t-1").one()
+    antigo.status = "pending"
+    db_session.commit()
+
+    resumo = client.post(
+        f"/api/openfinance/connections/{conexao_id}/sync", json={"workspaceId": "wOF"}
+    ).json()
+
+    assert resumo["transactionsSkipped"] == 2  # nao reimporta
+    assert resumo["statusUpdated"] == 1  # mas reconcilia a situacao
+    db_session.expire_all()
+    conciliado = db_session.query(Transaction).filter(Transaction.externalId == "t-1").one()
+    assert conciliado.status == "paid"
+# 🧪 [FIM: TESTE - SYNC RECONCILIA O STATUS DOS JA IMPORTADOS]
 
 
 # 🧪 [INÍCIO: TESTE - SINCRONIZAR DE NOVO NAO DUPLICA LANCAME]

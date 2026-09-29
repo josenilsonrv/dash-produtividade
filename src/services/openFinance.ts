@@ -38,6 +38,11 @@ export interface SyncSummary {
   cardsUpdated: number;
   transactionsCreated: number;
   transactionsSkipped: number;
+  /**
+   * §58: quantos lançamentos JÁ importados tiveram a situação reconciliada para realizado
+   * (`PENDING` da Pluggy de antes desta regra). Ausente/0 = nenhum.
+   */
+  statusUpdated?: number;
 }
 // 🔄 [FIM: SERVIÇO - OPENFINANCE - SYNC SUMMARY]
 

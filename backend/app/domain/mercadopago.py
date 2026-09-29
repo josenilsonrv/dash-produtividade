@@ -156,15 +156,10 @@ def contrapartes_do_pagamento(
     )
 
 
-# status do pagamento -> status do nosso Transaction
-STATUS_DO_PAGAMENTO = {
-    "approved": "paid",
-    "pending": "pending",
-    "in_process": "pending",
-    "authorized": "pending",
-}
-
 # Pagamentos que NAO entram no extrato: nao aconteceram, foram desfeitos ou estao em disputa.
+# Tudo o MAIS entra PAGO/RECEBIDO (§58) — inclusive o que o provedor ainda marca como
+# `pending`/`in_process`/`authorized`: a linha do extrato e o registro de algo que ACONTECEU e a
+# "captura" nao segura a contabilizacao (ver `status_do_pagamento`).
 STATUS_IGNORADOS = {"rejected", "cancelled", "refunded", "charged_back", "in_mediation"}
 # ⚙️ [FIM: DOMÍNIO - MERCADOPAGO - CONTRAPARTES DO PAGAMENTO]
 
@@ -232,11 +227,20 @@ def valor_do_pagamento(pagamento: dict[str, Any]) -> float:
 
 # ⚙️ [INÍCIO: DOMÍNIO - MERCADOPAGO - STATUS DO PAGAMENTO]
 def status_do_pagamento(status: str | None) -> str | None:
-    """Status do nosso `Transaction` — ou `None` quando o pagamento NAO deve ser importado."""
+    """Status do nosso `Transaction`: `paid`, ou `None` quando o pagamento NAO deve ser importado.
+
+    §58: o que veio de SINCRONIZACAO entra PAGO/RECEBIDO. O `pending`/`in_process`/`authorized` do
+    provedor (pagamento ainda nao capturado) NAO segura a contabilizacao — antes o lancamento ficava
+    "Pendente" para sempre: fora das Despesas (`conta_como_despesa` exige pago ou cartao) e fora do
+    saldo, mesmo com o dinheiro ja tratado. Rejeitado/cancelado/estornado/em disputa ficam de fora.
+
+    O unico `pendente` que resta e o das PARCELAS FUTURAS de uma compra parcelada
+    (`transacoes_do_pagamento`): ali o dinheiro realmente ainda nao saiu.
+    """
     chave = (status or "").strip().lower()
     if chave in STATUS_IGNORADOS:
         return None
-    return STATUS_DO_PAGAMENTO.get(chave, "paid")
+    return "paid"
 # ⚙️ [FIM: DOMÍNIO - MERCADOPAGO - STATUS DO PAGAMENTO]
 
 

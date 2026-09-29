@@ -505,7 +505,8 @@ def _status_alvo_do_pagamento(pagamento: dict[str, Any], hoje: str) -> dict[str,
     - pagamento **PARCELADO** -> a regra e por PARCELA: a vencida e `paid` e a que ainda nao
       venceu continua `pending` (a compra esta aprovada, mas o dinheiro daquela parcela ainda
       nao saiu — adiantar isso inflaria o saldo e apagaria os Parcelamentos Futuros);
-    - pagamento simples -> o status do provedor (`approved` -> `paid`, `authorized` -> `pending`).
+    - pagamento simples -> **PAGO** (§58): o que veio do provedor entra como realizado, mesmo que o
+      provedor ainda marque `pending`/`authorized` (a captura nao segura a contabilizacao).
     """
     base = external_id_do_pagamento(pagamento)
     ids = _external_ids_do_pagamento(pagamento)

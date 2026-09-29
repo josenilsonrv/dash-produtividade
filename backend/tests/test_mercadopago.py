@@ -58,9 +58,11 @@ def test_id_externo_do_usuario_tem_prefixo() -> None:
 
 # 🧪 [INÍCIO: TESTE - STATUS DO PAGAMENTO IGNORA OS QUE NAO A]
 def test_status_do_pagamento_ignora_os_que_nao_aconteceram() -> None:
+    """§58: o que o provedor manda para importar entra PAGO/RECEBIDO — inclusive `pending`."""
     assert mercadopago.status_do_pagamento("approved") == "paid"
-    assert mercadopago.status_do_pagamento("pending") == "pending"
-    assert mercadopago.status_do_pagamento("in_process") == "pending"
+    assert mercadopago.status_do_pagamento("pending") == "paid"
+    assert mercadopago.status_do_pagamento("in_process") == "paid"
+    assert mercadopago.status_do_pagamento("authorized") == "paid"
     # Rejeitado/cancelado/estornado NAO entra no extrato.
     assert mercadopago.status_do_pagamento("rejected") is None
     assert mercadopago.status_do_pagamento("cancelled") is None
@@ -1049,12 +1051,13 @@ def test_sync_nao_reescreve_a_organizacao_da_conta(
 def test_sync_reconcilia_o_status_do_pagamento_ja_importado(
     client: TestClient, mercadopago_ligado: None, mercadopago_falsa: MercadoPagoFalsa
 ) -> None:
-    """O status do provedor MUDA depois da importacao — e o app passa a acompanhar.
+    """§58: `authorized` (pending_capture) entra PAGO — a captura nao segura a contabilizacao.
 
     Cenario real (visto em producao): um pagamento no CARTAO DE DEBITO do Mercado Pago nasce
-    `authorized` (`pending_capture`) e so vira `approved` na CAPTURA, dias depois. Antes desta
-    correcao o lancamento ficava "Pendente" para sempre — fora do Total (que conta o
-    realizado, §3) e fora do saldo, mesmo com o dinheiro ja tendo saido.
+    `authorized` e so vira `approved` na CAPTURA, dias depois. Antes o lancamento ficava
+    "Pendente" para sempre — fora do Total (que conta o realizado, §3) e fora do saldo, mesmo com
+    o dinheiro ja tendo saido. Agora a SINCRONIZACAO conta o que veio do extrato; o ESTORNO e que
+    devolve o saldo.
     """
     _base(client)
     pagamento: dict[str, object] = {
@@ -1072,28 +1075,20 @@ def test_sync_reconcilia_o_status_do_pagamento_ja_importado(
     primeiro = client.post("/api/mercadopago/sync", json={"workspaceId": "wMP"}).json()
     assert primeiro["transactionsCreated"] == 1
     assert primeiro["statusUpdated"] == 0
-    assert _por_external_id(client, "mp-77")["status"] == "pending"
-    assert _conta_mp(client)["balance"] == 0  # pendente nao move o saldo
-
-    # O provedor CAPTUROU o valor: o MESMO pagamento agora esta `approved`.
-    pagamento["status"] = "approved"
-    pagamento["date_approved"] = "2026-09-17T18:25:38.000-04:00"
-    segundo = client.post("/api/mercadopago/sync", json={"workspaceId": "wMP"}).json()
-
-    assert segundo["transactionsCreated"] == 0  # nao duplica: so reconcilia
-    assert segundo["statusUpdated"] == 1
-
-    atualizado = _por_external_id(client, "mp-77")
-    assert atualizado["status"] == "paid"
-    # So o STATUS muda: os fatos do lancamento seguem como foram importados.
-    assert atualizado["amount"] == 10.92
-    assert atualizado["description"] == "Compra no debito"
-    assert atualizado["date"] == "2026-09-15"
-    assert _conta_mp(client)["balance"] == -10.92
+    assert _por_external_id(client, "mp-77")["status"] == "paid"
+    assert _conta_mp(client)["balance"] == -10.92  # ja conta: nao espera a captura
 
     # Sem mudanca no provedor, a reconciliacao nao "conta" nada.
+    segundo = client.post("/api/mercadopago/sync", json={"workspaceId": "wMP"}).json()
+    assert segundo["statusUpdated"] == 0
+    assert _conta_mp(client)["balance"] == -10.92
+
+    # ESTORNO no provedor: o lancamento sai do realizado e o saldo volta.
+    pagamento["status"] = "refunded"
     terceiro = client.post("/api/mercadopago/sync", json={"workspaceId": "wMP"}).json()
-    assert terceiro["statusUpdated"] == 0
+    assert terceiro["statusUpdated"] == 1
+    assert _por_external_id(client, "mp-77")["status"] == "cancelled"
+    assert _conta_mp(client)["balance"] == 0
 # 🧪 [FIM: TESTE - SYNC RECONCILIA O STATUS DO PAGAMENTO J]
 
 
@@ -1483,11 +1478,15 @@ def test_sync_substitui_o_lancamento_unico_das_parcelas(
 # 🧪 [FIM: TESTE - SYNC SUBSTITUI O LANCAMENTO UNICO DAS P]
 
 
-# 🧪 [INÍCIO: TESTE - SYNC NAO CONTA PENDENTE NO SALDO]
-def test_sync_nao_conta_pendente_no_saldo(
+# 🧪 [INÍCIO: TESTE - SYNC CONTA O QUE VEIO DO EXTRATO NO SALDO]
+def test_sync_conta_o_que_veio_do_extrato_no_saldo(
     client: TestClient, mercadopago_ligado: None, mercadopago_falsa: MercadoPagoFalsa
 ) -> None:
-    """Saldo = so o que ja saiu da carteira; pagamento em processo fica no extrato, nao no saldo."""
+    """§58: o que veio de sincronizacao entra PAGO — inclusive um pagamento `in_process`.
+
+    Antes ele ficava "Pendente" (fora das Despesas e fora do saldo) ate o provedor capturar: o
+    usuario via o dinheiro sair da carteira e o app nao contabilizava.
+    """
     _base(client)
     mercadopago_falsa.pagamentos = [
         {
@@ -1505,11 +1504,9 @@ def test_sync_nao_conta_pendente_no_saldo(
 
     assert resumo["transactionsCreated"] == 1
     lancamentos = [t for t in client.get("/api/transactions").json() if t["workspaceId"] == "wMP"]
-    assert lancamentos[0]["status"] == "pending"
-
-    contas = [a for a in client.get("/api/accounts").json() if a["workspaceId"] == "wMP"]
-    assert contas[0]["balance"] == 0.0
-# 🧪 [FIM: TESTE - SYNC NAO CONTA PENDENTE NO SALDO]
+    assert lancamentos[0]["status"] == "paid"
+    assert _conta_mp(client)["balance"] == -50.0
+# 🧪 [FIM: TESTE - SYNC CONTA O QUE VEIO DO EXTRATO NO SALDO]
 
 
 # 🧪 [INÍCIO: TESTE - JANELA DE DIAS RESPEITA O PEDIDO E O TE]
@@ -1767,9 +1764,10 @@ def test_webhook_reconcilia_o_status_do_pagamento_existente(
     mercadopago_ligado: None,
     mercadopago_falsa: MercadoPagoFalsa,
 ) -> None:
-    """A notificacao pode ser justamente a MUDANCA de status (captura do debito / estorno).
+    """A notificacao pode ser justamente a MUDANCA de status (estorno) do pagamento ja no extrato.
 
-    Mesma reconciliacao do sync: o pagamento ja esta no extrato e o provedor acabou de aprovar.
+    §58: o pagamento ja entra PAGO (o `authorized` do provedor nao segura a contabilizacao); a
+    notificacao de ESTORNO e que o tira do realizado.
     """
     monkeypatch.setattr(settings, "mercadopago_webhook_secret", "")
     _base(client)
@@ -1784,15 +1782,16 @@ def test_webhook_reconcilia_o_status_do_pagamento_existente(
     primeira = client.post("/api/mercadopago/webhook", json={"data": {"id": 77}}).json()
     assert primeira["imported"] == 1
     assert primeira["statusUpdated"] == 0
-    assert _por_external_id(client, "mp-77")["status"] == "pending"
+    assert _por_external_id(client, "mp-77")["status"] == "paid"
 
-    pagamento["status"] = "approved"
+    # O provedor ESTORNOU: o webhook reclasifica e o saldo volta.
+    pagamento["status"] = "refunded"
     segunda = client.post("/api/mercadopago/webhook", json={"data": {"id": 77}}).json()
 
     assert segunda["imported"] == 0  # ja existia
     assert segunda["statusUpdated"] == 1
-    assert _por_external_id(client, "mp-77")["status"] == "paid"
-    assert _conta_mp(client)["balance"] == -42  # o valor passou a contar
+    assert _por_external_id(client, "mp-77")["status"] == "cancelled"
+    assert _conta_mp(client)["balance"] == 0
 # 🧪 [FIM: TESTE - WEBHOOK RECONCILIA O STATUS DO PAGAMENT]
 
 
@@ -1857,21 +1856,23 @@ def test_operador_roda_a_sincronizacao_por_chave_de_admin(
     }
     mercadopago_falsa.pagamentos = [pagamento]
     client.post("/api/mercadopago/sync", json={"workspaceId": "wMP"})
-    assert _por_external_id(client, "mp-77")["status"] == "pending"
+    # §58: entra PAGO desde a importacao (o `authorized` nao segura a contabilizacao).
+    assert _por_external_id(client, "mp-77")["status"] == "paid"
+    assert _conta_mp(client)["balance"] == -10.92
 
     # Sem a chave de operador, nao roda.
     assert client.post("/api/admin/mercadopago-sync").status_code == 401
 
-    # O provedor capturou o valor: o operador roda a importacao e o status e reconciliado.
-    pagamento["status"] = "approved"
+    # O provedor ESTORNOU: o operador roda a importacao e o status e reconciliado.
+    pagamento["status"] = "refunded"
     resposta = client.post(
         "/api/admin/mercadopago-sync", headers={"X-Admin-Key": "chave-do-operador"}
     )
 
     assert resposta.status_code == 200, resposta.text
     assert resposta.json()["statusUpdated"] == 1
-    assert _por_external_id(client, "mp-77")["status"] == "paid"
-    assert _conta_mp(client)["balance"] == -10.92
+    assert _por_external_id(client, "mp-77")["status"] == "cancelled"
+    assert _conta_mp(client)["balance"] == 0
 # 🧪 [FIM: TESTE - OPERADOR RODA A SINCRONIZACAO POR CHAVE]
 
 

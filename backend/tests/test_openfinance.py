@@ -604,6 +604,40 @@ def test_regra_de_transferencia_vira_transferencia_com_destino(
 # 🧪 [FIM: TESTE - REGRA DE TRANSFERENCIA NO OPEN FINANCE]
 
 
+# 🧪 [INÍCIO: TESTE - TRANSACAO PENDING DO PROVEDOR ENTRA PAGA]
+def test_transacao_pending_do_provedor_entra_paga(
+    client: TestClient, pluggy_falsa: PluggyFalsa
+) -> None:
+    """§58: sincronizado entra PAGO/RECEBIDO — o `PENDING` da Pluggy nao segura a contabilizacao.
+
+    Antes a transacao ficava "Pendente": fora das Despesas (`conta_como_despesa` exige pago ou
+    cartao) e fora do saldo, mesmo com o dinheiro ja tratado.
+    """
+    pluggy_falsa.contas = [CONTA]
+    pluggy_falsa.transacoes = {
+        "acc-1": [
+            {
+                "id": "t-pend",
+                "description": "Compra recente",
+                "amount": -120.5,
+                "date": "2026-07-10T00:00:00.000Z",
+                "status": "PENDING",
+            }
+        ]
+    }
+    conexao_id = _base(client)
+
+    resumo = client.post(
+        f"/api/openfinance/connections/{conexao_id}/sync", json={"workspaceId": "wOF"}
+    ).json()
+    assert resumo["transactionsCreated"] == 1
+
+    linha = {str(t["externalId"]): t for t in _do_workspace(client, "transactions")}["t-pend"]
+    assert linha["type"] == "expense"
+    assert linha["status"] == "paid"
+# 🧪 [FIM: TESTE - TRANSACAO PENDING DO PROVEDOR ENTRA PAGA]
+
+
 # 🧪 [INÍCIO: TESTE - SINCRONIZAR DE NOVO NAO DUPLICA LANCAME]
 def test_sincronizar_de_novo_nao_duplica_lancamento(
     client: TestClient, pluggy_falsa: PluggyFalsa

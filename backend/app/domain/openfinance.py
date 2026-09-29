@@ -55,8 +55,14 @@ STATUS_DA_CONEXAO = {
     "DELETED": "revoked",
 }
 
-# status da transacao na Pluggy -> status do nosso Transaction
-STATUS_DA_TRANSACAO = {"POSTED": "paid", "PENDING": "pending"}
+# status da transacao na Pluggy -> status do nosso Transaction.
+#
+# §58: o que veio de SINCRONIZACAO entra PAGO/RECEBIDO — a linha do extrato e o registro de algo que
+# ACONTECEU. O `PENDING` da Pluggy (transacao ainda nao liquidada) nao segura a contabilizacao:
+# antes o lancamento ficava "Pendente", fora das Despesas (`conta_como_despesa` exige pago ou
+# cartao) e fora do saldo. Parcela FUTURA de compra parcelada continua pendente, porque ali o
+# dinheiro ainda nao saiu.
+STATUS_DA_TRANSACAO = {"POSTED": "paid", "PENDING": "paid"}
 
 # Cores para as contas criadas (a Pluggy nao manda cor). Deterministico de proposito: a
 # mesma conta recebe sempre a mesma cor, sem depender de aleatoriedade.

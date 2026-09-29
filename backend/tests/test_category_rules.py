@@ -9,6 +9,7 @@ from __future__ import annotations
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
+from backend.app.domain.balances import saldo_das_contas_correntes
 from backend.app.domain.categorization import (
     LIMITE_DA_CHAVE,
     carregar_contexto,
@@ -679,6 +680,39 @@ def test_regra_de_transferencia_converte_receita_e_acerta_o_saldo(
     assert _saldo(db_session, "acc-origem") == -100
     assert _saldo(db_session, "acc-destino") == 100
 # 🧪 [FIM: TESTE - CONVERTE RECEITA ANTERIOR E ACERTA O SALDO]
+
+
+# 🧪 [INÍCIO: TESTE - TRANSFERENCIA PARA A CONTA CORRENTE SOBE O SALDO]
+def test_transferencia_para_a_conta_corrente_sobe_o_saldo(
+    client: TestClient, db_session: Session
+) -> None:
+    """O DESTINO (conta corrente) RECEBE o valor — e o Saldo (§Saldo) sobe.
+
+    E' a expectativa do usuario ao ensinar "isto foi uma transferencia para a conta corrente": a
+    conversao nao pode deixar o numero parado. A conta corrente e' `checking` (a unica que entra no
+    Saldo) e e' ela o destino da regra.
+    """
+    _seed(db_session)
+    _seed_contas(db_session)
+    # A conta de destino passa a ser uma CONTA CORRENTE (entra no Saldo, §Saldo).
+    destino = db_session.get(Account, "acc-destino")
+    assert destino is not None
+    destino.type = "checking"
+    db_session.commit()
+
+    _lancamento(client, tipo="expense")
+    assert _saldo(db_session, "acc-destino") == 0
+
+    dados = _regra_de_transferencia(client)
+
+    assert dados["applied"] == 1
+    # A corrente RECEBEU o credito e o Saldo acompanhou.
+    assert _saldo(db_session, "acc-destino") == 100
+    db_session.expire_all()
+    conta = db_session.get(Account, "acc-destino")
+    assert conta is not None
+    assert saldo_das_contas_correntes([conta]) == 100
+# 🧪 [FIM: TESTE - TRANSFERENCIA PARA A CONTA CORRENTE SOBE O SALDO]
 
 
 # 🧪 [INÍCIO: TESTE - CONVERSAO RESPEITA O LANCAMENTO ASSUMIDO]

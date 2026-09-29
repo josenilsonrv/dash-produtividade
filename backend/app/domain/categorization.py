@@ -168,11 +168,32 @@ def regras_ordenadas(regras: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 # ⚙️ [INÍCIO: DOMÍNIO - CATEGORIZATION - COMPATIVEL]
 def _compativel(regra: dict[str, Any], tipo: str, source: str) -> bool:
-    if str(regra.get("type") or "both") not in (tipo, "both"):
+    regra_tipo = str(regra.get("type") or "both")
+    # Regra de TRANSFERENCIA (§47) casa QUALQUER direcao: a direcao de uma ponta unica importada e
+    # leitura nossa, nao fato do extrato — a regra existe justamente para corrigir essa leitura
+    # (entra como receita/despesa e passa a valer como transferencia para a conta de destino).
+    if regra_tipo != "transfer" and regra_tipo not in (tipo, "both"):
         return False
     origem = str(regra.get("source") or "")
     return not origem or not source or origem == source
 # ⚙️ [FIM: DOMÍNIO - CATEGORIZATION - COMPATIVEL]
+
+
+# ⚙️ [INÍCIO: DOMÍNIO - CATEGORIZATION - APLICAR REGRA DE TRANSFERENCIA]
+def _aplicar_regra_de_transferencia(candidate: dict[str, Any], regra: dict[str, Any]) -> None:
+    """Regra de transferencia (§47): alem da categoria, entrega o TIPO e o DESTINO ensinados.
+
+    A regra de categoria normal so decide `categoryId`; esta tambem transforma o lancamento em
+    `transfer` e aponta a conta de destino, para a proxima importacao do mesmo nome ja entrar com
+    o par rastreado (sem reensinar). O destino e opcional — sem ele, so o tipo e ajustado.
+    """
+    if str(regra.get("type") or "") != "transfer":
+        return
+    candidate["type"] = "transfer"
+    destino = str(regra.get("toAccountId") or "").strip()
+    if destino:
+        candidate["toAccountId"] = destino
+# ⚙️ [FIM: DOMÍNIO - CATEGORIZATION - APLICAR REGRA DE TRANSFERENCIA]
 
 
 # ⚙️ [INÍCIO: DOMÍNIO - CATEGORIZATION - CATEGORIA POR REGRA]
@@ -389,6 +410,8 @@ def categorizar(db: Session, candidate: dict[str, Any], *, contexto: CategoriaCo
         candidate["categoryId"] = regra_id
         candidate["categorySource"] = "rule"
         if regra is not None:
+            # §47: regra de transferencia tambem entrega o tipo e a conta de destino.
+            _aplicar_regra_de_transferencia(candidate, regra)
             registrar_aliases(db, regra, contrapartes)
         _lembrar(contexto.historico, candidate)
         return

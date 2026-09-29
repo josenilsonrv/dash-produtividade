@@ -9,7 +9,13 @@ from __future__ import annotations
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
-from backend.app.domain.categorization import LIMITE_DA_CHAVE, registrar_aliases
+from backend.app.domain.categorization import (
+    LIMITE_DA_CHAVE,
+    carregar_contexto,
+    categorizar,
+    registrar_aliases,
+)
+from backend.app.domain.lancamentos import criar as criar_lancamento
 from backend.app.models import Account, Budget, Category, CategoryRule, Transaction, Workspace
 
 
@@ -373,7 +379,11 @@ def test_regra_de_categoria_normal_tem_destino_nulo(db_session: Session) -> None
 
 # 🧪 [INÍCIO: TESTE - REGRA DE TRANSFERENCIA GUARDA O DESTINO]
 def _seed_contas(db: Session) -> None:
-    for cid, nome in (("acc-destino", "Carteira MP"), ("acc-outra", "Poupanca")):
+    for cid, nome in (
+        ("acc-origem", "Conta corrente"),
+        ("acc-destino", "Carteira MP"),
+        ("acc-outra", "Poupanca"),
+    ):
         db.add(
             Account(
                 id=cid,
@@ -471,6 +481,99 @@ def test_editar_regra_define_e_limpa_o_destino(
     assert limpa.status_code == 200, limpa.text
     assert limpa.json()["toAccountId"] is None
 # 🧪 [FIM: TESTE - REGRA DE TRANSFERENCIA GUARDA O DESTINO]
+
+
+# 🧪 [INÍCIO: TESTE - REGRA DE TRANSFERENCIA NA IMPORTACAO]
+def _criar_regra_de_transferencia(
+    client: TestClient, db_session: Session
+) -> dict[str, object]:
+    _seed(db_session)
+    _seed_contas(db_session)
+    resposta = client.post(
+        "/api/categoryRules",
+        json={
+            "kind": "institution",
+            "pattern": "Pix recebido",
+            "type": "transfer",
+            "toAccountId": "acc-destino",
+        },
+    )
+    assert resposta.status_code == 201, resposta.text
+    return resposta.json()["rule"]
+
+
+def test_categorizar_aplica_tipo_e_destino_da_regra(
+    client: TestClient, db_session: Session
+) -> None:
+    """A proxima importacao do mesmo nome entra como transferencia apontando para o destino (§47)."""
+    regra = _criar_regra_de_transferencia(client, db_session)
+    candidate: dict[str, object] = {
+        "type": "income",
+        "description": "Pix recebido",
+        "source": "openfinance",
+        "counterparties": [{"kind": "institution", "name": "Pix recebido"}],
+    }
+
+    categorizar(
+        db_session,
+        candidate,
+        contexto=carregar_contexto(db_session, user_id=None, workspace_id="w1"),
+    )
+
+    assert candidate["type"] == "transfer"
+    assert candidate["toAccountId"] == "acc-destino"
+    assert candidate["categoryId"] == regra["categoryId"]
+    assert candidate["categorySource"] == "rule"
+
+
+def test_importacao_com_regra_de_transferencia_nasce_transferencia(
+    client: TestClient, db_session: Session
+) -> None:
+    """Ponta unica que casou com a regra e gravada como `transfer` — o par fica rastreado."""
+    _criar_regra_de_transferencia(client, db_session)
+
+    linha = criar_lancamento(
+        db_session,
+        {
+            "type": "income",
+            "description": "Pix recebido",
+            "amount": 250,
+            "date": "2026-09-01",
+            "accountId": "acc-origem",
+            "counterparties": [{"kind": "institution", "name": "Pix recebido"}],
+        },
+        source="openfinance",
+        workspace_id="w1",
+        contexto=carregar_contexto(db_session, user_id=None, workspace_id="w1"),
+    )
+
+    assert linha.type == "transfer"
+    assert linha.toAccountId == "acc-destino"
+    assert linha.categorySource == "rule"
+
+
+def test_regra_de_categoria_nao_toca_tipo_nem_destino(
+    client: TestClient, db_session: Session
+) -> None:
+    """A regra normal continua so decidindo a categoria — nao vira transferencia."""
+    _seed(db_session)
+    _criar_regra(client)
+    candidate: dict[str, object] = {
+        "type": "expense",
+        "description": "Uber do Brasil",
+        "source": "openfinance",
+        "counterparties": [{"kind": "merchant", "name": "Uber do Brasil"}],
+    }
+
+    categorizar(
+        db_session,
+        candidate,
+        contexto=carregar_contexto(db_session, user_id=None, workspace_id="w1"),
+    )
+
+    assert candidate["type"] == "expense"
+    assert "toAccountId" not in candidate
+# 🧪 [FIM: TESTE - REGRA DE TRANSFERENCIA NA IMPORTACAO]
 
 
 # 🧪 [FIM: TESTE - CATEGORY_RULES]

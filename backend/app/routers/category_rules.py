@@ -91,6 +91,11 @@ def _reaplicar(db: Session, regra: CategoryRule, user_id: str | None) -> tuple[i
     `ignorados` conta apenas os que CASARAM com a regra e seriam reclassificados de fato — ruido
     de linhas sem relacao com a regra nao entra na conta.
     """
+    if str(regra.type or "") == "transfer":
+        # Regra de TRANSFERENCIA (§47) vale para as PROXIMAS importacoes. Converter o historico
+        # mudaria o TIPO de lancamentos ja gravados e, com ele, o efeito no saldo — fora do que
+        # "aplicar aos anteriores" faz hoje (so reclassifica categoria). Fica para depois.
+        return 0, 0
     consulta = select(Transaction)
     if user_id is not None:
         consulta = consulta.where(

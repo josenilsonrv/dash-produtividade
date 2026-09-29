@@ -28,6 +28,32 @@ def _create_account(client: TestClient, account_id: str = "acc1", balance: float
 # 🧪 [FIM: TESTE - CREATE ACCOUNT]
 
 
+# 🧪 [INÍCIO: TESTE - CRIAR CONTA DE UM TIPO]
+def _criar_conta(client: TestClient, account_id: str, tipo: str, balance: float = 0.0) -> None:
+    """Cria uma conta de um TIPO especifico e semeia o saldo no SERVIDOR (§F1).
+
+    Necessario porque `_create_account` cria sempre `checking` — e a diferenca entre "conta
+    corrente" (entra no Saldo, §Saldo) e os demais tipos (compoem o patrimonio) e' justamente o
+    que estes testes medem.
+    """
+    resposta = client.post(
+        "/api/accounts",
+        json={
+            "id": account_id,
+            "workspaceId": "w1",
+            "name": f"Conta {account_id}",
+            "institution": "Teste",
+            "type": tipo,
+            "color": "#0ea5e9",
+            "icon": "wallet",
+            "currency": "BRL",
+        },
+    )
+    assert resposta.status_code == 201, resposta.text
+    semear_saldo(account_id, balance)
+# 🧪 [FIM: TESTE - CRIAR CONTA DE UM TIPO]
+
+
 # 🧪 [INÍCIO: TESTE - SALDO DE CONTA DO BANCO NAO E AJUSTADO ]
 def test_saldo_de_conta_do_banco_nao_e_ajustado_por_lancamento(client: TestClient) -> None:
     """§48: quem manda no saldo de uma conta do Open Finance e o banco.
@@ -224,6 +250,138 @@ def test_transferencia_para_a_mesma_conta_e_neutra(client: TestClient) -> None:
     assert response.json()["toAccountId"] == "acc1"
     assert client.get("/api/accounts/acc1").json()["balance"] == 1000
 # 🧪 [FIM: TESTE - TRANSFERENCIA PARA A MESMA CONTA E NEUTRA]
+
+
+# 🧪 [INÍCIO: TESTE - EDITAR PARA TRANSFERENCIA CREDITA A CONTA CORRENTE]
+def test_editar_para_transferencia_credita_a_conta_corrente(client: TestClient) -> None:
+    """Alterar o TIPO para transferencia (destino = conta CORRENTE) MOVIMENTA os saldos.
+
+    Cenario do dia a dia: o lancamento entrou como RECEITA numa carteira que nao e' conta corrente
+    e o usuario descobre que aquilo era, na verdade, uma TRANSFERENCIA para a conta corrente. A
+    edicao precisa tirar o dinheiro da carteira (reverter o efeito antigo) e credita-lo na corrente
+    — e o Saldo (§Saldo = contas correntes) sobe. Se a reversao do efeito ANTIGO nao acontecesse, a
+    receita continuaria contada na carteira e a corrente ficaria sem o credito.
+    """
+    _create_account(client, "accCorrente", 1000)  # `checking`: entra no Saldo
+    _criar_conta(client, "accCarteira", "digital", 500)  # nao entra no Saldo
+
+    criada = client.post(
+        "/api/transactions",
+        json={
+            "id": "t-pix",
+            "workspaceId": "w1",
+            "type": "income",
+            "description": "Pix recebido",
+            "amount": 150,
+            "date": "2026-07-10",
+            "categoryId": "cat1",
+            "accountId": "accCarteira",
+            "status": "paid",
+            "tags": [],
+            "isFixed": False,
+        },
+    )
+    assert criada.status_code == 201, criada.text
+    assert client.get("/api/accounts/accCarteira").json()["balance"] == 650
+    assert client.get("/api/accounts/accCorrente").json()["balance"] == 1000
+
+    # O usuario reclassifica: era transferencia da carteira para a CONTA CORRENTE.
+    editada = client.put(
+        "/api/transactions/t-pix",
+        json={"type": "transfer", "toAccountId": "accCorrente"},
+    )
+    assert editada.status_code == 200, editada.text
+
+    # A carteira perde a receita (reversao) E envia o valor (e' a origem da transferencia);
+    # a CONTA CORRENTE recebe o credito — o Saldo (§Saldo) sobe de 1000 para 1150.
+    assert client.get("/api/accounts/accCarteira").json()["balance"] == 350
+    assert client.get("/api/accounts/accCorrente").json()["balance"] == 1150
+# 🧪 [FIM: TESTE - EDITAR PARA TRANSFERENCIA CREDITA A CONTA CORRENTE]
+
+
+# 🧪 [INÍCIO: TESTE - EDITAR O DESTINO DA TRANSFERENCIA MOVE O SALDO]
+def test_editar_o_destino_da_transferencia_move_o_saldo(client: TestClient) -> None:
+    """Trocar o DESTINO de uma transferencia estorna a conta antiga e credita a nova.
+
+    E' o ponto onde um erro classico mora: reverter o efeito usando o destino NOVO (em vez do
+    ANTIGO) deixaria a conta antiga creditada para sempre. Aqui o destino passa a ser a conta
+    corrente — e o Saldo (§Saldo) acompanha.
+    """
+    _criar_conta(client, "accCarteira", "digital", 500)
+    _criar_conta(client, "accPoupanca", "savings", 100)
+    _create_account(client, "accCorrente", 1000)
+
+    criada = client.post(
+        "/api/transactions",
+        json={
+            "id": "t-transf",
+            "workspaceId": "w1",
+            "type": "transfer",
+            "description": "Guardar",
+            "amount": 200,
+            "date": "2026-07-10",
+            "categoryId": "cat1",
+            "accountId": "accCarteira",
+            "toAccountId": "accPoupanca",
+            "status": "paid",
+            "tags": [],
+            "isFixed": False,
+        },
+    )
+    assert criada.status_code == 201, criada.text
+    assert client.get("/api/accounts/accCarteira").json()["balance"] == 300
+    assert client.get("/api/accounts/accPoupanca").json()["balance"] == 300
+
+    # O destino passa a ser a CONTA CORRENTE.
+    editada = client.put(
+        "/api/transactions/t-transf", json={"toAccountId": "accCorrente"}
+    )
+    assert editada.status_code == 200, editada.text
+
+    # A poupanca devolve os 200 (estorno do destino ANTIGO) e a corrente recebe o credito.
+    assert client.get("/api/accounts/accPoupanca").json()["balance"] == 100
+    assert client.get("/api/accounts/accCarteira").json()["balance"] == 300
+    assert client.get("/api/accounts/accCorrente").json()["balance"] == 1200
+# 🧪 [FIM: TESTE - EDITAR O DESTINO DA TRANSFERENCIA MOVE O SALDO]
+
+
+# 🧪 [INÍCIO: TESTE - DESTINO DO BANCO NAO E AJUSTADO PELA TRANSFERENCIA]
+def test_destino_do_banco_nao_e_ajustado_pela_transferencia(client: TestClient) -> None:
+    """§48: conta cujo saldo vem do BANCO nao e' ajustada — nem como DESTINO de transferencia.
+
+    E' a explicacao para o caso "editei para transferencia e o saldo da corrente nao mudou": se a
+    conta corrente e' sincronizada pelo Open Finance (`balanceSource == "institution"`), quem manda
+    no numero e' o banco — o app nao soma o lancamento nela (a proxima sincronizacao ja' traz o
+    valor real). A conta de ORIGEM (do app) continua sendo debitada normalmente.
+    """
+    _create_account(client, "accApp", 1000)
+    _create_account(client, "accBanco", 1000)
+    marcada = client.put("/api/accounts/accBanco", json={"balanceSource": "institution"})
+    assert marcada.status_code == 200, marcada.text
+
+    criada = client.post(
+        "/api/transactions",
+        json={
+            "id": "t-destino-banco",
+            "workspaceId": "w1",
+            "type": "transfer",
+            "description": "Guardar",
+            "amount": 200,
+            "date": "2026-07-10",
+            "categoryId": "cat1",
+            "accountId": "accApp",
+            "toAccountId": "accBanco",
+            "status": "paid",
+            "tags": [],
+            "isFixed": False,
+        },
+    )
+    assert criada.status_code == 201, criada.text
+
+    # A ORIGEM (conta do app) e' debitada; o DESTINO do banco fica como o banco mandou.
+    assert client.get("/api/accounts/accApp").json()["balance"] == 800
+    assert client.get("/api/accounts/accBanco").json()["balance"] == 1000
+# 🧪 [FIM: TESTE - DESTINO DO BANCO NAO E AJUSTADO PELA TRANSFERENCIA]
 
 
 # 🧪 [INÍCIO: TESTE - TRANSACAO PENDENTE NAO AJUSTA SALDO]

@@ -266,7 +266,7 @@
 ## Implementação: 🧪 Testes
 | Grupo | Arquivos | Linhas | Marcador (âncora) |
 | --- | --- | --- | --- |
-| `backend/tests/` (pytest) | 54 | ~13,2 mil | `# 🧪 [INÍCIO: TESTE - <NOME>]` |
+| `backend/tests/` (pytest) | 54 | ~13,3 mil | `# 🧪 [INÍCIO: TESTE - <NOME>]` |
 | `src/tests/` (auditorias) | 8 | ~770 | `// 🧪 [INÍCIO: TESTE - <NOME>]` |
 | `src/**/*.test.ts(x)` (vitest) | 59 | ~6 mil | `// 🧪 [INÍCIO: TESTE - <NOME>]` |
 

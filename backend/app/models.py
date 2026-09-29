@@ -152,6 +152,11 @@ class CategoryRule(Base):
     usado quando o nome da pessoa e o proprio titular) ou `""` (qualquer contraparte).
     `source`: `""` (vale para todos os provedores), `mercadopago` ou `openfinance` — e o
     que faz uma regra aprendida no Mercado Pago ja valer no Open Finance.
+
+    `type` aceita `income`/`expense`/`both` (regra de categoria) e **`transfer`** (§47): quando a
+    transferencia entre contas proprias e ensinada, a regra tambem guarda `toAccountId` — a
+    proxima importacao que casar com a palavra entra como `transfer` apontando para essa conta de
+    destino, mantendo o par rastreado. Na regra de categoria normal, `toAccountId` fica nulo.
     """
 
     __tablename__ = "categoryRules"
@@ -167,6 +172,11 @@ class CategoryRule(Base):
     )
     categoryId: Mapped[str] = mapped_column("categoryId", String(64), nullable=False, default="")
     type: Mapped[str] = mapped_column(String(16), nullable=False, default="both")
+    # DESTINO da transferencia quando `type == "transfer"` (§47): a proxima importacao que casar
+    # entra como `transfer` apontando para esta conta. Nulo nas regras de categoria normais.
+    toAccountId: Mapped[str | None] = mapped_column(
+        "toAccountId", String(64), nullable=True
+    )
     source: Mapped[str] = mapped_column(String(32), nullable=False, default="")
     active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     createdAt: Mapped[str] = mapped_column("createdAt", String(30), nullable=False, default="")

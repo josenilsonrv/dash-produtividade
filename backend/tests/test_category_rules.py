@@ -314,4 +314,61 @@ def test_editar_regra_tambem_valida_o_tamanho(client: TestClient, db_session: Se
     assert atual["pattern"] == "Uber do Brasil"
 # 🧪 [FIM: TESTE - EDITAR REGRA TAMBEM VALIDA O TAMANHO]
 
+# 🧪 [INÍCIO: TESTE - REGRA GUARDA A CONTA DE DESTINO]
+def test_regra_guarda_a_conta_de_destino(db_session: Session) -> None:
+    """A coluna `toAccountId` (§47) persiste e sai no `to_dict` que a API devolve.
+
+    E o dado que faz a proxima importacao do mesmo nome entrar como transferencia apontando
+    para esta conta — sem ele, "guardar o destino" nao teria onde ficar.
+    """
+    db_session.add(
+        CategoryRule(
+            id="r-transfer",
+            userId=None,
+            kind="institution",
+            pattern="Pix recebido",
+            matchKey="pix recebido",
+            aliases=[],
+            categoryId="cat1",
+            type="transfer",
+            toAccountId="acc-destino",
+            source="",
+            active=True,
+            createdAt="",
+            updatedAt="",
+        )
+    )
+    db_session.commit()
+
+    regra = db_session.get(CategoryRule, "r-transfer")
+    assert regra is not None
+    assert regra.type == "transfer"
+    assert regra.toAccountId == "acc-destino"
+    assert regra.to_dict()["toAccountId"] == "acc-destino"
+
+
+def test_regra_de_categoria_normal_tem_destino_nulo(db_session: Session) -> None:
+    """Sem transferencia ensinada, `toAccountId` fica nulo — a regra nao inventa destino."""
+    db_session.add(
+        CategoryRule(
+            id="r-cat",
+            userId=None,
+            kind="merchant",
+            pattern="Uber",
+            matchKey="uber",
+            aliases=[],
+            categoryId="cat1",
+            type="expense",
+            source="",
+            active=True,
+            createdAt="",
+            updatedAt="",
+        )
+    )
+    db_session.commit()
+
+    assert db_session.get(CategoryRule, "r-cat").toAccountId is None
+# 🧪 [FIM: TESTE - REGRA GUARDA A CONTA DE DESTINO]
+
+
 # 🧪 [FIM: TESTE - CATEGORY_RULES]

@@ -7,6 +7,7 @@ import {
   ehRotuloEstrutural,
   fatorPreferencial,
   LIMITE_DA_CHAVE,
+  regraCasada,
   resolveCategory,
   ruleCategoryId,
   suggestCategoryId,
@@ -107,6 +108,42 @@ describe('categorização persistente (§45)', () => {
   });
 });
 // 🧪 [FIM: TESTE - CATEGORIZA O PERSISTENTE 45]
+
+// 🧪 [INÍCIO: TESTE - REGRA DE TRANSFERENCIA 47]
+describe('regra de transferência (§47)', () => {
+  const REGRA_TRANSFER: CategoryRule = {
+    ...REGRA,
+    id: 'r-transfer',
+    kind: 'institution',
+    pattern: 'Pix recebido',
+    matchKey: 'pix recebido',
+    categoryId: 'c9',
+    type: 'transfer',
+    toAccountId: 'a-destino',
+  };
+
+  it('casa QUALQUER direção (a ponta única importada entra como receita/despesa)', () => {
+    expect(regraCasada('Pix recebido', 'income', [REGRA_TRANSFER])?.type).toBe('transfer');
+    expect(regraCasada('Pix recebido', 'expense', [REGRA_TRANSFER])?.toAccountId).toBe('a-destino');
+    expect(ruleCategoryId('Pix recebido', 'income', [REGRA_TRANSFER])).toBe('c9');
+  });
+
+  it('a regra de categoria (sem transfer) continua presa ao tipo', () => {
+    expect(regraCasada('Uber do Brasil', 'income', [REGRA])).toBeUndefined();
+  });
+
+  it('a prévia de alcance de uma transferência conta TODOS os tipos', () => {
+    const transacoes = [
+      tx({ id: 'a', description: 'Pix recebido', type: 'income' }),
+      tx({ id: 'b', description: 'Pix recebido', type: 'expense' }),
+      tx({ id: 'c', description: 'Pix recebido', type: 'transfer' }),
+    ];
+
+    expect(alcanceDaRegra('pix recebido', transacoes, 'transfer').total).toBe(3);
+    expect(alcanceDaRegra('pix recebido', transacoes, 'expense').total).toBe(1);
+  });
+});
+// 🧪 [FIM: TESTE - REGRA DE TRANSFERENCIA 47]
 
 // 🧪 [INÍCIO: TESTE - DICION RIO COMO D A D O P12]
 describe('dicionário como DADO (§P12)', () => {

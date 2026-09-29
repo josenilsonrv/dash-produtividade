@@ -367,8 +367,11 @@ export function alcanceDaRegra(
   };
   if (!alvo) return alcance;
 
+  // Regra de transferencia (§47) alcanca QUALQUER tipo: a ponta unica importada entra como
+  // receita/despesa e passa a valer como transferencia — o usuario ve o total que seria convertido.
+  const semFiltroDeTipo = type === 'both' || type === 'transfer';
   for (const item of transactions) {
-    if (type !== 'both' && item.type !== type) continue;
+    if (!semFiltroDeTipo && item.type !== type) continue;
     const nome = normalizarNome(fatorPreferencial(item.counterparties)?.name ?? item.description);
     if (!chaveCasa(alvo, nome)) continue;
     alcance.total += 1;
@@ -386,12 +389,17 @@ export function alcanceDaRegra(
  */
 // ⚙️ [FIM: LIB - CATEGORIZER - ALCANCE DA REGRA]
 // ⚙️ [INÍCIO: LIB - CATEGORIZER - RULE CATEGORY ID]
-export function ruleCategoryId(
+/**
+ * Regra persistida que casa com o texto (mesma ordem do motor do servidor: `kind` mais específico
+ * primeiro). Regras `transfer` (§47) casam QUALQUER tipo — a direção de uma ponta única importada é
+ * leitura nossa, não fato do extrato —, por isso a regra existe: converter na próxima importação.
+ */
+export function regraCasada(
   description: string,
   type: Transaction['type'],
   rules: CategoryRule[] = [],
   source?: string,
-): string | undefined {
+): CategoryRule | undefined {
   const texto = normalizarNome(description);
   if (!texto) return undefined;
   const candidatas = rules
@@ -399,16 +407,29 @@ export function ruleCategoryId(
       (regra) =>
         regra.active &&
         regra.categoryId &&
-        (regra.type === 'both' || regra.type === type) &&
+        (regra.type === 'both' || regra.type === 'transfer' || regra.type === type) &&
         // Mesma regra do backend (§45): regra sem `source` vale para todos; com `source`,
         // só para a origem dela. Sem isto, uma regra restrita ao MP vazaria para o arquivo.
         (!regra.source || !source || regra.source === source),
     )
     .sort((a, b) => (PESO_DO_FATOR[a.kind as Counterparty['kind']] ?? 9) - (PESO_DO_FATOR[b.kind as Counterparty['kind']] ?? 9));
   for (const regra of candidatas) {
-    if (casaTexto(regra, texto)) return regra.categoryId;
+    if (casaTexto(regra, texto)) return regra;
   }
   return undefined;
+}
+
+/**
+ * Categoria sugerida por uma regra persistida para um texto (mesma ideia do backend:
+ * sobrevive à evolução da legenda). Usado no preview de importações por arquivo.
+ */
+export function ruleCategoryId(
+  description: string,
+  type: Transaction['type'],
+  rules: CategoryRule[] = [],
+  source?: string,
+): string | undefined {
+  return regraCasada(description, type, rules, source)?.categoryId;
 }
 // ⚙️ [FIM: LIB - CATEGORIZER - RULE CATEGORY ID]
 

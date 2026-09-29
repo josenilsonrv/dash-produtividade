@@ -158,7 +158,14 @@ export interface CategoryRule {
   aliases: string[];
   counterpartyId?: string;
   categoryId: string;
-  type: 'income' | 'expense' | 'both';
+  /**
+   * `income`/`expense`/`both` (regra de categoria) ou **`transfer`** (§47): quando a transferência
+   * entre contas próprias é ensinada, a regra também guarda `toAccountId` e as próximas
+   * importações que casarem entram como `transfer` apontando para essa conta.
+   */
+  type: 'income' | 'expense' | 'both' | 'transfer';
+  /** Conta de DESTINO quando `type === 'transfer'`; nulo nas regras de categoria normais. */
+  toAccountId?: string;
   source: string;
   active: boolean;
   createdAt: string;
@@ -173,6 +180,8 @@ export interface CategoryRuleInput {
   pattern: string;
   categoryId: string;
   type?: CategoryRule['type'];
+  /** Conta de DESTINO quando a regra é uma transferência (`type: 'transfer'`, §47). */
+  toAccountId?: string;
   source?: string;
   counterpartyId?: string;
   /** Aplica também aos lançamentos JÁ existentes que casam com a regra. */

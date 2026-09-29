@@ -30,9 +30,10 @@ from sqlalchemy.orm import Session
 from ..config import settings
 from ..db import get_db
 from ..domain.accounts import atualizar_do_provedor
-from ..domain.balances import saldo_das_movimentacoes
+from ..domain.balances import creditar_destino_das_transferencias, saldo_das_movimentacoes
 from ..domain.categorization import (
     FONTE_MERCADOPAGO,
+    aplicar_regra_de_transferencia,
     categoria_por_regra,
     registrar_aliases,
     regras_do_usuario,
@@ -373,6 +374,13 @@ def _preparar_pagamentos(
             counterparties=contrapartes,
             category_source=category_source,
         )
+        # §47: a regra de TRANSFERENCIA nao so decide a categoria — ela entrega o TIPO e a conta de
+        # DESTINO. O provedor monta o lancamento com a direcao dele (`expense`/`income`) e
+        # `toAccountId` vazio; aqui o par ensinado e aplicado, inclusive nas parcelas. Sem isto o
+        # candidato chegava com `categoryId`/`categorySource` e o `categorizar` nem rodava.
+        if regra_usada is not None:
+            for item in transacoes:
+                aplicar_regra_de_transferencia(item, regra_usada)
         ids_externos = [str(item["externalId"]) for item in transacoes]
 
         # Tudo fora porque o usuario DESFEZ este movimento: nao e duplicata, e escolha dele.
@@ -415,14 +423,18 @@ def _external_ids_do_pagamento(pagamento: dict[str, Any]) -> list[str]:
 
 
 # 🔄 [INÍCIO: ROTA - MERCADOPAGO - RESTAURAR DESFEITOS]
-def _restaurar_desfeitos(db: Session, pagamentos: list[dict[str, Any]]) -> int:
+def _restaurar_desfeitos(
+    db: Session, pagamentos: list[dict[str, Any]], workspace_id: str
+) -> int:
     """Apaga os `ignoredMovements` dos pagamentos desta janela — a acao "trazer de volta".
 
     E o UNICO caminho que reverte o "o desfazer prevalece": sem isso, o que o usuario desfez
     fica bloqueado para sempre (o provedor continua mandando e nos pulamos de proposito).
 
     Roda apenas quando o usuario PEDE (`trazerDeVolta` no corpo do `/sync`): a importacao, por
-    padrao, mantem o comportamento seguro de nao ressuscitar o que foi apagado.
+    padrao, mantem o comportamento seguro de nao ressuscitar o que foi apagado. O `workspaceId`
+    entra no filtro: a recusa e do workspace, e apagar a de outro dono mexeria na sincronizacao
+    dele sem que este tenha pedido nada.
     """
     ids = [
         identificador
@@ -435,6 +447,7 @@ def _restaurar_desfeitos(db: Session, pagamentos: list[dict[str, Any]]) -> int:
     removidos = (
         db.execute(
             delete(IgnoredMovement).where(
+                IgnoredMovement.workspaceId == workspace_id,
                 IgnoredMovement.source == "mercadopago",
                 IgnoredMovement.externalId.in_(ids),
                 IgnoredMovement.kind == "undone",
@@ -637,7 +650,9 @@ def importar_do_provedor(
 
     # "TRAZER DE VOLTA": reverte o desfazer (o unico caminho que faz isso). Precisa vir ANTES da
     # preparacao — e o que libera os `ignoredMovements` para os lancamentos serem recriados.
-    restaurados = _restaurar_desfeitos(db, pagamentos) if trazer_de_volta else 0
+    restaurados = (
+        _restaurar_desfeitos(db, pagamentos, workspace_id) if trazer_de_volta else 0
+    )
 
     external_id = external_id_do_usuario(provedor_user_id)
     conta = db.execute(
@@ -746,6 +761,18 @@ def importar_do_provedor(
             "Nada deste lote foi salvo - tente de novo.",
         ) from erro
     criados = resultado.criados
+
+    # SALDO DO DESTINO (§47): o lancamento que a REGRA converteu em transferencia credita a conta
+    # de destino (conta do usuario, seguindo a logica de fluxo). A ORIGEM continua sob a regra
+    # dela: a conta do Mercado Pago e recalculada logo abaixo e a do Open Finance vem da
+    # instituicao. BLINDADO: falha aqui nao pode descartar o lote ja gravado.
+    try:
+        creditar_destino_das_transferencias(db, criados)
+        db.flush()
+    except Exception:  # noqa: BLE001
+        logger.exception(
+            "Mercado Pago: falha ao creditar a conta de destino das transferencias por regra."
+        )
 
     # ETAPAS ACESSORIAS (hora e status): blindadas — uma falha aqui nao desfaz o lote ja gravado.
     status_atualizados = 0
@@ -921,6 +948,18 @@ def webhook(
         registrar_recibo=False,
     )
     criados = resultado.criados
+
+    # SALDO DO DESTINO (§47): a chegada em TEMPO REAL segue a mesma regra da importacao — o
+    # lancamento que a REGRA converteu em transferencia credita a conta de destino (a origem,
+    # recalculada logo abaixo, continua sob a regra dela). BLINDADO: um aviso de terceiro nao
+    # pode virar 500 por causa disto.
+    try:
+        creditar_destino_das_transferencias(db, criados)
+        db.flush()
+    except Exception:  # noqa: BLE001
+        logger.exception(
+            "Mercado Pago (tempo real): falha ao creditar a conta de destino das transferencias."
+        )
 
     # A notificacao pode ser justamente a MUDANCA de status (captura do debito/estorno) de um
     # pagamento que JA esta no extrato: mesma reconciliacao que o sync faz.

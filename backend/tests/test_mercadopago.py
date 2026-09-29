@@ -506,6 +506,114 @@ def test_sync_traz_de_volta_o_que_foi_desfeito(
 # 🧪 [FIM: TESTE - SYNC TRAZ DE VOLTA O QUE FOI DESFEITO]
 
 
+# 🧪 [INÍCIO: TESTE - REGRA DE TRANSFERENCIA NO MERCADO PAGO]
+def _conta_por_id(client: TestClient, account_id: str) -> dict[str, Any]:
+    for conta in client.get("/api/accounts").json():
+        if conta["id"] == account_id:
+            return conta
+    raise AssertionError(f"conta {account_id} nao encontrada")
+
+
+def _pagamento_transferencia() -> dict[str, Any]:
+    """Pix ENVIADO (despesa) com nome de estabelecimento determinístico, para a regra casar."""
+    return {
+        "id": 700,
+        "description": "Pix enviado",
+        "transaction_amount": 200,
+        "date_created": "2026-07-10T00:00:00.000-03:00",
+        "status": "approved",
+        "payer_id": 12345,
+        "collector": {"id": 999},
+        "additional_info": {"items": [{"title": "Pix enviado"}]},
+    }
+
+
+def _regra_de_transferencia(client: TestClient, destino: str) -> dict[str, Any]:
+    resposta = client.post(
+        "/api/categoryRules",
+        json={
+            "kind": "merchant",
+            "pattern": "Pix enviado",
+            "type": "transfer",
+            "toAccountId": destino,
+            "applyNow": False,
+        },
+    )
+    assert resposta.status_code == 201, resposta.text
+    return resposta.json()["rule"]
+
+
+def test_regra_de_transferencia_vira_transferencia_com_destino(
+    client: TestClient,
+    mercadopago_ligado: None,
+    mercadopago_falsa: MercadoPagoFalsa,
+) -> None:
+    """§47: o lancamento do provedor que casa com a regra nasce `transfer` com a conta de destino."""
+    _base(client)
+    client.post(
+        "/api/accounts",
+        json={
+            "id": "accDest",
+            "workspaceId": "wMP",
+            "name": "Conta Corrente",
+            "type": "checking",
+            "balance": 0,
+        },
+    )
+    mercadopago_falsa.pagamentos = [_pagamento_transferencia()]
+    regra = _regra_de_transferencia(client, "accDest")
+
+    resposta = client.post("/api/mercadopago/sync", json={"workspaceId": "wMP"})
+    assert resposta.status_code == 200, resposta.text
+
+    linha = _por_external_id(client, "mp-700")
+    assert linha["type"] == "transfer"
+    assert linha["toAccountId"] == "accDest"
+    assert linha["categoryId"] == regra["categoryId"]
+    assert linha["categorySource"] == "rule"
+    # A conta de destino (conta corrente) recebe o valor — a logica de fluxo.
+    assert _conta_por_id(client, "accDest")["balance"] == 200.0
+
+
+def test_trazer_de_volta_recria_como_transferencia(
+    client: TestClient,
+    mercadopago_ligado: None,
+    mercadopago_falsa: MercadoPagoFalsa,
+) -> None:
+    """O \"trazer de volta\" recria o lancamento desfeito JA como `transfer` (o bug relatado)."""
+    _base(client)
+    client.post(
+        "/api/accounts",
+        json={
+            "id": "accDest",
+            "workspaceId": "wMP",
+            "name": "Conta Corrente",
+            "type": "checking",
+            "balance": 0,
+        },
+    )
+    mercadopago_falsa.pagamentos = [_pagamento_transferencia()]
+    _regra_de_transferencia(client, "accDest")
+
+    primeira = client.post("/api/mercadopago/sync", json={"workspaceId": "wMP"})
+    assert primeira.status_code == 200, primeira.text
+    lote = client.get("/api/importJobs").json()[0]
+    assert client.post(f"/api/imports/{lote['id']}/undo").json()["removed"] == 1
+
+    com_retorno = client.post(
+        "/api/mercadopago/sync",
+        json={"workspaceId": "wMP", "trazerDeVolta": True},
+    )
+    assert com_retorno.status_code == 200, com_retorno.text
+    assert com_retorno.json()["transactionsRestored"] == 1
+
+    linha = _por_external_id(client, "mp-700")
+    assert linha["type"] == "transfer"
+    assert linha["toAccountId"] == "accDest"
+    assert _conta_por_id(client, "accDest")["balance"] == 200.0
+# 🧪 [FIM: TESTE - REGRA DE TRANSFERENCIA NO MERCADO PAGO]
+
+
 # 🧪 [INÍCIO: TESTE - PAGAMENTOS PAGINAM POR OFFSET]
 def test_pagamentos_paginam_por_offset(monkeypatch: pytest.MonkeyPatch) -> None:
     """O Mercado Pago usa `offset`/`limit` (nao o cursor da Pluggy) e exige datas ISO."""

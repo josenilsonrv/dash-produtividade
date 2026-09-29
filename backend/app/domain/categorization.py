@@ -180,12 +180,16 @@ def _compativel(regra: dict[str, Any], tipo: str, source: str) -> bool:
 
 
 # ⚙️ [INÍCIO: DOMÍNIO - CATEGORIZATION - APLICAR REGRA DE TRANSFERENCIA]
-def _aplicar_regra_de_transferencia(candidate: dict[str, Any], regra: dict[str, Any]) -> None:
+def aplicar_regra_de_transferencia(candidate: dict[str, Any], regra: dict[str, Any]) -> None:
     """Regra de transferencia (§47): alem da categoria, entrega o TIPO e o DESTINO ensinados.
 
     A regra de categoria normal so decide `categoryId`; esta tambem transforma o lancamento em
     `transfer` e aponta a conta de destino, para a proxima importacao do mesmo nome ja entrar com
     o par rastreado (sem reensinar). O destino e opcional — sem ele, so o tipo e ajustado.
+
+    E o PONTO UNICO dessa decisao: os fluxos de provedor (Mercado Pago e Open Finance) chegam com
+    `categoryId` ja resolvido, entao `categorizar` nao roda para eles — quem os converte e esta
+    funcao, chamada junto do casamento da regra (o mesmo destino que o arquivo recebe aqui).
     """
     if str(regra.get("type") or "") != "transfer":
         return
@@ -411,7 +415,7 @@ def categorizar(db: Session, candidate: dict[str, Any], *, contexto: CategoriaCo
         candidate["categorySource"] = "rule"
         if regra is not None:
             # §47: regra de transferencia tambem entrega o tipo e a conta de destino.
-            _aplicar_regra_de_transferencia(candidate, regra)
+            aplicar_regra_de_transferencia(candidate, regra)
             registrar_aliases(db, regra, contrapartes)
         _lembrar(contexto.historico, candidate)
         return

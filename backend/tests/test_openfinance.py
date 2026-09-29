@@ -547,6 +547,63 @@ def test_sincronizacao_cria_conta_e_lancamentos(
 # 🧪 [FIM: TESTE - SINCRONIZACAO CRIA CONTA E LANCAMENTOS]
 
 
+# 🧪 [INÍCIO: TESTE - REGRA DE TRANSFERENCIA NO OPEN FINANCE]
+def test_regra_de_transferencia_vira_transferencia_com_destino(
+    client: TestClient, pluggy_falsa: PluggyFalsa
+) -> None:
+    """§47: o lancamento do Open Finance que casa com a regra nasce `transfer` com o destino."""
+    conexao_id = _base(client)
+    client.post(
+        "/api/accounts",
+        json={
+            "id": "accDest",
+            "workspaceId": "wOF",
+            "name": "Conta Corrente",
+            "type": "checking",
+        },
+    )
+    criada = client.post(
+        "/api/categoryRules",
+        json={
+            "kind": "merchant",
+            "pattern": "Pix enviado",
+            "type": "transfer",
+            "toAccountId": "accDest",
+            "applyNow": False,
+        },
+    )
+    assert criada.status_code == 201, criada.text
+
+    pluggy_falsa.contas = [CONTA]
+    pluggy_falsa.transacoes = {
+        "acc-1": [
+            {
+                "id": "t-transf",
+                "description": "Pix enviado",
+                "amount": -200,
+                "date": "2026-07-10T00:00:00.000Z",
+                "merchant": {"name": "Pix enviado"},
+            }
+        ]
+    }
+
+    resumo = client.post(
+        f"/api/openfinance/connections/{conexao_id}/sync", json={"workspaceId": "wOF"}
+    ).json()
+    assert resumo["transactionsCreated"] == 1
+
+    linha = {str(t["externalId"]): t for t in _do_workspace(client, "transactions")}["t-transf"]
+    assert linha["type"] == "transfer"
+    assert linha["toAccountId"] == "accDest"
+    assert linha["categoryId"] == criada.json()["rule"]["categoryId"]
+    # A conta de DESTINO (conta corrente) recebe o valor; a de ORIGEM mantem o saldo do banco.
+    destino = [a for a in _do_workspace(client, "accounts") if a["id"] == "accDest"][0]
+    assert destino["balance"] == 200.0
+    origem = [a for a in _do_workspace(client, "accounts") if a["externalId"] == "acc-1"][0]
+    assert origem["balance"] == 1500.0
+# 🧪 [FIM: TESTE - REGRA DE TRANSFERENCIA NO OPEN FINANCE]
+
+
 # 🧪 [INÍCIO: TESTE - SINCRONIZAR DE NOVO NAO DUPLICA LANCAME]
 def test_sincronizar_de_novo_nao_duplica_lancamento(
     client: TestClient, pluggy_falsa: PluggyFalsa

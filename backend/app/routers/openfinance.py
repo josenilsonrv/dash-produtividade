@@ -28,8 +28,10 @@ from sqlalchemy.orm import Session
 from ..config import settings
 from ..db import SessionLocal, get_db
 from ..domain.accounts import atualizar_do_provedor
+from ..domain.balances import creditar_destino_das_transferencias
 from ..domain.categorization import (
     FONTE_OPENFINANCE,
+    aplicar_regra_de_transferencia,
     categoria_por_regra,
     registrar_aliases,
     regras_do_usuario,
@@ -358,18 +360,23 @@ def _preparar_lancamentos(
                 )
                 category_source = "keyword"
 
-        candidatos.append(
-            mapear_transacao(
-                lancamento,
-                workspace_id=workspace_id,
-                account_id=account_id,
-                card_id=card_id,
-                category_id=category_id,
-                instituicao=instituicao,
-                counterparties=contrapartes,
-                category_source=category_source,
-            )
+        linha = mapear_transacao(
+            lancamento,
+            workspace_id=workspace_id,
+            account_id=account_id,
+            card_id=card_id,
+            category_id=category_id,
+            instituicao=instituicao,
+            counterparties=contrapartes,
+            category_source=category_source,
         )
+        # §47: a regra de TRANSFERENCIA nao so decide a categoria — ela entrega o TIPO e a conta de
+        # DESTINO. O provedor monta o lancamento com a direcao dele e `toAccountId` vazio; aqui o
+        # par ensinado e aplicado (sem isto o `categorizar` nem rodava, porque o candidato chega
+        # com `categoryId`/`categorySource` ja resolvidos).
+        if regra_usada is not None:
+            aplicar_regra_de_transferencia(linha, regra_usada)
+        candidatos.append(linha)
 
     return candidatos, pulados
 # 🔄 [FIM: ROTA - OPENFINANCE - PREPARAR LANCAMENTOS]
@@ -514,6 +521,16 @@ def _sincronizar(
         aplicar_saldo=False,
         conciliacao_cruzada_depois=True,
     )
+    # SALDO DO DESTINO (§47): o lancamento que a REGRA converteu em transferencia credita a conta
+    # de destino (conta do usuario, seguindo a logica de fluxo). A ORIGEM nao e mexida: o saldo da
+    # conta sincronizada vem da instituicao (`conciliar`). BLINDADO: falha aqui nao descarta o lote.
+    try:
+        creditar_destino_das_transferencias(db, resultado.criados)
+        db.flush()
+    except Exception:  # noqa: BLE001
+        logger.exception(
+            "Open Finance: falha ao creditar a conta de destino das transferencias por regra."
+        )
     resumo["transactionsCreated"] = len(resultado.criados)
     resumo["transactionsSkipped"] = resultado.pulados
     resumo["possible"] = resultado.possiveis

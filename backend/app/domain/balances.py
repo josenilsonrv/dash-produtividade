@@ -76,6 +76,38 @@ def clear_effect(db: Session, transaction: Mapping[str, Any]) -> None:
 # ⚙️ [FIM: DOMÍNIO - BALANCES - CLEAR EFFECT]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - BALANCES - CREDITAR DESTINO DAS TRANSFERENCIAS]
+def creditar_destino_das_transferencias(db: Session, transaction_ids: Iterable[str]) -> int:
+    """Credita a conta de DESTINO dos lancamentos que a REGRA converteu em transferencia (§47).
+
+    O provedor importa SEM aplicar saldo na origem: a conta do Mercado Pago e recalculada por
+    `saldo_das_movimentacoes` e a do Open Finance vem da instituicao. O DESTINO, porem, e uma conta
+    do usuario (conta corrente) e recebe o valor — e a logica de fluxo (o dinheiro entrou nele).
+
+    Passam SO os lancamentos que a REGRA de transferencia criou (`categorySource == "rule"`, com
+    `toAccountId` e sem `transferGroupId`): o par fundido pelo pareamento (§52) se acerta sozinho e
+    nao e tocado aqui. `adjust_account` respeita a conta cujo saldo vem da instituicao (§48) e a
+    origem nao e mexida, entao sincronizar de novo nao duplica nada.
+    """
+    from ..models import Transaction
+
+    creditados = 0
+    for identificador in transaction_ids:
+        linha = db.get(Transaction, identificador)
+        if linha is None:
+            continue
+        if linha.type != "transfer" or not linha.toAccountId:
+            continue
+        if linha.categorySource != "rule" or linha.transferGroupId:
+            continue
+        if linha.status != "paid" or linha.cardId:
+            continue
+        adjust_account(db, linha.toAccountId, float(linha.amount or 0))
+        creditados += 1
+    return creditados
+# ⚙️ [FIM: DOMÍNIO - BALANCES - CREDITAR DESTINO DAS TRANSFERENCIAS]
+
+
 # ⚙️ [INÍCIO: DOMÍNIO - BALANCES - SALDO DAS MOVIMENTACOES]
 def saldo_das_movimentacoes(db: Session, account_id: str) -> float:
     """Saldo da conta somando as movimentacoes JA REALIZADAS (receitas menos despesas).

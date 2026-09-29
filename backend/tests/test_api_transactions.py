@@ -196,6 +196,36 @@ def test_transferencia_paga_mexe_nas_duas_contas(client: TestClient) -> None:
 # 🧪 [FIM: TESTE - TRANSFERENCIA PAGA MEXE NAS DUAS CONTAS]
 
 
+# 🧪 [INÍCIO: TESTE - TRANSFERENCIA PARA A MESMA CONTA E NEUTRA]
+def test_transferencia_para_a_mesma_conta_e_neutra(client: TestClient) -> None:
+    """Origem = destino (guardar e resgatar na conta corrente): aceita e SEM efeito no saldo.
+
+    E o caso em que o dinheiro apenas fica guardado na conta e depois e resgatado para ela: o
+    debito e o credito caem na MESMA conta, entao o saldo nao muda. O servidor nunca teve a trava
+    "destino diferente da origem" (ela existia so na tela); aqui fica provado o efeito neutro.
+    """
+    _create_account(client, "acc1", 1000)
+
+    response = client.post(
+        "/api/transactions",
+        json={
+            "type": "transfer",
+            "description": "Resgate para a conta corrente",
+            "amount": 400,
+            "date": "2025-01-20",
+            "accountId": "acc1",
+            "toAccountId": "acc1",
+            "status": "paid",
+            "tags": [],
+        },
+    )
+
+    assert response.status_code == 201, response.text
+    assert response.json()["toAccountId"] == "acc1"
+    assert client.get("/api/accounts/acc1").json()["balance"] == 1000
+# 🧪 [FIM: TESTE - TRANSFERENCIA PARA A MESMA CONTA E NEUTRA]
+
+
 # 🧪 [INÍCIO: TESTE - TRANSACAO PENDENTE NAO AJUSTA SALDO]
 def test_transacao_pendente_nao_ajusta_saldo(client: TestClient) -> None:
     _create_account(client, balance=1000)

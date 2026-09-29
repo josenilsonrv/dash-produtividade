@@ -40,17 +40,19 @@ describe('validação do lançamento', () => {
     expect(erros.accountId).toBeTruthy();
   });
 
-  it('recusa transferência com a mesma conta nas duas pontas', () => {
+  it('aceita a MESMA conta nas duas pontas (guardar e resgatar na conta corrente)', () => {
+    // O dinheiro so fica guardado na conta e depois e resgatado para ela: origem = destino. O
+    // efeito no saldo e neutro por construcao, entao a transferencia e valida.
     const erros = validateTransactionForm(
       emptyTransactionForm({
         type: 'transfer',
         amount: '5',
-        description: 'Pix',
+        description: 'Resgate',
         accountId: 'acc1',
         toAccountId: 'acc1',
       }),
     );
-    expect(erros.toAccountId).toBeTruthy();
+    expect(erros).toEqual({});
   });
 });
 // ⚙️ [FIM: LIB - TRANSACTIONFORM]

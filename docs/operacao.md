@@ -560,7 +560,9 @@ origem/destino fica rastreado sem reensinar. Dois cuidados:
   converter o histórico mudaria o efeito no **saldo** de lançamentos já gravados.
 
 No modal, a **conta de origem** de um lançamento importado é fato (travada); a **conta de
-destino** é sua organização e continua editável.
+destino** é sua organização e continua editável — inclusive **igual à origem**: guardar e depois
+resgatar na mesma conta corrente é uma transferência válida (o efeito no saldo é neutro, porque
+débito e crédito caem na mesma conta).
 
 > Se o nome variar entre importações, ajuste a **palavra da regra** (ou confie nos aliases
 > aprendidos/regex de normalização) — como em qualquer regra de categorização.

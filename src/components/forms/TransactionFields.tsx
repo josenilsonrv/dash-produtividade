@@ -192,7 +192,7 @@ export const TransactionFields: React.FC<TransactionFieldsProps> = ({
           <Field
             label="Conta de destino"
             error={errors.toAccountId}
-            hint="O outro lado da transferência. Mesmo em lançamento importado o destino é a sua organização — o vínculo com a importação continua registrado."
+            hint="O outro lado da transferência — pode ser a MESMA conta (guardar e resgatar nela). Mesmo em lançamento importado o destino é a sua organização; o vínculo com a importação continua registrado."
           >
             <Select
               value={form.toAccountId}

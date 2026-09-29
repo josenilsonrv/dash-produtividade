@@ -78,12 +78,12 @@ export function validateTransactionForm(form: TransactionFormState): Record<stri
   if (!amount || amount <= 0) next.amount = 'Informe um valor maior que zero.';
   if (!form.date) next.date = 'Informe a data.';
   if (form.type === 'transfer') {
-    // Transferencia importada tem UM lado so: o outro banco nao e conhecido (§47). Por
-    // isso basta informar uma das contas — e, quando as duas vierem, nao podem ser iguais.
+    // Transferencia entre contas proprias admite UM lado so (§47: o outro banco nao e conhecido) e
+    // tambem as DUAS pontas na MESMA conta — e o que acontece quando o dinheiro apenas fica guardado
+    // na conta e depois e resgatado para ela. O efeito no saldo e neutro por construcao (debita e
+    // credita a mesma conta), entao nao ha o que proibir.
     if (!form.accountId && !form.toAccountId) {
       next.accountId = 'Informe a conta de origem ou de destino.';
-    } else if (form.accountId && form.toAccountId && form.toAccountId === form.accountId) {
-      next.toAccountId = 'A conta de destino deve ser diferente.';
     }
   } else {
     if (!form.accountId) next.accountId = 'Selecione a conta.';

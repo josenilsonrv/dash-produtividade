@@ -614,6 +614,40 @@ def test_trazer_de_volta_recria_como_transferencia(
 # 🧪 [FIM: TESTE - REGRA DE TRANSFERENCIA NO MERCADO PAGO]
 
 
+# 🧪 [INÍCIO: TESTE - TRANSFERENCIA PARA A MESMA CONTA E NEUTRA]
+def test_transferencia_para_a_mesma_conta_e_neutra_e_o_desfazer_zera(
+    client: TestClient,
+    mercadopago_ligado: None,
+    mercadopago_falsa: MercadoPagoFalsa,
+) -> None:
+    """§47: destino = origem e' NEUTRO (guardar/resgatar na propria corrente nao mexe no saldo).
+
+    Regressao: o lancamento ficava com +valor na conta (o debito e o credito sao da mesma conta e
+    se cancelam) e o "Desfazer" nao conseguia reverter — sobrava o valor com ZERO transacoes.
+    """
+    _base(client)
+    mercadopago_falsa.pagamentos = []
+    client.post("/api/mercadopago/sync", json={"workspaceId": "wMP"})  # cria a conta sincronizada
+    conta = _conta_mp(client)
+    _regra_de_transferencia(client, conta["id"])  # destino = a PROPRIA conta
+    mercadopago_falsa.pagamentos = [_pagamento_transferencia()]
+
+    assert client.post("/api/mercadopago/sync", json={"workspaceId": "wMP"}).status_code == 200
+
+    linha = _por_external_id(client, "mp-700")
+    assert linha["type"] == "transfer"
+    assert linha["toAccountId"] == conta["id"]
+    # Neutra: a conta (checking, entra no Saldo) fica em ZERO.
+    assert _conta_por_id(client, conta["id"])["balance"] == 0.0
+
+    lote = client.get("/api/importJobs").json()[0]
+    assert client.post(f"/api/imports/{lote['id']}/undo").json()["removed"] == 1
+    # E o desfazer zera de verdade: nao sobra residuo com zero transacoes.
+    assert client.get("/api/transactions").json() == []
+    assert _conta_por_id(client, conta["id"])["balance"] == 0.0
+# 🧪 [FIM: TESTE - TRANSFERENCIA PARA A MESMA CONTA E NEUTRA]
+
+
 # 🧪 [INÍCIO: TESTE - PAGAMENTOS PAGINAM POR OFFSET]
 def test_pagamentos_paginam_por_offset(monkeypatch: pytest.MonkeyPatch) -> None:
     """O Mercado Pago usa `offset`/`limit` (nao o cursor da Pluggy) e exige datas ISO."""

@@ -98,6 +98,10 @@ def creditar_destino_das_transferencias(db: Session, transaction_ids: Iterable[s
             continue
         if linha.type != "transfer" or not linha.toAccountId:
             continue
+        # Transferencia para a MESMA conta (§47): neutra — nao ha o que creditar (o debito e o
+        # credito se cancelam). Sem isto a conta ficava com +valor e o "Desfazer" nao zerava.
+        if linha.toAccountId == linha.accountId:
+            continue
         if linha.categorySource != "rule" or linha.transferGroupId:
             continue
         if linha.status != "paid" or linha.cardId:
@@ -148,6 +152,11 @@ def saldo_das_movimentacoes(db: Session, account_id: str) -> float:
         elif linha.type == "expense":
             total -= valor
         elif linha.type == "transfer":
+            # Transferencia para a MESMA conta (§47): o debito e o credito sao da mesma conta e se
+            # cancelam — neutra. Sem esta trava, guardar/resgatar na propria corrente inflava o
+            # saldo (e o "Desfazer" nao tinha como reverter: o efeito nunca foi aplicado).
+            if linha.accountId == account_id and linha.toAccountId == account_id:
+                continue
             total += valor if linha.toAccountId == account_id else -valor
     return round(total, 2)
 # ⚙️ [FIM: DOMÍNIO - BALANCES - SALDO DAS MOVIMENTACOES]

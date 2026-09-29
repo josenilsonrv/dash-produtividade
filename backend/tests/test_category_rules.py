@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
 from backend.app.domain.categorization import LIMITE_DA_CHAVE, registrar_aliases
-from backend.app.models import Budget, Category, CategoryRule, Transaction, Workspace
+from backend.app.models import Account, Budget, Category, CategoryRule, Transaction, Workspace
 
 
 # 🧪 [INÍCIO: TESTE - SEED]
@@ -369,6 +369,108 @@ def test_regra_de_categoria_normal_tem_destino_nulo(db_session: Session) -> None
 
     assert db_session.get(CategoryRule, "r-cat").toAccountId is None
 # 🧪 [FIM: TESTE - REGRA GUARDA A CONTA DE DESTINO]
+
+
+# 🧪 [INÍCIO: TESTE - REGRA DE TRANSFERENCIA GUARDA O DESTINO]
+def _seed_contas(db: Session) -> None:
+    for cid, nome in (("acc-destino", "Carteira MP"), ("acc-outra", "Poupanca")):
+        db.add(
+            Account(
+                id=cid,
+                workspaceId="w1",
+                name=nome,
+                institution="MP",
+                type="digital",
+                balance=0,
+                color="#0ea5e9",
+                icon="wallet",
+                currency="BRL",
+            )
+        )
+    db.commit()
+
+
+def test_regra_de_transferencia_guarda_destino_e_categoria_neutra(
+    client: TestClient, db_session: Session
+) -> None:
+    """§47: ensinar a transferencia guarda o destino e usa a categoria neutra "Transferencias"."""
+    _seed(db_session)
+    _seed_contas(db_session)
+
+    resposta = client.post(
+        "/api/categoryRules",
+        json={
+            "kind": "institution",
+            "pattern": "Pix recebido",
+            "type": "transfer",
+            "toAccountId": "acc-destino",
+        },
+    )
+
+    assert resposta.status_code == 201, resposta.text
+    regra = resposta.json()["rule"]
+    assert regra["type"] == "transfer"
+    assert regra["toAccountId"] == "acc-destino"
+    assert regra["categoryId"], "a categoria neutra deveria ter sido resolvida"
+
+
+def test_regra_de_transferencia_recusa_conta_inexistente(
+    client: TestClient, db_session: Session
+) -> None:
+    """O destino precisa existir: sem isso a regra apontaria para uma conta fantasma."""
+    _seed(db_session)
+
+    resposta = client.post(
+        "/api/categoryRules",
+        json={
+            "kind": "institution",
+            "pattern": "Pix XPTO",
+            "type": "transfer",
+            "toAccountId": "acc-fantasma",
+        },
+    )
+
+    assert resposta.status_code == 422, resposta.text
+    assert client.get("/api/categoryRules").json() == []
+
+
+def test_regra_de_categoria_normal_nao_tem_destino(
+    client: TestClient, db_session: Session
+) -> None:
+    """A coluna e especifica da transferencia: a regra de categoria normal fica sem destino."""
+    _seed(db_session)
+
+    regra = _criar_regra(client).json()["rule"]
+
+    assert regra["toAccountId"] is None
+
+
+def test_editar_regra_define_e_limpa_o_destino(
+    client: TestClient, db_session: Session
+) -> None:
+    """O destino e editavel e `null`/vazio LIMPA (a regra volta a so converter o tipo)."""
+    _seed(db_session)
+    _seed_contas(db_session)
+    criada = client.post(
+        "/api/categoryRules",
+        json={
+            "kind": "institution",
+            "pattern": "Pix recebido",
+            "type": "transfer",
+            "toAccountId": "acc-destino",
+        },
+    ).json()["rule"]
+
+    trocada = client.put(
+        f"/api/categoryRules/{criada['id']}", json={"toAccountId": "acc-outra"}
+    )
+    assert trocada.status_code == 200, trocada.text
+    assert trocada.json()["toAccountId"] == "acc-outra"
+
+    limpa = client.put(f"/api/categoryRules/{criada['id']}", json={"toAccountId": None})
+    assert limpa.status_code == 200, limpa.text
+    assert limpa.json()["toAccountId"] is None
+# 🧪 [FIM: TESTE - REGRA DE TRANSFERENCIA GUARDA O DESTINO]
 
 
 # 🧪 [FIM: TESTE - CATEGORY_RULES]

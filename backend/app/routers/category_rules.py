@@ -28,7 +28,8 @@ from ..domain.categorization import (
     texto_da_chave,
     validar_chave,
 )
-from ..models import Category, CategoryRule, Transaction
+from ..domain.lancamentos import categoria_de_transferencia
+from ..models import Account, Category, CategoryRule, Transaction
 from ..security import get_current_user_id, owned_workspace_ids
 
 router = APIRouter(prefix="/api/categoryRules", tags=["categoryRules"])
@@ -54,6 +55,20 @@ def _categoria_do_usuario(db: Session, category_id: str, user_id: str | None) ->
         raise HTTPException(403, "Categoria nao pertence ao usuario.")
     return categoria
 # 🔄 [FIM: ROTA - CATEGORY RULES - CATEGORIA DO USUARIO]
+
+
+# 🔄 [INÍCIO: ROTA - CATEGORY RULES - CONTA DO USUARIO]
+def _conta_do_usuario(db: Session, account_id: str, user_id: str | None) -> Account:
+    """Conta de DESTINO de uma regra de transferencia (§47): precisa existir e ser do usuario."""
+    if not account_id:
+        raise HTTPException(422, "Informe a conta de destino.")
+    conta = db.get(Account, account_id)
+    if conta is None:
+        raise HTTPException(422, "Conta de destino nao encontrada.")
+    if user_id is not None and conta.workspaceId not in owned_workspace_ids(db, user_id):
+        raise HTTPException(403, "Conta de destino nao pertence ao usuario.")
+    return conta
+# 🔄 [FIM: ROTA - CATEGORY RULES - CONTA DO USUARIO]
 
 
 # 🔄 [INÍCIO: ROTA - CATEGORY RULES - DO USUARIO]
@@ -128,7 +143,17 @@ def create_rule(
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
     kind = str(payload.get("kind") or "").strip()
+    tipo = str(payload.get("type") or "both")
+    to_account_id = str(payload.get("toAccountId") or "").strip() or None
     category_id = str(payload.get("categoryId") or "").strip()
+    if tipo == "transfer":
+        # Regra de TRANSFERENCIA entre contas proprias (§47): como o dinheiro so mudou de lugar, a
+        # categoria e a neutra "Transferencias" (garantida na hora quando nao vier uma). O destino
+        # e OPCIONAL — uma ponta so continua sendo transferencia; com destino, o par fica rastreado.
+        if to_account_id:
+            _conta_do_usuario(db, to_account_id, user_id)
+        if not category_id:
+            category_id = categoria_de_transferencia(db, user_id=user_id)
     _categoria_do_usuario(db, category_id, user_id)
 
     match_key = chave(pattern)
@@ -142,8 +167,14 @@ def create_rule(
     ).scalars().first()
     if existente is not None:
         _do_usuario(existente, user_id)
-        if existente.categoryId != category_id:
+        if (
+            existente.categoryId != category_id
+            or existente.type != tipo
+            or (existente.toAccountId or None) != to_account_id
+        ):
             existente.categoryId = category_id
+            existente.type = tipo
+            existente.toAccountId = to_account_id
             existente.updatedAt = _agora()
             db.commit()
             db.refresh(existente)
@@ -164,7 +195,8 @@ def create_rule(
         ],
         counterpartyId=str(payload.get("counterpartyId") or "").strip() or None,
         categoryId=category_id,
-        type=str(payload.get("type") or "both"),
+        type=tipo,
+        toAccountId=to_account_id,
         source=str(payload.get("source") or ""),
         active=True,
         createdAt=_agora(),
@@ -194,7 +226,7 @@ def update_rule(
     db: Session = Depends(get_db),
     user_id: str | None = Depends(get_current_user_id),
 ) -> dict[str, Any]:
-    """Edita uma regra: categoria, tipo, origem, estado (ativa/pausada) e nome."""
+    """Edita uma regra: categoria, tipo, origem, estado (ativa/pausada), nome e destino."""
     regra = db.get(CategoryRule, rule_id)
     if regra is None:
         raise HTTPException(404, "Regra nao encontrada.")
@@ -204,7 +236,17 @@ def update_rule(
         _categoria_do_usuario(db, str(payload["categoryId"]), user_id)
         regra.categoryId = str(payload["categoryId"])
     if "type" in payload and payload["type"]:
-        regra.type = str(payload["type"])
+        novo_tipo = str(payload["type"])
+        # Virou regra de TRANSFERENCIA (§47) sem categoria propria: usa a neutra "Transferencias".
+        if novo_tipo == "transfer" and not regra.categoryId:
+            regra.categoryId = categoria_de_transferencia(db, user_id=user_id)
+        regra.type = novo_tipo
+    if "toAccountId" in payload:
+        # Destino e OPCIONAL: `null`/vazio limpa (a regra volta a so converter o tipo).
+        novo_destino = str(payload.get("toAccountId") or "").strip() or None
+        if novo_destino:
+            _conta_do_usuario(db, novo_destino, user_id)
+        regra.toAccountId = novo_destino
     if "source" in payload and payload["source"] is not None:
         regra.source = str(payload["source"])
     if "pattern" in payload and payload["pattern"]:

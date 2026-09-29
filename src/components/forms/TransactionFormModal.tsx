@@ -62,7 +62,11 @@ function mensagemDaRegra(
 // 🎨 [INÍCIO: COMPONENTE - TRANSACTIONFORMMODAL - TRANSACTION FORM MODAL]
 export const TransactionFormModal: React.FC<TransactionFormModalProps> = ({ isOpen, onClose, editing, onSaved }) => {
   const { costCenters, importJobs, addTransaction, updateTransaction, addCategoryRule, pushToast, categories, categoryKeywords, transactions, categoryRules, formatCurrency } = useApp();
-  const [form, setForm] = useState<TransactionFormState>(emptyTransactionForm);
+  // Inicializa JÁ com os dados de edição (o `useEffect` abaixo reafirma ao abrir): sem isto, o
+  // primeiro render mostraria o formulário vazio por um instante.
+  const [form, setForm] = useState<TransactionFormState>(() =>
+    editing ? transactionToForm(editing) : emptyTransactionForm(),
+  );
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [permanente, setPermanente] = useState(false);
   const [aplicarAnteriores, setAplicarAnteriores] = useState(true);
@@ -105,8 +109,12 @@ export const TransactionFormModal: React.FC<TransactionFormModalProps> = ({ isOp
   const chaveSugerida = fator?.name ?? editing?.description ?? form.description.trim();
   const chaveDaRegra = chaveManual ?? chaveSugerida;
   const erroDaChave = validarChaveDaRegra(chaveDaRegra);
-  const tipoDaRegra: CategoryRule['type'] =
-    tipoManual ?? (form.type === 'transfer' ? 'both' : form.type);
+  /**
+   * TRANSFERÊNCIA entre contas próprias (§47): o tipo da REGRA é `transfer` (não "both") — ela
+   * converte a próxima importação do mesmo nome e guarda a conta de destino.
+   */
+  const ehTransferencia = form.type === 'transfer';
+  const tipoDaRegra: CategoryRule['type'] = tipoManual ?? (ehTransferencia ? 'transfer' : form.type);
   /** A palavra escolhida é um rótulo de instrumento ("Pix", "Saldo Mercado Pago")? Aviso, não trava. */
   const rotuloEstrutural = ehRotuloEstrutural(chaveDaRegra);
   /**
@@ -118,8 +126,12 @@ export const TransactionFormModal: React.FC<TransactionFormModalProps> = ({ isOp
     () => (permanente ? alcanceDaRegra(chaveDaRegra, transactions, tipoDaRegra) : null),
     [permanente, chaveDaRegra, tipoDaRegra, transactions],
   );
-  /** §M9/D6: "permanente" vale na CRIAÇÃO e na edição (regra por contraparte/descrição). */
-  const podeTornarPermanente = Boolean(form.categoryId) && !erroDaChave;
+  /**
+   * §M9/D6: "permanente" vale na CRIAÇÃO e na edição (regra por contraparte/descrição).
+   * §47: na transferência não se exige categoria — o servidor usa a neutra "Transferências"; o que
+   * precisa estar válido é a palavra da regra (o destino é opcional).
+   */
+  const podeTornarPermanente = !erroDaChave && (ehTransferencia || Boolean(form.categoryId));
 
   /** Lote que trouxe o lançamento (§46) — o rastro fica visível na tela. */
   const lote = editing?.importJobId
@@ -187,6 +199,7 @@ export const TransactionFormModal: React.FC<TransactionFormModalProps> = ({ isOp
           pattern: textoDaChave(chaveDaRegra),
           categoryId: form.categoryId,
           type: tipoDaRegra,
+          toAccountId: ehTransferencia ? form.toAccountId || undefined : undefined,
           counterpartyId: fator?.id,
           applyNow: aplicarAnteriores,
         })
@@ -226,6 +239,7 @@ export const TransactionFormModal: React.FC<TransactionFormModalProps> = ({ isOp
       pattern: textoDaChave(chaveDaRegra),
       categoryId: form.categoryId,
       type: tipoDaRegra,
+      toAccountId: ehTransferencia ? form.toAccountId || undefined : undefined,
       counterpartyId: fator?.id,
       applyNow: aplicarAnteriores,
     })
@@ -266,72 +280,84 @@ export const TransactionFormModal: React.FC<TransactionFormModalProps> = ({ isOp
         lockFacts={Boolean(editing && isImported(editing))}
       />
 
-      {form.type !== 'transfer' && (
-        <div className="mt-4 p-3 rounded-xl border border-indigo-200/70 dark:border-indigo-900/40 bg-indigo-50/60 dark:bg-indigo-950/20 space-y-2">
-          <label className="flex items-start gap-2 text-sm text-gray-700 dark:text-gray-200">
-            <input
-              type="checkbox"
-              checked={permanente}
-              disabled={!form.categoryId}
-              onChange={(e) => setPermanente(e.target.checked)}
-              className="mt-0.5 w-4 h-4 rounded border-gray-300 text-indigo-600 focus:ring-indigo-500 disabled:opacity-50"
-            />
-            <span>
-              <strong>Categorização permanente</strong> — sempre categorizar como esta categoria
-              os lançamentos que casarem com a palavra abaixo.
-              {fator && (
-                <span className="block text-xs text-gray-500 dark:text-gray-400">
-                  Nome detectado na importação: {ROTULO_DO_FATOR[fator.kind]}{' '}
-                  <strong>{`“${fator.name}”`}</strong>
+      {/* §45/§47: regra permanente. Numa transferência ela converte as próximas importações do
+          mesmo nome (tipo + conta de destino); nos demais tipos, categoriza. */}
+      <div className="mt-4 p-3 rounded-xl border border-indigo-200/70 dark:border-indigo-900/40 bg-indigo-50/60 dark:bg-indigo-950/20 space-y-2">
+        <label className="flex items-start gap-2 text-sm text-gray-700 dark:text-gray-200">
+          <input
+            type="checkbox"
+            checked={permanente}
+            disabled={!podeTornarPermanente}
+            onChange={(e) => setPermanente(e.target.checked)}
+            className="mt-0.5 w-4 h-4 rounded border-gray-300 text-indigo-600 focus:ring-indigo-500 disabled:opacity-50"
+          />
+          <span>
+            {ehTransferencia ? (
+              <>
+                <strong>Regra permanente</strong> — as próximas importações que casarem com a
+                palavra abaixo entram como <strong>transferência</strong>
+                {form.toAccountId ? ' para esta conta de destino' : ''}.
+              </>
+            ) : (
+              <>
+                <strong>Categorização permanente</strong> — sempre categorizar como esta categoria
+                os lançamentos que casarem com a palavra abaixo.
+              </>
+            )}
+            {fator && (
+              <span className="block text-xs text-gray-500 dark:text-gray-400">
+                Nome detectado na importação: {ROTULO_DO_FATOR[fator.kind]}{' '}
+                <strong>{`“${fator.name}”`}</strong>
+              </span>
+            )}
+          </span>
+        </label>
+
+        {permanente && (
+          <div className="space-y-2 ps-6">
+            {/*
+              PALAVRA da regra (§45): escolha do USUÁRIO — palavra simples ou frase, sem
+              julgamento de "genérico". O teto de caracteres é o da legenda do provedor:
+              acima dele a chave nunca casaria (o servidor recusa com o mesmo número).
+            */}
+            <div>
+              <label
+                htmlFor="chave-da-regra"
+                className="block text-xs font-medium text-gray-700 dark:text-gray-200 mb-1"
+              >
+                Palavra da regra
+              </label>
+              <input
+                id="chave-da-regra"
+                value={chaveDaRegra}
+                maxLength={LIMITE_DA_CHAVE}
+                onChange={(e) => setChaveManual(e.target.value)}
+                placeholder="Ex.: Netflix, Uber, saldo mercado pago"
+                className={`w-full px-3 py-2 rounded-xl border text-sm bg-white dark:bg-gray-700 text-gray-900 dark:text-white outline-none focus:ring-2 focus:ring-indigo-500 ${
+                  erroDaChave ? 'border-red-400' : 'border-gray-200 dark:border-gray-600'
+                }`}
+              />
+              <p className="mt-1 flex flex-wrap items-center gap-x-2 text-xs">
+                <span className={erroDaChave ? 'text-red-500' : 'text-gray-400'}>
+                  {erroDaChave ??
+                    'Casa quando a legenda for igual, contiver a palavra ou for muito parecida.'}
                 </span>
-              )}
-            </span>
-          </label>
+                <span className="text-gray-400">
+                  {textoDaChave(chaveDaRegra).length}/{LIMITE_DA_CHAVE}
+                </span>
+                {chaveManual !== null && chaveSugerida && (
+                  <button
+                    type="button"
+                    onClick={() => setChaveManual(null)}
+                    className="text-indigo-600 dark:text-indigo-400 underline"
+                  >
+                    usar o nome detectado (“{chaveSugerida}”)
+                  </button>
+                )}
+              </p>
+            </div>
 
-          {permanente && (
-            <div className="space-y-2 ps-6">
-              {/*
-                PALAVRA da regra (§45): escolha do USUÁRIO — palavra simples ou frase, sem
-                julgamento de "genérico". O teto de caracteres é o da legenda do provedor:
-                acima dele a chave nunca casaria (o servidor recusa com o mesmo número).
-              */}
-              <div>
-                <label
-                  htmlFor="chave-da-regra"
-                  className="block text-xs font-medium text-gray-700 dark:text-gray-200 mb-1"
-                >
-                  Palavra da regra
-                </label>
-                <input
-                  id="chave-da-regra"
-                  value={chaveDaRegra}
-                  maxLength={LIMITE_DA_CHAVE}
-                  onChange={(e) => setChaveManual(e.target.value)}
-                  placeholder="Ex.: Netflix, Uber, saldo mercado pago"
-                  className={`w-full px-3 py-2 rounded-xl border text-sm bg-white dark:bg-gray-700 text-gray-900 dark:text-white outline-none focus:ring-2 focus:ring-indigo-500 ${
-                    erroDaChave ? 'border-red-400' : 'border-gray-200 dark:border-gray-600'
-                  }`}
-                />
-                <p className="mt-1 flex flex-wrap items-center gap-x-2 text-xs">
-                  <span className={erroDaChave ? 'text-red-500' : 'text-gray-400'}>
-                    {erroDaChave ??
-                      'Casa quando a legenda for igual, contiver a palavra ou for muito parecida.'}
-                  </span>
-                  <span className="text-gray-400">
-                    {textoDaChave(chaveDaRegra).length}/{LIMITE_DA_CHAVE}
-                  </span>
-                  {chaveManual !== null && chaveSugerida && (
-                    <button
-                      type="button"
-                      onClick={() => setChaveManual(null)}
-                      className="text-indigo-600 dark:text-indigo-400 underline"
-                    >
-                      usar o nome detectado (“{chaveSugerida}”)
-                    </button>
-                  )}
-                </p>
-              </div>
-
+            {!ehTransferencia && (
               <label className="flex items-center gap-2 text-xs text-gray-600 dark:text-gray-300">
                 Vale para
                 <select
@@ -344,39 +370,46 @@ export const TransactionFormModal: React.FC<TransactionFormModalProps> = ({ isOp
                   <option value="both">Ambas</option>
                 </select>
               </label>
+            )}
 
-              {/* Aviso (NÃO bloqueio): a palavra é um rótulo de instrumento do próprio app. */}
-              {rotuloEstrutural && (
-                <p className="flex items-start gap-1.5 text-xs text-amber-700 dark:text-amber-300">
-                  <Icon name="info" size={14} className="mt-0.5 shrink-0" />
-                  <span>
-                    “{chaveDaRegra || 'sem nome'}” é o nome de um <strong>meio de pagamento</strong>{' '}
-                    (não de uma contraparte): a regra tende a alcançar lançamentos de origens
-                    diferentes. Confira o alcance abaixo — se for o que você quer, siga.
-                  </span>
-                </p>
-              )}
+            {/* Aviso (NÃO bloqueio): a palavra é um rótulo de instrumento do próprio app. */}
+            {rotuloEstrutural && (
+              <p className="flex items-start gap-1.5 text-xs text-amber-700 dark:text-amber-300">
+                <Icon name="info" size={14} className="mt-0.5 shrink-0" />
+                <span>
+                  “{chaveDaRegra || 'sem nome'}” é o nome de um <strong>meio de pagamento</strong>{' '}
+                  (não de uma contraparte): a regra tende a alcançar lançamentos de origens
+                  diferentes. Confira o alcance abaixo — se for o que você quer, siga.
+                </span>
+              </p>
+            )}
 
-              {alcance && (
-                <p className="text-xs text-gray-600 dark:text-gray-300">
-                  <strong>Alcance:</strong> pega {alcance.total} lançamento(s) já existente(s)
-                  {alcance.total > 0 &&
-                    ` (${[
-                      alcance.despesas > 0 ? `${alcance.despesas} despesa(s)` : '',
-                      alcance.receitas > 0 ? `${alcance.receitas} receita(s)` : '',
-                      alcance.transferencias > 0
-                        ? `${alcance.transferencias} transferência(s)`
-                        : '',
-                    ]
-                      .filter(Boolean)
-                      .join(' · ')})`}
-                  .
-                  {alcance.nomes.length > 0 && (
-                    <span className="block text-gray-400">Ex.: {alcance.nomes.join(' · ')}</span>
-                  )}
-                </p>
-              )}
+            {alcance && (
+              <p className="text-xs text-gray-600 dark:text-gray-300">
+                <strong>Alcance:</strong> pega {alcance.total} lançamento(s) já existente(s)
+                {alcance.total > 0 &&
+                  ` (${[
+                    alcance.despesas > 0 ? `${alcance.despesas} despesa(s)` : '',
+                    alcance.receitas > 0 ? `${alcance.receitas} receita(s)` : '',
+                    alcance.transferencias > 0
+                      ? `${alcance.transferencias} transferência(s)`
+                      : '',
+                  ]
+                    .filter(Boolean)
+                    .join(' · ')})`}
+                .
+                {alcance.nomes.length > 0 && (
+                  <span className="block text-gray-400">Ex.: {alcance.nomes.join(' · ')}</span>
+                )}
+              </p>
+            )}
 
+            {ehTransferencia ? (
+              <p className="text-xs text-gray-500 dark:text-gray-400">
+                Vale para as próximas importações — o tipo e a conta de destino são aplicados nos
+                lançamentos que casarem daqui em diante.
+              </p>
+            ) : (
               <label className="flex items-center gap-2 text-xs text-gray-600 dark:text-gray-300">
                 <input
                   type="checkbox"
@@ -387,16 +420,16 @@ export const TransactionFormModal: React.FC<TransactionFormModalProps> = ({ isOp
                 Aplicar também aos lançamentos anteriores que casarem (não sobrescreve categorias
                 definidas à mão).
               </label>
-            </div>
-          )}
+            )}
+          </div>
+        )}
 
-          {!form.categoryId && (
-            <p className="text-xs text-gray-500 dark:text-gray-400">
-              Escolha a categoria do lançamento para poder torná-la permanente.
-            </p>
-          )}
-        </div>
-      )}
+        {!ehTransferencia && !form.categoryId && (
+          <p className="text-xs text-gray-500 dark:text-gray-400">
+            Escolha a categoria do lançamento para poder torná-la permanente.
+          </p>
+        )}
+      </div>
 
       {/*
         Trilha de ponta a ponta (§46), somente leitura: mostra o que o sistema já sabe sobre

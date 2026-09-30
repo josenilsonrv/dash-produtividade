@@ -39,6 +39,10 @@ def _efeito_no_saldo(transaction: Transaction, account_id: str) -> float:
     if transaction.type == "expense":
         return -amount if transaction.accountId == account_id else 0.0
     if transaction.type == "transfer":
+        # Origem e DESTINO na MESMA conta (§47): vale a ponta de DESTINO — o valor entra na conta.
+        # Mesma regra de `apply_effect`/`saldo_das_movimentacoes`.
+        if transaction.accountId and transaction.accountId == transaction.toAccountId:
+            return amount if transaction.toAccountId == account_id else 0.0
         efeito = 0.0
         if transaction.accountId == account_id:
             efeito -= amount

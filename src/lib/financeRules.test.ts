@@ -139,4 +139,16 @@ describe('financeRules — parcela quitada (§9/A + antecipação Modelo 1)', ()
   });
 });
 // 🧪 [FIM: TESTE - FINANCE RULES PARCELA QUITADA 9 A ANTECIPA O]
+
+// 🧪 [INÍCIO: TESTE - FINANCE RULES TRANSFERENCIA PARA A MESMA CONTA]
+describe('financeRules — transferência para a MESMA conta (§47)', () => {
+  it('vale a ponta de DESTINO: o valor ENTRA na conta', () => {
+    const mesma = tx({ type: 'transfer', accountId: 'acc1', toAccountId: 'acc1', amount: 200 });
+    expect(efeitoNoCaixa(mesma)).toBe(200);
+    // Entre contas DIFERENTES (ou sem destino) o caixa segue neutro.
+    expect(efeitoNoCaixa(tx({ type: 'transfer', accountId: 'acc1', toAccountId: 'acc2' }))).toBe(0);
+    expect(efeitoNoCaixa(tx({ type: 'transfer', accountId: 'acc1' }))).toBe(0);
+  });
+});
+// 🧪 [FIM: TESTE - FINANCE RULES TRANSFERENCIA PARA A MESMA CONTA]
 // ⚙️ [FIM: LIB - FINANCERULES]

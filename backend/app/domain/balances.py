@@ -64,8 +64,16 @@ def apply_effect(db: Session, transaction: Mapping[str, Any], sign: int = 1) -> 
     elif kind == "expense":
         adjust_account(db, transaction.get("accountId"), -sign * amount)
     elif kind == "transfer":
-        adjust_account(db, transaction.get("accountId"), -sign * amount)
-        adjust_account(db, transaction.get("toAccountId"), sign * amount)
+        origem = transaction.get("accountId")
+        destino = transaction.get("toAccountId")
+        # Origem e DESTINO na MESMA conta (§47): vale a ponta de DESTINO — o valor ENTRA na conta e
+        # nada e debitado dela (a outra ponta nao e uma conta do app). E o que faz a transferencia
+        # "somar na conta corrente correspondente". `saldo_das_movimentacoes` segue a MESMA regra.
+        if origem and origem == destino:
+            adjust_account(db, destino, sign * amount)
+            return
+        adjust_account(db, origem, -sign * amount)
+        adjust_account(db, destino, sign * amount)
 # ⚙️ [FIM: DOMÍNIO - BALANCES - APPLY EFFECT]
 
 
@@ -97,10 +105,6 @@ def creditar_destino_das_transferencias(db: Session, transaction_ids: Iterable[s
         if linha is None:
             continue
         if linha.type != "transfer" or not linha.toAccountId:
-            continue
-        # Transferencia para a MESMA conta (§47): neutra — nao ha o que creditar (o debito e o
-        # credito se cancelam). Sem isto a conta ficava com +valor e o "Desfazer" nao zerava.
-        if linha.toAccountId == linha.accountId:
             continue
         if linha.categorySource != "rule" or linha.transferGroupId:
             continue
@@ -152,11 +156,6 @@ def saldo_das_movimentacoes(db: Session, account_id: str) -> float:
         elif linha.type == "expense":
             total -= valor
         elif linha.type == "transfer":
-            # Transferencia para a MESMA conta (§47): o debito e o credito sao da mesma conta e se
-            # cancelam — neutra. Sem esta trava, guardar/resgatar na propria corrente inflava o
-            # saldo (e o "Desfazer" nao tinha como reverter: o efeito nunca foi aplicado).
-            if linha.accountId == account_id and linha.toAccountId == account_id:
-                continue
             total += valor if linha.toAccountId == account_id else -valor
     return round(total, 2)
 # ⚙️ [FIM: DOMÍNIO - BALANCES - SALDO DAS MOVIMENTACOES]

@@ -70,6 +70,14 @@ export function efeitoNoCaixa(transaction: Transaction): number {
   if (!isPaid(transaction) || transaction.cardId) return 0;
   if (transaction.type === 'income') return transaction.amount;
   if (transaction.type === 'expense') return -transaction.amount;
+  /*
+   * Origem e DESTINO na MESMA conta (§47): vale a ponta de DESTINO — o valor entra na conta e
+   * nada é debitado dela (a outra ponta não é uma conta do app). Mesma regra de
+   * `domain/balances.py::apply_effect`.
+   */
+  if (transaction.type === 'transfer' && transaction.accountId && transaction.accountId === transaction.toAccountId) {
+    return transaction.amount;
+  }
   return 0;
 }
 

@@ -222,13 +222,13 @@ def test_transferencia_paga_mexe_nas_duas_contas(client: TestClient) -> None:
 # 🧪 [FIM: TESTE - TRANSFERENCIA PAGA MEXE NAS DUAS CONTAS]
 
 
-# 🧪 [INÍCIO: TESTE - TRANSFERENCIA PARA A MESMA CONTA E NEUTRA]
-def test_transferencia_para_a_mesma_conta_e_neutra(client: TestClient) -> None:
-    """Origem = destino (guardar e resgatar na conta corrente): aceita e SEM efeito no saldo.
+# 🧪 [INÍCIO: TESTE - TRANSFERENCIA PARA A MESMA CONTA SOMA NO SALDO]
+def test_transferencia_para_a_mesma_conta_soma_no_saldo(client: TestClient) -> None:
+    """Origem = destino (§47): vale a ponta de DESTINO — o valor ENTRA na conta corrente.
 
-    E o caso em que o dinheiro apenas fica guardado na conta e depois e resgatado para ela: o
-    debito e o credito caem na MESMA conta, entao o saldo nao muda. O servidor nunca teve a trava
-    "destino diferente da origem" (ela existia so na tela); aqui fica provado o efeito neutro.
+    Caso real (resgate do cofrinho, que nao e' uma conta do app): a ponta de destino e' a propria
+    conta e o valor tem que aparecer no saldo dela. O servidor nunca teve a trava "destino
+    diferente da origem" (ela existia so na tela).
     """
     _create_account(client, "acc1", 1000)
 
@@ -248,8 +248,9 @@ def test_transferencia_para_a_mesma_conta_e_neutra(client: TestClient) -> None:
 
     assert response.status_code == 201, response.text
     assert response.json()["toAccountId"] == "acc1"
-    assert client.get("/api/accounts/acc1").json()["balance"] == 1000
-# 🧪 [FIM: TESTE - TRANSFERENCIA PARA A MESMA CONTA E NEUTRA]
+    # A ponta de DESTINO vale: o valor SOMA na conta.
+    assert client.get("/api/accounts/acc1").json()["balance"] == 1400
+# 🧪 [FIM: TESTE - TRANSFERENCIA PARA A MESMA CONTA SOMA NO SALDO]
 
 
 # 🧪 [INÍCIO: TESTE - EDITAR PARA TRANSFERENCIA CREDITA A CONTA CORRENTE]

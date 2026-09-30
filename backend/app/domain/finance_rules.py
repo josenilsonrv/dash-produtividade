@@ -55,6 +55,13 @@ def efeito_no_caixa(transaction: Mapping[str, Any]) -> float:
         return amount
     if transaction.get("type") == "expense":
         return -amount
+    if transaction.get("type") == "transfer":
+        origem = transaction.get("accountId")
+        destino = transaction.get("toAccountId")
+        # Origem e DESTINO na MESMA conta (§47): vale a ponta de DESTINO — o valor entra na conta.
+        # Mesma regra de `balances.apply_effect`.
+        if origem and origem == destino:
+            return amount
     return 0.0
 # ⚙️ [FIM: DOMÍNIO - FINANCE RULES - EFEITO NO CAIXA]
 

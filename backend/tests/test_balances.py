@@ -10,7 +10,15 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
-from backend.app.domain.balances import TIPO_CONTA_CORRENTE, saldo_das_contas_correntes
+from sqlalchemy.orm import Session
+
+from backend.app.domain.balances import (
+    TIPO_CONTA_CORRENTE,
+    apply_effect,
+    saldo_das_contas_correntes,
+    saldo_das_movimentacoes,
+)
+from backend.app.models import Account, Transaction
 
 
 # 🧪 [INÍCIO: TESTE - CONTA DE TESTE]
@@ -71,4 +79,37 @@ def test_tipo_da_conta_corrente_e_checking() -> None:
     """O tipo base do Saldo e `checking` — o mesmo do frontend (`TIPO_CONTA_CORRENTE`)."""
     assert TIPO_CONTA_CORRENTE == "checking"
 # 🧪 [FIM: TESTE - TIPO DA CONTA CORRENTE]
+
+
+# 🧪 [INÍCIO: TESTE - TRANSFERENCIA PARA A MESMA CONTA]
+def test_transferencia_para_a_mesma_conta_entra_no_saldo(db_session: Session) -> None:
+    """§47: origem = destino → vale a ponta de DESTINO (o valor ENTRA na conta; o inverso sai).
+
+    A MESMA regra em `apply_effect` e em `saldo_das_movimentacoes` — era essa divergencia que
+    deixava valor preso na conta depois do Desfazer.
+    """
+    db_session.add(
+        Account(
+            id="acc1", workspaceId="w1", name="Conta", type=TIPO_CONTA_CORRENTE,
+            balance=0, currency="BRL",
+        )
+    )
+    db_session.add(
+        Transaction(
+            id="t1", workspaceId="w1", type="transfer", description="Resgate", amount=200,
+            date="2026-09-10", accountId="acc1", toAccountId="acc1", status="paid",
+            tags=[], isFixed=False,
+        )
+    )
+    db_session.commit()
+
+    # A ponta de destino e' a propria conta: o valor entra no calculo do saldo dela.
+    assert saldo_das_movimentacoes(db_session, "acc1") == 200.0
+
+    linha = db_session.get(Transaction, "t1").to_dict()
+    apply_effect(db_session, linha, 1)
+    assert db_session.get(Account, "acc1").balance == 200.0
+    apply_effect(db_session, linha, -1)
+    assert db_session.get(Account, "acc1").balance == 0.0
+# 🧪 [FIM: TESTE - TRANSFERENCIA PARA A MESMA CONTA]
 # 🧪 [FIM: TESTE - BALANCES]

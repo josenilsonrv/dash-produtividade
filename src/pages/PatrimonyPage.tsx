@@ -18,10 +18,14 @@ import type { PatrimonyCategory, PatrimonyItem } from '../types/index.ts';
 const ASSET_CATEGORIES: PatrimonyCategory[] = ['property', 'vehicle', 'otherAsset'];
 const LIABILITY_CATEGORIES: PatrimonyCategory[] = ['loan', 'financing', 'debt'];
 
+// 🎨 [INÍCIO: PÁGINA - PATRIMONY - DOC]
 /**
  * Patrimônio (§22): Ativos − Passivos = Patrimônio Líquido.
- * Bancos e investimentos são DERIVADOS das contas/carteira (não são digitados de novo).
+ *
+ * Ativos = contas que o USUÁRIO categorizou como Investimento (`type === 'investment'`) + bens e
+ * itens manuais. As demais contas ficam fora — o dinheiro do dia a dia é o Saldo (§Saldo).
  */
+// 🎨 [FIM: PÁGINA - PATRIMONY - DOC]
 export const PatrimonyPage: React.FC = () => {
   const {
     accounts, investments, cards, transactions, patrimonyItems, cardStatementPayments,
@@ -118,7 +122,8 @@ export const PatrimonyPage: React.FC = () => {
           </Field>
 
           <p className="text-xs text-gray-400 dark:text-gray-500">
-            Bancos e investimentos entram automaticamente pelo saldo das contas e pela carteira.
+            Entram automaticamente as <strong>contas que você categorizou como Investimento</strong>;
+            o dinheiro das contas correntes é o Saldo — outro número.
           </p>
         </QuickEntryPanel>
       }
@@ -153,18 +158,10 @@ export const PatrimonyPage: React.FC = () => {
             <div className="space-y-1.5">
               <div className="flex items-center justify-between gap-3 text-sm">
                 <span className="text-gray-600 dark:text-gray-300">
-                  Bancos e contas <span className="text-xs text-gray-400">(derivado)</span>
+                  Contas de investimento <span className="text-xs text-gray-400">(derivado)</span>
                 </span>
                 <span className="font-medium text-gray-900 dark:text-white whitespace-nowrap">
-                  {formatCurrency(snapshot.bankTotal)}
-                </span>
-              </div>
-              <div className="flex items-center justify-between gap-3 text-sm">
-                <span className="text-gray-600 dark:text-gray-300">
-                  Investimentos <span className="text-xs text-gray-400">(derivado)</span>
-                </span>
-                <span className="font-medium text-gray-900 dark:text-white whitespace-nowrap">
-                  {formatCurrency(snapshot.investmentTotal)}
+                  {formatCurrency(snapshot.investmentAccounts)}
                 </span>
               </div>
               {assetItems.map((item) => (

@@ -5,15 +5,21 @@ import { saldoEmContasCorrentes } from './saldo.ts';
 /**
  * Patrimônio (§22): Ativos − Passivos = Patrimônio Líquido.
  *
- * Bancos e Investimentos são DERIVADOS das contas/carteira — não são digitados de novo,
- * para não existir duas fontes do mesmo número (§54). Os passivos incluem a fatura
- * aberta dos cartões quando informada.
+ * Ativos = **contas categorizadas como "Investimento" + bens/itens manuais**. As demais contas
+ * **não entram**: o dinheiro do dia a dia é o Saldo (§`saldo.ts`), que tem dono próprio. Assim
+ * tudo no Patrimônio tem RASTRO — o valor vive numa conta e os lançamentos a movem.
+ *
+ * `bankTotal`/`checkingTotal`/`investmentTotal` seguem no retrato apenas como informação. Os
+ * passivos incluem a fatura aberta dos cartões quando informada.
  */
 // ⚙️ [INÍCIO: LIB - PATRIMONY - PATRIMONY SNAPSHOT]
 export interface PatrimonySnapshot {
   bankTotal: number;
   /** SALDO (dono: `saldo.ts`): só as contas correntes. Mesma fonte usada pelas telas. */
   checkingTotal: number;
+  /** ATIVO: contas do tipo `investment` (categorizadas pelo usuário). */
+  investmentAccounts: number;
+  /** Informação: a carteira da tela Investimentos (não é conta — não entra nos ativos). */
   investmentTotal: number;
   manualAssets: number;
   cardDebt: number;
@@ -30,11 +36,16 @@ export function buildPatrimony(
   items: PatrimonyItem[],
   cardDebt = 0,
 ): PatrimonySnapshot {
-  // Bancos = TODAS as contas: o patrimônio é a riqueza total (corrente + poupança + digital +
-  // dinheiro + investimento). Isso NÃO é o Saldo — o Saldo (§`saldo.ts`) é só a conta corrente.
-  // `checkingTotal` vem do dono do cálculo para as telas não recalcularem por conta própria.
+  /*
+   * `bankTotal`/`checkingTotal` são INFORMACAO (quanto há nas contas) — NÃO entram nos Ativos.
+   * O Ativo do Patrimônio são as contas categorizadas como "Investimento" (`type === 'investment'`),
+   * para tudo ter rastro: o valor vive numa conta e os lançamentos a movem (§22).
+   */
   const bankTotal = accounts.reduce((s, a) => s + a.balance, 0);
   const checkingTotal = saldoEmContasCorrentes(accounts);
+  const investmentAccounts = accounts
+    .filter((a) => a.type === 'investment')
+    .reduce((s, a) => s + a.balance, 0);
   const investmentTotal = investments.reduce((s, i) => s + i.currentValue, 0);
 
   const manualAssets = items
@@ -45,11 +56,14 @@ export function buildPatrimony(
     .filter((i) => i.kind === 'liability')
     .reduce((s, i) => s + i.amount, 0) + cardDebt;
 
-  const assets = bankTotal + investmentTotal + manualAssets;
+  // Ativos do Patrimônio (§22): contas de investimento + bens/itens manuais (as demais contas ficam
+  // fora; a carteira de investimentos entra só como informação).
+  const assets = investmentAccounts + manualAssets;
 
   return {
     bankTotal,
     checkingTotal,
+    investmentAccounts,
     investmentTotal,
     manualAssets,
     cardDebt,

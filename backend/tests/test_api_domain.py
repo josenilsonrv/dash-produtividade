@@ -672,15 +672,16 @@ def test_dashboard_summary_traz_patrimonio_faturas_e_movimentacao(client: TestCl
     resumo = client.get("/api/dashboard/summary?workspaceId=w1&month=2025-01").json()
     assert resumo["balance"] == 800  # 1000 - 200 do aporte (a compra no cartao nao debita a conta)
     assert resumo["cardOpen"] == 300  # fatura em aberto (nada pago no ciclo)
-    # patrimonio = (800 + 3000) - (500 + 300) = 3000
-    assert resumo["patrimonyNet"] == 3000
+    # Patrimonio (§22) = contas de INVESTIMENTO + bens - (itens + fatura aberta). Neste cenario nao
+    # ha conta de investimento nem bens: o saldo da conta e a carteira NAO entram -> 0 - (500 + 300).
+    assert resumo["patrimonyNet"] == -800
     assert resumo["movement"] == {"aportes": 200, "resgates": 0, "liquido": 200, "rendimentos": 0}
 
     # Snapshot nao depende do mes escolhido; a movimentacao, sim.
     sem_movimento = client.get("/api/dashboard/summary?workspaceId=w1&month=2024-12").json()
     assert sem_movimento["balance"] == 800
     assert sem_movimento["cardOpen"] == 300
-    assert sem_movimento["patrimonyNet"] == 3000
+    assert sem_movimento["patrimonyNet"] == -800
     assert sem_movimento["movement"] == {"aportes": 0, "resgates": 0, "liquido": 0, "rendimentos": 0}
 # 🧪 [FIM: TESTE - DASHBOARD SUMMARY COM PATRIMONIO E FATURAS]
 

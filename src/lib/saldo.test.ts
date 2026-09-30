@@ -177,8 +177,8 @@ describe('trava — o Saldo tem dono único', () => {
 // 🧪 [FIM: TESTE - TRAVA SALDO CONTA CORRENTE]
 // 🧪 [INÍCIO: TESTE - SALDO X PATRIMONIO]
 /**
- * A FRONTEIRA: o Saldo (conta corrente) × o Patrimônio (todas as contas). São números diferentes
- * de propósito — `buildPatrimony.bankTotal` é a riqueza, `checkingTotal` é o Saldo.
+ * A FRONTEIRA (§22): o Saldo é SÓ conta corrente; o Patrimônio são as contas categorizadas como
+ * Investimento (+ bens − dívidas). As demais contas (`bankTotal`) são INFORMAÇÃO, não ativo.
  */
 describe('Saldo × Patrimônio — a fronteira', () => {
   const contas = [
@@ -187,8 +187,15 @@ describe('Saldo × Patrimônio — a fronteira', () => {
     conta({ id: 'carteira', type: 'digital', balance: 250 }),
   ];
 
-  it('bankTotal é a soma de TODAS as contas (patrimônio)', () => {
+  it('bankTotal é a soma de TODAS as contas (informação, não ativo)', () => {
     expect(buildPatrimony(contas, [], []).bankTotal).toBe(5250);
+  });
+
+  it('contas que NÃO são de investimento não entram no Patrimônio', () => {
+    const snapshot = buildPatrimony(contas, [], []);
+    expect(snapshot.investmentAccounts).toBe(0);
+    expect(snapshot.assets).toBe(0);
+    expect(snapshot.net).toBe(0);
   });
 
   it('checkingTotal é o SALDO: só as contas correntes', () => {
@@ -211,6 +218,22 @@ describe('Saldo × Patrimônio — a fronteira', () => {
     expect(depoisSnapshot.checkingTotal).toBeLessThan(antesSnapshot.checkingTotal);
     expect(depoisSnapshot.bankTotal).toBe(antesSnapshot.bankTotal); // o dinheiro não sumiu
     expect(depoisSnapshot.net).toBe(antesSnapshot.net);
+  });
+
+  it('transferir da corrente para uma conta de INVESTIMENTO sobe o Patrimônio', () => {
+    const antes = buildPatrimony([conta({ id: 'corrente', type: 'checking', balance: 4000 })], [], []);
+    const depois = buildPatrimony(
+      [
+        conta({ id: 'corrente', type: 'checking', balance: 3000 }),
+        conta({ id: 'cofrinho', type: 'investment', balance: 1000 }),
+      ],
+      [],
+      [],
+    );
+
+    expect(depois.checkingTotal).toBe(3000); // o Saldo cai
+    expect(depois.investmentAccounts).toBe(1000); // o Patrimônio sobe
+    expect(depois.net).toBeGreaterThan(antes.net); // o dinheiro não sumiu — mudou de lugar
   });
 });
 // 🧪 [FIM: TESTE - SALDO X PATRIMONIO]

@@ -19,6 +19,8 @@ CONTAS: list[dict[str, Any]] = [
     {"id": "corrente", "type": "checking", "balance": 4000},
     {"id": "poupanca", "type": "savings", "balance": 1000},
     {"id": "carteira", "type": "digital", "balance": 250},
+    # A UNICA conta que entra no Patrimonio (§22): categorizada como investimento pelo usuario.
+    {"id": "cofrinho", "type": "investment", "balance": 800},
 ]
 
 INVESTIMENTOS: list[dict[str, Any]] = [{"id": "inv1", "amount": 2500, "currentValue": 3000}]
@@ -31,14 +33,15 @@ ITENS: list[dict[str, Any]] = [
 ]
 
 PATRIMONIO_DO_NODE = {
-    "bankTotal": 5250,
+    "bankTotal": 6050,
     "checkingTotal": 4000,
+    "investmentAccounts": 800,
     "investmentTotal": 3000,
     "manualAssets": 500000,
     "cardDebt": 700,
-    "assets": 508250,
+    "assets": 500800,
     "liabilities": 12700,
-    "net": 495550,
+    "net": 488100,
 }
 # 🧪 [FIM: TESTE - DATASET DO PATRIMONIO]
 
@@ -56,16 +59,35 @@ def test_ativos_manuais_ignoram_categorias_derivadas() -> None:
 
 def test_saldo_vem_do_dono_do_calculo() -> None:
     """`checkingTotal` e o SALDO (so conta corrente) — nunca somado aqui na mao (§F1)."""
-    assert patrimonio_liquido(CONTAS, [], [])["checkingTotal"] == 4000
-    assert patrimonio_liquido(CONTAS, [], [])["bankTotal"] == 5250  # riqueza = TODAS as contas
+    retrato = patrimonio_liquido(CONTAS, [], [])
+    assert retrato["checkingTotal"] == 4000
+    assert retrato["bankTotal"] == 6050  # informacao: TODAS as contas
+
+
+def test_conta_que_nao_e_de_investimento_nao_entra_no_ativo() -> None:
+    """§22: so as contas do tipo `investment` viram ativo — o resto e' o Saldo (informacao)."""
+    retrato = patrimonio_liquido(CONTAS, [], [])
+    assert retrato["investmentAccounts"] == 800
+    assert retrato["assets"] == 800  # corrente/poupanca/carteira ficam de fora
+    assert retrato["net"] == 800
+
+
+def test_carteira_de_investimentos_nao_e_ativo() -> None:
+    """A carteira da tela Investimentos e' INFORMACAO: o ativo e' a CONTA de investimento."""
+    retrato = patrimonio_liquido(CONTAS, INVESTIMENTOS, [])
+    assert retrato["investmentTotal"] == 3000
+    assert retrato["assets"] == 800  # a carteira nao entra
 
 
 def test_patrimonio_aceita_linha_orm() -> None:
     """A funcao serve para a resposta (`to_dict`) e para a linha do banco."""
-    contas = [SimpleNamespace(id="a", type="checking", balance=300)]
+    contas = [SimpleNamespace(id="a", type="investment", balance=300)]
     investimentos = [SimpleNamespace(id="i", currentValue=100)]
     itens = [SimpleNamespace(id="p", kind="liability", category="loan", amount=50)]
-    assert patrimonio_liquido(contas, investimentos, itens, 25)["net"] == 325
+    retrato = patrimonio_liquido(contas, investimentos, itens, 25)
+    assert retrato["investmentAccounts"] == 300
+    assert retrato["investmentTotal"] == 100  # informacao
+    assert retrato["net"] == 225  # 300 (conta de investimento) - 75 (50 + 25)
 # 🧪 [FIM: TESTE - PATRIMONIO LIQUIDO]
 
 

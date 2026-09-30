@@ -367,11 +367,12 @@ const PatrimonyPanel: React.FC<PanelProps> = ({ section, onCollapse }) => {
     () => buildPatrimony(accounts, investments, patrimonyItems, cardDebt),
     [accounts, investments, patrimonyItems, cardDebt],
   );
+// 🎨 [INÍCIO: COMPONENTE - REPORTEXPANDEDPANEL - PATRIMONYPANEL COMPOSICAO]
   const composition = [
-    { id: 'bank', name: 'Bancos', value: snapshot.bankTotal },
-    { id: 'investment', name: 'Investimentos', value: snapshot.investmentTotal },
-    { id: 'manual', name: 'Ativos manuais', value: snapshot.manualAssets },
+    { id: 'investmentAccounts', name: 'Contas de investimento', value: snapshot.investmentAccounts },
+    { id: 'manual', name: 'Bens e outros ativos', value: snapshot.manualAssets },
   ].filter((item) => item.value > 0);
+// 🎨 [FIM: COMPONENTE - REPORTEXPANDEDPANEL - PATRIMONYPANEL COMPOSICAO]
   const assetsTotal = composition.reduce((sum, item) => sum + item.value, 0);
   const withShare = composition.map((item) => ({
     ...item,

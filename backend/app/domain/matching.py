@@ -100,6 +100,32 @@ def candidatos_de_pareamento(db: Session, leg: Transaction) -> list[Transaction]
 # ⚙️ [FIM: DOMÍNIO - MATCHING - CANDIDATOS DE PAREAMENTO]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - MATCHING - FUNDIR]
+def _fundir(db: Session, leg: Transaction, par: Transaction) -> Transaction | None:
+    """Funde DUAS pernas (tipos opostos) numa `transfer` e devolve a linha canonica.
+
+    A linha canonica e a de SAIDA: e ela que da a direcao (origem -> destino). A perna de ENTRADA
+    e absorvida: sai da tabela e o `externalId` fica em `absorbedExternalIds` (para a sincronizacao
+    seguinte nao reimportar o que foi fundido). Extraido de `parear` para o `parear_workspace`
+    reusar a MESMA mutacao sem reconsultar o banco.
+    """
+    saida, entrada = (leg, par) if leg.type == "expense" else (par, leg)
+    if saida.type != "expense":
+        return None
+
+    grupo = saida.transferGroupId or f"trf-{uuid4().hex[:12]}"
+    saida.type = "transfer"
+    saida.toAccountId = entrada.accountId
+    saida.transferGroupId = grupo
+    if entrada.externalId:
+        saida.absorbedExternalIds = [*saida.absorbedExternalIds, entrada.externalId]
+
+    db.delete(entrada)
+    db.flush()
+    return saida
+# ⚙️ [FIM: DOMÍNIO - MATCHING - FUNDIR]
+
+
 # ⚙️ [INÍCIO: DOMÍNIO - MATCHING - PAREAR]
 def parear(db: Session, leg: Transaction) -> Transaction | None:
     """Funde o par desta perna em um lancamento `transfer` e devolve a linha canonica.
@@ -115,47 +141,83 @@ def parear(db: Session, leg: Transaction) -> Transaction | None:
     ):
         return None  # empate: fica para o usuario decidir
 
-    par = candidatos[0]
-    # A linha canonica e a de SAIDA: e ela que da a direcao (origem -> destino).
-    saida, entrada = (leg, par) if leg.type == "expense" else (par, leg)
-    if saida.type != "expense":
-        return None
-
-    grupo = saida.transferGroupId or f"trf-{uuid4().hex[:12]}"
-    saida.type = "transfer"
-    saida.toAccountId = entrada.accountId
-    saida.transferGroupId = grupo
-    if entrada.externalId:
-        saida.absorbedExternalIds = [*saida.absorbedExternalIds, entrada.externalId]
-
-    db.delete(entrada)
-    db.flush()
-    return saida
+    return _fundir(db, leg, candidatos[0])
 # ⚙️ [FIM: DOMÍNIO - MATCHING - PAREAR]
 
 
 # ⚙️ [INÍCIO: DOMÍNIO - MATCHING - PAREAR WORKSPACE]
+def _pernas_para_parear(db: Session, workspace_id: str) -> list[Transaction]:
+    """Pernas candidatas do workspace, da mais antiga para a mais nova."""
+    return (
+        db.execute(
+            select(Transaction)
+            .where(
+                Transaction.workspaceId == workspace_id,
+                Transaction.transferGroupId.is_(None),
+                Transaction.userEdited.is_(False),
+            )
+            .order_by(Transaction.date)
+        )
+        .scalars()
+        .all()
+    )
+
+
 def parear_workspace(db: Session, workspace_id: str) -> int:
     """Pareia o que da para pareiar no workspace inteiro (inclusive lancamentos antigos).
 
-    Devolve quantos pares foram fundidos. Percorre do mais antigo para o mais novo: assim uma
-    transferencia ja pareada nao volta a ser candidata.
+    Devolve quantos pares foram fundidos.
+
+    OTIMIZACAO: as pernas sao carregadas UMA vez e o casamento acontece em MEMORIA (indice por
+    tipo). Antes, cada lancamento disparava um `SELECT` no workspace inteiro
+    (`candidatos_de_pareamento`) — O(N) consultas, cada uma varrendo ate N linhas. As regras e a
+    ORDEM de varredura (mais antigo -> mais novo) sao as mesmas, entao o RESULTADO nao muda
+    (`backend/tests/test_matching.py` trava isso).
     """
-    statement = (
-        select(Transaction)
-        .where(
-            Transaction.workspaceId == workspace_id,
-            Transaction.transferGroupId.is_(None),
-            Transaction.userEdited.is_(False),
-        )
-        .order_by(Transaction.date)
-    )
+    legs = _pernas_para_parear(db, workspace_id)
+
+    # Indice dos candidatos por tipo. `legs` ja vem na ordem de varredura, entao as consultas em
+    # memoria preservam a ordem que o banco entregava para os desempates.
+    por_tipo: dict[str, list[Transaction]] = {"expense": [], "income": []}
+    for perna in legs:
+        if _e_perna_pareavel(perna):
+            por_tipo[perna.type].append(perna)
+
     fundidos = 0
-    for leg in db.execute(statement).scalars().all():
-        if leg.transferGroupId:
+    for leg in legs:
+        if not _e_perna_pareavel(leg):
             continue
-        if parear(db, leg) is not None:
+
+        candidatos: list[tuple[int, Transaction]] = []
+        for outro in por_tipo.get(OPOSTO.get(leg.type, ""), []):
+            if outro is leg or outro.accountId == leg.accountId:
+                continue
+            if not _e_perna_pareavel(outro):
+                continue
+            if abs(float(outro.amount) - float(leg.amount)) > TOLERANCIA:
+                continue
+            distancia = _distancia_em_dias(leg.date, outro.date)
+            if distancia is None or distancia > JANELA_DE_DIAS:
+                continue
+            candidatos.append((distancia, outro))
+
+        if not candidatos:
+            continue
+        candidatos.sort(key=lambda par: par[0])
+        if len(candidatos) > 1 and candidatos[0][0] == candidatos[1][0]:
+            continue  # empate: quem decide e o usuario
+
+        par = candidatos[0][1]
+        # Tipos ANTES da mutacao (a perna de saida vira `transfer`): e por eles que o indice e
+        # limpo, para as duas pernas nao voltarem a ser candidatas.
+        tipo_leg, tipo_par = leg.type, par.type
+        if _fundir(db, leg, par) is not None:
+            for perna, tipo in ((leg, tipo_leg), (par, tipo_par)):
+                lista = por_tipo.get(tipo)
+                if lista and perna in lista:
+                    lista.remove(perna)
             fundidos += 1
+
     return fundidos
 # ⚙️ [FIM: DOMÍNIO - MATCHING - PAREAR WORKSPACE]
 # ⚙️ [FIM: DOMÍNIO - MATCHING]

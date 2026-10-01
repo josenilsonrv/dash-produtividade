@@ -1,7 +1,7 @@
 // 🔄 [INÍCIO: CONTEXTO - APPCONTEXT]
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence } from 'framer-motion';
-import { db, hydrateDb } from '../services/db.ts';
+import { aoHidratar, db, hydrateDb } from '../services/db.ts';
 import { api } from '../services/api.ts';
 import { load, save } from '../services/storage.ts';
 import type { Collection, Identifiable } from '../services/collection.ts';
@@ -53,8 +53,8 @@ import {
   registrarMovimentacaoDePatrimonio,
 } from '../services/patrimonyMovements.ts';
 import { assinarMudanca, conectarTempoReal } from '../services/realtime.ts';
+import { definirWorkspaceDaConsulta } from '../services/queries.ts';
 import { Toast } from '../components/ui/Toast.tsx';
-import { Spinner } from '../components/ui/Spinner.tsx';
 import type {
   Account, AppContextType, Budget, Category, Client, CostCenter, CreditCard, Employee, Goal, GoalMovementInput, ImportJob,
   InventoryMovement, InventoryProduct, Investment, LancamentoDeEstoqueResult, GerarFolhaInput, GerarFolhaResult, ReprocessarInput, ReprocessarResult,
@@ -102,6 +102,13 @@ function useCollection<T extends Identifiable>(collection: Collection<T>) {
     [collection.resource, refresh],
   );
 
+  /*
+   * BOOT NÃO-BLOQUEANTE: o hook monta com o cache local; quando a hidratação do boot termina, ele
+   * RE-LÊ o cache (que já reflete o servidor). Sem isto, a tela ficaria com o estado antigo até um
+   * novo sync — era o motivo de o `AppProvider` segurar a árvore inteira até hidratar.
+   */
+  useEffect(() => aoHidratar(() => setItems(collection.all())), [collection]);
+
   return { items, create, update, remove, refresh };
 }
 
@@ -127,29 +134,15 @@ interface ToastState {
 // 🔄 [INÍCIO: APPCONTEXT - APP PROVIDER]
 export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   /*
-   * Em SSR não existe etapa de hidratar o backend: renderizamos direto, o que
-   * mantém o smoke test (`npm run smoke`) exercitando as páginas de verdade.
+   * BOOT NÃO-BLOQUEANTE: a UI monta JÁ e as coleções chegam em segundo plano. Cada `useCollection`
+   * inicia com o cache local (localStorage) e é avisado por `aoHidratar` quando o servidor responde
+   * — assim o F5 responde na hora, em vez de esperar as 28 sincronizações antes de pintar a tela.
+   *
+   * Em SSR não há efeito: o smoke (`import.meta.env.SSR`) renderiza direto com o cache, como sempre.
    */
-  const [hydrated, setHydrated] = useState<boolean>(() => Boolean(import.meta.env.SSR));
-
   useEffect(() => {
-    let active = true;
-    hydrateDb().finally(() => {
-      if (active) setHydrated(true);
-    });
-    return () => {
-      active = false;
-    };
+    void hydrateDb();
   }, []);
-
-  if (!hydrated) {
-    return (
-      <div className="min-h-screen flex flex-col items-center justify-center gap-3 bg-gray-50 dark:bg-gray-950">
-        <Spinner size={22} className="text-indigo-500" />
-        <p className="text-sm text-gray-500 dark:text-gray-400">Carregando dados…</p>
-      </div>
-    );
-  }
 
   return <AppProviderInner>{children}</AppProviderInner>;
 };
@@ -179,6 +172,15 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
     setCurrentWorkspaceState(workspace);
     if (workspace.id) save(WORKSPACE_KEY, workspace.id);
   }, []);
+
+  /*
+   * FATIA POR WORKSPACE: a camada de consulta fatiada (`services/queries.ts`) usa o workspace
+   * corrente como parte da CHAVE de cada fatia. Trocar de workspace zera o cache — o que estava em
+   * memória era do workspace anterior e não pode vazar para a tela nova.
+   */
+  useEffect(() => {
+    definirWorkspaceDaConsulta(currentWorkspace.id);
+  }, [currentWorkspace.id]);
 
   const workspaces = useCollection(db.workspaces);
   const accounts = useCollection(db.accounts);

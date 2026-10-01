@@ -103,11 +103,41 @@ async function emLotes<T>(tarefas: (() => Promise<T>)[], tamanho = 6): Promise<v
  * servidor por cima da alteração mais recente — era o "desfiz no celular e voltou".
  */
 // 🔄 [FIM: SERVIÇO - DB - EM LOTES]
+// 🔄 [INÍCIO: SERVIÇO - DB - SINAL DE HIDRATACAO]
+/**
+ * Avisa os hooks quando a hidratação das coleções termina.
+ *
+ * Com o boot NÃO-bloqueante, a UI monta ANTES de as leituras chegarem: cada `useCollection` inicia
+ * com o cache local (localStorage) e precisa RE-LER quando o servidor responde. Sem este sinal, a
+ * tela ficaria com o estado antigo (ou vazio) até um novo sync — era o motivo de bloquear o boot.
+ */
+const ouvintesDeHidratacao = new Set<() => void>();
+let hidratacaoFeita = false;
+
+/** Inscreve `ouvinte` para o fim da hidratação. Se já terminou, chama agora. */
+export function aoHidratar(ouvinte: () => void): () => void {
+  if (hidratacaoFeita) {
+    ouvinte();
+    return () => {};
+  }
+  ouvintesDeHidratacao.add(ouvinte);
+  return () => {
+    ouvintesDeHidratacao.delete(ouvinte);
+  };
+}
+
+function sinalizarHidratacao(): void {
+  hidratacaoFeita = true;
+  ouvintesDeHidratacao.forEach((ouvinte) => ouvinte());
+}
+// 🔄 [FIM: SERVIÇO - DB - SINAL DE HIDRATACAO]
 // 🔄 [INÍCIO: SERVIÇO - DB - HYDRATE DB]
 export async function hydrateDb(): Promise<void> {
   await enviarEscritasPendentes();
   await emLotes(Object.values(collections).map((collection) => () => collection.sync()));
   await migrateLocalDataOnce();
+  // Avisa quem montou antes (boot não-bloqueante) de que o cache já reflete o servidor.
+  sinalizarHidratacao();
 }
 
 /** Re-hidrata todas as coleções (usado após importar ou apagar tudo). */
@@ -115,6 +145,7 @@ export async function hydrateDb(): Promise<void> {
 // 🔄 [INÍCIO: SERVIÇO - DB - REHYDRATE ALL]
 async function rehydrateAll(): Promise<void> {
   await emLotes(Object.values(collections).map((collection) => () => collection.sync()));
+  sinalizarHidratacao();
 }
 
 /**
@@ -224,6 +255,9 @@ export function clearLocalData(): void {
   // reenviaria escritas do dono anterior.
   descartarEscritasPendentes();
   Object.values(collections).forEach((collection) => collection.clearLocal());
+  // Zera o sinal de hidratação: o próximo usuário/hidratação volta a avisar os hooks.
+  hidratacaoFeita = false;
+  ouvintesDeHidratacao.clear();
 }
 
 /**

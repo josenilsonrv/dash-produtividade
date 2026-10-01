@@ -96,7 +96,7 @@
 | `installments.py` | 262 | `DOMÍNIO - INSTALLMENTS` |
 | `inventory.py` | 118 | `DOMÍNIO - INVENTORY` |
 | `lancamentos.py` | 171 | `DOMÍNIO - LANCAMENTOS` |
-| `matching.py` | 161 | `DOMÍNIO - MATCHING` |
+| `matching.py` | 223 | `DOMÍNIO - MATCHING` |
 | `mercadopago.py` | 569 | `DOMÍNIO - MERCADOPAGO` |
 | `naming.py` | 331 | `DOMÍNIO - NAMING` |
 | `openfinance.py` | 460 | `DOMÍNIO - OPENFINANCE` |
@@ -143,7 +143,7 @@
 | `audit.py` | 62 | `ROTA - AUDIT` |
 | `categories.py` | 160 | `ROTA - CATEGORIES` |
 | `category_rules.py` | 339 | `ROTA - CATEGORY RULES` |
-| `generic.py` | 235 | `ROTA - GENERIC` |
+| `generic.py` | 286 | `ROTA - GENERIC` |
 | `goals.py` | 130 | `ROTA - GOALS` |
 | `imports.py` | 727 | `ROTA - IMPORTS` |
 | `inventory.py` | 257 | `ROTA - INVENTORY` |
@@ -155,7 +155,7 @@
 | `realtime.py` | 55 | `ROTA - REALTIME` |
 | `recurrences.py` | 125 | `ROTA - RECURRENCES` |
 | `statements.py` | 217 | `ROTA - STATEMENTS` |
-| `transactions.py` | 415 | `ROTA - TRANSACTIONS` |
+| `transactions.py` | 423 | `ROTA - TRANSACTIONS` |
 | `workspaces.py` | 109 | `ROTA - WORKSPACES` |
 
 ## Implementação: 🔄 Serviços de apoio — `backend/app/services/` (9 arquivos, ~1,7 mil linhas)
@@ -220,7 +220,7 @@
 | `categoryRules.ts` | 56 | `SERVIÇO - CATEGORYRULES` |
 | `collection.test.ts` | 136 | `TESTE - COLLECTION` |
 | `collection.ts` | 519 | `SERVIÇO - COLLECTION` |
-| `db.ts` | 264 | `SERVIÇO - DB` |
+| `db.ts` | 298 | `SERVIÇO - DB` |
 | `goalMovements.test.ts` | 62 | `TESTE - GOALMOVEMENTS` |
 | `goalMovements.ts` | 42 | `SERVIÇO - GOALMOVEMENTS` |
 | `importPdf.test.ts` | 216 | `TESTE - IMPORTPDF` |
@@ -235,6 +235,8 @@
 | `patrimonyMovements.ts` | 26 | `SERVIÇO - PATRIMONYMOVEMENTS` |
 | `pdfExtractModels.test.ts` | 123 | `TESTE - PDFEXTRACTMODELS` |
 | `pdfExtractModels.ts` | 137 | `SERVIÇO - PDFEXTRACTMODELS` |
+| `queries.test.ts` | 80 | `TESTE - QUERIES` |
+| `queries.ts` | 191 | `SERVIÇO - QUERIES` |
 | `realtime.test.ts` | 78 | `TESTE - REALTIME` |
 | `realtime.ts` | 194 | `SERVIÇO - REALTIME` |
 | `settings.ts` | 82 | `SERVIÇO - SETTINGS` |
@@ -248,7 +250,7 @@
 
 | Arquivo | Linhas | Marcador (âncora) |
 | --- | --- | --- |
-| `AppContext.tsx` | 1164 | `CONTEXTO - APPCONTEXT` |
+| `AppContext.tsx` | 1278 | `CONTEXTO - APPCONTEXT` |
 | `AuthContext.tsx` | 206 | `CONTEXTO - AUTHCONTEXT` |
 | `useFinancialChartModel.ts` | 36 | `HOOK - USEFINANCIALCHARTMODEL` |
 | `useDashboardSummary.ts` | 44 | `HOOK - USEDASHBOARDSUMMARY` |

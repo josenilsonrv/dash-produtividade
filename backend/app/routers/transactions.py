@@ -83,6 +83,8 @@ def list_transactions(
     search: str | None = None,
     from_date: str | None = Query(None, alias="from"),
     to_date: str | None = Query(None, alias="to"),
+    limit: int | None = Query(None, ge=1, le=1000),
+    offset: int = Query(0, ge=0),
     db: Session = Depends(get_db),
     user_id: str | None = Depends(get_current_user_id),
 ) -> list[dict[str, Any]]:
@@ -104,6 +106,12 @@ def list_transactions(
     if to_date:
         statement = statement.where(Transaction.date <= to_date)
 
+    # Paginacao opcional (fatia de volume): a lista de transacoes e a maior do app. Sem `limit`,
+    # devolve o conjunto inteiro (como antes). Com `search`, o filtro roda DEPOIS, sobre a fatia.
+    if offset:
+        statement = statement.offset(offset)
+    if limit is not None:
+        statement = statement.limit(limit)
     items = [row.to_dict() for row in db.execute(statement).scalars().all()]
     if search:
         needle = search.lower()

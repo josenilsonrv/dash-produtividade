@@ -17,7 +17,7 @@ from __future__ import annotations
 import uuid
 from typing import Any
 
-from fastapi import APIRouter, Body, Depends, HTTPException
+from fastapi import APIRouter, Body, Depends, HTTPException, Query
 from pydantic import ValidationError
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -153,6 +153,9 @@ def _register(name: str, model: type) -> None:
 
     @router.get(f"/{name}", name=f"list_{name}", include_in_schema=name not in DOMAIN_READ)
     def list_items(
+        workspaceId: str | None = Query(None, alias="workspaceId"),
+        limit: int | None = Query(None, ge=1, le=1000),
+        offset: int = Query(0, ge=0),
         db: Session = Depends(get_db),
         user_id: str | None = Depends(get_current_user_id),
     ) -> list[dict[str, Any]]:
@@ -162,6 +165,17 @@ def _register(name: str, model: type) -> None:
                 statement = statement.where(model.userId == user_id)
             elif model_has(model, "workspaceId"):
                 statement = statement.where(model.workspaceId.in_(owned_workspace_ids(db, user_id)))
+        # FATIA por workspace: o cliente pede UM workspace (o corrente). Valida o dono antes — a
+        # fatia nunca vaza dado de workspace alheio. Sem o param, o comportamento e o de antes.
+        if workspaceId and model_has(model, "workspaceId"):
+            if user_id is not None and workspaceId not in owned_workspace_ids(db, user_id):
+                raise HTTPException(403, "Workspace nao pertence ao usuario autenticado.")
+            statement = statement.where(model.workspaceId == workspaceId)
+        # Paginacao opcional (fatia de volume). Sem `limit`, devolve o conjunto inteiro (como antes).
+        if offset:
+            statement = statement.offset(offset)
+        if limit is not None:
+            statement = statement.limit(limit)
         return [row.to_dict() for row in db.execute(statement).scalars().all()]
 
     @router.get(f"/{name}/{{item_id}}", name=f"get_{name}")

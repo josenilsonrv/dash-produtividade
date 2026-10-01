@@ -100,11 +100,14 @@ export const MercadoPagoModal: React.FC<MercadoPagoModalProps> = ({ isOpen, onCl
    */
   const [trazerDeVolta, setTrazerDeVolta] = useState(false);
   const [confirmandoRetorno, setConfirmandoRetorno] = useState(false);
+  /** Se a ÚLTIMA sincronização pediu "trazer de volta" (para o aviso de "nada a restaurar"). */
+  const [pediuRetorno, setPediuRetorno] = useState(false);
 
   useEffect(() => {
     if (!isOpen) return;
     setErro(null);
     setResumo(null);
+    setPediuRetorno(false);
   }, [isOpen]);
 
   const importar = async (trazer: boolean): Promise<void> => {
@@ -115,18 +118,20 @@ export const MercadoPagoModal: React.FC<MercadoPagoModalProps> = ({ isOpen, onCl
     setErro(null);
     setResumo(null);
     setOcupado(true);
+    setPediuRetorno(trazer);
     try {
       const dados = await importarDoMercadoPago(workspaceId, janela, trazer);
-      // Atualiza as TELAS só quando algo MUDOU (contas, lançamentos e o Histórico de Importações).
-      // O `importar` do serviço já recarrega o cache das coleções; sem este passo o resumo diz
-      // "218 novos" e a lista continua vazia. Sem mudança, NADA é relido — a faixa
-      // "Sincronizando…" não fica acesa à toa.
-      if (syncMudouAlgo(dados)) {
-        await refreshAfterSync();
-        pushToast('Importação do Mercado Pago concluída.', 'success');
-      } else {
-        pushToast('Nada novo no Mercado Pago para este período.', 'info');
-      }
+      // A AÇÃO É MANUAL: recarrega as TELAS SEMPRE, mesmo quando o resumo diz "0 novo". O banco
+      // pode já ter os lançamentos (ex.: uma tentativa anterior que gravou e estourou o tempo) e
+      // sem este passo eles ficariam invisíveis até um F5. O serviço faz o mesmo no CACHE.
+      await refreshAfterSync();
+      const mudou = syncMudouAlgo(dados);
+      pushToast(
+        mudou
+          ? 'Importação do Mercado Pago concluída.'
+          : 'Sincronização concluída — as telas foram recarregadas.',
+        mudou ? 'success' : 'info',
+      );
       setResumo(dados);
     } catch (falha) {
       setErro(describeMercadoPagoError(falha));
@@ -211,6 +216,13 @@ export const MercadoPagoModal: React.FC<MercadoPagoModalProps> = ({ isOpen, onCl
                 </li>
               )}
             </ul>
+            {pediuRetorno && (resumo.transactionsRestored ?? 0) === 0 && (
+              <p className="mt-2 pt-2 border-t border-emerald-200/60 dark:border-emerald-700/40 text-xs">
+                Você pediu para trazer de volta o que foi desfeito, mas nenhum lançamento desfeito
+                foi encontrado no período escolhido. Se o que você desfez é mais antigo, selecione
+                um período maior e tente de novo.
+              </p>
+            )}
           </div>
         )}
 

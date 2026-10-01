@@ -97,7 +97,9 @@ export async function syncConnection(
   connectionId: string,
   workspaceId: string,
 ): Promise<SyncSummary> {
-  const resumo = await api.post<SyncSummary>(
+  // `postLote` (e NÃO `post`): a sincronização grava um lote pela ingestão unificada (dedup contra
+  // o histórico do workspace) — o mesmo custo de uma importação de arquivo, que passa dos 60 s.
+  const resumo = await api.postLote<SyncSummary>(
     `/openfinance/connections/${encodeURIComponent(connectionId)}/sync`,
     { workspaceId },
   );

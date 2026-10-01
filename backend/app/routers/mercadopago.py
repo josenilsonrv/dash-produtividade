@@ -181,6 +181,26 @@ def _janela_de_horas(valor: Any) -> int | None:
 # 🔄 [FIM: ROTA - MERCADOPAGO - JANELA DE HORAS]
 
 
+# 🔄 [INÍCIO: ROTA - MERCADOPAGO - JANELA DE PAGINAS]
+# Teto de PAGINAS da busca de pagamentos. Cada pagina traz `TAMANHO_DA_PAGINA` (50) registros — o
+# mesmo tamanho que o cliente usa. Antes o cliente parava em 10 paginas (500 pagamentos): numa
+# janela de meses a busca travava no 500o (a ordenacao e do mais NOVO para o mais ANTIGO) e o que
+# era mais antigo simplesmente nao vinha. Agora o teto acompanha a janela pedida, com um piso
+# (janela curta) e um teto duro (uma requisicao errada nao varre a conta inteira).
+LIMITE_DE_PAGINAS = 400
+
+
+def _limite_de_paginas(janela_em_dias: int) -> int:
+    """Paginas a pedir a API: cresce com a janela, entre um piso e um teto duro.
+
+    Cada pagina cobre `TAMANHO_DA_PAGINA` pagamentos e o cliente para sozinho quando a pagina vem
+    incompleta, entao o teto e so uma rede de seguranca — na pratica a busca termina antes.
+    `janela_em_dias` = 0 nas buscas CURTAS (horas): ali o piso (10) ja basta.
+    """
+    return max(10, min(LIMITE_DE_PAGINAS, max(1, int(janela_em_dias))))
+# 🔄 [FIM: ROTA - MERCADOPAGO - JANELA DE PAGINAS]
+
+
 # 🔄 [INÍCIO: ROTA - MERCADOPAGO - MP]
 def _mp(chamada: Any, *args: Any, **kwargs: Any) -> Any:
     """Executa uma chamada do Mercado Pago traduzindo falha em `502` com a mensagem real."""
@@ -647,7 +667,9 @@ def importar_do_provedor(
         janela = _janela_de_dias(dias)
         inicio = (hoje - timedelta(days=janela)).isoformat()
         fim = hoje.isoformat()
-    pagamentos = _mp(cliente.list_payments, provedor_user_id, inicio, fim)
+    pagamentos = _mp(
+        cliente.list_payments, provedor_user_id, inicio, fim, _limite_de_paginas(janela)
+    )
 
     # "TRAZER DE VOLTA": reverte o desfazer (o unico caminho que faz isso). Precisa vir ANTES da
     # preparacao — e o que libera os `ignoredMovements` para os lancamentos serem recriados.

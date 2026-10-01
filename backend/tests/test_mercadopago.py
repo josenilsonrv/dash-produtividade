@@ -1528,6 +1528,22 @@ def test_janela_de_dias_respeita_o_pedido_e_o_teto() -> None:
 # 🧪 [FIM: TESTE - JANELA DE DIAS RESPEITA O PEDIDO E O TE]
 
 
+# 🧪 [INÍCIO: TESTE - LIMITE DE PAGINAS CRESCE COM A JANELA]
+def test_limite_de_paginas_cresce_com_a_janela() -> None:
+    """O teto de paginas acompanha a janela pedida.
+
+    Antes eram 10 paginas fixas (500 pagamentos) no cliente: numa janela de meses a busca travava
+    no 500o (ordenacao do mais NOVO para o mais ANTIGO) e o mais antigo nao vinha.
+    """
+    # Buscas CURTAS (janela em horas = 0): o piso de 10 basta.
+    assert mercadopago_router._limite_de_paginas(0) == 10
+    assert mercadopago_router._limite_de_paginas(30) == 30
+    assert mercadopago_router._limite_de_paginas(365) == 365
+    # Teto duro: uma requisicao errada nao varre a conta inteira.
+    assert mercadopago_router._limite_de_paginas(9999) == mercadopago_router.LIMITE_DE_PAGINAS
+# 🧪 [FIM: TESTE - LIMITE DE PAGINAS CRESCE COM A JANELA]
+
+
 # 🧪 [INÍCIO: TESTE - SYNC BUSCA O PERIODO PEDIDO]
 def test_sync_busca_o_periodo_pedido(
     client: TestClient, mercadopago_ligado: None, mercadopago_falsa: MercadoPagoFalsa

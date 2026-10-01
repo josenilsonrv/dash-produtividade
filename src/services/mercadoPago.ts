@@ -144,14 +144,20 @@ export async function importarDoMercadoPago(
   janela: MercadoPagoWindow = {},
   trazerDeVolta = false,
 ): Promise<MercadoPagoSyncSummary> {
-  const resumo = await api.post<MercadoPagoSyncSummary>('/mercadopago/sync', {
+  // `postLote` (e NÃO `post`): o trabalho no servidor é o MESMO de uma importação de arquivo — o
+  // backend busca os pagamentos E roda a ingestão unificada (dedup/pareamento contra o histórico do
+  // workspace). Numa janela de meses isso passa dos 60 s e o `post` abortava no meio ("Tempo
+  // esgotado"); com o teto de LOTE (300 s) a sincronização conclui. Ver `api.ts`/`imports.ts`.
+  const resumo = await api.postLote<MercadoPagoSyncSummary>('/mercadopago/sync', {
     workspaceId,
     ...janela,
     ...(trazerDeVolta ? { trazerDeVolta: true } : {}),
   });
-  // NADA MUDOU? Não recarrega as telas: a faixa "Sincronizando…" não acende sem motivo. O resumo
-  // volta do mesmo jeito (quem chama mostra o que veio).
-  if (syncMudouAlgo(resumo)) await refreshAfterSync();
+  // A AÇÃO É MANUAL (não há cron chamando): recarrega o CACHE das coleções SEMPRE, mesmo quando o
+  // resumo diz "0 novo". O banco pode já conter os lançamentos (ex.: uma tentativa anterior que
+  // gravou no servidor e estourou o tempo) — e sem este passo eles existiriam no banco e não
+  // apareceriam na tela até um F5. O estado das TELAS é recarregado pelo chamador (o modal).
+  await refreshAfterSync();
   return resumo;
 }
 
@@ -167,7 +173,8 @@ export async function importarDoMercadoPago(
 export async function atualizarHistorico(
   workspaceId: string,
 ): Promise<MercadoPagoHistorySummary> {
-  const resumo = await api.post<MercadoPagoHistorySummary>('/mercadopago/historico', {
+  // `postLote`: documentar o histórico também grava um lote (mesmo custo de ingestão do sync).
+  const resumo = await api.postLote<MercadoPagoHistorySummary>('/mercadopago/historico', {
     workspaceId,
   });
   // SEM PENDENTES nada foi criado: INTERROMPE aqui, sem reler as coleções. Era isso que deixava a

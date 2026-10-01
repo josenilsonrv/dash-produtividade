@@ -4,10 +4,12 @@ import { atualizarHistorico, importarDoMercadoPago, syncMudouAlgo } from './merc
 import type { MercadoPagoSyncSummary } from './mercadoPago.ts';
 
 /**
- * Regressão do "Sincronizando…" PRESO: uma ação que não encontrou nada (ex.: "Atualizar histórico"
- * sem pendentes) ainda disparava o recarregamento de contas/cartões/lançamentos/Histórico — a faixa
- * global ficava acesa depois do aviso, como se o trabalho continuasse. Estes testes travam a REGRA:
- * sem mudança, não há recarregamento.
+ * Recarregamento das telas após as ações do Mercado Pago.
+ *
+ * - **"Atualizar histórico" sem pendentes** NÃO relê: nada foi criado, e a faixa "Sincronizando…"
+ *   não deve acender à toa.
+ * - **"Importar do Mercado Pago" relê SEMPRE** (é ação manual): o banco pode já ter os lançamentos
+ *   mesmo quando o resumo diz "0 novo" — sem reler, eles ficariam invisíveis até um F5.
  */
 
 const resumo = (parcial: Partial<MercadoPagoSyncSummary>): MercadoPagoSyncSummary => ({
@@ -43,7 +45,10 @@ describe('syncMudouAlgo', () => {
 
 // 🧪 [INÍCIO: TESTE - RECARREGAMENTO DAS TELAS]
 describe('recarregamento das telas', () => {
-  afterEach(() => vi.unstubAllGlobals());
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  });
 
   it('"Atualizar histórico" sem pendentes NÃO relê as coleções (interrompe a sincronização)', async () => {
     const urls: string[] = [];
@@ -63,21 +68,57 @@ describe('recarregamento das telas', () => {
     expect(urls[0]).toContain('/mercadopago/historico');
   });
 
-  it('"Importar do Mercado Pago" sem mudança também não relê as coleções', async () => {
+  it('"Importar do Mercado Pago" relê as coleções SEMPRE — mesmo sem mudança (ação manual)', async () => {
     const urls: string[] = [];
     vi.stubGlobal(
       'fetch',
       vi.fn(async (url: string) => {
-        urls.push(String(url));
-        return new Response(JSON.stringify(resumo({ transactionsSkipped: 3 })), { status: 200 });
+        const alvo = String(url);
+        urls.push(alvo);
+        // A ação devolve o resumo do sync; as COLEÇÕES recarregadas logo em seguida devolvem lista.
+        if (alvo.includes('/mercadopago/sync')) {
+          return new Response(JSON.stringify(resumo({ transactionsSkipped: 3 })), { status: 200 });
+        }
+        return new Response(JSON.stringify([]), { status: 200 });
       }),
     );
 
     const dados = await importarDoMercadoPago('w1', { hours: 24 });
 
     expect(syncMudouAlgo(dados)).toBe(false);
-    expect(urls).toHaveLength(1);
+    // Mesmo quando o resumo diz "0 novo", o CACHE é relido: o banco pode já ter os lançamentos
+    // (ex.: uma tentativa anterior que gravou e estourou o tempo). Era o "sincronizou e não
+    // aparece" — os lançamentos existiam no banco e a tela continuava vazia até um F5.
     expect(urls[0]).toContain('/mercadopago/sync');
+    expect(urls.some((u) => u.includes('/transactions'))).toBe(true);
+  });
+
+  it('"Importar do Mercado Pago" espera o teto de LOTE: a ingestão cresce com o histórico', async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        (_url: string, init: RequestInit) =>
+          new Promise<Response>((_resolver, rejeitar) => {
+            init.signal?.addEventListener('abort', () =>
+              rejeitar(new DOMException('Aborted', 'AbortError')),
+            );
+          }),
+      ),
+    );
+
+    const erroCapturado = importarDoMercadoPago('w1', { days: 30 }).then(
+      () => null,
+      (erro: Error) => erro,
+    );
+
+    // O teto CURTO (60 s) NÃO aborta mais: uma janela de meses seguiria falhando por tempo.
+    await vi.advanceTimersByTimeAsync(60_001);
+    // O teto do LOTE aborta — e a mensagem diz o tempo real (é ela que a tela mostra).
+    await vi.advanceTimersByTimeAsync(300_000);
+
+    const erro = await erroCapturado;
+    expect(erro?.message).toBe('Tempo esgotado: o servidor não respondeu em 300 s.');
   });
 });
 // 🧪 [FIM: TESTE - RECARREGAMENTO DAS TELAS]

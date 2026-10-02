@@ -24,6 +24,11 @@ import type {
 export interface UndoImportResult {
   /** Quantos lançamentos foram removidos junto com o lote. */
   removed: number;
+  /**
+   * Quantas contas tiveram o **ajuste de lastro** (§61) removido junto. O ajuste nasceu porque o
+   * lote deixava a conta negativa — então ele sai COM o lote, em vez de ficar órfão na conta.
+   */
+  lastrosRemovidos?: number;
 }
 
 /**

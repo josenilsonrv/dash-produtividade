@@ -28,6 +28,10 @@ from ..models import Category
 CHAVE_ESTOQUE = "estoque"
 CHAVE_FOLHA = "folha"
 CHAVE_SALDO_INICIAL = "saldo-inicial"
+# LASTRO (§61): o ajuste que explica o dinheiro que JA existia numa conta e nao esta na janela
+# importada. Distinto do "Saldo inicial" (que o USUARIO registra quando comeca a usar o app): este
+# e criado pelo proprio sistema quando detecta o saldo negativo sem lastro.
+CHAVE_AJUSTE = "ajuste"
 # Lancamentos NEUTROS gerados pelo proprio app (movimentacao de patrimonio e pagamento de fatura)
 # precisam de uma categoria que nao infle receita nem despesa. A chave e a MESMA do de/para de
 # nomes (§48): a categoria ja existente do usuario (ou a semeada) e REAPROVEITADA, nunca duplicada.
@@ -122,6 +126,25 @@ def garantir_categoria_saldo_inicial(db: Session, *, user_id: str | None) -> Cat
         color="#3b82f6",
     )
 # ⚙️ [FIM: DOMÍNIO - SYSTEM CATEGORIES - GARANTIR CATEGORIA SALDO INICIAL]
+# ⚙️ [INÍCIO: DOMÍNIO - SYSTEM CATEGORIES - GARANTIR CATEGORIA AJUSTE]
+def garantir_categoria_ajuste(db: Session, *, user_id: str | None) -> Category:
+    """Categoria de sistema (RECEITA) do AJUSTE DE LASTRO (§61).
+
+    O saldo de uma conta `app` e' a soma dos lancamentos: quando uma movimentacao REAL saiu dela sem
+    o app ter visto o dinheiro entrar (a janela importada comeca depois), o saldo fica negativo sem
+    nada que o explique. O ajuste da a esse dinheiro um nome proprio — "Ajuste de saldo" — em vez de
+    um numero sem rastro.
+    """
+    return garantir_categoria_sistema(
+        db,
+        user_id=user_id,
+        chave=CHAVE_AJUSTE,
+        nome="Ajuste",
+        tipo="income",
+        icon="scale",
+        color="#f59e0b",
+    )
+# ⚙️ [FIM: DOMÍNIO - SYSTEM CATEGORIES - GARANTIR CATEGORIA AJUSTE]
 # ⚙️ [INÍCIO: DOMÍNIO - SYSTEM CATEGORIES - GARANTIR CATEGORIA TRANSFERENCIA]
 def garantir_categoria_transferencia(db: Session, *, user_id: str | None) -> Category:
     """Categoria de sistema das TRANSFERENCIAS — a base dos lancamentos NEUTROS do app.

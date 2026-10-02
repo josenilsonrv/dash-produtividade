@@ -1,7 +1,7 @@
 // 🔄 [INÍCIO: CONTEXTO - APPCONTEXT]
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence } from 'framer-motion';
-import { aoHidratar, db, hydrateDb } from '../services/db.ts';
+import { aoCarregarRecurso, aoHidratar, db, hydrateDb } from '../services/db.ts';
 import { api } from '../services/api.ts';
 import { load, save } from '../services/storage.ts';
 import type { Collection, Identifiable } from '../services/collection.ts';
@@ -108,6 +108,17 @@ function useCollection<T extends Identifiable>(collection: Collection<T>) {
    * novo sync — era o motivo de o `AppProvider` segurar a árvore inteira até hidratar.
    */
   useEffect(() => aoHidratar(() => setItems(collection.all())), [collection]);
+
+  /*
+   * T3 (recurso sob demanda): quando o recurso DESTA coleção termina de carregar (`garantirRecursos`
+   * ao abrir a tela, ou a carga ociosa do boot), a tela re-lê o cache — SEM disparar um novo sync
+   * (diferente do canal de tempo real, que recarrega). Sem isto, uma coleção lida sob demanda só
+   * apareceria no próximo render por outro motivo.
+   */
+  useEffect(
+    () => aoCarregarRecurso(collection.resource, () => setItems(collection.all())),
+    [collection],
+  );
 
   return { items, create, update, remove, refresh };
 }
@@ -1025,7 +1036,7 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
     if (!job) return;
 
     try {
-      const { removed } = await undoImportJob(jobId);
+      const { removed, lastrosRemovidos } = await undoImportJob(jobId);
       await Promise.all([transactions.refresh(), accounts.refresh(), importJobs.refresh()]);
       pushToast(
         removed > 0
@@ -1033,6 +1044,11 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
           : 'Importação desfeita.',
         'info',
       );
+      // LASTRO (§61): o ajuste automático veio COM o lote — desfazer leva ele junto, para não
+      // sobrar "dinheiro do nada" no cofrinho (ele só sai quando fica órfão).
+      if ((lastrosRemovidos ?? 0) > 0) {
+        pushToast('O ajuste de lastro que veio com este lote também foi desfeito.', 'info');
+      }
     } catch (error) {
       console.error('[FinControl] falha ao desfazer a importação:', error);
       // Nada foi alterado no servidor: devolve a lista real e avisa, em vez de "sumir" da tela.

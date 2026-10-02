@@ -842,6 +842,12 @@ def importar_do_provedor(
     except Exception:  # noqa: BLE001 - acessorio ao sync
         logger.exception("Mercado Pago: falha ao checar o saldo inicial; seguindo.")
 
+    # O AJUSTE DE LASTRO (§61) NAO roda aqui de proposito: a janela importada pode nao ser a FINAL
+    # (o usuario ainda vai registrar o "Saldo inicial" dele) e criar o ajuste agora faria os dois
+    # SOMAREM. Foi o que o teste `test_cenario_cofrinho_investimento_saldo_reflete_a_realidade`
+    # pegou: o sync fechava a conta com um ajuste e o "Saldo inicial" do usuario entrava por cima
+    # (MP 2.000 virava 3.000). O sync SINALIZA (`saldoSemPontoDePartida`) e o ajuste e' uma acao
+    # EXPLICITA: `domain/lastro.py` + `scripts/ajustar-lastro.py`.
     db.commit()
     return {
         "accountId": conta.id,

@@ -2,12 +2,12 @@
 import { useMemo, useState } from 'react';
 import { useApp } from '../context/AppContext.tsx';
 import { useWorkspaceConfig } from '../hooks/useWorkspaceConfig.ts';
-import { Button } from '../components/ui/Button.tsx';
 import { Card } from '../components/ui/Card.tsx';
 import { EmptyState } from '../components/ui/EmptyState.tsx';
 import { OperationalPageLayout } from '../components/layout/OperationalPageLayout.tsx';
 import { QuickEntryPanel } from '../components/layout/QuickEntryPanel.tsx';
 import { DataListPanel } from '../components/layout/DataListPanel.tsx';
+import { ListFilterBar } from '../components/layout/ListFilterBar.tsx';
 import { PageMetrics } from '../components/layout/PageMetrics.tsx';
 import { FinancialTimeSeriesChart } from '../components/charts/FinancialTimeSeriesChart.tsx';
 import { TransactionFields } from '../components/forms/TransactionFields.tsx';
@@ -20,9 +20,6 @@ import { creditosSemContrapartidaTotal, monthTotals } from '../lib/totals.ts';
 import { emptyTransactionForm, formToTransaction, validateTransactionForm } from '../lib/transactionForm.ts';
 import { contaPadrao } from '../services/settings.ts';
 import type { TransactionFormState } from '../lib/transactionForm.ts';
-
-const inputClass =
-  'px-4 py-2 rounded-xl border border-gray-200 dark:border-gray-600 bg-white dark:bg-gray-700 text-gray-900 dark:text-white text-sm focus:ring-2 focus:ring-indigo-500 outline-none';
 
 /**
  * Entradas de caixa no padrão compacto `FAZER | ACOMPANHAR`.
@@ -179,30 +176,13 @@ export const RevenuesPage: React.FC = () => {
           </div>
         }
         filters={
-          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-            <p className="text-sm text-gray-500 dark:text-gray-400">
-              {visible.length} lançamento{visible.length === 1 ? '' : 's'} em {formatMonthLabel(month)}
-            </p>
-            <div className="flex flex-col sm:flex-row sm:items-center gap-2">
-              {months.length > 0 && (
-                <select value={month} onChange={(e) => setSelectedMonth(e.target.value)} className={inputClass}>
-                  {months.map((m) => (
-                    <option key={m} value={m}>{formatMonthLabel(m)}</option>
-                  ))}
-                </select>
-              )}
-              <input
-                type="text"
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                placeholder={`Buscar ${labels.itemSingular}...`}
-                className={`${inputClass} w-full sm:w-52`}
-              />
-              <Button variant="secondary" size="sm" onClick={handleExport} disabled={visible.length === 0}>
-                <Icon name="download" size={14} /> Exportar
-              </Button>
-            </div>
-          </div>
+          <ListFilterBar
+            summary={<>{visible.length} lançamento{visible.length === 1 ? '' : 's'} em {formatMonthLabel(month)}</>}
+            month={{ options: months, value: month, onChange: setSelectedMonth, formatLabel: formatMonthLabel }}
+            search={{ value: search, onChange: setSearch, placeholder: `Buscar ${labels.itemSingular}...` }}
+            onExport={handleExport}
+            exportDisabled={visible.length === 0}
+          />
         }
       >
         {income.length === 0 ? (

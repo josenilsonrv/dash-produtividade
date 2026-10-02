@@ -14,7 +14,7 @@ from __future__ import annotations
 import logging
 import uuid
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Any
 
 from sqlalchemy import select
@@ -187,6 +187,10 @@ class ResultadoIngestao:
     possiveis: int = 0
     erros: int = 0
     pareados: int = 0
+    # T2 (fatiamento): o resumo e os itens de conciliacao DESTA pagina, para o driver que processa
+    # o lote em partes acumular tudo no MESMO recibo (`ingerir_lote_fatiado`).
+    niveis: dict[str, int] = field(default_factory=dict)
+    possible_items: list[dict[str, Any]] = field(default_factory=list)
 # ⚙️ [FIM: DOMÍNIO - INGEST - RESULTADO INGESTAO]
 
 
@@ -235,6 +239,7 @@ def ingerir_candidatos(
     remover: list[str] | None = None,
     exigir_criados: bool = False,
     registrar_recibo: bool = True,
+    job_existente: ImportJob | None = None,
 ) -> ResultadoIngestao:
     """TRATAMENTO unico (§1): candidatos ja formalizados -> lancamentos + `ImportJob`.
 
@@ -308,7 +313,11 @@ def ingerir_candidatos(
                     source=source,
                     workspace_id=workspace_id,
                     contexto=contexto,
-                    import_job_id=job_id if registrar_recibo else None,
+                    import_job_id=(
+                        job_existente.id
+                        if job_existente is not None
+                        else (job_id if registrar_recibo else None)
+                    ),
                     reconciled=False,
                     aplicar_saldo=aplicar_saldo,
                 )
@@ -352,6 +361,7 @@ def ingerir_candidatos(
             logger.exception("Falha na conciliacao cruzada; o lote segue gravado.")
             possiveis = []
 
+    itens_conciliacao = [limpar_lancamento(dict(item)) for item, _ in possiveis]
     resultado = ResultadoIngestao(
         job=None,
         criados=criados,
@@ -360,7 +370,15 @@ def ingerir_candidatos(
         possiveis=len(possiveis),
         erros=erros,
         pareados=pareados,
+        niveis=(niveis or {}),
+        possible_items=itens_conciliacao,
     )
+
+    # T2 (fatiamento): o DRIVER tem o recibo em maos — ele acumula as paginas e fecha o recibo.
+    # Aqui so grava as linhas DESTA pagina (todas com o `importJobId` do recibo) e o pareamento.
+    if job_existente is not None:
+        db.commit()
+        return resultado
 
     # SEM RECIBO (chegada em TEMPO REAL): o lancamento entra agora e a LINHA do Historico nasce
     # depois, agrupada pela acao "Atualizar historico". Sem isto, cada aviso do webhook viraria
@@ -391,7 +409,7 @@ def ingerir_candidatos(
         erros=erros,
         niveis=niveis or {},
         transaction_ids=criados,
-        possible_items=[limpar_lancamento(dict(item)) for item, _ in possiveis],
+        possible_items=itens_conciliacao,
     )
     db.add(job)
     db.commit()
@@ -403,25 +421,57 @@ def ingerir_candidatos(
 
 
 
-# ⚙️ [INÍCIO: DOMÍNIO - INGEST - INGERIR LOTE]
-def ingerir_lote(
+# ⚙️ [INÍCIO: DOMÍNIO - INGEST - FATIA DE INGESTAO]
+# Fatia IDEAL medida (Fase 0/§10 de `docs/plano-escala-importacao.md`): com a dedup INDEXADA (T1),
+# 1.000 linhas/parte ficam <= ~5,4 s MESMO com historico de 5.000. A QUANTIDADE de fatias cresce com
+# o input (5 mil = 5 partes, 10 mil = 10...). Ajustavel em `ingerir_lote_fatiado(..., fatia=...)`.
+FATIA_DE_INGESTAO = 1000
+# ⚙️ [FIM: DOMÍNIO - INGEST - FATIA DE INGESTAO]
+
+
+# ⚙️ [INÍCIO: DOMÍNIO - INGEST - EM FATIAS]
+def _em_fatias(itens: list[Any], fatia: int) -> list[list[Any]]:
+    """Divide a lista em partes de `fatia` (a ultima pode ser menor). `fatia <= 0` = uma so parte."""
+    tamanho = fatia if fatia and fatia > 0 else (len(itens) or 1)
+    return [itens[inicio : inicio + tamanho] for inicio in range(0, len(itens), tamanho)]
+# ⚙️ [FIM: DOMÍNIO - INGEST - EM FATIAS]
+
+
+# ⚙️ [INÍCIO: DOMÍNIO - INGEST - SOMAR NIVEIS]
+def _somar_niveis(acumulado: dict[str, int] | None, novo: dict[str, int] | None) -> dict[str, int]:
+    """Soma dois resumos por nivel de duplicidade (T2: acumula uma pagina por vez)."""
+    total = {nivel: int(valor or 0) for nivel, valor in (acumulado or {}).items()}
+    for nivel, quantidade in (novo or {}).items():
+        total[nivel] = total.get(nivel, 0) + int(quantidade or 0)
+    return total
+# ⚙️ [FIM: DOMÍNIO - INGEST - SOMAR NIVEIS]
+
+
+# ⚙️ [INÍCIO: DOMÍNIO - INGEST - INGERIR LOTE FATIADO]
+def ingerir_lote_fatiado(
     db: Session,
     lote: dict[str, Any],
     *,
     user_id: str | None = None,
     job_id: str | None = None,
+    fatia: int = FATIA_DE_INGESTAO,
 ) -> ResultadoIngestao:
-    """FLUXO unico para o lote de ARQUIVO (§4.2): molde -> tratamento.
+    """FLUXO unico do lote de ARQUIVO processado EM FATIAS (T2 — `docs/plano-escala-importacao.md`).
 
-    O adaptador (modal) entrega os campos JA identificados; aqui o `normalizar` (molde) garante
-    a forma canonica e o `ingerir_candidatos` roda o tratamento comum a toda origem (criar,
-    saldo, `ImportJob`, pareamento). O Mercado Pago e o Open Finance chamam o MESMO
-    `ingerir_candidatos` — a diferenca entre as origens e comportamento, nunca formato.
+    O lote continua INTEIRO num so `POST`/job, mas o servidor o processa em paginas de `fatia` linhas
+    (`FATIA_DE_INGESTAO` por padrao). Cada pagina roda o MESMO tratamento (`ingerir_candidatos`), com
+    o recibo JA existente, e tem COMMIT proprio: o recibo e atualizado parte a parte, entao o
+    `GET /imports/{jobId}/status` mostra o PROGRESSO. A dedup continua enxergando o que as paginas
+    anteriores gravaram (mesmo workspace) — uma linha repetida entra UMA vez.
+
+    Um unico `ImportJob` (Historico e Desfazer seguem iguais). Quando o lote cabe numa fatia, o
+    resultado e IDENTICO ao caminho anterior (uma pagina).
     """
     workspace_id = lote.get("workspaceId")
     meta = lote.get("meta") or {}
     formato = str(meta.get("format") or lote.get("format") or "OFX")
     source = str(lote.get("source") or origem_do_formato(formato))
+    arquivo = str(meta.get("file") or lote.get("file") or "importacao")
     items = list(lote.get("items") or [])
     if not items:
         raise ValueError("Envie `items` com os lancamentos do extrato.")
@@ -435,21 +485,116 @@ def ingerir_lote(
         )
         for item in items
     ]
-    return ingerir_candidatos(
-        db,
-        candidatos,
-        workspace_id=workspace_id,
-        arquivo=str(meta.get("file") or lote.get("file") or "importacao"),
-        formato=formato,
-        source=source,
-        user_id=user_id,
-        # id RESERVADO pelo upload assincrono: o recibo nasce com o mesmo id que a tela ja
-        # conhece (F1). `None` no caminho sincrono -> o FLUXO gera um id novo.
-        job_id=job_id,
-        # ARQUIVO: dedup completo (todos os niveis), sem "desfeitos" (nao ha ressincronizacao) e
-        # o efeito no saldo e do proprio app.
-        deduplicar=True,
+
+    job_id = job_id or str(uuid.uuid4())
+    job = db.get(ImportJob, job_id)
+    if job is None:
+        # Recibo criado JA com status `processing`: a tela acompanha pelo `/status` desde o inicio.
+        job = ImportJob(
+            id=job_id,
+            workspaceId=workspace_id,
+            file=arquivo,
+            format=formato,
+            date=today_iso(),
+            found=len(candidatos),
+            imported=0,
+            duplicates=0,
+            ignored=0,
+            possible=0,
+            errors=0,
+            levels={},
+            transactionIds=[],
+            possibleItems=[],
+            status="processing",
+            startedAt=datetime.now(timezone.utc).isoformat(),
+        )
+        db.add(job)
+    else:
+        # RETOMADA (o worker re-tenta o MESMO job): recomeca a partir do que ja esta gravado — a
+        # dedup PULA o que entrou, entao nao duplica. Zera os contadores para nao somar duas vezes.
+        job.found = len(candidatos)
+        job.imported = 0
+        job.duplicates = 0
+        job.ignored = 0
+        job.possible = 0
+        job.errors = 0
+        job.levels = {}
+        job.transactionIds = []
+        job.possibleItems = []
+        job.status = "processing"
+        job.error = None
+    db.commit()
+
+    pareados = 0
+    for pagina in _em_fatias(candidatos, fatia):
+        resultado = ingerir_candidatos(
+            db,
+            pagina,
+            workspace_id=workspace_id,
+            arquivo=arquivo,
+            formato=formato,
+            source=source,
+            user_id=user_id,
+            job_id=job_id,
+            # ARQUIVO: dedup completo (todos os niveis), sem "desfeitos" e efeito no saldo do app.
+            deduplicar=True,
+            job_existente=job,
+        )
+        pareados += resultado.pareados
+        job.imported = int(job.imported or 0) + len(resultado.criados)
+        job.duplicates = int(job.duplicates or 0) + resultado.pulados
+        job.ignored = int(job.ignored or 0) + resultado.ignorados
+        job.possible = int(job.possible or 0) + resultado.possiveis
+        job.errors = int(job.errors or 0) + resultado.erros
+        job.levels = _somar_niveis(job.levels, resultado.niveis)
+        job.transactionIds = [*(job.transactionIds or []), *resultado.criados]
+        job.possibleItems = [*(job.possibleItems or []), *resultado.possible_items]
+        # Progresso VISIVEL: o recibo passa a refletir o que ja entrou (commit por pagina).
+        db.commit()
+
+    # `transactionIds`: os criados no lote (inclui os ABSORVIDOS pelo pareamento, que somem da
+    # tabela) + o que ainda aponta para o recibo (RETOMADA: nao perde o vinculo). `imported` e o
+    # tamanho desse conjunto — o MESMO numero do recibo antigo (o pareamento funde pernas, mas as
+    # duas foram "importadas"). Fecha o recibo com valores EXATOS, sem depender do acumulador.
+    ids_atuais = list(
+        db.execute(select(Transaction.id).where(Transaction.importJobId == job_id)).scalars().all()
     )
+    job.transactionIds = list(dict.fromkeys([*(job.transactionIds or []), *ids_atuais]))
+    job.imported = len(job.transactionIds)
+    job.status = "completed"
+    job.finishedAt = datetime.now(timezone.utc).isoformat()
+    db.commit()
+    db.refresh(job)
+    return ResultadoIngestao(
+        job=job,
+        criados=list(job.transactionIds or []),
+        pulados=int(job.duplicates or 0),
+        ignorados=int(job.ignored or 0),
+        possiveis=int(job.possible or 0),
+        erros=int(job.errors or 0),
+        pareados=pareados,
+        niveis=job.levels or {},
+        possible_items=list(job.possibleItems or []),
+    )
+# ⚙️ [FIM: DOMÍNIO - INGEST - INGERIR LOTE FATIADO]
+
+
+
+# ⚙️ [INÍCIO: DOMÍNIO - INGEST - INGERIR LOTE]
+def ingerir_lote(
+    db: Session,
+    lote: dict[str, Any],
+    *,
+    user_id: str | None = None,
+    job_id: str | None = None,
+) -> ResultadoIngestao:
+    """FLUXO unico para o lote de ARQUIVO (§4.2): molde -> tratamento, EM FATIAS (T2).
+
+    Mantem a assinatura historica e delega para `ingerir_lote_fatiado`. Quando o lote cabe numa
+    fatia (o caso comum), o resultado e IDENTICO ao caminho de antes (uma pagina).
+    """
+    return ingerir_lote_fatiado(db, lote, user_id=user_id, job_id=job_id)
 # ⚙️ [FIM: DOMÍNIO - INGEST - INGERIR LOTE]
+
 
 # ⚙️ [FIM: DOMÍNIO - INGEST]

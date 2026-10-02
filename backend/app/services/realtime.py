@@ -36,6 +36,8 @@ RECURSOS_POR_PREFIXO: dict[str, tuple[str, ...]] = {
     "inventory": ("inventoryProducts", "inventoryMovements"),
     "openfinance": ("accounts", "cards", "transactions", "openFinanceConnections"),
     "mercadopago": ("accounts", "cards", "transactions", "importJobs"),
+    # Ajuste de lastro (§61): cria lancamento de "Ajuste de saldo" e mexe no saldo das contas.
+    "lastro": ("transactions", "accounts"),
     "workspaces": ("*",),  # remover a empresa apaga dados de varios recursos
     "admin": ("*",),  # reset/restauracao mexem em tudo
     "bootstrap": ("*",),  # primeiro acesso adota o acervo sem dono

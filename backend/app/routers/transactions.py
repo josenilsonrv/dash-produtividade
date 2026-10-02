@@ -11,7 +11,7 @@ from typing import Any
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Query
 from pydantic import ValidationError
-from sqlalchemy import select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from ..db import get_db
@@ -34,7 +34,7 @@ from ..domain.lancamentos import (
     criar as criar_lancamento,
     remover as remover_lancamento,
 )
-from ..domain.provenance import assert_editable
+from ..domain.provenance import INTERNAL_SOURCES, assert_editable
 from ..domain.system_categories import garantir_categoria_estoque
 from ..models import InventoryMovement, InventoryProduct, Transaction
 from ..schemas import SCHEMAS_BY_TABLE
@@ -85,9 +85,31 @@ def today() -> dict[str, str]:
     return {"today": today_iso()}
 
 
-@router.get("")
 # 🔄 [FIM: ROTA - TRANSACTIONS - TODAY]
+# 🔄 [INÍCIO: ROTA - TRANSACTIONS - MESES]
+@router.get("/months")
+def list_months(
+    workspaceId: str | None = Query(None, alias="workspaceId"),
+    db: Session = Depends(get_db),
+    user_id: str | None = Depends(get_current_user_id),
+) -> list[str]:
+    """Meses (`YYYY-MM`) com algum lancamento no workspace — para o filtro do EXTRATO (§T3).
+
+    Fatia-por-periodo: a tela monta o seletor de mes por aqui, sem precisar trazer a colecao de
+    transacoes INTEIRA so para descobrir quais meses existem. Ja vem do mais novo para o mais antigo.
+    """
+    statement = select(Transaction.date)
+    if user_id is not None:
+        statement = statement.where(Transaction.workspaceId.in_(owned_workspace_ids(db, user_id)))
+    if workspaceId:
+        statement = statement.where(Transaction.workspaceId == workspaceId)
+    meses = {str(data)[:7] for data in db.execute(statement).scalars().all() if data}
+    return sorted(meses, reverse=True)
+# 🔄 [FIM: ROTA - TRANSACTIONS - MESES]
+
+
 # 🔄 [INÍCIO: ROTA - TRANSACTIONS - LIST TRANSACTIONS]
+@router.get("")
 def list_transactions(
     type: str | None = None,
     categoryId: str | None = Query(None, alias="categoryId"),
@@ -96,6 +118,7 @@ def list_transactions(
     workspaceId: str | None = Query(None, alias="workspaceId"),
     status: str | None = None,
     search: str | None = None,
+    imported: bool | None = None,
     from_date: str | None = Query(None, alias="from"),
     to_date: str | None = Query(None, alias="to"),
     limit: int | None = Query(None, ge=1, le=1000),
@@ -109,7 +132,11 @@ def list_transactions(
     if categoryId:
         statement = statement.where(Transaction.categoryId == categoryId)
     if accountId:
-        statement = statement.where(Transaction.accountId == accountId)
+        # ORIGEM **ou** DESTINO: a MESMA regua de `lib/transactionAccount.ts::pertenceAConta`. Sem
+        # isto, filtrar por uma conta que so RECEBE transferencias (o cofrinho) viria vazio.
+        statement = statement.where(
+            or_(Transaction.accountId == accountId, Transaction.toAccountId == accountId)
+        )
     if cardId:
         statement = statement.where(Transaction.cardId == cardId)
     if workspaceId:
@@ -120,18 +147,79 @@ def list_transactions(
         statement = statement.where(Transaction.date >= from_date)
     if to_date:
         statement = statement.where(Transaction.date <= to_date)
+    if search:
+        # Busca no SERVIDOR. Antes ela rodava DEPOIS do `limit` (so sobre a fatia ja cortada);
+        # trazer para o SQL e o que torna a busca correta com paginacao.
+        statement = statement.where(Transaction.description.ilike(f"%{search}%"))
+    if imported is not None:
+        # Origem: IMPORTADO (veio de fora) x interno. Mesma definicao de `domain/provenance.py`.
+        statement = statement.where(
+            Transaction.source.notin_(INTERNAL_SOURCES)
+            if imported
+            else Transaction.source.in_(INTERNAL_SOURCES)
+        )
 
-    # Paginacao opcional (fatia de volume): a lista de transacoes e a maior do app. Sem `limit`,
-    # devolve o conjunto inteiro (como antes). Com `search`, o filtro roda DEPOIS, sobre a fatia.
+    # Ordem ESTAVEL para a fatia paginada: data (mais nova primeiro) e, no empate, o id.
+    statement = statement.order_by(Transaction.date.desc(), Transaction.id)
     if offset:
         statement = statement.offset(offset)
     if limit is not None:
         statement = statement.limit(limit)
-    items = [row.to_dict() for row in db.execute(statement).scalars().all()]
+    return [row.to_dict() for row in db.execute(statement).scalars().all()]
+
+
+@router.get("/count")
+# 🔄 [FIM: ROTA - TRANSACTIONS - LIST TRANSACTIONS]
+# 🔄 [INÍCIO: ROTA - TRANSACTIONS - COUNT TRANSACTIONS]
+def count_transactions(
+    type: str | None = None,
+    categoryId: str | None = Query(None, alias="categoryId"),
+    accountId: str | None = Query(None, alias="accountId"),
+    cardId: str | None = Query(None, alias="cardId"),
+    workspaceId: str | None = Query(None, alias="workspaceId"),
+    status: str | None = None,
+    search: str | None = None,
+    imported: bool | None = None,
+    from_date: str | None = Query(None, alias="from"),
+    to_date: str | None = Query(None, alias="to"),
+    db: Session = Depends(get_db),
+    user_id: str | None = Depends(get_current_user_id),
+) -> dict[str, int]:
+    """Total de transacoes com os MESMOS filtros da lista (T3 — fatia paginada).
+
+    Existe para a tela de Lancamentos paginar por fatia sem baixar a colecao inteira so para saber
+    "existem mais N". Mesma regua de conta (origem OU destino) e mesma busca da lista.
+    """
+    statement = _scoped(db, user_id)
+    if type:
+        statement = statement.where(Transaction.type == type)
+    if categoryId:
+        statement = statement.where(Transaction.categoryId == categoryId)
+    if accountId:
+        statement = statement.where(
+            or_(Transaction.accountId == accountId, Transaction.toAccountId == accountId)
+        )
+    if cardId:
+        statement = statement.where(Transaction.cardId == cardId)
+    if workspaceId:
+        statement = statement.where(Transaction.workspaceId == workspaceId)
+    if status:
+        statement = statement.where(Transaction.status == status)
+    if from_date:
+        statement = statement.where(Transaction.date >= from_date)
+    if to_date:
+        statement = statement.where(Transaction.date <= to_date)
     if search:
-        needle = search.lower()
-        items = [item for item in items if needle in str(item.get("description", "")).lower()]
-    return items
+        statement = statement.where(Transaction.description.ilike(f"%{search}%"))
+    if imported is not None:
+        statement = statement.where(
+            Transaction.source.notin_(INTERNAL_SOURCES)
+            if imported
+            else Transaction.source.in_(INTERNAL_SOURCES)
+        )
+
+    total = db.scalar(select(func.count()).select_from(statement.subquery()))
+    return {"total": int(total or 0)}
 
 
 @router.post("", status_code=201)

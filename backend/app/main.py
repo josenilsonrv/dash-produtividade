@@ -42,6 +42,7 @@ from .routers import (
     goals,
     imports,
     inventory,
+    lastro,
     maintenance,
     mercadopago,
     openfinance,
@@ -334,6 +335,8 @@ for _module in (
     mercadopago,
     payroll,
     maintenance,
+    # §61: ajuste de lastro (acao explicita do app depois do sync)
+    lastro,
     # F7: analytics aditivo (leitura) — so consulta o contrato de `finance_rules`.
     analytics,
 ):

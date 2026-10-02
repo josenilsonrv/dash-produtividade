@@ -22,6 +22,7 @@ from ..domain.ignored import (
     registrar_nao_duplicata,
 )
 from ..domain.ingest import ingerir_lote
+from ..domain.lastro import remover_lastro_orfaos
 from ..domain.lancamentos import criar as criar_lancamento
 from ..domain.pdf import (
     extrair_fragmentos,
@@ -721,7 +722,17 @@ def undo_import(
             continue
         conta.balance = saldo_das_movimentacoes(db, conta.id)
 
+    # LASTRO (§61): o ajuste automatico veio JUNTO com o lote — desfazer leva ele embora. Ele so'
+    # sai quando fica ORFAO (sem ele, nenhuma conta tocada fica negativa); se a conta ainda
+    # depender do ajuste, ele fica. Vem DEPOIS do recalculo acima: o saldo ja' esta' sem o lote.
+    # BLINDADO: uma falha aqui nao pode desfazer o lote que ja' saiu.
+    lastros_removidos: list[dict[str, Any]] = []
+    try:
+        lastros_removidos = remover_lastro_orfaos(db, workspace_ids=[job.workspaceId])
+    except Exception:  # noqa: BLE001 - acessorio ao desfazer
+        logger.exception("Importacao: falha ao remover o ajuste de lastro orfao; seguindo.")
+
     db.commit()
-    return {"removed": removed}
+    return {"removed": removed, "lastrosRemovidos": len(lastros_removidos)}
 # 🔄 [FIM: ROTA - IMPORTS - UNDO IMPORT]
 # 🔄 [FIM: ROTA - IMPORTS]

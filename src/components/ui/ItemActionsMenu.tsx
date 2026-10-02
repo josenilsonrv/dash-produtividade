@@ -35,6 +35,18 @@ export interface ItemActionsMenuProps {
   onDelete?: () => void;
   /** Ações extras, com rótulo. Presentes, o menu vira um painel vertical. */
   actions?: MenuAction[];
+  /**
+   * Ações extras em ÍCONE — entram na MESMA fileira que revela `Editar`/`Excluir` (abrindo da
+   * direita para a esquerda), sem trocar o menu para o painel rotulado. Usado pela tela de Contas
+   * para levar "Transferir" e "Movimentações" para dentro do ⋮.
+   */
+  iconActions?: MenuAction[];
+  /**
+   * Abre o menu com o **HOVER** (mouse por cima), sem exigir o clique no ⋮ — usado por Transações
+   * e Contas. O `focus` também abre (teclado) e, no toque, o `tap` dispara o `mouseenter` antes do
+   * `click`, então o menu continua alcançável no celular.
+   */
+  expandOnHover?: boolean;
   /** Rótulo do item para os `aria-label` (ex.: `cartão` -> "Editar cartão"). */
   itemLabel?: string;
   className?: string;
@@ -48,6 +60,8 @@ export const ItemActionsMenu: React.FC<ItemActionsMenuProps> = ({
   onEdit,
   onDelete,
   actions = [],
+  iconActions = [],
+  expandOnHover = false,
   itemLabel = 'item',
   className = '',
   size = 16,
@@ -94,6 +108,20 @@ export const ItemActionsMenu: React.FC<ItemActionsMenuProps> = ({
       className={`relative flex items-center justify-end ${className}`}
       // O menu costuma viver DENTRO de um card clicável: sem isto, clicar no ⋮ abriria o card.
       onClick={(evento) => evento.stopPropagation()}
+      // HOVER (Transações/Contas): o menu abre SÓ de passar o mouse — sem clique no ⋮.
+      // `focus` cobre o teclado e o `blur` fecha quando o foco sai do menu.
+      onMouseEnter={expandOnHover ? () => setAberto(true) : undefined}
+      onMouseLeave={expandOnHover ? () => setAberto(false) : undefined}
+      onFocus={expandOnHover ? () => setAberto(true) : undefined}
+      onBlur={
+        expandOnHover
+          ? (evento) => {
+              if (caixa.current && !caixa.current.contains(evento.relatedTarget as Node | null)) {
+                setAberto(false);
+              }
+            }
+          : undefined
+      }
     >
       <AnimatePresence initial={false}>
         {aberto && rotuladas && (
@@ -127,6 +155,18 @@ export const ItemActionsMenu: React.FC<ItemActionsMenuProps> = ({
             transition={{ duration: 0.2, ease: 'easeOut' }}
             className="flex items-center gap-1 mr-1"
           >
+            {iconActions.map((acao) => (
+              <button
+                key={acao.label}
+                type="button"
+                onClick={() => executar(acao.onClick)}
+                title={acao.label}
+                aria-label={acao.label}
+                className="p-1.5 rounded-lg text-gray-400 hover:text-indigo-600 hover:bg-indigo-50 dark:hover:bg-indigo-900/20 transition-colors"
+              >
+                <Icon name={acao.icon} size={size} />
+              </button>
+            ))}
             {onEdit && (
               <button
                 type="button"
@@ -155,7 +195,8 @@ export const ItemActionsMenu: React.FC<ItemActionsMenuProps> = ({
 
       <button
         type="button"
-        onClick={() => setAberto((prev) => !prev)}
+        // Com hover o clique não alterna (o mouse já abriu); sem hover, mantém o toggle de sempre.
+        onClick={expandOnHover ? undefined : () => setAberto((prev) => !prev)}
         title="Ações"
         aria-label={`Ações de ${itemLabel}`}
         aria-expanded={aberto}

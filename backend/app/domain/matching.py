@@ -168,38 +168,44 @@ def parear_workspace(db: Session, workspace_id: str) -> int:
 
     Devolve quantos pares foram fundidos.
 
-    OTIMIZACAO: as pernas sao carregadas UMA vez e o casamento acontece em MEMORIA (indice por
-    tipo). Antes, cada lancamento disparava um `SELECT` no workspace inteiro
-    (`candidatos_de_pareamento`) — O(N) consultas, cada uma varrendo ate N linhas. As regras e a
-    ORDEM de varredura (mais antigo -> mais novo) sao as mesmas, entao o RESULTADO nao muda
-    (`backend/tests/test_matching.py` trava isso).
+    OTIMIZACAO: as pernas sao carregadas UMA vez e o casamento acontece em MEMORIA. Alem do indice
+    por TIPO, os candidatos sao indexados por CENTAVO do valor (`por_tipo_cent`): cada perna so
+    procura par no bucket do seu centavo (mais os vizinhos +-1, para a folga de 1 centavo). O
+    CONJUNTO de candidatas e o MESMO (o filtro de valor ja existia), entao o desempate e o RESULTADO
+    nao mudam (`backend/tests/test_matching.py` trava isso) — mas o custo cai de O(H^2) (varrer
+    TODAS as pernas do tipo oposto) para O(H) (so o bucket).
     """
     legs = _pernas_para_parear(db, workspace_id)
 
-    # Indice dos candidatos por tipo. `legs` ja vem na ordem de varredura, entao as consultas em
-    # memoria preservam a ordem que o banco entregava para os desempates.
-    por_tipo: dict[str, list[Transaction]] = {"expense": [], "income": []}
+    # Indice dos candidatos por TIPO e por CENTAVO do valor. `legs` ja vem na ordem de varredura,
+    # entao cada bucket preserva a ordem que o banco entregava para os desempates.
+    por_tipo_cent: dict[str, dict[int, list[Transaction]]] = {"expense": {}, "income": {}}
     for perna in legs:
         if _e_perna_pareavel(perna):
-            por_tipo[perna.type].append(perna)
+            cent = round(float(perna.amount) * 100)
+            por_tipo_cent[perna.type].setdefault(cent, []).append(perna)
 
     fundidos = 0
     for leg in legs:
         if not _e_perna_pareavel(leg):
             continue
 
+        cent = round(float(leg.amount) * 100)
+        buckets = por_tipo_cent.get(OPOSTO.get(leg.type, ""), {})
+
         candidatos: list[tuple[int, Transaction]] = []
-        for outro in por_tipo.get(OPOSTO.get(leg.type, ""), []):
-            if outro is leg or outro.accountId == leg.accountId:
-                continue
-            if not _e_perna_pareavel(outro):
-                continue
-            if abs(float(outro.amount) - float(leg.amount)) > TOLERANCIA:
-                continue
-            distancia = _distancia_em_dias(leg.date, outro.date)
-            if distancia is None or distancia > JANELA_DE_DIAS:
-                continue
-            candidatos.append((distancia, outro))
+        for delta in (-1, 0, 1):
+            for outro in buckets.get(cent + delta, []):
+                if outro is leg or outro.accountId == leg.accountId:
+                    continue
+                if not _e_perna_pareavel(outro):
+                    continue
+                if abs(float(outro.amount) - float(leg.amount)) > TOLERANCIA:
+                    continue
+                distancia = _distancia_em_dias(leg.date, outro.date)
+                if distancia is None or distancia > JANELA_DE_DIAS:
+                    continue
+                candidatos.append((distancia, outro))
 
         if not candidatos:
             continue
@@ -213,9 +219,9 @@ def parear_workspace(db: Session, workspace_id: str) -> int:
         tipo_leg, tipo_par = leg.type, par.type
         if _fundir(db, leg, par) is not None:
             for perna, tipo in ((leg, tipo_leg), (par, tipo_par)):
-                lista = por_tipo.get(tipo)
-                if lista and perna in lista:
-                    lista.remove(perna)
+                bucket = por_tipo_cent.get(tipo, {}).get(round(float(perna.amount) * 100))
+                if bucket and perna in bucket:
+                    bucket.remove(perna)
             fundidos += 1
 
     return fundidos

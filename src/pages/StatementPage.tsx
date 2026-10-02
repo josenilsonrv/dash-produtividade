@@ -1,12 +1,13 @@
 // 🎨 [INÍCIO: PÁGINA - STATEMENT]
 import { useMemo, useState } from 'react';
 import { useApp } from '../context/AppContext.tsx';
+import { useConsultaFatiada } from '../services/queries.ts';
 import { Button } from '../components/ui/Button.tsx';
 import { Card, MetricCard } from '../components/ui/Card.tsx';
 import { EmptyState } from '../components/ui/EmptyState.tsx';
 import { Icon } from '../lib/icons.tsx';
 import { downloadText, toCsv } from '../lib/download.ts';
-import { formatMonthLabel, getCurrentMonth, monthsFromDates } from '../lib/format.ts';
+import { formatMonthLabel, getCurrentMonth } from '../lib/format.ts';
 import { saldoEmContasCorrentes } from '../lib/saldo.ts';
 import { monthTotals } from '../lib/totals.ts';
 import { pertenceAConta } from '../lib/transactionAccount.ts';
@@ -14,22 +15,36 @@ import type { Transaction } from '../types/index.ts';
 
 /** Extrato: visão cronológica com saldo acumulado, filtros por mês/conta/tipo. */
 export const StatementPage: React.FC = () => {
-  const { transactions, accounts, categories, formatCurrency, formatDate } = useApp();
+  const { accounts, categories, formatCurrency, formatDate } = useApp();
   const [selectedMonth, setSelectedMonth] = useState('');
   const [accountId, setAccountId] = useState('');
   const [type, setType] = useState('');
   const [search, setSearch] = useState('');
 
-  const months = useMemo(() => monthsFromDates(transactions.map((t) => t.date)), [transactions]);
+  /*
+   * FATIA por PERÍODO (T3 / `services/queries.ts`): o Extrato NÃO precisa da coleção de transações
+   * INTEIRA. Ele lê o MÊS selecionado do servidor (`GET /api/transactions?from&to`) e a lista de
+   * meses de um endpoint leve (`GET /api/transactions/months`, só `YYYY-MM`). Assim, abrir o Extrato
+   * não baixa o histórico todo — o que importa quando a base cresce.
+   */
+  // 🎨 [INÍCIO: PÁGINA - STATEMENT - FATIA POR PERIODO]
+  const { dados: mesesServidor } = useConsultaFatiada<string[]>('transactions/months');
+  const months = mesesServidor ?? [];
   const month = months.includes(selectedMonth) ? selectedMonth : months[0] ?? getCurrentMonth();
 
+  const { dados: doMesServidor } = useConsultaFatiada<Transaction[]>('transactions', {
+    from: `${month}-01`,
+    to: `${month}-31`,
+  });
+  const doMes = doMesServidor ?? [];
+  // 🎨 [FIM: PÁGINA - STATEMENT - FATIA POR PERIODO]
+
   const filtered = useMemo(() => {
-    return transactions
-      .filter((t) => t.date.startsWith(month))
+    return doMes
       .filter((t) => pertenceAConta(t, accountId))
       .filter((t) => (type ? t.type === type : true))
       .filter((t) => t.description.toLowerCase().includes(search.trim().toLowerCase()));
-  }, [transactions, month, accountId, type, search]);
+  }, [doMes, accountId, type, search]);
 
   /** Valor assinado do lançamento para compor o saldo acumulado. */
   const signedAmount = (t: Transaction): number => {

@@ -22,15 +22,15 @@
 **Propósito:** Aplicação FastAPI do FinControl: criação do app, ciclo de vida (lifespan), middlewares (rate limit, cabeçalhos de segurança, aviso de tempo real, log de requisição), handler global de erro e registro das rotas.
 
 ## Implementação: 🚀 Boot, ciclo de vida e infraestrutura
-- **[Linhas 1-72 ~]** `# 🚀 [INÍCIO: BACKEND - MAIN]` -> cabeçalho do módulo (imports, app, tags)
-- **[Linhas 73-98 ~]** `# 🚀 [INÍCIO: BACKEND - MAIN - AVISAR SCHEMA ATRASADO]` -> `def _avisar_schema_atrasado() -> None:`
-- **[Linhas 99-153 ~]** `# 🚀 [INÍCIO: BACKEND - MAIN - LIFESPAN]` -> `async def lifespan(_app: FastAPI) -> AsyncIterator[None]:`
-- **[Linhas 154-186 ~]** `# 🚀 [INÍCIO: BACKEND - MAIN - LIMITAR REQUISICOES]` -> `async def limitar_requisicoes(request, call_next)`
-- **[Linhas 187-209 ~]** `# 🚀 [INÍCIO: BACKEND - MAIN - CABECALHOS DE SEGURANCA]` -> `async def cabecalhos_de_seguranca(request, call_next)`
-- **[Linhas 210-253 ~]** `# 🚀 [INÍCIO: BACKEND - MAIN - AVISAR TEMPO REAL]` -> `async def avisar_tempo_real(request, call_next)`
-- **[Linhas 254-294 ~]** `# 🚀 [INÍCIO: BACKEND - MAIN - REGISTRAR REQUISICAO]` -> `async def registrar_requisicao(request, call_next)`
-- **[Linhas 295-353 ~]** `# 🚀 [INÍCIO: BACKEND - MAIN - ERRO INESPERADO]` -> `async def erro_inesperado(request, exc)`
-- **[Linhas 354-362 ~]** `# 🚀 [INÍCIO: BACKEND - MAIN - ROOT]` -> `def root() -> dict[str, str]:`
+- **[Linhas 1-75 ~]** `# 🚀 [INÍCIO: BACKEND - MAIN]` -> cabeçalho do módulo (imports, app, tags)
+- **[Linhas 76-101 ~]** `# 🚀 [INÍCIO: BACKEND - MAIN - AVISAR SCHEMA ATRASADO]` -> `def _avisar_schema_atrasado() -> None:`
+- **[Linhas 102-156 ~]** `# 🚀 [INÍCIO: BACKEND - MAIN - LIFESPAN]` -> `async def lifespan(_app: FastAPI) -> AsyncIterator[None]:`
+- **[Linhas 157-189 ~]** `# 🚀 [INÍCIO: BACKEND - MAIN - LIMITAR REQUISICOES]` -> `async def limitar_requisicoes(request, call_next)`
+- **[Linhas 190-212 ~]** `# 🚀 [INÍCIO: BACKEND - MAIN - CABECALHOS DE SEGURANCA]` -> `async def cabecalhos_de_seguranca(request, call_next)`
+- **[Linhas 213-256 ~]** `# 🚀 [INÍCIO: BACKEND - MAIN - AVISAR TEMPO REAL]` -> `async def avisar_tempo_real(request, call_next)`
+- **[Linhas 257-297 ~]** `# 🚀 [INÍCIO: BACKEND - MAIN - REGISTRAR REQUISICAO]` -> `async def registrar_requisicao(request, call_next)`
+- **[Linhas 298-360 ~]** `# 🚀 [INÍCIO: BACKEND - MAIN - ERRO INESPERADO]` -> `async def erro_inesperado(request, exc)`
+- **[Linhas 361-369 ~]** `# 🚀 [INÍCIO: BACKEND - MAIN - ROOT]` -> `def root() -> dict[str, str]:`
 
 ---
 
@@ -86,18 +86,19 @@
 | `balances.py` | 364 | `DOMÍNIO - BALANCES` |
 | `categorization.py` | 488 | `DOMÍNIO - CATEGORIZATION` |
 | `dates.py` | 92 | `DOMÍNIO - DATES` |
-| `dedup.py` | 333 | `DOMÍNIO - DEDUP` |
+| `dedup.py` | 409 | `DOMÍNIO - DEDUP` |
 | `defaults.py` | 25 | `DOMÍNIO - DEFAULTS` |
 | `divergence.py` | 107 | `DOMÍNIO - DIVERGENCE` |
 | `dre.py` | 175 | `DOMÍNIO - DRE` |
 | `finance_rules.py` | 124 | `DOMÍNIO - FINANCE RULES` |
 | `ignored.py` | 154 | `DOMÍNIO - IGNORED` |
-| `ingest.py` | 455 | `DOMÍNIO - INGEST` |
+| `ingest.py` | 600 | `DOMÍNIO - INGEST` |
 | `installments.py` | 262 | `DOMÍNIO - INSTALLMENTS` |
 | `inventory.py` | 118 | `DOMÍNIO - INVENTORY` |
 | `lancamentos.py` | 174 | `DOMÍNIO - LANCAMENTOS` |
-| `matching.py` | 223 | `DOMÍNIO - MATCHING` |
-| `mercadopago.py` | 569 | `DOMÍNIO - MERCADOPAGO` |
+| `lastro.py` | 287 | `DOMÍNIO - LASTRO` |
+| `matching.py` | 229 | `DOMÍNIO - MATCHING` |
+| `mercadopago.py` | 640 | `DOMÍNIO - MERCADOPAGO` |
 | `naming.py` | 331 | `DOMÍNIO - NAMING` |
 | `openfinance.py` | 460 | `DOMÍNIO - OPENFINANCE` |
 | `patrimony.py` | 94 | `DOMÍNIO - PATRIMONY` |
@@ -110,12 +111,18 @@
 | `recurrence.py` | 161 | `DOMÍNIO - RECURRENCE` |
 | `seed.py` | 469 | `DOMÍNIO - SEED` |
 | `statements.py` | 171 | `DOMÍNIO - STATEMENTS` |
-| `system_categories.py` | 144 | `DOMÍNIO - SYSTEM CATEGORIES` |
+| `system_categories.py` | 167 | `DOMÍNIO - SYSTEM CATEGORIES` |
 
 > **§50 — o que é FATO num lançamento importado** (`domain/provenance.py`): **valor, data, cartão**, a **conta de origem ORIGINAL** (`originalAccountId`, migração `a5c7e9b1d3f5`) e o **VÍNCULO** com a importação (`importJobId`, `externalId`, `originalDescription`, `counterparties`) não se reescrevem. **Tipo, a conta de origem ATUAL (organização — o valor original fica em `originalAccountId`), destino, título, categoria, subcategoria, centro de custo, anotações e situação são do USUÁRIO** — ajustá-los marca `userEdited`, e o pareamento (§52) não desfaz a escolha. Espelho no front: `src/lib/transactionSource.ts` (`FACT_FIELDS` + `keepFacts`, que também preserva o vínculo); o **contrato é testado** em `src/tests/contratoFatos.test.ts`, que lê o `.py` como texto e exige `FACT_FIELDS` (front) ⊆ `FACT_FIELDS` (servidor). A memória do `learned` (`domain/categorization.py`) é por **DESCRIÇÃO** (o estabelecimento/nome), não por tipo: ajustar o tipo de um lançamento antigo não apaga a categoria daquele estabelecimento.
 
 > **§47 — regra permanente de TRANSFERÊNCIA (tipo + conta de origem + conta de destino)**: ensinar uma transferência entre contas próprias cria uma `CategoryRule` com `type="transfer"`, `toAccountId` (destino, migração `b1c2d3e4f5a6`) e `accountId` (origem, migração `a5c7e9b1d3f5`) — ambos opcionais. As próximas importações que casarem com a palavra entram como `transfer` **apontando para essa conta de destino** — e, quando a regra ensina as **DUAS pontas**, o **par é SIMÉTRICO**: `orientar_par_ensinado` (`domain/categorization.py`) usa a **direção do próprio lançamento** (a leitura do provedor sobre a conta dele: `income` = entrou nela, então ela é o DESTINO; `expense` = saiu dela, então ela é a ORIGEM) para decidir quem é origem e quem é destino — um valor que saiu da carteira entra no cofrinho e o inverso também, sem reensinar a regra. O `aplicar_regra_de_transferencia` decide isso junto da categoria, no MESMO ponto por onde passam arquivo, Mercado Pago e Open Finance. Nos fluxos de PROVEDOR o candidato já chega com `categoryId`/`categorySource` resolvidos, então o `categorizar` não roda: o par tipo+destino é aplicado ali mesmo, logo após o casamento da regra (`routers/mercadopago.py::_preparar_pagamentos` e `routers/openfinance.py::_preparar_lancamentos`) — inclusive no lançamento que o "trazer de volta" recria (era o bug: voltavam como despesa, sem o destino). Ao fim do sync, `domain/balances.py::acertar_contas_das_transferencias` acerta as **DUAS pontas**: o MESMO `apply_effect` da escrita (débito na ORIGEM, crédito no DESTINO — no caso origem = destino vale só o crédito, §47). A conta do **PROVEDOR** apenas recebe o efeito e é sobrescrita pelo recálculo (`saldo_das_movimentacoes`, §F1/§48) logo depois, sem dupla contagem; a do Open Finance fica com a instituição (§48). Antes a função só **creditava o destino**: uma ORIGEM que é conta `app` (o cofrinho) acumulava crédito a cada sincronização. Trava: `test_mercadopago.py::test_regra_de_transferencia_acerta_as_duas_pontas_no_sync`. A regra de transferência casa **qualquer direção** (a direção de uma ponta única importada é leitura nossa, não fato do extrato) e **aplica ao histórico quando o usuário pede** (`applyNow`): os lançamentos anteriores de mesmo nome são convertidos em `transfer` (tipo, **conta de origem E destino** ensinados) e o **efeito no saldo é reacertado** — `_converter_para_transferencia` (`routers/category_rules.py`) reverte o efeito antigo e aplica o da transferência (débito na origem, crédito no destino); uma DESPESA que era transferência mantém a origem debitada e credita o destino, enquanto uma RECEITA deixa de somar na origem e passa a ser saída dela (o mesmo que a regra faz nas importações futuras). O que o **usuário assumiu** não é convertido (`userEdited`, `categorySource` `manual`/`system` — §50/§M9), e contas cujo saldo vem da instituição não são tocadas (§48). Espelho no front: `src/lib/categorizer.ts` (`regraCasada`/`ruleCategoryId`, `alcanceDaRegra` sem filtro de tipo) e o bloco de persistência do `TransactionFormModal` (mostra "Regra permanente" na transferência e envia `type: "transfer"` + `accountId` (origem) + `toAccountId` (destino)). Na tela, as **contas de origem E destino** de um lançamento importado são EDITÁVEIS (organização do usuário, §50) — o valor ORIGEM da conta fica guardado em `originalAccountId` (fato) e a modal mostra os "dados originais" no rodapé. O **destino pode ser a MESMA conta** da origem — e nesse caso **vale a ponta de DESTINO**: o valor **ENTRA** na conta (nada é debitado dela; a outra ponta não é uma conta do app), o lançamento continua `transfer` (neutro em receitas/despesas) e o formulário não bloqueia. É o caso real do **resgate do cofrinho do Mercado Pago** (que não é uma conta no app): o valor precisa aparecer no saldo da conta. A regra é a MESMA nos quatro lugares que calculam o efeito — `balances.apply_effect`, `balances.saldo_das_movimentacoes`, `balances.acertar_contas_das_transferencias` e `finance_rules.efeito_no_caixa` (espelho `src/lib/financeRules.ts::efeitoNoCaixa`, que alimenta o gráfico de Saldo); a divergência entre eles era o que deixava valor preso na conta depois do "Desfazer". Transferência entre contas DIFERENTES segue como sempre (débito na origem, crédito no destino; neutra no caixa total). Travado em `test_balances.py::test_transferencia_para_a_mesma_conta_entra_no_saldo`, `test_api_transactions.py::test_transferencia_para_a_mesma_conta_soma_no_saldo`, `test_api_transactions.py::test_apagar_transferencia_estorna_as_duas_contas`, `test_api_transactions.py::test_mover_a_conta_de_origem_move_o_saldo`, `test_mercadopago.py::test_transferencia_para_a_mesma_conta_soma_no_saldo` e `financeRules.test.ts`. E porque a conta do provedor tem o saldo **DERIVADO** das movimentações, o `POST /api/imports/{id}/undo` **recalcula** o `balance` dessas contas (só as `app` com `externalId` — `saldo_das_movimentacoes`) depois de remover as linhas: assim "desfazer importação" zera o número mesmo quando um resíduo antigo já está gravado (`test_desfazer_recalcula_o_saldo_da_conta_do_provedor`); conta manual segue o caminho linha a linha (`apply_effect`) e conta `institution` não é tocada. `TransactionFormModal`, `TransactionFields`, `src/lib/transactionForm.ts` e as rotas de `categoryRules` são cobertos por testes dedicados (`TransactionFormModal.test.tsx`, `TransactionFields.test.tsx`, `transactionForm.test.ts`, `backend/tests/test_category_rules.py`, `test_api_transactions.py`).
 > **§47 (par origem = destino) — NÃO NEUTRALIZA:** ensinar uma transferência com a **MESMA conta nas duas pontas** é um **crédito sem contrapartida**: o valor ENTRA na conta e conta como **RECEITA** (somando no Saldo) — o oposto de neutralizar. O aviso vive em `routers/category_rules.py::_aviso_do_par`, volta como `warning` no POST/PUT da regra (aviso, nunca bloqueio: é o formato legítimo do dinheiro que veio de FORA do app) e aparece ANTES de salvar em `TransactionFormModal` (`mesmaContaDaTransferencia`). **Caso real (set/2026):** 157 lançamentos "Saldo Mercado Pago" (R$ 6.143,72 — cofrinho → carteira) ensinados para a MESMA conta viraram Receitas R$ 8.763,18 / Resultado R$ 7.739,74 no Dashboard, enquanto a tela de Recebimentos (por `type`) mostrava R$ 2.619,46. Correção (dado, sem regra nova): a regra passou a **originar no cofrinho** ("Economias") e **destinar à carteira** (`applyNow` converteu os 157, com o saldo reacertado pelo servidor) + o **ponto de partida** do cofrinho (receita de sistema "Saldo inicial" numa conta CORRENTE + aporte para a conta de investimento, ambos em 31/08 — o §59 exige a conta corrente na receita). O mês fechou em 2.619,46 / 1.023,44 / **1.596,02**, com Saldo R$ 7.737,74 e a equivalência `Saldo = receitas − despesas` preservada (§59). Trava: `src/tests/coerenciaReceitas.test.ts`.
+> **§60 — POTES do Mercado Pago (`partition_transfer`): movimentação do PRÓPRIO titular, NUNCA receita.** O MP registra a ida e a volta do dinheiro entre o **SALDO** da conta (`available`) e os **POTES** (os cofrinhos do app do MP — "Reserva", "Curtição"…, `available_for_pots`) como um pagamento `partition_transfer` de `account_money` em que **o pagador e o recebedor são o MESMO titular**: por isso ler por papel não decide nada (caía no default `expense`, e um **resgate** virava saída e um **aporte** virava entrada). Quem decide é a **PONTA**, em `amounts` (`payer.transaction_source.sources[].partitions[].partition` × `collector.transaction_destination.fund_partition`): `domain/mercadopago.py::movimentacao_de_pote` devolve `aporte` (saldo → pote) ou `resgate` (pote → saldo); `direcao_do_pagamento` traduz para o efeito **sobre a conta** (`expense` no aporte, `income` no resgate) e `eh_transferencia_interna` reconhece os dois. Com a direção certa, o **par simétrico** da regra (§47) monta as pontas sozinho: aporte = `Mercado Pago → Pote`, resgate = `Pote → Mercado Pago` — nada entra em Receitas/Despesas, mas o **Saldo** sobe/desce de verdade (é dinheiro mudando de lugar). **Caso real (set–out/2026):** 157 "Saldo Mercado Pago" (R$ 4.155,72) entraram todos como `income` (default por papel), a regra os virou `Economias → Mercado Pago` e a carteira ficou **+R$ 4.155,72** acima das receitas com o cofrinho em `−R$ 4.155,72`; o reparo é `scripts/corrigir-movimentacoes-de-pote.py --apply` (100 aportes com as pontas invertidas; 57 resgates já estavam certos). Travas: `test_mercadopago.py::test_pote_do_mp_decide_aporte_e_resgate` e `::test_regra_de_transferencia_orienta_aporte_e_resgate`.
+> **§61 — LASTRO: o dinheiro que JÁ existia ganha um lançamento de AJUSTE.** O saldo de uma conta `app` é a **soma dos lançamentos**. Quando uma movimentação REAL saiu dela sem o app ter visto o dinheiro ENTRAR — a janela importada começa DEPOIS —, o saldo fica **NEGATIVO sem nada que o explique**: o número veio do nada (o espelho do crédito sem contrapartida, §47), o caso das **duas pontas do §60** (o saldo da carteira antes da janela e o **POTE**, que recebeu o dinheiro bem antes). O conserto é um **LANÇAMENTO** com a categoria de sistema **"Ajuste"** (`domain/system_categories.py::garantir_categoria_ajuste`, `categoryKey="ajuste"`): datado, no histórico e auditável — nunca um `balance` digitado. `domain/lastro.py::ajustar_lastro_da_conta` cria **UMA** correção por conta (idempotente: com "Ajuste" **ou** "Saldo inicial" já gravado, o app não mexe) e respeita o **§59**: em conta **corrente** é uma receita de ajuste; em conta que **NÃO entra no Saldo** (o Pote/investimento) é o **PAR** — receita na conta corrente de PASSAGEM (a de maior saldo) + transferência para a conta —, o que mantém `Saldo = receitas − despesas`. **Como roda:** o app chama `POST /api/lastro/ajustar` (`routers/lastro.py`) **automaticamente logo depois do sync do Mercado Pago** (`MercadoPagoModal` → `src/services/lastro.ts`) e o middleware de tempo real avisa `transactions`/`accounts` (mapa `lastro` em `services/realtime.py::RECURSOS_POR_PREFIXO`) — por isso o "Ajuste de saldo" **aparece em Transações na hora, sem F5**. Fora do modal, a MESMA ação roda pela linha de comando: `scripts/ajustar-lastro.py --apply`. O sync do provedor **NÃO** ajusta (de propósito): a janela importada pode não ser a FINAL (o usuário ainda registraria o "Saldo inicial" dele) e o ajuste naquele momento faria os dois **SOMAREM** — a prova está em `test_mercadopago.py::test_cenario_cofrinho_investimento_saldo_reflete_a_realidade` (MP 2.000 virava 3.000). O sync segue **SINALIZANDO** (`saldoSemPontoDePartida`). **O ajuste segue o LOTE:** desfazer a importação leva o ajuste **junto** — `undo_import` (em `routers/imports.py`) chama `domain/lastro.py::remover_lastro_orfaos`, que só remove quando, **sem** o ajuste, nenhuma conta tocada fica negativa (conservador: se a conta ainda depender dele, nada é tocado). Ao trazer os lançamentos de volta, o app o **recria** (a rota roda de novo depois do sync). Na linha de comando: `scripts/ajustar-lastro.py --remover-orfaos --apply`. O **par inteiro** usa a categoria **"Ajuste"** (inclusive a transferência) — é o que o identifica para remover; o título canônico cobre o dado gravado antes disso. Travas: `backend/tests/test_lastro.py` (`test_undo_leva_o_ajuste_de_lastro_junto`, `test_sem_a_causa_do_negativo_o_ajuste_some`, `test_ajuste_necessario_nao_e_removido`) + `src/services/lastro.test.ts`.
+
+
+
+
 
 
 
@@ -154,17 +161,18 @@
 | `category_rules.py` | 417 | `ROTA - CATEGORY RULES` |
 | `generic.py` | 286 | `ROTA - GENERIC` |
 | `goals.py` | 130 | `ROTA - GOALS` |
-| `imports.py` | 727 | `ROTA - IMPORTS` |
+| `imports.py` | 738 | `ROTA - IMPORTS` |
 | `inventory.py` | 257 | `ROTA - INVENTORY` |
+| `lastro.py` | 53 | `ROTA - LASTRO` |
 | `maintenance.py` | 144 | `ROTA - MAINTENANCE` |
-| `mercadopago.py` | 1113 | `ROTA - MERCADOPAGO` |
+| `mercadopago.py` | 1119 | `ROTA - MERCADOPAGO` |
 | `openfinance.py` | 763 | `ROTA - OPENFINANCE` |
 | `patrimony.py` | 142 | `ROTA - PATRIMONY` |
 | `payroll.py` | 183 | `ROTA - PAYROLL` |
 | `realtime.py` | 55 | `ROTA - REALTIME` |
 | `recurrences.py` | 125 | `ROTA - RECURRENCES` |
 | `statements.py` | 240 | `ROTA - STATEMENTS` |
-| `transactions.py` | 453 | `ROTA - TRANSACTIONS` |
+| `transactions.py` | 541 | `ROTA - TRANSACTIONS` |
 | `workspaces.py` | 109 | `ROTA - WORKSPACES` |
 
 ## Implementação: 🔄 Serviços de apoio — `backend/app/services/` (9 arquivos, ~1,7 mil linhas)
@@ -179,7 +187,7 @@
 | `observability.py` | 137 | `SERVIÇO - OBSERVABILITY` |
 | `pluggy.py` | 231 | `SERVIÇO - PLUGGY` |
 | `rate_limit.py` | 159 | `SERVIÇO - RATE LIMIT` |
-| `realtime.py` | 253 | `SERVIÇO - REALTIME` |
+| `realtime.py` | 255 | `SERVIÇO - REALTIME` |
 | `storage.py` | 203 | `SERVIÇO - STORAGE` |
 
 ## Implementação: 🎨 Telas — `src/pages/` (30 arquivos, ~8 mil linhas)
@@ -187,7 +195,7 @@
 
 | Arquivo | Linhas | Marcador (âncora) |
 | --- | --- | --- |
-| `AccountsPage.tsx` | 343 | `PÁGINA - ACCOUNTS` |
+| `AccountsPage.tsx` | 626 | `PÁGINA - ACCOUNTS` |
 | `AIAssistantPage.tsx` | 156 | `PÁGINA - AIASSISTANT` |
 | `BudgetPage.tsx` | 254 | `PÁGINA - BUDGET` |
 | `CashFlowPage.tsx` | 60 | `PÁGINA - CASHFLOW` |
@@ -197,7 +205,7 @@
 | `DashboardPage.tsx` | 540 | `PÁGINA - DASHBOARD` |
 | `DREPage.tsx` | 127 | `PÁGINA - DRE` |
 | `EmployeesPage.tsx` | 361 | `PÁGINA - EMPLOYEES` |
-| `ExpensesPage.tsx` | 339 | `PÁGINA - EXPENSES` |
+| `ExpensesPage.tsx` | 321 | `PÁGINA - EXPENSES` |
 | `GoalsPage.tsx` | 184 | `PÁGINA - GOALS` |
 | `ImportPage.tsx` | 319 | `PÁGINA - IMPORT` |
 | `InstallmentsPage.tsx` | 273 | `PÁGINA - INSTALLMENTS` |
@@ -212,13 +220,13 @@
 | `ReconciliationPage.tsx` | 232 | `PÁGINA - RECONCILIATION` |
 | `RecurringPage.tsx` | 325 | `PÁGINA - RECURRING` |
 | `ReportsPage.tsx` | 139 | `PÁGINA - REPORTS` |
-| `RevenuesPage.tsx` | 294 | `PÁGINA - REVENUES` |
+| `RevenuesPage.tsx` | 274 | `PÁGINA - REVENUES` |
 | `SettingsPage.tsx` | 547 | `PÁGINA - SETTINGS` |
-| `StatementPage.tsx` | 198 | `PÁGINA - STATEMENT` |
+| `StatementPage.tsx` | 213 | `PÁGINA - STATEMENT` |
 | `TaxPlanningPage.tsx` | 507 | `PÁGINA - TAXPLANNING` |
-| `TransactionsPage.tsx` | 406 | `PÁGINA - TRANSACTIONS` |
+| `TransactionsPage.tsx` | 432 | `PÁGINA - TRANSACTIONS` |
 
-## Implementação: 🔄 Serviços do front — `src/services/` (28 arquivos, ~3,1 mil linhas)
+## Implementação: 🔄 Serviços do front — `src/services/` (32 arquivos, ~3,6 mil linhas)
 > Cliente `/api`, acesso a dados e integrações. Par `// 🔄 [INÍCIO: SERVIÇO - <NOME>]` (testes: `🧪 TESTE - <NOME>`).
 
 | Arquivo | Linhas | Marcador (âncora) |
@@ -229,14 +237,16 @@
 | `categoryRules.ts` | 61 | `SERVIÇO - CATEGORYRULES` |
 | `collection.test.ts` | 136 | `TESTE - COLLECTION` |
 | `collection.ts` | 519 | `SERVIÇO - COLLECTION` |
-| `db.ts` | 298 | `SERVIÇO - DB` |
+| `db.ts` | 364 | `SERVIÇO - DB` |
 | `goalMovements.test.ts` | 62 | `TESTE - GOALMOVEMENTS` |
 | `goalMovements.ts` | 42 | `SERVIÇO - GOALMOVEMENTS` |
 | `importPdf.test.ts` | 216 | `TESTE - IMPORTPDF` |
 | `importPdf.ts` | 188 | `SERVIÇO - IMPORTPDF` |
 | `imports.test.ts` | 234 | `TESTE - IMPORTS` |
-| `imports.ts` | 153 | `SERVIÇO - IMPORTS` |
+| `imports.ts` | 158 | `SERVIÇO - IMPORTS` |
 | `installments.ts` | 103 | `SERVIÇO - INSTALLMENTS` |
+| `lastro.test.ts` | 56 | `TESTE - LASTRO` |
+| `lastro.ts` | 32 | `SERVIÇO - LASTRO` |
 | `maintenance.ts` | 15 | `SERVIÇO - MAINTENANCE` |
 | `mercadoPago.test.ts` | 139 | `TESTE - MERCADOPAGO` |
 | `mercadoPago.ts` | 210 | `SERVIÇO - MERCADOPAGO` |
@@ -247,7 +257,7 @@
 | `queries.test.ts` | 80 | `TESTE - QUERIES` |
 | `queries.ts` | 191 | `SERVIÇO - QUERIES` |
 | `realtime.test.ts` | 78 | `TESTE - REALTIME` |
-| `realtime.ts` | 194 | `SERVIÇO - REALTIME` |
+| `realtime.ts` | 223 | `SERVIÇO - REALTIME` |
 | `settings.ts` | 82 | `SERVIÇO - SETTINGS` |
 | `statements.test.ts` | 74 | `TESTE - STATEMENTS` |
 | `statements.ts` | 58 | `SERVIÇO - STATEMENTS` |
@@ -259,13 +269,13 @@
 
 | Arquivo | Linhas | Marcador (âncora) |
 | --- | --- | --- |
-| `AppContext.tsx` | 1278 | `CONTEXTO - APPCONTEXT` |
+| `AppContext.tsx` | 1301 | `CONTEXTO - APPCONTEXT` |
 | `AuthContext.tsx` | 206 | `CONTEXTO - AUTHCONTEXT` |
 | `useFinancialChartModel.ts` | 36 | `HOOK - USEFINANCIALCHARTMODEL` |
 | `useDashboardSummary.ts` | 44 | `HOOK - USEDASHBOARDSUMMARY` |
 | `useWorkspaceConfig.ts` | 15 | `HOOK - USEWORKSPACECONFIG` |
 
-## Implementação: ⚙️ Regras puras do front — `src/lib/` (93 arquivos, ~10,3 mil linhas)
+## Implementação: ⚙️ Regras puras do front — `src/lib/` (98 arquivos, ~10,5 mil linhas)
 > Cálculos e regras **puras** usados pelas telas (dedup, recorrência, faturas, DRE, impostos, formatação). Cada arquivo tem o par `// ⚙️ [INÍCIO: LIB - <NOME>]` na linha 1 — localize pelo nome do arquivo (`Ctrl+Shift+F` por `[INÍCIO: LIB -`).
 > **É aqui que os testes de `src/**/*.test.ts` batem:** ao mudar uma regra em `lib/`, rode `npm run test:frontend`.
 
@@ -275,18 +285,20 @@
 
 > **`openingBalance.ts`** — o SALDO INICIAL como **lançamento de receita** (não é campo da conta): `lancamentoDeSaldoInicial` devolve o lançamento canônico (`income`, `paid`, `categorySource: 'system'`) e `categoriaSaldoInicial` acha a categoria de sistema pela chave `saldo-inicial`. Chamado só pelo `AppContext.registrarSaldoInicial` (ação rápida em `AccountsPage`); a definição da categoria é espelhada em `backend/app/domain/system_categories.py::garantir_categoria_saldo_inicial` (paridade travada em `src/lib/systemCategories.test.ts` + `backend/tests/test_system_categories.py`).
 
+> **`accountMovement.ts`** — MOVIMENTAÇÃO DE UMA CONTA (caixa): `movimentoDaConta(accountId, transactions)` devolve `{ entradas, saidas, transferenciasEntrou, transferenciasSaiu, movimento }` — o que ENTRA e o que SAI de cada conta. Espelho de `domain/balances.py::apply_effect` (`divergence.py::_efeito_no_saldo`): só o **PAGO e SEM cartão** move a conta (§D2); a **transferência DEBITA a origem e CREDITA o destino** e, com a mesma conta nas duas pontas (§47), credita só a ponta de destino. É o que faz a tela de Contas refletir uma transferência nas **DUAS contas envolvidas** (o resumo do mês por conta + o extrato que abre ao clicar). Aqui é **CAIXA** — o RESULTADO continua sendo o contrato §3 (`totalByType`). Trava: `src/lib/accountMovement.test.ts`.
+
 > **`patrimonyMovements.ts`** — MOVIMENTAÇÃO DE PATRIMÔNIO (§22): deriva o tipo do PRÓPRIO lançamento vinculado (`tipoDaMovimentacao`), lista o histórico de uma subcategoria (`historicoDaSubcategoria`) e fecha a linha "Movimentação de patrimônio do mês" do Dashboard (`movimentacaoPatrimonioDoMes`). Aporte/resgate são `transfer` (NEUTROS em receitas/despesas) e o rendimento é `income` (já entra em Receitas). O par do servidor é `backend/app/domain/patrimony_movements.py` (paridade travada em `src/lib/patrimonyMovements.test.ts` + `backend/tests/test_patrimony_movements.py`); a modal é `src/components/forms/PatrimonyMovementModal.tsx` (Investimentos e Patrimônio).
 
 > **`totals.ts`** — TOTAIS do contrato (§3) e o irmão do §47: `monthTotals`, `totalByType`, `fixedExpensesTotal`, `largestExpense`, `cardPurchasesTotal`, `totalByCategory` e **`creditosSemContrapartidaTotal`** (transferência PAGA com a MESMA conta nas duas pontas). É a **ÚNICA** diferença possível entre o total do contrato e a soma dos lançamentos `type === 'income'` que as LISTAS mostram: a tela de Recebimentos exibe essa diferença NOMEADA (card "Recebido" pelo contrato + linha do crédito) e o Extrato avisa quando o "Resultado do extrato" (caixa) divergir do contrato (§M4). Trava: `src/tests/coerenciaReceitas.test.ts`.
 
 
-## Implementação: 🎨 Componentes — `src/components/` (57 arquivos, ~9,2 mil linhas)
-> UI reutilizável: layout (`components/layout/MainLayout.tsx` = shell/roteamento), formulários, gráficos (Recharts), modais e primitivos. Par `// 🎨 [INÍCIO: COMPONENTE - <NOME>]`.
+## Implementação: 🎨 Componentes — `src/components/` (60 arquivos, ~9,5 mil linhas)
+> UI reutilizável: layout (`components/layout/MainLayout.tsx` = shell/roteamento), formulários, gráficos (Recharts), modais e primitivos. Par `// 🎨 [INÍCIO: COMPONENTE - <NOME>]`. A barra de filtros das telas operacionais é ÚNICA: `components/layout/ListFilterBar.tsx` (contagem + abas + mês + busca + exportar), consumida por Contas, Despesas e Receitas — o `filters` do `DataListPanel` de cada tela só envia as opções. Para MOVIMENTAR conta, `components/forms/TransferModal.tsx` cria o lançamento `transfer` (origem → destino) pelo caminho único de escrita; e o `components/ui/ItemActionsMenu.tsx` aceita `iconActions` — ações extras em ícone que entram na MESMA fileira de Editar/Excluir, revelada da direita para a esquerda (é como a tela de Contas leva "Transferir" e "Movimentações" para dentro do ⋮) — e `expandOnHover`, que em **Transações** e **Contas** abre o menu só de passar o mouse (e o fecha quando o mouse sai; `focus`/`Esc` cobrem teclado e o tap dispara o `mouseenter` no celular).
 
 ## Implementação: 🧪 Testes
 | Grupo | Arquivos | Linhas | Marcador (âncora) |
 | --- | --- | --- | --- |
-| `backend/tests/` (pytest) | 54 | ~13,9 mil | `# 🧪 [INÍCIO: TESTE - <NOME>]` |
+| `backend/tests/` (pytest) | 55 | ~14,0 mil | `# 🧪 [INÍCIO: TESTE - <NOME>]` |
 | `src/tests/` (auditorias) | 9 | ~880 | `// 🧪 [INÍCIO: TESTE - <NOME>]` |
 | `src/**/*.test.ts(x)` (vitest) | 59 | ~6 mil | `// 🧪 [INÍCIO: TESTE - <NOME>]` |
 
@@ -295,7 +307,10 @@
 ## Implementação: 🛠️ Scripts e build
 | Arquivo | Linhas | Marcador (âncora) |
 | --- | --- | --- |
+| `ajustar-lastro.py` | 159 | `SCRIPT - AJUSTAR LASTRO` |
 | `antes-do-push.mjs` | 112 | `SCRIPT - ANTES DO PUSH` |
+| `benchmark-fatiamento.py` | 253 | `SCRIPT - BENCHMARK FATIAMENTO` |
+| `corrigir-movimentacoes-de-pote.py` | 169 | `SCRIPT - CORRIGIR MOVIMENTACOES DE POTE` |
 | `diagnostico-saldo.py` | 119 | `SCRIPT - DIAGNOSTICO SALDO` |
 | `generate-icons.py` | 100 | `SCRIPT - GENERATE ICONS` |
 | `python-do-venv.mjs` | 38 | `SCRIPT - PYTHON DO VENV` |

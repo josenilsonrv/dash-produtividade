@@ -804,4 +804,30 @@ def test_saldo_equivale_a_receitas_menos_despesas(client: TestClient) -> None:
     assert totais_depois == totais
 # 🧪 [FIM: TESTE - SALDO EQUIVALE A RECEITAS MENOS DESPESAS]
 # 🧪 [FIM: TESTE - PAGO SO EM CONTA CORRENTE]
+# 🧪 [INÍCIO: TESTE - MESES DO EXTRATO]
+def test_meses_lista_os_meses_com_lancamento(client: TestClient) -> None:
+    """`GET /api/transactions/months`: meses (`YYYY-MM`) do workspace, do mais novo ao mais antigo (T3)."""
+    _create_account(client)
+    for data in ("2026-09-10", "2026-10-02", "2026-10-20"):
+        criada = client.post(
+            "/api/transactions",
+            json={
+                "type": "expense",
+                "description": "x",
+                "amount": 1,
+                "date": data,
+                "workspaceId": "w1",
+                "accountId": "acc1",
+                "status": "paid",
+                "tags": [],
+            },
+        )
+        assert criada.status_code == 201, criada.text
+
+    meses = client.get("/api/transactions/months?workspaceId=w1").json()
+    assert meses == ["2026-10", "2026-09"]
+
+    # Um workspace sem lancamento responde lista vazia (nao inventa meses).
+    assert client.get("/api/transactions/months?workspaceId=outro").json() == []
+# 🧪 [FIM: TESTE - MESES DO EXTRATO]
 # 🧪 [FIM: TESTE - API_TRANSACTIONS]

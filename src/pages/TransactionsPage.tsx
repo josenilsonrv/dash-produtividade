@@ -1,6 +1,8 @@
 // 🎨 [INÍCIO: PÁGINA - TRANSACTIONS]
 import { useEffect, useMemo, useState } from 'react';
 import { useApp } from '../context/AppContext.tsx';
+import { useConsultaFatiada } from '../services/queries.ts';
+import { garantirRecursos } from '../services/db.ts';
 import { Button } from '../components/ui/Button.tsx';
 import { Card } from '../components/ui/Card.tsx';
 import { EmptyState } from '../components/ui/EmptyState.tsx';
@@ -10,7 +12,6 @@ import { TransactionFormModal } from '../components/forms/TransactionFormModal.t
 import { Icon, resolveIcon } from '../lib/icons.tsx';
 import { alcanceDaRegra, ehRotuloEstrutural, fatorPreferencial, ROTULO_DO_FATOR, textoDaChave, validarChaveDaRegra } from '../lib/categorizer.ts';
 import { isImported, mudancaEmLote, sourceLabel } from '../lib/transactionSource.ts';
-import { pertenceAConta } from '../lib/transactionAccount.ts';
 import { useWorkspaceConfig } from '../hooks/useWorkspaceConfig.ts';
 import type { Transaction } from '../types/index.ts';
 
@@ -30,7 +31,7 @@ export const TransactionsPage: React.FC = () => {
   const [editing, setEditing] = useState<Transaction | null>(null);
   const [toDelete, setToDelete] = useState<Transaction | null>(null);
   const [selected, setSelected] = useState<string[]>([]);
-  const [janela, setJanela] = useState(LIMITE_VISIVEL);
+  const [limite, setLimite] = useState(LIMITE_VISIVEL);
   const [bulkCategory, setBulkCategory] = useState('');
   const [bulkStatus, setBulkStatus] = useState<Transaction['status'] | ''>('');
   const [bulkPermanente, setBulkPermanente] = useState(false);
@@ -40,26 +41,52 @@ export const TransactionsPage: React.FC = () => {
    */
   const despesaLabel = useWorkspaceConfig().expenses.title;
 
-  const filteredTransactions = useMemo(() => {
-    return transactions
-      .filter((t) => {
-        if (filter.type && t.type !== filter.type) return false;
-        if (filter.category && t.categoryId !== filter.category) return false;
-        if (filter.account && !pertenceAConta(t, filter.account)) return false;
-        if (filter.status && t.status !== filter.status) return false;
-        if (filter.search && !t.description.toLowerCase().includes(filter.search.toLowerCase())) return false;
-        if (filter.origin === 'imported' && !isImported(t)) return false;
-        return true;
-      })
-      .sort((a, b) => b.date.localeCompare(a.date));
-  }, [transactions, filter]);
+  /*
+   * FATIA paginada (T3 / `services/queries.ts`): a lista vem do SERVIDOR, JÁ FILTRADA (tipo,
+   * categoria, conta — origem OU destino —, situação, busca e origem) e LIMITADA; "Mostrar mais"
+   * aumenta o `limit`. O total vem de `GET /api/transactions/count`, com os MESMOS filtros. Assim a
+   * tela não baixa o histórico inteiro só para listar.
+   */
+  // 🎨 [INÍCIO: PÁGINA - TRANSACTIONS - FATIA PAGINADA]
+  const filtrosDaConsulta = useMemo(
+    () => ({
+      type: filter.type || undefined,
+      categoryId: filter.category || undefined,
+      accountId: filter.account || undefined,
+      status: filter.status || undefined,
+      search: filter.search.trim() || undefined,
+      imported: filter.origin === 'imported' ? true : undefined,
+      limit: limite,
+    }),
+    [filter, limite],
+  );
+  const { dados } = useConsultaFatiada<Transaction[]>('transactions', filtrosDaConsulta);
+  const filteredTransactions = dados ?? [];
+
+  const { dados: contagem } = useConsultaFatiada<{ total: number }>('transactions/count', {
+    type: filter.type || undefined,
+    categoryId: filter.category || undefined,
+    accountId: filter.account || undefined,
+    status: filter.status || undefined,
+    search: filter.search.trim() || undefined,
+    imported: filter.origin === 'imported' ? true : undefined,
+  });
+  const total = contagem?.total ?? filteredTransactions.length;
+  const visiveis = filteredTransactions;
+  // 🎨 [FIM: PÁGINA - TRANSACTIONS - FATIA PAGINADA]
 
   /*
-   * Mostrar mais (`LIMITE_VISIVEL` por vez). Trocar qualquer filtro (ou a busca) volta ao primeiro
-   * lote — senão a pessoa procuraria um lançamento numa lista "esticada" por um filtro anterior.
+   * Mostrar mais (`LIMITE_VISIVEL` por vez / `limit` no servidor). Trocar qualquer filtro (ou a
+   * busca) volta ao primeiro lote — senão a pessoa procuraria um lançamento numa lista "esticada"
+   * por um filtro anterior.
    */
-  useEffect(() => { setJanela(LIMITE_VISIVEL); }, [filter]);
-  const visiveis = filteredTransactions.slice(0, janela);
+  useEffect(() => { setLimite(LIMITE_VISIVEL); }, [filter]);
+
+  /*
+   * O "alcance" da regra permanente (abaixo) é um preview sobre o HISTÓRICO inteiro; a coleção
+   * completa só é hidratada quando o usuário LIGA essa opção — nunca ao abrir a tela.
+   */
+  useEffect(() => { if (bulkPermanente) void garantirRecursos(['transactions']); }, [bulkPermanente]);
 
   const openNew = () => {
     setEditing(null);
@@ -84,14 +111,14 @@ export const TransactionsPage: React.FC = () => {
    * coisas diferentes.
    */
   const fatorComum = useMemo(() => {
-    const selecionadas = transactions.filter((t) => selected.includes(t.id));
+    const selecionadas = filteredTransactions.filter((t) => selected.includes(t.id));
     if (selecionadas.length === 0) return undefined;
     const fatores = selecionadas.map((t) => fatorPreferencial(t.counterparties));
     const primeiro = fatores[0];
     if (!primeiro) return undefined;
     const mesmo = fatores.every((f) => f && f.kind === primeiro.kind && f.name === primeiro.name);
     return mesmo ? primeiro : undefined;
-  }, [transactions, selected]);
+  }, [filteredTransactions, selected]);
 
   /**
    * A MESMA validação do modal (`validarChaveDaRegra`): antes, a seleção em lote não passava
@@ -111,9 +138,7 @@ export const TransactionsPage: React.FC = () => {
 
   /** Alvos selecionados, já resolvidos para lançamentos (o estado guarda só os ids). */
   const alvosSelecionados = (): Transaction[] =>
-    selected
-      .map((id) => transactions.find((x) => x.id === id))
-      .filter((t): t is Transaction => Boolean(t));
+    filteredTransactions.filter((t) => selected.includes(t.id));
 
   const applyBulkCategory = () => {
     if (!bulkCategory) return;
@@ -175,7 +200,7 @@ export const TransactionsPage: React.FC = () => {
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold text-gray-900 dark:text-white">Transações</h1>
-          <p className="text-gray-500 dark:text-gray-400">{filteredTransactions.length} transações encontradas</p>
+          <p className="text-gray-500 dark:text-gray-400">{total} transações encontradas</p>
         </div>
         <Button size="sm" className="w-full sm:w-auto" onClick={openNew}>
           <Icon name="add" size={16} /> Nova Transação
@@ -358,6 +383,7 @@ export const TransactionsPage: React.FC = () => {
                         onEdit={() => openEdit(t)}
                         onDelete={() => setToDelete(t)}
                         itemLabel="lançamento"
+                        expandOnHover
                       />
                     </td>
                   </tr>
@@ -366,21 +392,21 @@ export const TransactionsPage: React.FC = () => {
             </tbody>
           </table>
         </div>
-        {visiveis.length < filteredTransactions.length && (
+        {visiveis.length < total && (
           <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 border-t border-gray-100 dark:border-gray-700">
             <p className="text-xs text-gray-400 dark:text-gray-500">
-              Mostrando {visiveis.length} de {filteredTransactions.length} transações.
+              Mostrando {visiveis.length} de {total} transações.
             </p>
             <button
               type="button"
-              onClick={() => setJanela((valor) => valor + LIMITE_VISIVEL)}
+              onClick={() => setLimite((valor) => valor + LIMITE_VISIVEL)}
               className="text-xs font-medium text-indigo-600 dark:text-indigo-400 underline underline-offset-2"
             >
-              Mostrar mais {Math.min(LIMITE_VISIVEL, filteredTransactions.length - visiveis.length)}
+              Mostrar mais {Math.min(LIMITE_VISIVEL, total - visiveis.length)}
             </button>
           </div>
         )}
-        {filteredTransactions.length === 0 && (
+        {visiveis.length === 0 && (
           <EmptyState
             icon="switch"
             title="Nenhuma transação encontrada"

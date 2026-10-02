@@ -105,6 +105,35 @@ function notificar(resources: string[] | undefined): void {
  * via normal (ex.: restaurar as categorias padrão) — assim o caminho de atualização é um só.
  */
 // 🔄 [FIM: SERVIÇO - REALTIME - NOTIFICAR]
+// 🔄 [INÍCIO: SERVIÇO - REALTIME - AGRUPAR AVISOS]
+/**
+ * Agrupa os avisos do CANAL (WebSocket) numa janela curta (Fase 3 — sincronização incremental).
+ *
+ * Uma sincronização do provedor (Mercado Pago / Open Finance) avisa vários recursos em sequência
+ * rápida; recarregar a MESMA tela uma vez por aviso é desperdício. Aqui os avisos de uma rajada
+ * viram UMA notificação por recurso (`["*"]` continua avisando todos). O caminho LOCAL
+ * (`avisarMudancaLocal`) segue SÍNCRONO — ele é o contrato testado em `realtime.test.ts`.
+ */
+const JANELA_DE_AGRUPAMENTO_MS = 150;
+let agrupados: Set<string> | null = null;
+let agendamento: number | undefined;
+
+function descarregarAgrupados(): void {
+  const recursos = agrupados;
+  agrupados = null;
+  agendamento = undefined;
+  if (recursos) notificar([...recursos]);
+}
+
+function notificarAgrupado(resources: string[] | undefined): void {
+  const lista = resources && resources.length > 0 ? resources : ['*'];
+  if (!agrupados) agrupados = new Set<string>();
+  lista.forEach((recurso) => agrupados?.add(recurso));
+  if (agendamento === undefined) {
+    agendamento = window.setTimeout(descarregarAgrupados, JANELA_DE_AGRUPAMENTO_MS);
+  }
+}
+// 🔄 [FIM: SERVIÇO - REALTIME - AGRUPAR AVISOS]
 // 🔄 [INÍCIO: SERVIÇO - REALTIME - AVISAR MUDANCA LOCAL]
 export function avisarMudancaLocal(resources: string[]): void {
   notificar(resources);
@@ -164,7 +193,7 @@ export function conectarTempoReal(): () => void {
           console.warn('[FinControl] canal de tempo real recusado:', evento.detail);
           return;
         }
-        if (ehMudancaDeDados(evento)) notificar(evento.resources);
+        if (ehMudancaDeDados(evento)) notificarAgrupado(evento.resources);
       } catch {
         /* mensagem inesperada: ignora, o canal é só um aviso */
       }

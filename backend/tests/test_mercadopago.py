@@ -296,6 +296,83 @@ def test_transferencia_interna_e_reconhecida_pelos_dois_sinais() -> None:
 # 🧪 [FIM: TESTE - TRANSFERENCIA INTERNA E RECONHECIDA PEL]
 
 
+# 🧪 [INÍCIO: TESTE - POTE DO MP DECIDE APORTE E RESGATE]
+def _pagamento_de_pote(origem: str, destino: str) -> dict[str, Any]:
+    """Pagamento `partition_transfer` entre o SALDO e um POTE do MESMO titular (o dono)."""
+    return {
+        "operation_type": "partition_transfer",
+        "payment_type_id": "account_money",
+        "payer": {"id": 252981991},
+        "collector_id": 252981991,
+        "amounts": {
+            "payer": {"transaction_source": {"sources": [{"partitions": [{"partition": origem}]}]}},
+            "collector": {"transaction_destination": {"fund_partition": destino}},
+        },
+    }
+
+
+def test_pote_do_mp_decide_aporte_e_resgate() -> None:
+    """Saldo <-> POTE do MP: pagador e recebedor são o MESMO titular (o dinheiro só muda de lugar).
+
+    Ler por papel caía no default `expense`: o RESGATE virava saída de dinheiro e o APORTE,
+    entrada — e o saldo da conta ia para o lado errado. A PONTA em `amounts` é quem decide.
+    """
+    aporte = _pagamento_de_pote("available", "available_for_pots")
+    resgate = _pagamento_de_pote("available_for_pots", "available")
+
+    assert mercadopago.movimentacao_de_pote(aporte) == "aporte"
+    assert mercadopago.movimentacao_de_pote(resgate) == "resgate"
+    # Sem `amounts` (contrato antigo) ou entre a MESMA partição, não é movimentação de pote.
+    assert mercadopago.movimentacao_de_pote({}) is None
+    assert mercadopago.movimentacao_de_pote({"amounts": {}}) is None
+    assert (
+        mercadopago.movimentacao_de_pote(
+            _pagamento_de_pote("available_for_pots", "available_for_pots")
+        )
+        is None
+    )
+
+    # A direção é o efeito SOBRE A CONTA: o aporte tira do saldo; o resgate devolve.
+    assert mercadopago.direcao_do_pagamento(aporte, "252981991") == "expense"
+    assert mercadopago.direcao_do_pagamento(resgate, "252981991") == "income"
+
+    # E é movimentação do próprio titular — não é receita nem despesa.
+    assert mercadopago.eh_transferencia_interna(aporte, "252981991")
+    assert mercadopago.eh_transferencia_interna(resgate, "252981991")
+# 🧪 [FIM: TESTE - POTE DO MP DECIDE APORTE E RESGATE]
+
+
+# 🧪 [INÍCIO: TESTE - REGRA DE TRANSFERENCIA ORIENTA APORTE E RESGATE]
+def test_regra_de_transferencia_orienta_aporte_e_resgate() -> None:
+    """Regra ensinada com as DUAS pontas (par simétrico): a direção decide qual é a origem.
+
+    É o que faz o MESMO par ("Economias" / "Mercado Pago") servir para os dois sentidos: o
+    aporte sai da conta do provedor para o pote; o resgate volta do pote para a conta.
+    `Mercado Pago` aqui é a conta que ENTRA no Saldo (checking) e `Economias`, o pote (investment).
+    """
+    from backend.app.domain.categorization import aplicar_regra_de_transferencia
+
+    regra = {"type": "transfer", "accountId": "accEco", "toAccountId": "accMP"}
+    aporte = {"type": "expense", "accountId": "accMP", "toAccountId": None}
+    resgate = {"type": "income", "accountId": "accMP", "toAccountId": None}
+
+    aplicar_regra_de_transferencia(aporte, regra)
+    aplicar_regra_de_transferencia(resgate, regra)
+
+    assert (aporte["type"], aporte["accountId"], aporte["toAccountId"]) == (
+        "transfer",
+        "accMP",
+        "accEco",
+    )
+    assert (resgate["type"], resgate["accountId"], resgate["toAccountId"]) == (
+        "transfer",
+        "accEco",
+        "accMP",
+    )
+# 🧪 [FIM: TESTE - REGRA DE TRANSFERENCIA ORIENTA APORTE E RESGATE]
+
+
+
 # 🧪 [INÍCIO: TESTE - ID DO COLETOR ACEITA OBJETO ID SIMPLES ]
 def test_id_do_coletor_aceita_objeto_id_simples_e_collector_id() -> None:
     """O Mercado Pago varia o formato de `collector`; a direcao nao pode depender disso."""

@@ -1,5 +1,5 @@
 // 🎨 [INÍCIO: COMPONENTE - MAINLAYOUT]
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { useApp } from '../../context/AppContext.tsx';
 import { useAuth } from '../../context/AuthContext.tsx';
@@ -9,38 +9,51 @@ import { BrandMark } from '../ui/BrandMark.tsx';
 import { WorkspaceManagerModal } from '../workspaces/WorkspaceManagerModal.tsx';
 import { TransactionFormModal } from '../forms/TransactionFormModal.tsx';
 import { Icon, resolveIcon } from '../../lib/icons.tsx';
+import { Spinner } from '../ui/Spinner.tsx';
 import { AI_ASSISTANT_ENABLED } from '../../lib/featureFlags.ts';
+import { RECURSOS_DA_PAGINA } from '../../lib/paginaRecursos.ts';
+import { garantirRecursos } from '../../services/db.ts';
 import { THEME_OPTIONS } from '../../lib/themeOptions.ts';
 import { assinarNavegacao } from '../../lib/navigation.ts';
-import { Dashboard } from '../../pages/DashboardPage.tsx';
-import { SettingsPage } from '../../pages/SettingsPage.tsx';
-import { TransactionsPage } from '../../pages/TransactionsPage.tsx';
-import { ImportPage } from '../../pages/ImportPage.tsx';
-import { RevenuesPage } from '../../pages/RevenuesPage.tsx';
-import { ExpensesPage, FixedExpensesPage, VariableExpensesPage } from '../../pages/ExpensesPage.tsx';
-import { CreditCardsPage } from '../../pages/CreditCardsPage.tsx';
-import { CostCentersPage } from '../../pages/CostCentersPage.tsx';
-import { RecurringPage } from '../../pages/RecurringPage.tsx';
-import { PatrimonyPage } from '../../pages/PatrimonyPage.tsx';
-import { ReconciliationPage } from '../../pages/ReconciliationPage.tsx';
-import { GoalsPage } from '../../pages/GoalsPage.tsx';
-import { EmployeesPage } from '../../pages/EmployeesPage.tsx';
-import { ProLaborePage } from '../../pages/ProLaborePage.tsx';
-import { InventoryPage } from '../../pages/InventoryPage.tsx';
-import { ProfitDistributionPage } from '../../pages/ProfitDistributionPage.tsx';
-import { InstallmentsPage } from '../../pages/InstallmentsPage.tsx';
-import { StatementPage } from '../../pages/StatementPage.tsx';
-import { ReceivablesPage } from '../../pages/ReceivablesPage.tsx';
-import { TaxPlanningPage } from '../../pages/TaxPlanningPage.tsx';
-import { NotificationsPage } from '../../pages/NotificationsPage.tsx';
-import { CashFlowPage } from '../../pages/CashFlowPage.tsx';
-import { DREPage } from '../../pages/DREPage.tsx';
-import { InvestmentsPage } from '../../pages/InvestmentsPage.tsx';
-import { ReportsPage } from '../../pages/ReportsPage.tsx';
-import { BudgetPage } from '../../pages/BudgetPage.tsx';
-import { AccountsPage } from '../../pages/AccountsPage.tsx';
-import { ClientsPage } from '../../pages/ClientsPage.tsx';
-import { AIAssistantPage } from '../../pages/AIAssistantPage.tsx';
+/*
+ * ROTAS PREGUICOSAS (T3 — "carregamento de páginas"): cada tela vira um CHUNK próprio, baixado só
+ * quando ela é aberta. Antes, as 33 telas entravam no bundle do boot (~1,5 MB): o usuário baixava o
+ * app inteiro para ver o Dashboard. O `lazy` + `Suspense` (abaixo) deixa o boot leve e o resto sob
+ * demanda — sem mudar o roteamento (continua um `switch` por `currentPage`).
+ */
+// 🎨 [INÍCIO: COMPONENTE - MAINLAYOUT - ROTAS LAZY]
+const Dashboard = lazy(() => import('../../pages/DashboardPage.tsx').then((m) => ({ default: m.Dashboard })));
+const SettingsPage = lazy(() => import('../../pages/SettingsPage.tsx').then((m) => ({ default: m.SettingsPage })));
+const TransactionsPage = lazy(() => import('../../pages/TransactionsPage.tsx').then((m) => ({ default: m.TransactionsPage })));
+const ImportPage = lazy(() => import('../../pages/ImportPage.tsx').then((m) => ({ default: m.ImportPage })));
+const RevenuesPage = lazy(() => import('../../pages/RevenuesPage.tsx').then((m) => ({ default: m.RevenuesPage })));
+const ExpensesPage = lazy(() => import('../../pages/ExpensesPage.tsx').then((m) => ({ default: m.ExpensesPage })));
+const FixedExpensesPage = lazy(() => import('../../pages/ExpensesPage.tsx').then((m) => ({ default: m.FixedExpensesPage })));
+const VariableExpensesPage = lazy(() => import('../../pages/ExpensesPage.tsx').then((m) => ({ default: m.VariableExpensesPage })));
+const CreditCardsPage = lazy(() => import('../../pages/CreditCardsPage.tsx').then((m) => ({ default: m.CreditCardsPage })));
+const CostCentersPage = lazy(() => import('../../pages/CostCentersPage.tsx').then((m) => ({ default: m.CostCentersPage })));
+const RecurringPage = lazy(() => import('../../pages/RecurringPage.tsx').then((m) => ({ default: m.RecurringPage })));
+const PatrimonyPage = lazy(() => import('../../pages/PatrimonyPage.tsx').then((m) => ({ default: m.PatrimonyPage })));
+const ReconciliationPage = lazy(() => import('../../pages/ReconciliationPage.tsx').then((m) => ({ default: m.ReconciliationPage })));
+const GoalsPage = lazy(() => import('../../pages/GoalsPage.tsx').then((m) => ({ default: m.GoalsPage })));
+const EmployeesPage = lazy(() => import('../../pages/EmployeesPage.tsx').then((m) => ({ default: m.EmployeesPage })));
+const ProLaborePage = lazy(() => import('../../pages/ProLaborePage.tsx').then((m) => ({ default: m.ProLaborePage })));
+const InventoryPage = lazy(() => import('../../pages/InventoryPage.tsx').then((m) => ({ default: m.InventoryPage })));
+const ProfitDistributionPage = lazy(() => import('../../pages/ProfitDistributionPage.tsx').then((m) => ({ default: m.ProfitDistributionPage })));
+const InstallmentsPage = lazy(() => import('../../pages/InstallmentsPage.tsx').then((m) => ({ default: m.InstallmentsPage })));
+const StatementPage = lazy(() => import('../../pages/StatementPage.tsx').then((m) => ({ default: m.StatementPage })));
+const ReceivablesPage = lazy(() => import('../../pages/ReceivablesPage.tsx').then((m) => ({ default: m.ReceivablesPage })));
+const TaxPlanningPage = lazy(() => import('../../pages/TaxPlanningPage.tsx').then((m) => ({ default: m.TaxPlanningPage })));
+const NotificationsPage = lazy(() => import('../../pages/NotificationsPage.tsx').then((m) => ({ default: m.NotificationsPage })));
+const CashFlowPage = lazy(() => import('../../pages/CashFlowPage.tsx').then((m) => ({ default: m.CashFlowPage })));
+const DREPage = lazy(() => import('../../pages/DREPage.tsx').then((m) => ({ default: m.DREPage })));
+const InvestmentsPage = lazy(() => import('../../pages/InvestmentsPage.tsx').then((m) => ({ default: m.InvestmentsPage })));
+const ReportsPage = lazy(() => import('../../pages/ReportsPage.tsx').then((m) => ({ default: m.ReportsPage })));
+const BudgetPage = lazy(() => import('../../pages/BudgetPage.tsx').then((m) => ({ default: m.BudgetPage })));
+const AccountsPage = lazy(() => import('../../pages/AccountsPage.tsx').then((m) => ({ default: m.AccountsPage })));
+const ClientsPage = lazy(() => import('../../pages/ClientsPage.tsx').then((m) => ({ default: m.ClientsPage })));
+const AIAssistantPage = lazy(() => import('../../pages/AIAssistantPage.tsx').then((m) => ({ default: m.AIAssistantPage })));
+// 🎨 [FIM: COMPONENTE - MAINLAYOUT - ROTAS LAZY]
 
 /**
  * Shell do aplicativo: sidebar recolhível, topbar com busca global (transações, contas e
@@ -61,6 +74,17 @@ export const MainLayout: React.FC = () => {
     return ((parts[0]?.[0] ?? 'F') + (parts[1]?.[0] ?? '')).toUpperCase();
   }, [authUser]);
   const [currentPage, setCurrentPage] = useState('dashboard');
+
+  /*
+   * T3 (recursos sob demanda): ao ABRIR uma tela, garante que as coleções que ela usa foram lidas do
+   * servidor (`services/db.ts::garantirRecursos`). O boot hidrata só o NÚCLEO; aqui o resto entra
+   * conforme a navegação — reabrir a mesma tela não refaz a requisição.
+   */
+  // 🎨 [INÍCIO: COMPONENTE - MAINLAYOUT - RECURSOS SOB DEMANDA]
+  useEffect(() => {
+    void garantirRecursos(RECURSOS_DA_PAGINA[currentPage] ?? []);
+  }, [currentPage]);
+  // 🎨 [FIM: COMPONENTE - MAINLAYOUT - RECURSOS SOB DEMANDA]
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   /*
@@ -521,7 +545,15 @@ export const MainLayout: React.FC = () => {
             transition={{ duration: 0.2 }}
             className="mx-auto w-full max-w-[1600px] p-4 sm:p-8 lg:p-10 pb-nav"
           >
-            {renderPage()}
+            <Suspense
+              fallback={
+                <div className="flex h-64 items-center justify-center">
+                  <Spinner size={24} />
+                </div>
+              }
+            >
+              {renderPage()}
+            </Suspense>
           </motion.div>
         </main>
       </div>

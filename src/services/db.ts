@@ -103,6 +103,62 @@ async function emLotes<T>(tarefas: (() => Promise<T>)[], tamanho = 6): Promise<v
  * servidor por cima da alteração mais recente — era o "desfiz no celular e voltou".
  */
 // 🔄 [FIM: SERVIÇO - DB - EM LOTES]
+// 🔄 [INÍCIO: SERVIÇO - DB - RECURSOS SOB DEMANDA]
+/**
+ * NÚCLEO hidratado no boot (T3): o que o SHELL e os formulários rápidos precisam para a tela
+ * aparecer — menu, seletor de workspace, contas, categorias e categorização. São coleções PEQUENAS.
+ * O resto (transações, lotes, estoque, metas...) é lido SOB DEMANDA (`garantirRecursos`), quando a
+ * tela que usa entra em cena. Sem isto, o boot baixava as 28 coleções inteiras.
+ */
+const RECURSOS_ESSENCIAIS = new Set<string>([
+  'workspaces', 'accounts', 'categories', 'categoryKeywords', 'categoryRules',
+  'costCenters', 'cards', 'institutions', 'userProfile',
+]);
+
+/** Recursos já sincronizados nesta sessão (evita refazer a leitura sob demanda). */
+const recursosHidratados = new Set<string>();
+
+/** Ouvintes por recurso: avisam a tela quando ELE terminou de carregar (re-lê o cache, sem sync). */
+const ouvintesDeRecurso = new Map<string, Set<() => void>>();
+
+/** Assina o fim do carregamento de um recurso. Se já carregou, chama agora. Devolve o cancelamento. */
+export function aoCarregarRecurso(resource: string, ouvinte: () => void): () => void {
+  const conjunto = ouvintesDeRecurso.get(resource) ?? new Set<() => void>();
+  conjunto.add(ouvinte);
+  ouvintesDeRecurso.set(resource, conjunto);
+  if (recursosHidratados.has(resource)) ouvinte();
+  return () => {
+    conjunto.delete(ouvinte);
+    if (conjunto.size === 0) ouvintesDeRecurso.delete(resource);
+  };
+}
+
+/** Sincroniza UM recurso e avisa quem esperava por ele (a tela re-lê o cache). */
+async function sincronizarRecurso(collection: { resource: string; sync: () => Promise<void> }): Promise<void> {
+  await collection.sync();
+  recursosHidratados.add(collection.resource);
+  ouvintesDeRecurso.get(collection.resource)?.forEach((ouvinte) => ouvinte());
+}
+
+/**
+ * Garante que os recursos pedidos foram lidos do servidor (chamado ao abrir uma tela). Recursos já
+ * carregados são ignorados — reabrir a mesma tela não faz nova requisição.
+ */
+export async function garantirRecursos(resources: string[]): Promise<void> {
+  const faltando = resources.filter((resource) => resource && !recursosHidratados.has(resource));
+  if (faltando.length === 0) return;
+  const alvos = Object.values(collections).filter((collection) => faltando.includes(collection.resource));
+  await emLotes(alvos.map((collection) => () => sincronizarRecurso(collection)));
+}
+
+/** Roda em tempo OCIOSO: o que não é urgente sai do caminho crítico do boot. */
+function emTempoOcioso(tarefa: () => void): void {
+  const ocioso = (globalThis as { requestIdleCallback?: (cb: () => void, opcoes?: { timeout: number }) => number })
+    .requestIdleCallback;
+  if (typeof ocioso === 'function') ocioso(tarefa, { timeout: 2000 });
+  else setTimeout(tarefa, 0);
+}
+// 🔄 [FIM: SERVIÇO - DB - RECURSOS SOB DEMANDA]
 // 🔄 [INÍCIO: SERVIÇO - DB - SINAL DE HIDRATACAO]
 /**
  * Avisa os hooks quando a hidratação das coleções termina.
@@ -134,17 +190,24 @@ function sinalizarHidratacao(): void {
 // 🔄 [INÍCIO: SERVIÇO - DB - HYDRATE DB]
 export async function hydrateDb(): Promise<void> {
   await enviarEscritasPendentes();
-  await emLotes(Object.values(collections).map((collection) => () => collection.sync()));
+  const todas = Object.values(collections);
+  const nucleo = todas.filter((collection) => RECURSOS_ESSENCIAIS.has(collection.resource));
+  const resto = todas.filter((collection) => !RECURSOS_ESSENCIAIS.has(collection.resource));
+  // 1) NÚCLEO primeiro (o shell aparece rápido). 2) sinal de hidratação. 3) o RESTO em tempo ocioso,
+  //    avisando cada recurso ao terminar — a tela re-lê o cache sem disparar um novo sync.
+  await emLotes(nucleo.map((collection) => () => sincronizarRecurso(collection)));
   await migrateLocalDataOnce();
-  // Avisa quem montou antes (boot não-bloqueante) de que o cache já reflete o servidor.
   sinalizarHidratacao();
+  emTempoOcioso(() => {
+    void emLotes(resto.map((collection) => () => sincronizarRecurso(collection)));
+  });
 }
 
 /** Re-hidrata todas as coleções (usado após importar ou apagar tudo). */
 // 🔄 [FIM: SERVIÇO - DB - HYDRATE DB]
 // 🔄 [INÍCIO: SERVIÇO - DB - REHYDRATE ALL]
 async function rehydrateAll(): Promise<void> {
-  await emLotes(Object.values(collections).map((collection) => () => collection.sync()));
+  await emLotes(Object.values(collections).map((collection) => () => sincronizarRecurso(collection)));
   sinalizarHidratacao();
 }
 
@@ -258,6 +321,9 @@ export function clearLocalData(): void {
   // Zera o sinal de hidratação: o próximo usuário/hidratação volta a avisar os hooks.
   hidratacaoFeita = false;
   ouvintesDeHidratacao.clear();
+  // E zera a marca de "recurso já lido": o próximo login hidrata de novo (sob demanda).
+  recursosHidratados.clear();
+  ouvintesDeRecurso.clear();
 }
 
 /**

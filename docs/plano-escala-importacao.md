@@ -218,6 +218,88 @@ ambiente de medição antes de suspeitar do envelope.
 
 ---
 
+## §10 — Fatia ideal medida (Fase 0 — `scripts/benchmark-fatiamento.py`)
+
+Medição em SQLite em memória (`TestClient`), lote de `S` linhas contra histórico `H`, um `POST` por
+ponto (receita do §7). Reproduzível com:
+
+    node scripts/python-do-venv.mjs scripts/benchmark-fatiamento.py
+
+| Histórico H | Fatia S | Tempo por parte |
+|---|---|---|
+| 0 | 100 | 0,51 s |
+| 0 | 250 | 0,94 s |
+| 0 | 500 | 1,62 s |
+| 1.000 | 100 | 4,46 s |
+| 1.000 | 250 | 16,40 s |
+| 1.000 | 500 | 23,08 s |
+| 5.000 | 100 | 28,01 s |
+
+**Conclusão (decisiva):** o custo por linha NÃO é constante — cresce com o histórico
+(`tempo por parte ≈ S × (0,005 + 5,5e-5 × H)` s). Logo, **fatiar sozinho não garante o alvo**: com
+histórico de 5.000, até uma fatia de 100 linhas passa de 28 s (um alvo de 10 s exigiria ~36
+linhas/parte; com 20.000, ~9 linhas/parte — inviável).
+
+**Portanto a Fase 1 (T2, fatiamento) só rende junto da T1** (dedup/pareamento indexados no banco),
+que remove o termo `H` e devolve custo por linha constante — aí a fatia fixa (5 mil = base, 10 mil
+= 2× fatias, 15 mil = 3×...) passa a valer. Enquanto T1 não existir, o fatiamento reduz payload e
+o risco de estourar o teto, mas **não** o tempo total.
+
+### Depois do T1 (índice de dedup — `backend/app/domain/dedup.py`)
+
+`indexar_existentes` (espelho de `src/lib/importDedup.ts`) troca a varredura `O(linhas × histórico)`
+por `O(linhas + histórico)`; o resultado da deduplicação NÃO muda (`test_dedup_parity`). Re-medido
+com o mesmo comando:
+
+| Histórico H | Fatia S | Antes | Depois |
+|---|---|---|---|
+| 1.000 | 100 | 4,46 s | 0,48 s |
+| 1.000 | 500 | 23,08 s | 1,59 s |
+| 5.000 | 100 | 28,01 s | 1,64 s |
+| 5.000 | 500 | (~140 s, projetado) | 3,65 s |
+| 5.000 | 1.000 | — | 5,40 s |
+| 5.000 | 2.000 | — | 11,29 s |
+
+O custo passa a ser ~PLANO no histórico (resíduo `O(H)` da leitura da base `to_dict` + pareamento).
+A **fatia ideal medida** é **1.000 linhas/parte** (≤5,4 s mesmo com histórico de 5.000). Constante
+proposta para o fatiamento: **`FATIA_DE_INGESTAO = 1000`** — com margem a definir para o Postgres
+remoto (lá cada consulta custa mais; a fatia pode ser reduzida sem mudar o desenho).
+
+### Fase 1 (T2) — fatiamento implementado (`ingest.ingerir_lote_fatiado`)
+
+`ingerir_lote` agora delega para `ingerir_lote_fatiado`: o lote continua INTEIRO num único
+`POST`/job, mas o servidor o processa em páginas de `FATIA_DE_INGESTAO` linhas (= **1000**, medido).
+Cada página roda o MESMO tratamento, tem COMMIT próprio e o recibo é atualizado — o
+`GET /api/imports/{jobId}/status` mostra o progresso. **Um único `ImportJob`** (Histórico e Desfazer
+seguem iguais). Quando o lote cabe numa página (o caso comum), o resultado é IDÊNTICO ao anterior.
+
+Diferença de comportamento a registrar (§6/§8): no caminho fatiado, uma linha repetida DENTRO do
+mesmo arquivo e em páginas DIFERENTES passa a ser tratada como duplicata (a dedup vê o que a página
+anterior gravou — mesmo workspace). Antes (página única) isso não acontecia, e o mesmo dado entrava
+duas vezes. É uma correção, mas é uma mudança de resultado e por isso está destacada aqui.
+
+### T1 concluído (pareamento indexado — `backend/app/domain/matching.py`)
+
+`parear_workspace` passou a indexar os candidatos por **centavo do valor** (`por_tipo_cent`), além
+do tipo: cada perna só procura par no bucket do seu centavo (mais os vizinhos ±1, para a folga de 1
+centavo). O CONJUNTO de candidatas é o MESMO (o filtro de valor já existia), então o desempate e o
+RESULTADO não mudam (`test_matching`, `test_statements_parity`, `test_calculos_parity`). `O(H²)` →
+`O(H)`. Medido com histórico **MISTO** (receitas + despesas — o caso que expõe o pareamento), lote de
+20 linhas:
+
+| Histórico H | Antes | Depois |
+|---|---|---|
+| 0 | 0,70 s | 0,27 s |
+| 2.000 | 8,46 s | 1,90 s |
+| 5.000 | 39,19 s | 4,94 s |
+| 10.000 | (~150 s, projetado) | 11,31 s |
+
+O crescimento passa a ser ~LINEAR no histórico (o `O(H²)` saiu).
+
+Comando: `node scripts/python-do-venv.mjs scripts/benchmark-fatiamento.py --historico 0,2000,5000 --fatias 20 --mistos`.
+
+---
+
 ## §9 — Referências
 
 - `docs/frontend.md` — envelope de escala resumido e o índice da estimativa de duplicadas.

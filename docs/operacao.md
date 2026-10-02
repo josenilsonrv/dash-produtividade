@@ -336,6 +336,12 @@ sai **desligada** — os demais usuários não veem o card nem conseguem chamar 
    - **Atualizar histórico**: agrupa numa **nova linha** do Histórico de importações os
      lançamentos que o **tempo real** (webhook) trouxe e ainda não foram documentados. Não
      consulta o provedor. A linha é expansível e mostra nome de origem, data e hora.
+   - **Ajuste de lastro (automático)**: se alguma conta ficar com saldo **negativo** porque o
+     dinheiro já estava nela antes da janela importada, o app cria o lançamento **"Ajuste de
+     saldo"** (categoria de sistema *Ajuste*) logo depois de importar — numa conta de
+     investimento/Pote é o **par** receita + transferência (§59). O lançamento aparece em
+     **Transações** na hora e o modal diz quantas contas foram ajustadas. Se você **desfazer** a
+     importação, o ajuste vai **junto** (ele não fica órfão na conta).
 
    As transações novas entram sozinhas pelo webhook (veja abaixo); o menu só *documenta* o que
    chegou, de onde dá para ver e desfazer cada lote.
@@ -350,8 +356,9 @@ sai **desligada** — os demais usuários não veem o card nem conseguem chamar 
 | Sincronizar de novo | Atualiza o saldo e **não duplica** o extrato (idempotência por `externalId`); também preenche a **hora** dos lançamentos já existentes |
 | O que entra no Histórico | A chegada em **tempo real** não cria linha: ela nasce na ação **Atualizar histórico**, uma linha por clique com tudo o que ainda não foi documentado. **Importar do Mercado Pago** cria o lote do que ela trouxe |
 | O saldo da conta | E calculado pela soma das movimentacoes importadas (a API publica do Mercado Pago nao expoe o saldo da carteira) |
+| Saldo da conta NEGATIVO | O dinheiro que ja existia ANTES da janela importada nao aparece — o numero fica negativo sem lancamento que o explique (§61). O sync **sinaliza** e o app **cria o ajuste AUTOMATICAMENTE logo depois do import** (categoria de sistema **"Ajuste"**): numa conta de investimento/Pote vira o **par** receita + transferencia (§59) e o lancamento aparece em **Transacoes** na hora. Fora do app: `node scripts/python-do-venv.mjs scripts/ajustar-lastro.py --apply` (**e `--remover-orfaos --apply` para tirar o ajuste que ficou sem causa**). **O ajuste segue o lote:** o **Desfazer** da importacao leva o ajuste junto (nunca fica "dinheiro do nada") e a sincronizacao seguinte o recria. |
 | O que a sincronizacao traz | Os **pagamentos** em que voce aparece como pagador (saida) ou recebedor (entrada) — Pix, boleto, cartao e saldo. O **saldo da carteira** e movimentacoes que nao sao pagamento (retirada para banco) nao sao expostos pela API; para isso use o **Open Finance (Pluggy)** |
-| Transferencia entre contas proprias | Entra com a categoria **"Transferências"** (criada na primeira vez, e uma categoria normal: renomeie ou troque no lançamento quando quiser) e com o rastro **"Identificada pelo app"**. Aplica-se a `money_transfer` e a **Pix recebido de banco** (carga da carteira) |
+| Transferencia entre contas proprias | Entra com a categoria **"Transferências"** (criada na primeira vez, e uma categoria normal: renomeie ou troque no lançamento quando quiser) e com o rastro **"Identificada pelo app"**. Aplica-se a `money_transfer`, a **Pix recebido de banco** (carga da carteira) e às movimentações entre o **saldo** e um **Pote** do Mercado Pago (`partition_transfer` com pagador = recebedor: **aporte** sai do saldo para o pote e **resgate** volta — nunca entra em Receitas/Despesas, §60) |
 | Atualizacao em tempo real | Registre em *sua aplicacao → Webhooks → Pagamentos* a URL `https://<sua-api>/api/mercadopago/webhook?secret=<SEGREDO>` e defina `MERCADOPAGO_WEBHOOK_SECRET` no backend. O modal mostra o selo **"Tempo real ativo"** com o último aviso recebido (`/mercadopago/status`). Sem o segredo o webhook aceita qualquer chamada (mas nunca cria nada a partir do corpo) |
 | Primeira transacao em tempo real | Defina `MERCADOPAGO_OWNER_USER_IDS` (o `sub` do Supabase) para o webhook **criar a conta sozinho**; sem isso a conta nasce na ação **Importar do Mercado Pago** e, até lá, as notificações são ignoradas |
 | Compra no cartao | **Nao vira fatura** (`cardId` fica vazio, de proposito): o saldo da conta ja e a soma das movimentacoes, entao marcar a compra num cartao contaria a mesma despesa duas vezes |

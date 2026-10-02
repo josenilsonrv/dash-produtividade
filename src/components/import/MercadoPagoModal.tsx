@@ -6,6 +6,7 @@ import { Button } from '../ui/Button.tsx';
 import { Icon } from '../../lib/icons.tsx';
 import { useApp } from '../../context/AppContext.tsx';
 import { describeMercadoPagoError, importarDoMercadoPago, precisaRegistrarSaldoInicial, syncMudouAlgo } from '../../services/mercadoPago.ts';
+import { ajustarLastro } from '../../services/lastro.ts';
 import type { MercadoPagoStatus, MercadoPagoSyncSummary, MercadoPagoWindow } from '../../services/mercadoPago.ts';
 
 // 🎨 [INÍCIO: COMPONENTE - MERCADOPAGOMODAL - MERCADO PAGO MODAL PROPS]
@@ -87,6 +88,8 @@ export const MercadoPagoModal: React.FC<MercadoPagoModalProps> = ({ isOpen, onCl
   const [ocupado, setOcupado] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
   const [resumo, setResumo] = useState<MercadoPagoSyncSummary | null>(null);
+  /** Quantas contas o ajuste de lastro (§61) corrigiu nesta sincronização (0 = nada pendente). */
+  const [lastros, setLastros] = useState(0);
   const [periodo, setPeriodo] = useState(PERIODO_PADRAO);
 
   const workspaceId = currentWorkspace?.id ?? '';
@@ -108,6 +111,7 @@ export const MercadoPagoModal: React.FC<MercadoPagoModalProps> = ({ isOpen, onCl
     setErro(null);
     setResumo(null);
     setPediuRetorno(false);
+    setLastros(0);
   }, [isOpen]);
 
   const importar = async (trazer: boolean): Promise<void> => {
@@ -121,6 +125,22 @@ export const MercadoPagoModal: React.FC<MercadoPagoModalProps> = ({ isOpen, onCl
     setPediuRetorno(trazer);
     try {
       const dados = await importarDoMercadoPago(workspaceId, janela, trazer);
+      /*
+       * LASTRO (§61): o sync SINALIZA o saldo negativo (`saldoSemPontoDePartida`) e NÃO cria o
+       * ajuste — a janela importada pode não ser a final (o usuário ainda registraria o "Saldo
+       * inicial" e os dois SOMARIAM). Quem cria é esta chamada: o lançamento "Ajuste de saldo"
+       * entra em Transações (o endpoint avisa o tempo real de `transactions`/`accounts`).
+       */
+      try {
+        const { ajustados } = await ajustarLastro(workspaceId);
+        setLastros(ajustados);
+        if (ajustados > 0) {
+          pushToast(`Lastro ajustado automaticamente em ${ajustados} conta(s).`, 'info');
+        }
+      } catch (falha) {
+        // Acessório: sem o ajuste a sincronização continua válida (o resumo ainda orienta).
+        console.error('[FinControl] ajuste de lastro falhou:', falha);
+      }
       // A AÇÃO É MANUAL: recarrega as TELAS SEMPRE, mesmo quando o resumo diz "0 novo". O banco
       // pode já ter os lançamentos (ex.: uma tentativa anterior que gravou e estourou o tempo) e
       // sem este passo eles ficariam invisíveis até um F5. O serviço faz o mesmo no CACHE.
@@ -223,7 +243,14 @@ export const MercadoPagoModal: React.FC<MercadoPagoModalProps> = ({ isOpen, onCl
                 um período maior e tente de novo.
               </p>
             )}
-            {precisaRegistrarSaldoInicial(resumo) && (
+            {lastros > 0 && (
+              <p className="mt-2 pt-2 border-t border-emerald-200/60 dark:border-emerald-700/40 text-xs">
+                Lastro ajustado automaticamente em <strong>{lastros}</strong> conta(s) que ficaram
+                com saldo negativo — o dinheiro já estava lá antes da janela importada. O
+                lançamento <strong>Ajuste de saldo</strong> já está em Transações.
+              </p>
+            )}
+            {precisaRegistrarSaldoInicial(resumo) && lastros === 0 && (
               <p className="mt-2 pt-2 border-t border-emerald-200/60 dark:border-emerald-700/40 text-xs">
                 Atenção: o saldo desta conta ficou <strong>negativo</strong> porque a janela
                 importada não cobre o dinheiro que já estava nela. Registre o{' '}

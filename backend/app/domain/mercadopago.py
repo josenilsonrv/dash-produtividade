@@ -304,6 +304,62 @@ def id_do_pagador(pagamento: dict[str, Any]) -> str:
 # ⚙️ [FIM: DOMÍNIO - MERCADOPAGO - ID DO PAGADOR]
 
 
+# Nomes das PARTICOES de dinheiro do Mercado Pago: o SALDO da conta e os POTES (os "cofrinhos"
+# do proprio app do MP). O dinheiro anda entre eles sem sair do titular — por isso nao e receita
+# nem despesa.
+PARTICAO_SALDO = "available"
+PARTICAO_POTE = "available_for_pots"
+
+
+# ⚙️ [INÍCIO: DOMÍNIO - MERCADOPAGO - MOVIMENTACAO DE POTE]
+def movimentacao_de_pote(pagamento: dict[str, Any]) -> str | None:
+    """`"aporte"`, `"resgate"` ou `None` — dinheiro entre o SALDO e um POTE do Mercado Pago.
+
+    O MP registra essa ida e volta como um pagamento `partition_transfer` em que o PAGADOR e o
+    RECEBEDOR sao o MESMO titular: ler por papel nao decide nada (caia no default `expense`, e
+    um RESGATE virava saida de dinheiro). Quem decide e a PONTA, em `amounts`:
+
+    - a origem vem em `amounts.payer.transaction_source.sources[].partitions[].partition`;
+    - o destino vem em `amounts.collector.transaction_destination.fund_partition`.
+
+    `available` e o SALDO da conta; `available_for_pots` e o POTE. Devolve `"aporte"` quando o
+    dinheiro SAI do saldo e vai para o pote, `"resgate"` no caminho de volta e `None` quando nao
+    e movimentacao de pote (pagamento comum, ou resposta antiga sem `amounts`).
+    """
+    amounts = pagamento.get("amounts")
+    if not isinstance(amounts, dict):
+        return None
+
+    coletor = amounts.get("collector")
+    destino_info = coletor.get("transaction_destination") if isinstance(coletor, dict) else None
+    destino = (
+        str(destino_info.get("fund_partition") or "").strip().lower()
+        if isinstance(destino_info, dict)
+        else ""
+    )
+
+    origem = ""
+    pagador = amounts.get("payer")
+    fonte_info = pagador.get("transaction_source") if isinstance(pagador, dict) else None
+    fontes = fonte_info.get("sources") if isinstance(fonte_info, dict) else None
+    for fonte in fontes if isinstance(fontes, list) else []:
+        particoes = fonte.get("partitions") if isinstance(fonte, dict) else None
+        for particao in particoes if isinstance(particoes, list) else []:
+            if isinstance(particao, dict) and particao.get("partition"):
+                origem = str(particao.get("partition")).strip().lower()
+                break
+        if origem:
+            break
+
+    if origem == PARTICAO_SALDO and destino == PARTICAO_POTE:
+        return "aporte"
+    if origem == PARTICAO_POTE and destino == PARTICAO_SALDO:
+        return "resgate"
+    return None
+# ⚙️ [FIM: DOMÍNIO - MERCADOPAGO - MOVIMENTACAO DE POTE]
+
+
+
 # ⚙️ [INÍCIO: DOMÍNIO - MERCADOPAGO - DIRECAO DO PAGAMENTO]
 def direcao_do_pagamento(pagamento: dict[str, Any], user_id: str) -> str:
     """Receita ou despesa: compara o pagador e o recebedor com o NOSSO usuario.
@@ -315,6 +371,16 @@ def direcao_do_pagamento(pagamento: dict[str, Any], user_id: str) -> str:
     - existe pagador e NAO somos nos (caso dos `partition_transfer`, em que o recebedor nao
       vem no resultado) -> entrada.
     """
+    # MOVIMENTACAO DE POTE (saldo <-> cofrinho do MP): pagador e recebedor sao o MESMO titular,
+    # entao ler por papel cairia no default (`expense`) — e um RESGATE viraria saida de dinheiro.
+    # Quem decide e a ponta: saiu do saldo (`aporte`) = `expense`; voltou para o saldo (`resgate`)
+    # = `income`. E isso que faz a regra de transferencia (§47) montar as pontas certas.
+    pote = movimentacao_de_pote(pagamento)
+    if pote == "aporte":
+        return "expense"
+    if pote == "resgate":
+        return "income"
+
     coletor = id_do_coletor(pagamento)
     pagador = id_do_pagador(pagamento)
 
@@ -362,13 +428,18 @@ CATEGORIA_TRANSFERENCIA = "Transferências"
 def eh_transferencia_interna(pagamento: dict[str, Any], user_id: str) -> bool:
     """Movimentacao entre contas do proprio usuario (nao e receita nem despesa).
 
-    Dois sinais que a API oferece:
+    Tres sinais que a API oferece:
 
+    - movimentacao entre o SALDO e um POTE do MP (`partition_transfer` com pagador = recebedor):
+      o dinheiro so muda de lugar dentro do MP (aporte/resgate);
     - `operation_type == "money_transfer"`: transferencia entre contas Mercado Pago;
     - Pix **recebido** de banco (`bank_transfer`): e assim que a carteira e carregada a partir
       de outra conta. Como o app nao tem a conta de origem para montar uma transferencia de
       verdade, o lancamento entra com a categoria "Transferencias", que o usuario pode trocar.
     """
+    # Saldo <-> POTE do MP (cofrinhos do proprio titular): tambem e movimentacao interna.
+    if movimentacao_de_pote(pagamento) is not None:
+        return True
     operacao = str(pagamento.get("operation_type") or "").strip().lower()
     if operacao == "money_transfer":
         return True

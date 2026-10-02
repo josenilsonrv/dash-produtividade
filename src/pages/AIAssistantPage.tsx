@@ -7,6 +7,8 @@ import { getCurrentMonth } from '../lib/format.ts';
 import { cardPurchasesTotal, totalByType } from '../lib/totals.ts';
 import { categoryBreakdown } from '../lib/reportSections.ts';
 import { contasCorrentes, saldoEmContasCorrentes } from '../lib/saldo.ts';
+import { useConsultaFatiada } from '../services/queries.ts';
+import type { Transaction } from '../types/index.ts';
 
 /**
  * Assistente Financeiro ("FIN") — respostas heurísticas derivadas dos dados reais.
@@ -14,7 +16,19 @@ import { contasCorrentes, saldoEmContasCorrentes } from '../lib/saldo.ts';
  * no código e é renderizado no smoke como rede de segurança contra tela branca.
  */
 export const AIAssistantPage: React.FC = () => {
-  const { transactions, accounts, categories, formatCurrency, goals, investments } = useApp();
+  const { accounts, categories, formatCurrency, goals, investments } = useApp();
+  /*
+   * FATIA do MÊS CORRENTE (§T3 / §4 da fase 3): o assistente só precisa dos lançamentos deste mês,
+   * lidos do SERVIDOR (`GET /api/transactions?from&to`) — nunca a coleção inteira.
+   */
+  // 🎨 [INÍCIO: PÁGINA - AIASSISTANT - FATIA DO MES]
+  const currentMonth = getCurrentMonth();
+  const { dados: monthTxServidor } = useConsultaFatiada<Transaction[]>('transactions', {
+    from: `${currentMonth}-01`,
+    to: `${currentMonth}-31`,
+  });
+  const monthTx = monthTxServidor ?? [];
+  // 🎨 [FIM: PÁGINA - AIASSISTANT - FATIA DO MES]
   const [messages, setMessages] = useState<{ role: 'user' | 'assistant'; content: string }[]>([
     { role: 'assistant', content: 'Olá! Sou o FIN, seu assistente financeiro. Posso ajudar com análises, resumos e insights sobre suas finanças. O que gostaria de saber?' }
   ]);
@@ -24,8 +38,6 @@ export const AIAssistantPage: React.FC = () => {
   // 🎨 [INÍCIO: PÁGINA - AIASSISTANT - PROCESS QUESTION]
   const processQuestion = useCallback((question: string): string => {
     const q = question.toLowerCase();
-    const currentMonth = getCurrentMonth();
-    const monthTx = transactions.filter(t => t.date.startsWith(currentMonth));
 
     if (q.includes('gastei') || q.includes('gastos') || q.includes('despesas')) {
       const total = totalByType(monthTx, 'expense');
@@ -76,7 +88,7 @@ export const AIAssistantPage: React.FC = () => {
     }
 
     return 'Posso ajudar com informações sobre seus gastos, receitas, saldo, investimentos, metas, cartões e muito mais. Tente perguntar algo como "Quanto gastei este mês?" ou "Faça um resumo financeiro."';
-  }, [transactions, accounts, categories, goals, investments]);
+  }, [monthTx, accounts, categories, goals, investments]);
   // 🎨 [FIM: PÁGINA - AIASSISTANT - PROCESS QUESTION]
 
   const handleSend = () => {

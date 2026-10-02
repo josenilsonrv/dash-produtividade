@@ -120,6 +120,77 @@ def parcela_quitada(transaction: Mapping[str, Any], ciclo_pago: bool) -> bool:
 # ⚙️ [FIM: DOMÍNIO - FINANCE RULES - PARCELA QUITADA]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - FINANCE RULES - CLASSIFICACAO]
+# CLASSIFICAÇÃO ÚNICA (§C-status): o MESMO vocabulário — `aberta`, `pendente`, `atrasada`, `paga`
+# (e `cancelada`) — para a FATURA, para a COMPRA de cartão e para qualquer LANÇAMENTO, venha ele de
+# sincronização, de importação de arquivo ou de digitação manual. Antes cada tela tinha o seu
+# vocabulário ("Fechada"/"Vencida" na fatura, "Atrasado" no lançamento, "A receber" nas métricas) e
+# a mesma situação aparecia com três nomes diferentes.
+CLASSIFICACAO_LABEL: dict[str, str] = {
+    "aberta": "Aberta",
+    "pendente": "Pendente",
+    "atrasada": "Atrasada",
+    "paga": "Paga",
+    "cancelada": "Cancelada",
+}
+
+
+# ⚙️ [INÍCIO: DOMÍNIO - FINANCE RULES - CLASSIFICACAO DA FATURA]
+def classificacao_da_fatura(
+    *,
+    total: float,
+    open_amount: float,
+    closing_date: str,
+    due_date: str,
+    hoje: str,
+) -> str:
+    """Classificação do CICLO da fatura: `aberta` -> `pendente` -> `atrasada` -> `paga`.
+
+    - `paga`: existe pagamento que zerou o em aberto — quem manda e' o `CardStatementPayment` do
+      ciclo (§D1=A), NUNCA o `status` das compras;
+    - `aberta`: o ciclo ainda nao fechou (ou nao ha nada a pagar nele);
+    - `pendente`: ja fechou e ainda nao venceu — fechada e' "pendente" (nada foi pago);
+    - `atrasada`: passou do vencimento sem pagamento.
+    """
+    if total > 0 and open_amount == 0:
+        return "paga"
+    if total == 0:
+        return "aberta"
+    if hoje > due_date:
+        return "atrasada"
+    if hoje > closing_date:
+        return "pendente"
+    return "aberta"
+# ⚙️ [FIM: DOMÍNIO - FINANCE RULES - CLASSIFICACAO DA FATURA]
+
+
+# ⚙️ [INÍCIO: DOMÍNIO - FINANCE RULES - CLASSIFICACAO DO LANCAMENTO]
+def classificacao_do_lancamento(
+    transaction: Mapping[str, Any], *, ciclo: str | None = None
+) -> str:
+    """Classificação de um LANÇAMENTO — a MESMA escala da fatura.
+
+    - `cancelada` nunca entra em nada;
+    - compra de CARTÃO (`cardId`) herda a classificacao do CICLO (`ciclo`), quando o chamador a
+      conhece: a compra fica `pendente` enquanto a fatura nao for paga e vira `paga` quando for —
+      sem reescrever o `status` que veio do provedor (§50). O ciclo `aberta` conta como `pendente`
+      (a compra nao esta "aberta": nada foi pago ainda);
+    - sem cartao e sem ciclo: `paga` (`paid`), `atrasada` (`overdue`) ou `pendente`.
+    """
+    if transaction.get("status") == "cancelled":
+        return "cancelada"
+    if transaction.get("cardId") and ciclo:
+        return "pendente" if ciclo == "aberta" else ciclo
+    status = transaction.get("status")
+    if status == "paid":
+        return "paga"
+    if status == "overdue":
+        return "atrasada"
+    return "pendente"
+# ⚙️ [FIM: DOMÍNIO - FINANCE RULES - CLASSIFICACAO DO LANCAMENTO]
+# ⚙️ [FIM: DOMÍNIO - FINANCE RULES - CLASSIFICACAO]
+
+
 # ⚙️ [INÍCIO: DOMÍNIO - FINANCE RULES - TOTAIS]
 def totais(transactions: list[Mapping[str, Any]]) -> dict[str, float]:
     """Receitas/despesas/saldo pelo CONTRATO — base do `dashboard_summary` (paridade de período)."""
@@ -139,6 +210,9 @@ __all__ = [
     "esta_na_fatura",
     "mes_de_competencia",
     "parcela_quitada",
+    "CLASSIFICACAO_LABEL",
+    "classificacao_da_fatura",
+    "classificacao_do_lancamento",
     "totais",
 ]
 # ⚙️ [FIM: DOMÍNIO - FINANCE RULES - TOTAIS]

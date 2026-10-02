@@ -1,5 +1,5 @@
 // 🎨 [INÍCIO: PÁGINA - DASHBOARD]
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useApp } from '../context/AppContext.tsx';
 import { Card, MetricCard } from '../components/ui/Card.tsx';
 import { PageMetrics } from '../components/layout/PageMetrics.tsx';
@@ -7,19 +7,21 @@ import { FinancialTimeSeriesChart } from '../components/charts/FinancialTimeSeri
 import { FinancialDonutChart } from '../components/charts/FinancialDonutChart.tsx';
 import { useFinancialChartModel } from '../hooks/useFinancialChartModel.ts';
 import { useDashboardSummary } from '../hooks/useDashboardSummary.ts';
-import { expectedTotals, monthlyTotals } from '../lib/financialSeries.ts';
-import { installmentsRemaining } from '../lib/installments.ts';
-import { movimentacaoPatrimonioDoMes } from '../lib/patrimonyMovements.ts';
-import { currentStatementForCard, openCardAmount } from '../lib/creditCardStatements.ts';
+import type { MonthlyTotals } from '../lib/financialSeries.ts';
+import { currentStatementForCard } from '../lib/creditCardStatements.ts';
 import { buildPatrimony } from '../lib/patrimony.ts';
 import { receivableTotals } from '../lib/receivables.ts';
-import { formatDateShort, formatMonthLabel, formatPercent, getCurrentMonth, lastMonths, monthsFromDates, percentual, todayISO } from '../lib/format.ts';
+import { fetchInstallments, fetchMonthly, fetchPrevisto } from '../services/analytics.ts';
+import type { Previsto } from '../services/analytics.ts';
+import { useConsultaFatiada } from '../services/queries.ts';
+import { formatDateShort, formatMonthLabel, formatPercent, getCurrentMonth, lastMonths, percentual, todayISO } from '../lib/format.ts';
 import { navegarPara } from '../lib/navigation.ts';
-import { fixedExpensesTotal, monthTotals, totalByType } from '../lib/totals.ts';
+import { fixedExpensesTotal, monthTotals } from '../lib/totals.ts';
 import { saldoEmContasCorrentes } from '../lib/saldo.ts';
 import { categoryBreakdownWithColor } from '../lib/reportSections.ts';
 import { Icon, resolveIcon } from '../lib/icons.tsx';
 import type { IconName } from '../lib/icons.tsx';
+import type { CreditCard, Transaction } from '../types/index.ts';
 
 /** Tom visual de um insight (mesma paleta que a seção já usava). */
 // 🎨 [INÍCIO: PÁGINA - DASHBOARD - INSIGHT TONE]
@@ -61,15 +63,60 @@ const TONE_DO_INSIGHT: Record<InsightTone, { card: string; title: string; body: 
  */
 // 🎨 [FIM: PÁGINA - DASHBOARD - INSIGHT]
 
+// 🎨 [INÍCIO: PÁGINA - DASHBOARD - CARTAO ITEM]
+/**
+ * Bloco de UM cartão no Dashboard: a fatura ATUAL é derivada só das transações DAQUELE cartão.
+ * Cada item lê a própria FATIA (`GET /api/transactions?cardId=...`) — a página não baixa a coleção.
+ */
+const DashboardCardItem: React.FC<{ card: CreditCard }> = ({ card }) => {
+  const { cardStatementPayments, formatCurrency } = useApp();
+  const { dados } = useConsultaFatiada<Transaction[]>('transactions', { cardId: card.id });
+  const spent = currentStatementForCard(card, dados ?? [], cardStatementPayments).total;
+  const usagePercent = percentual(spent, card.limit);
+
+  return (
+    <div className="p-4 rounded-inner border border-gray-200 dark:border-gray-700">
+      <div className="flex items-center justify-between mb-2">
+        <div className="flex items-center gap-2">
+          <div className="w-8 h-8 rounded-lg flex items-center justify-center text-white text-xs font-bold" style={{ backgroundColor: card.color }}>
+            {card.last4}
+          </div>
+          <div>
+            <p className="text-sm font-medium text-gray-900 dark:text-white">{card.name}</p>
+            <p className="text-xs text-gray-500">Fecha dia {card.closingDay} • Vence dia {card.dueDay}</p>
+          </div>
+        </div>
+      </div>
+      <div className="flex justify-between text-sm mb-2">
+        <span className="text-gray-500">Usado: {formatCurrency(spent)}</span>
+        <span className="text-gray-500">Limite: {formatCurrency(card.limit)}</span>
+      </div>
+      <div className="w-full bg-gray-200 dark:bg-gray-700 rounded-full h-2">
+        <div
+          className={`h-2 rounded-full transition-all ${usagePercent > 80 ? 'bg-red-500' : usagePercent > 60 ? 'bg-yellow-500' : 'bg-green-500'}`}
+          style={{ width: `${Math.min(usagePercent, 100)}%` }}
+        />
+      </div>
+      <p className="text-xs text-gray-400 mt-1">Disponível: {formatCurrency(card.limit - spent)}</p>
+    </div>
+  );
+};
+// 🎨 [FIM: PÁGINA - DASHBOARD - CARTAO ITEM]
+
 // 🎨 [INÍCIO: PÁGINA - DASHBOARD - DASHBOARD]
 export const Dashboard: React.FC = () => {
-  const { transactions, accounts, cards, categories, goals, investments, receivables, patrimonyItems, cardStatementPayments, currentWorkspace, formatCurrency } = useApp();
-  const latestMonth = useMemo(() => {
-    const months = transactions.map((t) => t.date.slice(0, 7)).sort();
-    return months[months.length - 1] ?? getCurrentMonth();
-  }, [transactions]);
+  const { accounts, cards, categories, goals, investments, receivables, patrimonyItems, currentWorkspace, formatCurrency } = useApp();
+  /*
+   * FATIA/SÉRIE por SERVIDOR (§4 da fase 3): o mês e a lista vêm das fatias; os agregados
+   * (movimentação, faturas, previsto, parcelamentos, série mensal) vêm dos endpoints. A tela NÃO
+   * baixa a coleção de `transactions`.
+   */
+  // 🎨 [INÍCIO: PÁGINA - DASHBOARD - FATIA E MESES]
+  const { dados: mesesServidor } = useConsultaFatiada<string[]>('transactions/months');
+  const latestMonth = (mesesServidor ?? [])[0] ?? getCurrentMonth();
   const [selectedMonth, setSelectedMonth] = useState('');
   const currentMonth = selectedMonth || latestMonth;
+  // 🎨 [FIM: PÁGINA - DASHBOARD - FATIA E MESES]
 
   /*
    * Meses oferecidos no seletor: os meses COM DADOS primeiro, depois os 12 do calendário.
@@ -79,14 +126,15 @@ export const Dashboard: React.FC = () => {
    * lista). O mês escolhido tem de existir entre as opções.
    */
   const monthOptions = useMemo(() => {
-    const doDados = monthsFromDates(transactions.map((t) => t.date));
+    const doDados = mesesServidor ?? [];
     return Array.from(new Set([...doDados, ...lastMonths(12).reverse()])).sort().reverse();
-  }, [transactions]);
+  }, [mesesServidor]);
 
-  const monthTransactions = useMemo(() =>
-    transactions.filter(t => t.date.startsWith(currentMonth)),
-    [transactions, currentMonth]
-  );
+  const { dados: doMesServidor } = useConsultaFatiada<Transaction[]>('transactions', {
+    from: `${currentMonth}-01`,
+    to: `${currentMonth}-31`,
+  });
+  const monthTransactions = doMesServidor ?? [];
 
   // Totais do mês pela FONTE ÚNICA (§3.1): só o pago; `transfer` é neutra.
   const totals = useMemo(() => monthTotals(monthTransactions), [monthTransactions]);
@@ -112,11 +160,8 @@ export const Dashboard: React.FC = () => {
     [investments]
   );
 
-  // Fatura aberta dos cartões entra como PASSIVO (mesma fonte do módulo de cartões).
-  const cardDebtTotal = useMemo(
-    () => cards.reduce((sum, card) => sum + openCardAmount(card, transactions, cardStatementPayments), 0),
-    [cards, transactions, cardStatementPayments],
-  );
+  // Fatura aberta dos cartões = PASSIVO, do SERVIDOR (`cardOpen` do resumo, §11.3) — sem a coleção.
+  const cardDebtTotal = resumo?.cardOpen ?? 0;
 
   // Patrimônio líquido calculado na fonte única (§22 / §54).
   const patrimony = useMemo(
@@ -135,21 +180,8 @@ export const Dashboard: React.FC = () => {
    *
    * O RENDIMENTO não entra aqui: é ganho real e já aparece em "Receitas do mês".
    */
-  /*
-   * Contas de INVESTIMENTO (§22): a "Movimentação de patrimônio do mês" vale por TIPO de conta —
-   * qualquer conta que o usuário criar como "Investimento" entra como aporte/resgate (não depende
-   * de uma conta específica nem de vínculo com meta/item).
-   */
-  const contasDeInvestimento = useMemo(
-    () => new Set(accounts.filter((conta) => conta.type === 'investment').map((conta) => conta.id)),
-    [accounts],
-  );
-  const movimentacaoDoMes = useMemo(
-    () => movimentacaoPatrimonioDoMes(transactions, currentMonth, contasDeInvestimento),
-    [transactions, currentMonth, contasDeInvestimento],
-  );
-  // C3: a linha de movimentação vem do payload (mesma regra no servidor); local como fallback.
-  const movimentacaoLiquida = resumo?.movement.liquido ?? movimentacaoDoMes.liquido;
+  // §4: a movimentação de patrimônio do mês vem do payload do SERVIDOR (`movement`), mesma regra.
+  const movimentacaoLiquida = resumo?.movement.liquido ?? 0;
 
   // Composicao por categoria: fonte UNICA (§3) e com a COR da categoria (§5A) — trocar a cor em
   // Configuracoes vale aqui, nos Relatorios e nas listas. Agrupa por id e rotula "Sem categoria":
@@ -167,7 +199,30 @@ export const Dashboard: React.FC = () => {
    * e os lançamentos de um período anterior davam médias zeradas, enquanto o gráfico mostrava os
    * valores — dois retratos do mesmo histórico que não fechavam entre si.
    */
-  const monthlyEvolution = useMemo(() => monthlyTotals(transactions, 6), [transactions]);
+  // 🎨 [INÍCIO: PÁGINA - DASHBOARD - SERIE MENSAL DO SERVIDOR]
+  const [serieMensal, setSerieMensal] = useState<MonthlyTotals[]>([]);
+  useEffect(() => {
+    let ativo = true;
+    fetchMonthly(currentWorkspace.id, 6)
+      .then((pontos) => {
+        if (!ativo) return;
+        setSerieMensal(
+          pontos.map((p) => ({
+            key: p.month,
+            label: formatMonthLabel(p.month),
+            receitas: p.income,
+            despesas: p.expense,
+            saldo: p.net,
+          })),
+        );
+      })
+      .catch(() => {
+        // Sem rede/erro: mantém a série conhecida.
+      });
+    return () => { ativo = false; };
+  }, [currentWorkspace.id]);
+  const monthlyEvolution = serieMensal;
+  // 🎨 [FIM: PÁGINA - DASHBOARD - SERIE MENSAL DO SERVIDOR]
 
   // Fixed vs Variable — pelo CONTRATO (§3), na fonte única.
   const fixedExpenses = useMemo(
@@ -177,14 +232,6 @@ export const Dashboard: React.FC = () => {
   const variableExpenses = totalExpenses - fixedExpenses;
 
   // Card spending
-  // Fatura atual de cada cartão pelo CICLO de fechamento (não pelo mês calendário).
-  const cardSpending = useMemo(() => {
-    return cards.map(card => ({
-      ...card,
-      spent: currentStatementForCard(card, transactions, cardStatementPayments).total,
-    }));
-  }, [cards, transactions, cardStatementPayments]);
-
   // Recent transactions
   const recentTransactions = useMemo(() =>
     [...monthTransactions].sort((a, b) => b.date.localeCompare(a.date)).slice(0, 5),
@@ -206,14 +253,36 @@ export const Dashboard: React.FC = () => {
    * cartão NÃO é previsto de caixa — ela aparece em "Faturas Abertas", porque o previsto dela é a
    * futura FATURA (antes o card somava o cartão de novo, contando 2× no mesmo Dashboard).
    */
-  const planned = useMemo(
-    () => expectedTotals(transactions, currentMonth),
-    [transactions, currentMonth],
-  );
-  const futureInstallments = useMemo(
-    () => installmentsRemaining(transactions, { cards, payments: cardStatementPayments }),
-    [transactions, cards, cardStatementPayments],
-  );
+  // 🎨 [INÍCIO: PÁGINA - DASHBOARD - PREVISTOS E PARCELAMENTOS DO SERVIDOR]
+  const [planned, setPlanned] = useState<Previsto>({ income: 0, expense: 0, net: 0 });
+  useEffect(() => {
+    let ativo = true;
+    fetchPrevisto(currentWorkspace.id, currentMonth)
+      .then((p) => { if (ativo) setPlanned(p); })
+      .catch(() => {});
+    return () => { ativo = false; };
+  }, [currentWorkspace.id, currentMonth]);
+
+  const [payableTotal, setPayableTotal] = useState(0);
+  useEffect(() => {
+    let ativo = true;
+    fetchPrevisto(currentWorkspace.id)
+      .then((p) => { if (ativo) setPayableTotal(p.expense); })
+      .catch(() => {});
+    return () => { ativo = false; };
+  }, [currentWorkspace.id]);
+
+  const [futureInstallments, setFutureInstallments] = useState(0);
+  useEffect(() => {
+    let ativo = true;
+    fetchInstallments(currentWorkspace.id)
+      .then((grupos) => {
+        if (ativo) setFutureInstallments(grupos.reduce((s, g) => s + g.remaining, 0));
+      })
+      .catch(() => {});
+    return () => { ativo = false; };
+  }, [currentWorkspace.id]);
+  // 🎨 [FIM: PÁGINA - DASHBOARD - PREVISTOS E PARCELAMENTOS DO SERVIDOR]
 
   // ===== Comparativos reais (sem números fixos) =====
   const previousMonth = useMemo(() => {
@@ -222,10 +291,7 @@ export const Dashboard: React.FC = () => {
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
   }, [currentMonth]);
 
-  const previousMonthTx = useMemo(
-    () => transactions.filter((t) => t.date.startsWith(previousMonth)),
-    [transactions, previousMonth],
-  );
+  const resumoAnterior = useDashboardSummary(previousMonth);
 
   /** Variação percentual vs mês anterior. `goodWhenUp` decide a cor (despesa sobe = ruim). */
   const trendOf = (current: number, previous: number, goodWhenUp = true) => {
@@ -235,8 +301,8 @@ export const Dashboard: React.FC = () => {
     return { value: Math.round(Math.abs(delta)), positive: goodWhenUp ? delta > 0 : delta < 0 };
   };
 
-  const previousIncome = totalByType(previousMonthTx, 'income');
-  const previousExpenses = totalByType(previousMonthTx, 'expense');
+  const previousIncome = resumoAnterior?.income ?? 0;
+  const previousExpenses = resumoAnterior?.expense ?? 0;
 
   const incomeTrend = trendOf(totalIncome, previousIncome);
   const expenseTrend = trendOf(totalExpenses, previousExpenses, false);
@@ -257,9 +323,7 @@ export const Dashboard: React.FC = () => {
   // Contas a receber pelo DONO do cálculo (`src/lib/receivables.ts`) — a tela não soma.
   const receivableStats = useMemo(() => receivableTotals(receivables, todayISO()), [receivables]);
 
-  // "Contas a pagar" (Empresa): previsto de CAIXA all-time, pela mesma regra do grafico.
-  // Compra no cartao NAO entra aqui — ela aparece em "Faturas Abertas" (a fatura e o previsto).
-  const payableTotal = useMemo(() => expectedTotals(transactions).expense, [transactions]);
+  // "Contas a pagar" (Empresa) = previsto de CAIXA all-time do SERVIDOR (`payableTotal`, acima).
 
   // Estatísticas do gráfico hero (evolução)
   const heroStats = useMemo(() => {
@@ -435,7 +499,7 @@ export const Dashboard: React.FC = () => {
             </div>
             <div className="p-3 sm:p-4 rounded-inner bg-indigo-50 dark:bg-indigo-900/20 min-w-0">
               <p className="text-xs sm:text-sm text-indigo-600 dark:text-indigo-400 font-medium">Faturas Abertas</p>
-              <p className="text-base sm:text-2xl font-bold tabular-nums break-words text-indigo-700 dark:text-indigo-300">{formatCurrency(cardSpending.reduce((s, c) => s + c.spent, 0))}</p>
+              <p className="text-base sm:text-2xl font-bold tabular-nums break-words text-indigo-700 dark:text-indigo-300">{formatCurrency(cardDebtTotal)}</p>
             </div>
             <div className="p-3 sm:p-4 rounded-inner bg-blue-50 dark:bg-blue-900/20 min-w-0">
               <p className="text-xs sm:text-sm text-blue-600 dark:text-blue-400 font-medium">Parcelamentos Futuros</p>
@@ -540,35 +604,7 @@ export const Dashboard: React.FC = () => {
         <Card className="p-5 lg:p-6">
           <h3 className="text-xl font-semibold text-gray-900 dark:text-white mb-4">Cartões de Crédito</h3>
           <div className="space-y-4">
-            {cardSpending.map(card => {
-              const usagePercent = percentual(card.spent, card.limit);
-              return (
-                <div key={card.id} className="p-4 rounded-inner border border-gray-200 dark:border-gray-700">
-                  <div className="flex items-center justify-between mb-2">
-                    <div className="flex items-center gap-2">
-                      <div className="w-8 h-8 rounded-lg flex items-center justify-center text-white text-xs font-bold" style={{ backgroundColor: card.color }}>
-                        {card.last4}
-                      </div>
-                      <div>
-                        <p className="text-sm font-medium text-gray-900 dark:text-white">{card.name}</p>
-                        <p className="text-xs text-gray-500">Fecha dia {card.closingDay} • Vence dia {card.dueDay}</p>
-                      </div>
-                    </div>
-                  </div>
-                  <div className="flex justify-between text-sm mb-2">
-                    <span className="text-gray-500">Usado: {formatCurrency(card.spent)}</span>
-                    <span className="text-gray-500">Limite: {formatCurrency(card.limit)}</span>
-                  </div>
-                  <div className="w-full bg-gray-200 dark:bg-gray-700 rounded-full h-2">
-                    <div
-                      className={`h-2 rounded-full transition-all ${usagePercent > 80 ? 'bg-red-500' : usagePercent > 60 ? 'bg-yellow-500' : 'bg-green-500'}`}
-                      style={{ width: `${Math.min(usagePercent, 100)}%` }}
-                    />
-                  </div>
-                  <p className="text-xs text-gray-400 mt-1">Disponível: {formatCurrency(card.limit - card.spent)}</p>
-                </div>
-              );
-            })}
+            {cards.map(card => <DashboardCardItem key={card.id} card={card} />)}
           </div>
         </Card>
       </div>

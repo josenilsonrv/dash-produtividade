@@ -46,6 +46,23 @@ describe('paginaRecursos (T3)', () => {
       expect(recursos.every((recurso) => typeof recurso === 'string' && recurso.length > 0)).toBe(true);
     }
   });
+
+  /*
+   * TELAS MIGRADAS PARA FATIA (§3): as telas de volume leem `transactions` por FATIA
+   * (`useConsultaFatiada`, por período/limit) e NÃO podem continuar declarando a coleção inteira em
+   * `RECURSOS_DA_PAGINA` — senão o `MainLayout` volta a hidratar o histórico todo ao abrir a tela.
+   * Cada tela migrada entra nesta lista; é a trava que prova o aceite da Etapa 1.
+   */
+  it('telas migradas para FATIA não hidratam a coleção de transactions inteira', () => {
+    const migradas = ['transactions', 'statement', 'reconciliation', 'revenues', 'receivables', 'profitDistribution', 'cards', 'expenses', 'costs', 'fixedExpenses', 'variableExpenses', 'installments', 'dre', 'costCenters', 'accounts', 'patrimony', 'inventory', 'proLabore', 'taxPlanning', 'recurring', 'assistant', 'dashboard', 'import', 'budget', 'reports'];
+    for (const pagina of migradas) {
+      expect(RECURSOS_DA_PAGINA[pagina], `${pagina} sem mapa`).toBeDefined();
+      expect(
+        RECURSOS_DA_PAGINA[pagina].includes('transactions'),
+        `${pagina} ainda hidrata transactions inteira`,
+      ).toBe(false);
+    }
+  });
 });
 // 🧪 [FIM: TESTE - PAGINARECURSOS]
 

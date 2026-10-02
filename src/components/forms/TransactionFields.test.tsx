@@ -52,4 +52,56 @@ describe('TransactionFields — contas da transferência importada (§50/§47)',
     expect(atributosDoSelect(html, 'Conta de destino')).not.toContain('disabled');
   });
 });
+// 🧪 [INÍCIO: TESTE - TRANSACTIONFIELDS PREVIA DAS PARCELAS]
+describe('TransactionFields — prévia das parcelas (§M3)', () => {
+  /** `renderToString` separa textos interpolados com `<!-- -->`: normaliza antes de conferir. */
+  const semComentarios = (html: string) => html.replace(/<!-- -->/g, '');
+
+  function renderForm(
+    type: 'expense' | 'income',
+    amount: string,
+    installments: string,
+    cardId = 'card1',
+  ): string {
+    return semComentarios(
+      renderToString(
+        <AuthProvider>
+          <AppProvider>
+            <TransactionFields
+              form={emptyTransactionForm({ type, amount, installments, cardId })}
+              errors={{}}
+              onChange={() => undefined}
+            />
+          </AppProvider>
+        </AuthProvider>,
+      ),
+    );
+  }
+
+  it('mostra o valor de CADA parcela de acordo com a quantidade digitada', () => {
+    const html = renderForm('expense', '1000,00', '4');
+    expect(html).toContain('4x de');
+    expect(html).toContain('250,00');
+  });
+
+  it('avisa a ÚLTIMA parcela quando ela absorve o arredondamento', () => {
+    const html = renderForm('expense', '100,00', '3');
+    expect(html).toContain('3x de');
+    expect(html).toContain('33,33');
+    expect(html).toContain('última de');
+    expect(html).toContain('33,34');
+  });
+
+  it('à vista (1 parcela) NÃO mostra prévia', () => {
+    expect(renderForm('expense', '1000,00', '1')).not.toContain('x de');
+  });
+
+  it('o campo Parcelas só aparece em DESPESA **com cartão** selecionado', () => {
+    // Receita: não aparece nem com cartão.
+    expect(renderForm('income', '1000,00', '1')).not.toContain('Parcelas');
+    // Despesa SEM cartão: também não — o parcelamento é da compra no cartão.
+    expect(renderForm('expense', '1000,00', '1', '')).not.toContain('Parcelas');
+  });
+});
+// 🧪 [FIM: TESTE - TRANSACTIONFIELDS PREVIA DAS PARCELAS]
 // 🧪 [FIM: TESTE - TRANSACTIONFIELDS]

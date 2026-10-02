@@ -127,4 +127,80 @@ def test_credito_sem_contrapartida_conta_como_receita() -> None:
     assert fr.conta_como_receita(pendente) is False  # ...mas ainda nao aconteceu
     assert fr.efeito_no_caixa(pendente) == 0
 # 🧪 [FIM: TESTE - CREDITO SEM CONTRAPARTIDA E RECEITA]
+# 🧪 [INÍCIO: TESTE - CLASSIFICACAO UNICA PARIDADE]
+# Vetores escritos a partir do CONTRATO (nao da implementacao) e conferidos nos DOIS lados: o front
+# repete exatamente estes pares em `src/lib/financeRules.test.ts`.
+# (type, status, card, ciclo, esperado)
+CLASSIFICACAO_LANCAMENTO = [
+    ("expense", "paid", False, None, "paga"),
+    ("expense", "pending", False, None, "pendente"),
+    ("expense", "overdue", False, None, "atrasada"),
+    ("expense", "cancelled", False, None, "cancelada"),
+    # Compra de cartao: a classificacao vem do CICLO da fatura (o `status` do provedor nao decide).
+    ("expense", "paid", True, "aberta", "pendente"),
+    ("expense", "paid", True, "pendente", "pendente"),
+    ("expense", "paid", True, "atrasada", "atrasada"),
+    ("expense", "paid", True, "paga", "paga"),
+    ("expense", "pending", True, "paga", "paga"),
+    # Sem o ciclo em maos, o cartao cai na regra do `status`.
+    ("expense", "pending", True, None, "pendente"),
+    ("expense", "paid", True, None, "paga"),
+    # Cancelada vence tudo, inclusive o ciclo pago.
+    ("expense", "cancelled", True, "paga", "cancelada"),
+    ("income", "paid", False, None, "paga"),
+    ("income", "pending", False, None, "pendente"),
+    ("transfer", "paid", False, None, "paga"),
+]
+
+# (total, open_amount, closing, due, hoje, esperado)
+CLASSIFICACAO_FATURA = [
+    (100, 0, "2025-01-22", "2025-02-05", "2025-01-10", "paga"),  # paga antes do vencimento
+    (100, 0, "2025-01-22", "2025-02-05", "2025-02-10", "paga"),  # paga depois do vencimento
+    (0, 0, "2025-01-22", "2025-02-05", "2025-01-10", "aberta"),  # sem compras
+    (100, 100, "2025-01-22", "2025-02-05", "2025-01-10", "aberta"),  # antes do fechamento
+    (100, 100, "2025-01-22", "2025-02-05", "2025-01-25", "pendente"),  # fechou, nao venceu
+    (100, 60, "2025-01-22", "2025-02-05", "2025-01-25", "pendente"),  # pagou parte
+    (100, 100, "2025-01-22", "2025-02-05", "2025-02-10", "atrasada"),  # venceu sem pagamento
+    (100, 40, "2025-01-22", "2025-02-05", "2025-02-10", "atrasada"),  # pagou parte e venceu
+]
+
+
+def test_classificacao_do_lancamento_paridade() -> None:
+    for tipo, status, cartao, ciclo, esperado in CLASSIFICACAO_LANCAMENTO:
+        t = {
+            "type": tipo,
+            "status": status,
+            "amount": 100,
+            "cardId": "card1" if cartao else None,
+        }
+        assert fr.classificacao_do_lancamento(t, ciclo=ciclo) == esperado, (
+            tipo,
+            status,
+            cartao,
+            ciclo,
+        )
+
+
+def test_classificacao_da_fatura_paridade() -> None:
+    for total, aberto, fechamento, vencimento, hoje, esperado in CLASSIFICACAO_FATURA:
+        resultado = fr.classificacao_da_fatura(
+            total=total,
+            open_amount=aberto,
+            closing_date=fechamento,
+            due_date=vencimento,
+            hoje=hoje,
+        )
+        assert resultado == esperado, (total, aberto, fechamento, vencimento, hoje)
+
+
+def test_classificacao_label_unico() -> None:
+    """Um vocabulario so — o mesmo do espelho TS (`CLASSIFICACAO_LABEL`)."""
+    assert fr.CLASSIFICACAO_LABEL == {
+        "aberta": "Aberta",
+        "pendente": "Pendente",
+        "atrasada": "Atrasada",
+        "paga": "Paga",
+        "cancelada": "Cancelada",
+    }
+# 🧪 [FIM: TESTE - CLASSIFICACAO UNICA PARIDADE]
 # 🧪 [FIM: TESTE - CALCULOS_PARITY]

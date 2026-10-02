@@ -164,14 +164,15 @@ describe('auditoria de botoes - padrao do botao de "novo" das secoes', () => {
    * lugar, os botoes deixam de ser identicos e o teste acusa.
    */
   const PADRAO = 'size="sm" className="w-full sm:w-auto"';
-  const BOTOES_DE_SECAO = [
-    '../components/layout/OperationalPageLayout.tsx',
-    '../pages/TransactionsPage.tsx',
-    '../pages/InvestmentsPage.tsx',
-    '../pages/CreditCardsPage.tsx',
-  ];
+  /*
+   * Sobrou UM só botão de "novo" no cabeçalho do sistema: o que o `OperationalPageLayout` mostra no
+   * CELULAR (abaixo do título) para abrir a janela do cadastro. As seções (Transações, Investimentos,
+   * Cartões) deixaram de ter botão próprio — o cadastro vive no PAINEL ao lado (`aside`), o padrão
+   * de Despesas.
+   */
+  const BOTOES_DE_SECAO = ['../components/layout/OperationalPageLayout.tsx'];
 
-  it('o botao abaixo do titulo e os botoes de "novo" das secoes usam a mesma classe', () => {
+  it('o botao que abre a janela do cadastro no celular usa a classe padrao', () => {
     const infratores = BOTOES_DE_SECAO.filter(
       (arquivo) => !(ARQUIVOS()[arquivo] ?? '').includes(PADRAO),
     );

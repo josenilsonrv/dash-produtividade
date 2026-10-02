@@ -14,6 +14,7 @@ import { DataListPanel } from '../components/layout/DataListPanel.tsx';
 import { PageMetrics } from '../components/layout/PageMetrics.tsx';
 import { Icon } from '../lib/icons.tsx';
 import { todayISO, formatDate } from '../lib/format.ts';
+import { useConsultaFatiada } from '../services/queries.ts';
 import {
   RECURRENCE_LABEL, monthlyEquivalent, nextDueDate,
 } from '../lib/recurrence.ts';
@@ -42,12 +43,19 @@ const MONTHLY_LIKE: RecurrenceFrequency[] = ['monthly', 'quarterly', 'semiannual
 // 🎨 [INÍCIO: PÁGINA - RECURRING - RECURRING PAGE]
 export const RecurringPage: React.FC = () => {
   const {
-    transactions, categories, accounts, recurrenceRules,
+    categories, accounts, recurrenceRules,
     addRecurrenceRule, updateRecurrenceRule, deleteRecurrenceRule, runRecurrences, formatCurrency,
   } = useApp();
 
   const [toDelete, setToDelete] = useState<RecurrenceRule | null>(null);
   const [errors, setErrors] = useState<Record<string, string>>({});
+  // 🎨 [INÍCIO: PÁGINA - RECURRING - JANELA DO CELULAR]
+  /*
+   * Controla a janela do celular (`mobileEntryLabel`). Sem isto o layout usa o estado INTERNO e a
+   * janela continuava aberta depois de salvar — o usuário cadastrava e ficava preso na modal.
+   */
+  const [entradaAberta, setEntradaAberta] = useState(false);
+  // 🎨 [FIM: PÁGINA - RECURRING - JANELA DO CELULAR]
   // Geração de ocorrências: gira a seta (ícone `refresh`) e trava o botão enquanto o servidor responde.
   const [gerando, setGerando] = useState(false);
   const [form, setForm] = useState<RuleForm>(() => ({
@@ -87,7 +95,14 @@ export const RecurringPage: React.FC = () => {
   const monthlyIncome = activeRules
     .filter((r) => r.template.type === 'income')
     .reduce((s, r) => s + monthlyEquivalent(r), 0);
-  const generatedCount = transactions.filter((t) => t.recurrenceId).length;
+  /*
+   * Ocorrências já geradas = lançamentos com `source='recurrence'`. O TOTAL vem do SERVIDOR
+   * (`GET /api/transactions/count?source=recurrence`, §4 da fase 3) — sem baixar a coleção inteira.
+   */
+  // 🎨 [INÍCIO: PÁGINA - RECURRING - CONTAGEM DE GERADAS]
+  const { dados: geradas } = useConsultaFatiada<{ total: number }>('transactions/count', { source: 'recurrence' });
+  const generatedCount = geradas?.total ?? 0;
+  // 🎨 [FIM: PÁGINA - RECURRING - CONTAGEM DE GERADAS]
 
   const handleSubmit = () => {
     const next: Record<string, string> = {};
@@ -120,6 +135,9 @@ export const RecurringPage: React.FC = () => {
 
     setForm((prev) => ({ ...prev, description: '', amount: '0,00', dueDay: '' }));
     setErrors({});
+    // 🎨 [INÍCIO: PÁGINA - RECURRING - FECHAMENTO DA JANELA]
+    setEntradaAberta(false);
+    // 🎨 [FIM: PÁGINA - RECURRING - FECHAMENTO DA JANELA]
     // Gera imediatamente as ocorrências já vencidas desta regra.
     runRecurrences();
   };
@@ -131,6 +149,8 @@ export const RecurringPage: React.FC = () => {
       title="Recorrências"
       description="Lançamentos que se repetem automaticamente (geração idempotente)"
       mobileEntryLabel="Nova recorrência"
+      mobileEntryOpen={entradaAberta}
+      onMobileEntryOpenChange={(aberto) => setEntradaAberta(aberto)}
       aside={
         <QuickEntryPanel title="Nova Recorrência" onSubmit={handleSubmit} submitLabel="Criar">
           <SegmentedControl

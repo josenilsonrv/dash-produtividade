@@ -1,11 +1,11 @@
 // 🎨 [INÍCIO: COMPONENTE - TRANSACTIONFORMMODAL]
 import { useEffect, useMemo, useState } from 'react';
+import type { ReactNode } from 'react';
 import { FormModal } from '../ui/FormModal.tsx';
 import { TransactionFields } from './TransactionFields.tsx';
 import { Icon } from '../../lib/icons.tsx';
 import { useApp } from '../../context/AppContext.tsx';
 import {
-  alcanceDaRegra,
   ehRotuloEstrutural,
   fatorPreferencial,
   LIMITE_DA_CHAVE,
@@ -13,6 +13,7 @@ import {
   textoDaChave,
   validarChaveDaRegra,
 } from '../../lib/categorizer.ts';
+import type { AlcanceDaRegra } from '../../lib/categorizer.ts';
 import {
   categorySourceLabel,
   FACT_LOCK_MESSAGE,
@@ -22,6 +23,8 @@ import {
 } from '../../lib/transactionSource.ts';
 import { restoredTransaction } from '../../lib/restore.ts';
 import type { RestoreScope } from '../../lib/restore.ts';
+import { fetchRulePreview } from '../../services/categoryRules.ts';
+import { garantirRecursos } from '../../services/db.ts';
 import {
   emptyTransactionForm, formToTransaction, transactionToForm, validateTransactionForm,
 } from '../../lib/transactionForm.ts';
@@ -38,6 +41,9 @@ export interface TransactionFormModalProps {
    * inferior: ele abre esta janela de qualquer tela e, ao salvar, mostra a secao de Transacoes.
    */
   onSaved?: () => void;
+  /** `'panel'` renderiza o cadastro AO LADO (aside) em vez da janela. */
+  variant?: 'modal' | 'panel';
+  footer?: ReactNode;
 }
 
 /**
@@ -63,8 +69,8 @@ function mensagemDaRegra(
 // 🎨 [FIM: COMPONENTE - TRANSACTIONFORMMODAL - MENSAGEM DA REGRA]
 
 // 🎨 [INÍCIO: COMPONENTE - TRANSACTIONFORMMODAL - TRANSACTION FORM MODAL]
-export const TransactionFormModal: React.FC<TransactionFormModalProps> = ({ isOpen, onClose, editing, onSaved }) => {
-  const { accounts, costCenters, importJobs, addTransaction, updateTransaction, addCategoryRule, pushToast, categories, categoryKeywords, transactions, categoryRules, formatCurrency } = useApp();
+export const TransactionFormModal: React.FC<TransactionFormModalProps> = ({ isOpen, onClose, editing, onSaved, variant, footer }) => {
+  const { accounts, costCenters, importJobs, addTransaction, updateTransaction, addCategoryRule, criarParcelamento, pushToast, categories, categoryKeywords, transactions, categoryRules, currentWorkspace, formatCurrency } = useApp();
   // Inicializa JÁ com os dados de edição (o `useEffect` abaixo reafirma ao abrir): sem isto, o
   // primeiro render mostraria o formulário vazio por um instante.
   const [form, setForm] = useState<TransactionFormState>(() =>
@@ -133,16 +139,39 @@ export const TransactionFormModal: React.FC<TransactionFormModalProps> = ({ isOp
    * É a informação que substitui o antigo bloqueio de "nome genérico" — o usuário decide com o
    * número na mão e, se a escolha for ampla demais, a decisão (e a consequência) é dele.
    */
-  const alcance = useMemo(
-    () => (permanente ? alcanceDaRegra(chaveDaRegra, transactions, tipoDaRegra) : null),
-    [permanente, chaveDaRegra, tipoDaRegra, transactions],
-  );
-  /**
+  // 🎨 [INÍCIO: COMPONENTE - TRANSACTIONFORMMODAL - ALCANCE DO SERVIDOR]
+  const [alcance, setAlcance] = useState<AlcanceDaRegra | null>(null);
+  useEffect(() => {
+    if (!permanente) {
+      setAlcance(null);
+      return;
+    }
+    let ativo = true;
+    fetchRulePreview(currentWorkspace.id, chaveDaRegra, tipoDaRegra)
+      .then((a) => { if (ativo) setAlcance(a); })
+      .catch(() => {});
+    return () => { ativo = false; };
+  }, [permanente, chaveDaRegra, tipoDaRegra, currentWorkspace.id]);
+  /*
+   * RESTAURAR (§53) reaproveita a categoria APRENDIDA do histórico (`learnCategoryId`) — a coleção
+   * completa é hidratada SOB DEMANDA só ao EDITAR (nunca ao abrir a janela para criar), §4/§5 da
+   * fase 3. O ALCANCE acima já é do SERVIDOR, sem precisar da coleção.
+   */
+  useEffect(() => { if (editing) void garantirRecursos(['transactions']); }, [editing]);
+  // 🎨 [FIM: COMPONENTE - TRANSACTIONFORMMODAL - ALCANCE DO SERVIDOR]
+  /*
    * §M9/D6: "permanente" vale na CRIAÇÃO e na edição (regra por contraparte/descrição).
    * §47: na transferência não se exige categoria — o servidor usa a neutra "Transferências"; o que
    * precisa estar válido é a palavra da regra (o destino é opcional).
    */
   const podeTornarPermanente = !erroDaChave && (ehTransferencia || Boolean(form.categoryId));
+
+  /*
+   * PARCELAMENTO em criação (`installments` > 1): a "regra permanente" fica de fora — ela descreve
+   * UM lançamento, não N parcelas (§C/§M3).
+   */
+  const parcelasDoForm = Number(form.installments || '1');
+  const parcelado = !editing && parcelasDoForm > 1;
 
   /** Lote que trouxe o lançamento (§46) — o rastro fica visível na tela. */
   const lote = editing?.importJobId
@@ -196,6 +225,43 @@ export const TransactionFormModal: React.FC<TransactionFormModalProps> = ({ isOp
     const next = validateTransactionForm(form, accounts);
     setErrors(next);
     if (Object.keys(next).length > 0) return;
+
+    /*
+     * PARCELAMENTO (§C/§M3): com mais de 1 parcela, quem grava é o SERVIDOR — ele divide o valor,
+     * monta o grupo determinístico e cria UMA parcela por mês
+     * (`POST /api/transactions/installments/create`), com o MESMO tratamento da fatura importada. O
+     * cliente NÃO faz conta nenhuma.
+     *
+     * Só na CRIAÇÃO: editar nunca re-parcela (o grupo e os fatos não se reescrevem, §50). A "regra
+     * permanente" fica de fora daqui: ela descreve UM lançamento, não N parcelas.
+     */
+    const parcelas = Number(form.installments || '1');
+    if (parcelado) {
+      setSalvando(true);
+      void criarParcelamento({
+        installments: parcelas,
+        // `amount` é o valor TOTAL: a divisão é do servidor.
+        amount: Number(form.amount.replace(',', '.')),
+        description: form.description.trim(),
+        date: form.date,
+        type: form.type,
+        categoryId: form.categoryId || undefined,
+        subcategoryId: form.subcategoryId || undefined,
+        costCenterId: form.costCenterId || undefined,
+        accountId: form.accountId || undefined,
+        cardId: form.type === 'expense' ? form.cardId || undefined : undefined,
+        tags: form.tags.split(',').map((tag) => tag.trim()).filter(Boolean),
+        notes: form.notes.trim() || undefined,
+        isFixed: form.isFixed,
+        isRecurring: form.isRecurring,
+      })
+        .then((resultado) => {
+          if (resultado) concluir(); // sem resultado o erro já foi avisado por toast
+        })
+        .finally(() => setSalvando(false));
+      return;
+    }
+
     const base = formToTransaction(form, editing);
     /*
      * §50: o VALOR, a DATA e a CONTA são o fato do extrato — a tela devolve esses campos ao
@@ -288,6 +354,8 @@ export const TransactionFormModal: React.FC<TransactionFormModalProps> = ({ isOp
       onSubmit={handleSubmit}
       submitLabel={editing ? 'Salvar alterações' : 'Salvar Transação'}
       submitting={salvando}
+      variant={variant}
+      footer={footer}
     >
       <TransactionFields
         form={form}
@@ -308,7 +376,7 @@ export const TransactionFormModal: React.FC<TransactionFormModalProps> = ({ isOp
           <input
             type="checkbox"
             checked={permanente}
-            disabled={!podeTornarPermanente}
+            disabled={!podeTornarPermanente || parcelado}
             onChange={(e) => setPermanente(e.target.checked)}
             className="mt-0.5 w-4 h-4 rounded border-gray-300 text-indigo-600 focus:ring-indigo-500 disabled:opacity-50"
           />

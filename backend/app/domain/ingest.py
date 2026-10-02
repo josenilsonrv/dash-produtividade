@@ -361,7 +361,17 @@ def ingerir_candidatos(
             logger.exception("Falha na conciliacao cruzada; o lote segue gravado.")
             possiveis = []
 
-    itens_conciliacao = [limpar_lancamento(dict(item)) for item, _ in possiveis]
+    # §2.2: o item de conciliacao guarda o PAR que a dedup encontrou (`matchedTransactionId` +
+    # `matchedLevel`), alem da propria linha. Sem isto a tela tinha de recomparar cada item contra a
+    # BASE INTEIRA (`findDuplicateEntreContas`) so para saber qual lancamento "ja existe".
+    itens_conciliacao = [
+        {
+            **limpar_lancamento(dict(item)),
+            "matchedTransactionId": match.get("transactionId"),
+            "matchedLevel": match.get("level"),
+        }
+        for item, match in possiveis
+    ]
     resultado = ResultadoIngestao(
         job=None,
         criados=criados,

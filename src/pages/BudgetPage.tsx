@@ -1,5 +1,5 @@
 // 🎨 [INÍCIO: PÁGINA - BUDGET]
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import { useApp } from '../context/AppContext.tsx';
 import { Button } from '../components/ui/Button.tsx';
@@ -14,19 +14,22 @@ import { ItemActionsMenu } from '../components/ui/ItemActionsMenu.tsx';
 import { BudgetFormModal } from '../components/forms/BudgetFormModal.tsx';
 import { formatMonthLabel, getCurrentMonth, percentual } from '../lib/format.ts';
 import { totalByCategory } from '../lib/totals.ts';
+import { useConsultaFatiada } from '../services/queries.ts';
 import { Icon, resolveIcon } from '../lib/icons.tsx';
-import type { Budget } from '../types/index.ts';
+import type { Budget, Transaction } from '../types/index.ts';
 
 /** Orçamento mensal por categoria, calculado pelos lançamentos pagos do mês corrente. */
 export const BudgetPage: React.FC = () => {
-  const { budgets, categories, transactions, addBudget, formatCurrency, deleteBudget } = useApp();
+  const { budgets, categories, addBudget, formatCurrency, deleteBudget } = useApp();
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<Budget | null>(null);
   const [toDelete, setToDelete] = useState<Budget | null>(null);
   const [form, setForm] = useState({ categoryId: '', amount: '0,00' });
   const [errors, setErrors] = useState<Record<string, string>>({});
-  // Cadastro INLINE no conceito dos Relatórios: card que abre o painel abaixo da linha (um por vez).
+  // Cadastro INLINE: o painel abre no topo e fecha ao clicar FORA, no `Esc` ou no "X".
   const [novoAberto, setNovoAberto] = useState(false);
+  const painelRef = useRef<HTMLDivElement>(null);
+  const gatilhoRef = useRef<HTMLSpanElement>(null);
   const reduceMotion = useReducedMotion();
   const animacao = reduceMotion
     ? { initial: { opacity: 0 }, animate: { opacity: 1 }, exit: { opacity: 0 } }
@@ -36,9 +39,42 @@ export const BudgetPage: React.FC = () => {
         exit: { clipPath: 'inset(0 100% 0 0)', opacity: 0 },
       };
 
+  /*
+   * Fecha o painel ao clicar FORA dele ou no `Esc` — mesmo padrão de `ItemActionsMenu`. O clique
+   * no próprio botão do cabeçalho NÃO conta como "fora": ele continua alternando o painel.
+   */
+  useEffect(() => {
+    if (!novoAberto) return;
+    const foraDoPainel = (evento: MouseEvent) => {
+      const alvo = evento.target as Node;
+      if (painelRef.current?.contains(alvo) || gatilhoRef.current?.contains(alvo)) return;
+      setNovoAberto(false);
+    };
+    const escapar = (evento: KeyboardEvent) => {
+      if (evento.key === 'Escape') setNovoAberto(false);
+    };
+    document.addEventListener('mousedown', foraDoPainel);
+    document.addEventListener('keydown', escapar);
+    return () => {
+      document.removeEventListener('mousedown', foraDoPainel);
+      document.removeEventListener('keydown', escapar);
+    };
+  }, [novoAberto]);
+
+  /*
+   * FATIA do MÊS CORRENTE (§4 da fase 3): o orçamento compara o gasto do mês com o limite — lê só o
+   * mês do servidor (`GET /api/transactions?from&to`), sem baixar a coleção inteira.
+   */
+  // 🎨 [INÍCIO: PÁGINA - BUDGET - FATIA DO MES]
+  const currentMonth = getCurrentMonth();
+  const { dados: doMesServidor } = useConsultaFatiada<Transaction[]>('transactions', {
+    from: `${currentMonth}-01`,
+    to: `${currentMonth}-31`,
+  });
+  const monthTx = doMesServidor ?? [];
+  // 🎨 [FIM: PÁGINA - BUDGET - FATIA DO MES]
+
   const budgetStatus = useMemo(() => {
-    const currentMonth = getCurrentMonth();
-    const monthTx = transactions.filter((t) => t.date.startsWith(currentMonth));
     return budgets.map(budget => {
       const cat = categories.find(c => c.id === budget.categoryId);
       // Orçamento = COMPETÊNCIA da categoria pelo CONTRATO (§3): a compra de cartão conta no mês
@@ -47,7 +83,7 @@ export const BudgetPage: React.FC = () => {
       const percentage = percentual(spent, budget.amount);
       return { ...budget, category: cat, spent, percentage };
     });
-  }, [budgets, categories, transactions]);
+  }, [budgets, categories, monthTx]);
 
   const totalBudget = budgets.reduce((s, b) => s + b.amount, 0);
   const totalSpent = budgetStatus.reduce((s, b) => s + b.spent, 0);
@@ -74,33 +110,26 @@ export const BudgetPage: React.FC = () => {
   return (
     <OperationalPageLayout
       title="Orçamento Mensal"
-      description={formatMonthLabel(getCurrentMonth())}
+      description={formatMonthLabel(currentMonth)}
+      actions={
+        /*
+         * Botão PADRÃO de adicionar (as MESMAS classes de "Nova Transação"/"Novo Investimento").
+         * O `<span>` só ancora o "clicar fora" (`contents` não muda layout nem classes do botão).
+         */
+        <span ref={gatilhoRef} className="contents">
+          <Button size="sm" className="w-full sm:w-auto" onClick={() => setNovoAberto((prev) => !prev)}>
+            <Icon name="add" size={16} /> Novo Orçamento
+          </Button>
+        </span>
+      }
     >
       <div className="space-y-6">
-        {/* Cadastro no conceito dos cards de Relatórios: o painel abre INLINE abaixo da linha. */}
+        {/* Painel INLINE (o efeito de expansão continua) — aberto pelo botão do cabeçalho. */}
         <div className="space-y-4">
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-            <Card className={`p-5 transition-shadow ${novoAberto ? 'ring-2 ring-indigo-500/60' : 'hover:shadow-lg'}`}>
-              <button
-                type="button"
-                onClick={() => setNovoAberto((prev) => !prev)}
-                aria-expanded={novoAberto}
-                aria-controls="budget-new-panel"
-                className="w-full text-left rounded-inner focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
-              >
-                <div className="flex items-start justify-between gap-2">
-                  <span className="text-2xl"><Icon name="add" size={24} /></span>
-                  <Icon name={novoAberto ? 'chevronUp' : 'chevronDown'} size={16} />
-                </div>
-                <p className="font-medium text-gray-900 dark:text-white mt-2">Novo Orçamento</p>
-                <p className="text-sm text-gray-500">Limite mensal por categoria</p>
-              </button>
-            </Card>
-          </div>
-
           <AnimatePresence>
             {novoAberto && (
               <motion.div
+                ref={painelRef}
                 id="budget-new-panel"
                 {...animacao}
                 transition={{ duration: 0.28, ease: 'easeOut' }}
@@ -119,9 +148,11 @@ export const BudgetPage: React.FC = () => {
                     <button
                       type="button"
                       onClick={() => setNovoAberto(false)}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium text-gray-500 hover:text-indigo-600 hover:bg-indigo-50 dark:hover:bg-indigo-900/20 transition-colors"
+                      aria-label="Fechar"
+                      title="Fechar"
+                      className="p-2 rounded-lg text-gray-400 hover:text-gray-600 hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors"
                     >
-                      Recolher <Icon name="chevronUp" size={15} />
+                      <Icon name="close" size={18} />
                     </button>
                   </div>
 
@@ -186,7 +217,7 @@ export const BudgetPage: React.FC = () => {
           <EmptyState
             icon="list"
             title="Nenhum orçamento definido"
-            description="Defina limites mensais por categoria no card &quot;Novo Orçamento&quot;, no topo da página."
+            description="Defina limites mensais por categoria no botão &quot;Novo Orçamento&quot;, no topo da página."
           />
         ) : budgetStatus.map(item => {
           const statusColor = item.percentage > 90 ? 'red' : item.percentage > 70 ? 'yellow' : 'green';

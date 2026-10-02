@@ -1,7 +1,17 @@
 // ⚙️ [INÍCIO: LIB - INSTALLMENTS]
 import type { CardStatementPayment, CreditCard, Transaction } from '../types/index.ts';
-import { parcelaQuitada } from './financeRules.ts';
-import { referenceMonthForDate } from './creditCardStatements.ts';
+import { classificacaoDoLancamento, parcelaQuitada } from './financeRules.ts';
+import type { Classificacao } from './financeRules.ts';
+import { cycleForMonth, referenceMonthForDate } from './creditCardStatements.ts';
+import { addMonthsISO } from './recurrence.ts';
+import { todayISO } from './format.ts';
+
+// ⚙️ [INÍCIO: LIB - INSTALLMENTS - ESTA CANCELADA]
+/** A parcela foi CANCELADA? O dono do literal `cancelled` é a LIB (as telas usam este helper). */
+export const estaCancelada = (transaction: Transaction): boolean =>
+  transaction.status === 'cancelled';
+// ⚙️ [FIM: LIB - INSTALLMENTS - ESTA CANCELADA]
+
 
 /**
  * FONTE ÚNICA dos parcelamentos.
@@ -135,4 +145,74 @@ export function installmentsMonthlyCommitted(
     .reduce((soma, grupo) => soma + grupo.monthly, 0);
 }
 // ⚙️ [FIM: LIB - INSTALLMENTS - INSTALLMENTS MONTHLY COMMITTED]
+// ⚙️ [INÍCIO: LIB - INSTALLMENTS - DIVIDIR EM PARCELAS]
+/** Teto de parcelas do lançamento manual — o MESMO do domínio (`installments.LIMITE_DE_PARCELAS`). */
+export const LIMITE_DE_PARCELAS = 48;
+
+export interface ParcelaCalculada {
+  numero: number;
+  total: number;
+  valor: number;
+  data: string;
+}
+
+/** Arredonda para centavos (mesma precisão do servidor). */
+const centavos = (valor: number): number => Math.round(valor * 100) / 100;
+
+/**
+ * Divide um valor em `total` parcelas mês a mês — ESPELHO de
+ * `backend/app/domain/installments.py::dividir_em_parcelas`.
+ *
+ * A CONTA é do servidor (fonte única); aqui é só para a **PRÉVIA** da tela ("12x de R$ 208,34"). A
+ * soma é sempre o total: a ÚLTIMA parcela absorve a diferença de arredondamento.
+ */
+export function dividirEmParcelas(
+  valorTotal: number,
+  total: number,
+  dataBase: string,
+): ParcelaCalculada[] {
+  if (total <= 1 || !dataBase || valorTotal <= 0) return [];
+
+  const porParcela = centavos(valorTotal / total);
+  const parcelas: ParcelaCalculada[] = [];
+  let acumulado = 0;
+
+  for (let numero = 1; numero <= total; numero += 1) {
+    const valor = numero === total ? centavos(valorTotal - acumulado) : porParcela;
+    acumulado = centavos(acumulado + valor);
+    parcelas.push({ numero, total, valor, data: addMonthsISO(dataBase, numero - 1) });
+  }
+  return parcelas;
+}
+// ⚙️ [FIM: LIB - INSTALLMENTS - DIVIDIR EM PARCELAS]
+// ⚙️ [INÍCIO: LIB - INSTALLMENTS - CLASSIFICACAO NO CICLO]
+/**
+ * Classificação do LANÇAMENTO com o contexto do CARTÃO (§C-status): a compra não tem vida própria —
+ * ela herda a situação da FATURA do ciclo dela, igual à parcela (`parcelaQuitadaNoCiclo`, §D1=A).
+ *
+ * - ciclo com `CardStatementPayment` → `paga` (o registro do ciclo é quem quita);
+ * - passou do vencimento sem pagamento → `atrasada`;
+ * - senão → `pendente` (uma COMPRA nunca está "aberta": nada foi pago ainda);
+ * - sem cartão (ou cartão desconhecido) → a regra do `status` (`classificacaoDoLancamento`).
+ *
+ * Só depende de `cards` + `payments` — as telas paginadas (Transações) NÃO precisam do histórico
+ * inteiro do cartão para dizer a situação da linha.
+ */
+export function classificacaoNoCiclo(t: Transaction, context: InstallmentContext): Classificacao {
+  // Cancelada vence TUDO — inclusive o ciclo pago (mesma ordem de `classificacaoDoLancamento`).
+  if (t.status === 'cancelled') return 'cancelada';
+  if (!t.cardId) return classificacaoDoLancamento(t);
+  const card = context.cards?.find((c) => c.id === t.cardId);
+  if (!card) return classificacaoDoLancamento(t);
+
+  const referencia = referenceMonthForDate(t.date, card.closingDay);
+  const cicloPago = (context.payments ?? []).some(
+    (p) => p.cardId === t.cardId && p.referenceMonth === referencia,
+  );
+  if (cicloPago) return 'paga';
+
+  const ciclo = cycleForMonth(referencia, card.closingDay, card.dueDay);
+  return todayISO() > ciclo.dueDate ? 'atrasada' : 'pendente';
+}
+// ⚙️ [FIM: LIB - INSTALLMENTS - CLASSIFICACAO NO CICLO]
 // ⚙️ [FIM: LIB - INSTALLMENTS]

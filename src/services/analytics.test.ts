@@ -70,7 +70,7 @@ describe('fetchDashboardSummary', () => {
     const payload = {
       income: 500, expense: 200, result: 300, balance: 800, patrimonyNet: 3000, cardOpen: 300,
       movement: { aportes: 200, resgates: 0, liquido: 200, rendimentos: 0 },
-      pending: 0, pendingCount: 0, month: '2025-01',
+      pending: 0, pendingCount: 0, expenseAverage: 250, month: '2025-01',
     };
     vi.stubGlobal(
       'fetch',
@@ -92,6 +92,8 @@ describe('fetchDashboardSummary', () => {
     expect(resumo.patrimonyNet).toBe(3000);
     expect(resumo.cardOpen).toBe(300);
     expect(resumo.movement.liquido).toBe(200);
+    // MÉDIA mensal de despesa (§4 da fase 3): número pronto do servidor.
+    expect(resumo.expenseAverage).toBe(250);
   });
 });
 // 🧪 [FIM: TESTE - ANALYTICS - DASHBOARD SUMMARY]

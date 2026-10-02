@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 from fastapi.testclient import TestClient
+from sqlalchemy.orm import Session
 
 from backend.app.domain import finance_rules as fr
 from backend.app.domain.balances import saldo_das_contas_correntes
+from backend.app.models import Transaction
 from backend.tests.conftest import semear_saldo
 
 
@@ -305,14 +307,20 @@ def test_transferencia_para_a_mesma_conta_soma_no_saldo(client: TestClient) -> N
 def test_editar_para_transferencia_credita_a_conta_corrente(client: TestClient) -> None:
     """Alterar o TIPO para transferencia (destino = conta CORRENTE) MOVIMENTA os saldos.
 
-    Cenario do dia a dia: o lancamento entrou como RECEITA numa carteira que nao e' conta corrente
-    e o usuario descobre que aquilo era, na verdade, uma TRANSFERENCIA para a conta corrente. A
-    edicao precisa tirar o dinheiro da carteira (reverter o efeito antigo) e credita-lo na corrente
-    — e o Saldo (§Saldo = contas correntes) sobe. Se a reversao do efeito ANTIGO nao acontecesse, a
-    receita continuaria contada na carteira e a corrente ficaria sem o credito.
+    Cenario do dia a dia: o lancamento entrou como RECEITA numa conta e o usuario descobre que
+    aquilo era, na verdade, uma TRANSFERENCIA para a OUTRA conta. A edicao precisa reverter o efeito
+    antigo (a receita sai da origem) e credita-lo no destino — e o Saldo (§Saldo = contas correntes)
+    sobe. Se a reversao do efeito ANTIGO nao acontecesse, a receita continuaria contada na origem e
+    o destino ficaria sem o credito.
+
+    §59 (o que vale e' o CODIGO): PAGO/RECEBIDO so' em CONTA CORRENTE — a RECEITA TAMBEM entrou na
+    regra (rendimento/proventos PASSAM por conta corrente). A versao anterior deste teste criava a
+    receita numa conta `digital`, recusada hoje com 422 (coberto por
+    `test_despesa_paga_fora_da_conta_corrente_e_recusada`); por isso as duas contas aqui sao
+    correntes.
     """
     _create_account(client, "accCorrente", 1000)  # `checking`: entra no Saldo
-    _criar_conta(client, "accCarteira", "digital", 500)  # nao entra no Saldo
+    _create_account(client, "accRecebedora", 500)  # `checking`: recebe a receita (§59)
 
     criada = client.post(
         "/api/transactions",
@@ -324,14 +332,14 @@ def test_editar_para_transferencia_credita_a_conta_corrente(client: TestClient) 
             "amount": 150,
             "date": "2026-07-10",
             "categoryId": "cat1",
-            "accountId": "accCarteira",
+            "accountId": "accRecebedora",
             "status": "paid",
             "tags": [],
             "isFixed": False,
         },
     )
     assert criada.status_code == 201, criada.text
-    assert client.get("/api/accounts/accCarteira").json()["balance"] == 650
+    assert client.get("/api/accounts/accRecebedora").json()["balance"] == 650
     assert client.get("/api/accounts/accCorrente").json()["balance"] == 1000
 
     # O usuario reclassifica: era transferencia da carteira para a CONTA CORRENTE.
@@ -341,9 +349,9 @@ def test_editar_para_transferencia_credita_a_conta_corrente(client: TestClient) 
     )
     assert editada.status_code == 200, editada.text
 
-    # A carteira perde a receita (reversao) E envia o valor (e' a origem da transferencia);
-    # a CONTA CORRENTE recebe o credito — o Saldo (§Saldo) sobe de 1000 para 1150.
-    assert client.get("/api/accounts/accCarteira").json()["balance"] == 350
+    # A conta de ORIGEM perde a receita (reversao) E envia o valor (e' a origem da transferencia);
+    # o DESTINO recebe o credito — o Saldo (§Saldo) sobe de 1000 para 1150.
+    assert client.get("/api/accounts/accRecebedora").json()["balance"] == 350
     assert client.get("/api/accounts/accCorrente").json()["balance"] == 1150
 # 🧪 [FIM: TESTE - EDITAR PARA TRANSFERENCIA CREDITA A CONTA CORRENTE]
 
@@ -830,4 +838,215 @@ def test_meses_lista_os_meses_com_lancamento(client: TestClient) -> None:
     # Um workspace sem lancamento responde lista vazia (nao inventa meses).
     assert client.get("/api/transactions/months?workspaceId=outro").json() == []
 # 🧪 [FIM: TESTE - MESES DO EXTRATO]
+# 🧪 [INÍCIO: TESTE - MESES POR TIPO]
+def test_meses_filtra_por_tipo(client: TestClient) -> None:
+    """`GET /api/transactions/months?type=income`: mes so com despesa NAO aparece (§3.2)."""
+    _create_account(client)
+    # 2026-09 so tem despesa; 2026-10 tem receita e despesa.
+    for data, tipo in (
+        ("2026-09-10", "expense"),
+        ("2026-10-02", "income"),
+        ("2026-10-20", "expense"),
+    ):
+        criada = client.post(
+            "/api/transactions",
+            json={
+                "type": tipo,
+                "description": "x",
+                "amount": 1,
+                "date": data,
+                "workspaceId": "w1",
+                "accountId": "acc1",
+                "status": "paid",
+                "tags": [],
+            },
+        )
+        assert criada.status_code == 201, criada.text
+
+    # Sem tipo: todos os meses (comportamento atual preservado).
+    assert client.get("/api/transactions/months?workspaceId=w1").json() == ["2026-10", "2026-09"]
+    # So receita: 2026-09 (so despesa) fica de fora.
+    assert client.get("/api/transactions/months?workspaceId=w1&type=income").json() == ["2026-10"]
+    # So despesa: ambos os meses tem despesa.
+    assert (
+        client.get("/api/transactions/months?workspaceId=w1&type=expense").json()
+        == ["2026-10", "2026-09"]
+    )
+# 🧪 [FIM: TESTE - MESES POR TIPO]
+# 🧪 [INÍCIO: TESTE - FILTRO SOURCE]
+def test_filtro_source_le_so_a_origem(client: TestClient) -> None:
+    """`?source=` filtra pela ORIGEM exata (§4): a tela de Estoque lê só os `stock` que ela gerou."""
+    _create_account(client)
+    criada = client.post(
+        "/api/transactions",
+        json={
+            "type": "expense",
+            "description": "compra",
+            "amount": 10,
+            "date": "2026-10-02",
+            "workspaceId": "w1",
+            "accountId": "acc1",
+            "status": "paid",
+            "tags": [],
+        },
+    )
+    assert criada.status_code == 201, criada.text
+
+    # Sem `source`: aparece. Origem EXATA `manual`: aparece; outra origem (`stock`): vazio.
+    assert len(client.get("/api/transactions?workspaceId=w1").json()) == 1
+    assert len(client.get("/api/transactions?workspaceId=w1&source=manual").json()) == 1
+    assert client.get("/api/transactions?workspaceId=w1&source=stock").json() == []
+    # `/count` com os MESMOS filtros.
+    assert client.get("/api/transactions/count?workspaceId=w1&source=manual").json()["total"] == 1
+    assert client.get("/api/transactions/count?workspaceId=w1&source=stock").json()["total"] == 0
+# 🧪 [FIM: TESTE - FILTRO SOURCE]
+# 🧪 [INÍCIO: TESTE - FILTRO IMPORTJOB]
+def test_filtro_importjob_le_so_o_lote(client: TestClient, db_session: Session) -> None:
+    """`?importJobId=` isola o lote (§46): o detalhe de uma importação lê só os lançamentos dela."""
+    _create_account(client)
+    for tid, job in (("tLote1", "job1"), ("tLote2", "job2"), ("tManual", None)):
+        db_session.add(
+            Transaction(
+                id=tid,
+                workspaceId="w1",
+                type="expense",
+                description="x",
+                amount=1,
+                date="2026-10-02",
+                accountId="acc1",
+                status="paid",
+                tags=[],
+                importJobId=job,
+                externalId=tid,
+            )
+        )
+    db_session.commit()
+
+    assert len(client.get("/api/transactions?workspaceId=w1&importJobId=job1").json()) == 1
+    assert client.get("/api/transactions?workspaceId=w1&importJobId=job2").json()[0]["id"] == "tLote2"
+    assert client.get("/api/transactions/count?workspaceId=w1&importJobId=job1").json()["total"] == 1
+    assert client.get("/api/transactions/count?workspaceId=w1&importJobId=nada").json()["total"] == 0
+# 🧪 [FIM: TESTE - FILTRO IMPORTJOB]
+# 🧪 [INÍCIO: TESTE - FILTRO VINCULO]
+def test_filtro_vinculo_le_so_a_subcategoria(client: TestClient, db_session: Session) -> None:
+    """`?goalId=`/`?investmentId=`/`?patrimonyItemId=` isolam o histórico de UMA subcategoria (§22)."""
+    _create_account(client)
+    for tid, vinc in (
+        ("tMeta", {"goalId": "g1"}),
+        ("tInv", {"investmentId": "i1"}),
+        ("tItem", {"patrimonyItemId": "p1"}),
+        ("tSolto", {}),
+    ):
+        db_session.add(
+            Transaction(
+                id=tid,
+                workspaceId="w1",
+                type="expense",
+                description="x",
+                amount=1,
+                date="2026-10-02",
+                accountId="acc1",
+                status="paid",
+                tags=[],
+                externalId=tid,
+                **vinc,
+            )
+        )
+    db_session.commit()
+
+    assert client.get("/api/transactions?workspaceId=w1&goalId=g1").json()[0]["id"] == "tMeta"
+    assert client.get("/api/transactions?workspaceId=w1&investmentId=i1").json()[0]["id"] == "tInv"
+    assert client.get("/api/transactions?workspaceId=w1&patrimonyItemId=p1").json()[0]["id"] == "tItem"
+    assert client.get("/api/transactions/count?workspaceId=w1&goalId=g1").json()["total"] == 1
+# 🧪 [FIM: TESTE - FILTRO VINCULO]
+# 🧪 [INÍCIO: TESTE - LIMIT E COUNT]
+def test_lista_respeita_limit_e_count_conta_tudo(client: TestClient) -> None:
+    """A LISTA respeita `limit`; o `/count` conta TODO o filtro (é o que mantém o "Mostrar mais")."""
+    _create_account(client)
+    for indice in range(25):
+        criada = client.post(
+            "/api/transactions",
+            json={
+                "type": "expense",
+                "description": f"compra {indice}",
+                "amount": 1,
+                "date": "2026-10-02",
+                "workspaceId": "w1",
+                "accountId": "acc1",
+                "status": "paid",
+                "tags": [],
+            },
+        )
+        assert criada.status_code == 201, criada.text
+
+    assert len(client.get("/api/transactions?workspaceId=w1&limit=20").json()) == 20
+    assert client.get("/api/transactions/count?workspaceId=w1").json()["total"] == 25
+# 🧪 [FIM: TESTE - LIMIT E COUNT]
+# 🧪 [INÍCIO: TESTE - FILTRO DE MES]
+def test_filtro_de_mes_mostra_todas_do_mes_e_conta_igual(
+    client: TestClient, db_session: Session
+) -> None:
+    """`?from=&to=` (o mês escolhido na tela) devolve TODAS as do mês — e o `/count` bate com a lista.
+
+    A tela de Transações monta o intervalo do filtro de mês (`YYYY-MM-01` até `YYYY-MM-31`) e manda
+    o MESMO par para a LISTA e para a CONTAGEM. Se as réguas divergissem, o rodapé ("Mostrando X de
+    Y") mentiria sobre o conjunto. Aqui também se prova que `-31` fecha um mês de 28 dias (a
+    comparação é de TEXTO, não de data) e que a paginação dentro do mês não perde nem repete.
+    """
+    _create_account(client)
+    for tid, data in (
+        ("tSet2", "2026-09-30"),
+        ("tSet1", "2026-09-05"),
+        ("tSet3", "2026-09-15"),
+        ("tAgo", "2026-08-31"),
+        ("tFev", "2026-02-28"),
+    ):
+        db_session.add(
+            Transaction(
+                id=tid,
+                workspaceId="w1",
+                type="expense",
+                description=f"compra {tid}",
+                amount=10,
+                date=data,
+                accountId="acc1",
+                status="paid",
+                tags=[],
+                externalId=tid,
+            )
+        )
+    db_session.commit()
+
+    # "Todos os meses" (sem `from`/`to`, o padrão da tela): o histórico inteiro.
+    assert client.get("/api/transactions/count?workspaceId=w1").json()["total"] == 5
+
+    # O mês escolhido: só as de setembro (05, 15 e 30) — a de 31/08 fica de fora.
+    filtro_set = "from=2026-09-01&to=2026-09-31"
+    assert sorted(
+        t["id"] for t in client.get(f"/api/transactions?workspaceId=w1&{filtro_set}").json()
+    ) == ["tSet1", "tSet2", "tSet3"]
+    # A MESMA régua na contagem: o total do rodapé fala do mesmo conjunto da lista.
+    assert (
+        client.get(f"/api/transactions/count?workspaceId=w1&{filtro_set}").json()["total"] == 3
+    )
+
+    # `-31` também fecha um mês de 28 dias (comparação de TEXTO `YYYY-MM-DD`, sem cast para data).
+    assert [
+        t["id"]
+        for t in client.get(
+            "/api/transactions?workspaceId=w1&from=2026-02-01&to=2026-02-31"
+        ).json()
+    ] == ["tFev"]
+
+    # Paginação DENTRO do mês: a união das fatias é o mês inteiro, sem repetir nem pular.
+    paginas = [
+        client.get(
+            f"/api/transactions?workspaceId=w1&{filtro_set}&limit=2&offset={offset}"
+        ).json()
+        for offset in (0, 2)
+    ]
+    ids = [t["id"] for pagina in paginas for t in pagina]
+    assert sorted(ids) == ["tSet1", "tSet2", "tSet3"]
+    assert len(ids) == len(set(ids))
+# 🧪 [FIM: TESTE - FILTRO DE MES]
 # 🧪 [FIM: TESTE - API_TRANSACTIONS]

@@ -11,7 +11,6 @@ import { ConfirmDialog } from '../components/ui/ConfirmDialog.tsx';
 import { MiniStat } from '../components/ui/MiniStat.tsx';
 import { PageMetrics } from '../components/layout/PageMetrics.tsx';
 import { OperationalPageLayout } from '../components/layout/OperationalPageLayout.tsx';
-import { QuickEntryPanel } from '../components/layout/QuickEntryPanel.tsx';
 import { DataListPanel } from '../components/layout/DataListPanel.tsx';
 import { ListFilterBar } from '../components/layout/ListFilterBar.tsx';
 import { AccountFormModal } from '../components/forms/AccountFormModal.tsx';
@@ -19,14 +18,15 @@ import { TransferModal } from '../components/forms/TransferModal.tsx';
 import type { SegmentedOption } from '../components/ui/SegmentedControl.tsx';
 import { divergenceInfo } from '../lib/divergence.ts';
 import { loadProfile, saveProfile } from '../services/settings.ts';
-import { formatDate, formatMonthLabel, getCurrentMonth, monthsFromDates, todayISO } from '../lib/format.ts';
+import { formatDate, formatMonthLabel, getCurrentMonth, todayISO } from '../lib/format.ts';
 import { downloadText, toCsv } from '../lib/download.ts';
 import { isPaid, totalByType } from '../lib/totals.ts';
 import { movimentoDaConta } from '../lib/accountMovement.ts';
 import { pertenceAConta } from '../lib/transactionAccount.ts';
 import { saldoEmContasCorrentes } from '../lib/saldo.ts';
+import { useConsultaFatiada } from '../services/queries.ts';
 import { Icon, resolveIcon } from '../lib/icons.tsx';
-import type { Account } from '../types/index.ts';
+import type { Account, Transaction } from '../types/index.ts';
 
 /** Rótulos dos tipos de conta (mesma nomenclatura do formulário). */
 const ACCOUNT_TYPE_LABEL: Record<Account['type'], string> = {
@@ -39,12 +39,35 @@ const ACCOUNT_TYPE_LABEL: Record<Account['type'], string> = {
 
 /** Contas: saldos, movimento do mês, conta padrão da importação e diagnóstico de divergência. */
 export const AccountsPage: React.FC = () => {
-  const { accounts, transactions, addAccount, formatCurrency, deleteAccount, registrarSaldoInicial } = useApp();
-  const [modalOpen, setModalOpen] = useState(false);
+  const { accounts, formatCurrency, deleteAccount, registrarSaldoInicial } = useApp();
   const [editing, setEditing] = useState<Account | null>(null);
+  // 🎨 [INÍCIO: PÁGINA - ACCOUNTS - JANELA DO CELULAR]
+  /*
+   * Controla a janela do celular (`mobileEntryLabel`). Sem isto o layout usa o estado INTERNO e a
+   * janela continuava aberta depois de salvar — o usuário cadastrava e ficava preso na modal.
+   */
+  const [entradaAberta, setEntradaAberta] = useState(false);
+  // 🎨 [FIM: PÁGINA - ACCOUNTS - JANELA DO CELULAR]
+
+  // 🎨 [INÍCIO: PÁGINA - ACCOUNTS - PAINEL DO CADASTRO]
+  /*
+   * O formulário da conta (criar E editar) vive no PAINEL ao lado (`AccountFormModal` em modo
+   * `panel`): não há mais modal do cadastro da própria seção. `versaoDoCadastro` REMONTA o painel a
+   * cada save/cancelar — é o que devolve o formulário ao estado limpo, já que os campos pertencem ao
+   * componente, não à página.
+   */
+  const [versaoDoCadastro, setVersaoDoCadastro] = useState(0);
+
+  /** Fecha a janela do celular, encerra a edição e devolve o painel ao formulário limpo. */
+  const fecharCadastro = () => {
+    setEditing(null);
+    // 🎨 [INÍCIO: PÁGINA - ACCOUNTS - FECHAMENTO DA JANELA]
+    setEntradaAberta(false);
+    // 🎨 [FIM: PÁGINA - ACCOUNTS - FECHAMENTO DA JANELA]
+    setVersaoDoCadastro((v) => v + 1);
+  };
+  // 🎨 [FIM: PÁGINA - ACCOUNTS - PAINEL DO CADASTRO]
   const [toDelete, setToDelete] = useState<Account | null>(null);
-  const [form, setForm] = useState({ name: '', institution: '', type: 'checking' as Account['type'] });
-  const [errors, setErrors] = useState<Record<string, string>>({});
 
   /*
    * SALDO INICIAL (§Saldo): não é campo da conta — é uma RECEITA datada. O estado abaixo é do
@@ -121,15 +144,21 @@ export const AccountsPage: React.FC = () => {
         exit: { clipPath: 'inset(0 100% 0 0)', opacity: 0 },
       };
 
-  /** Meses presentes nos lançamentos — a fonte do filtro (como em Despesas/Receitas). */
-  const months = useMemo(() => monthsFromDates(transactions.map((t) => t.date)), [transactions]);
+  /**
+   * FATIA por PERÍODO (§T3 / `services/queries.ts`): a tela NÃO precisa da coleção de transações
+   * INTEIRA. Os meses vêm de `transactions/months` (§3.2) e o mês selecionado do servidor
+   * (`GET /api/transactions?from&to`) — base do movimento de CADA conta e do extrato dela.
+   */
+  // 🎨 [INÍCIO: PÁGINA - ACCOUNTS - FATIA POR PERIODO]
+  const { dados: mesesServidor } = useConsultaFatiada<string[]>('transactions/months');
+  const months = mesesServidor ?? [];
   const month = months.includes(selectedMonth) ? selectedMonth : months[0] ?? getCurrentMonth();
-
-  /** Todos os lançamentos do mês — base do movimento de CADA conta e do extrato dela. */
-  const monthTransactions = useMemo(
-    () => transactions.filter((t) => t.date.startsWith(month)),
-    [transactions, month],
-  );
+  const { dados: doMesServidor } = useConsultaFatiada<Transaction[]>('transactions', {
+    from: `${month}-01`,
+    to: `${month}-31`,
+  });
+  const monthTransactions = doMesServidor ?? [];
+  // 🎨 [FIM: PÁGINA - ACCOUNTS - FATIA POR PERIODO]
 
   /**
    * Movimento de CADA conta no mês selecionado, somado dos lançamentos:
@@ -216,31 +245,16 @@ export const AccountsPage: React.FC = () => {
     setContaPadrao(accountId);
   };
 
-  /** Cadastro rápido: cor e ícone ficam no modal de edição. */
-  const handleCreate = () => {
-    const next: Record<string, string> = {};
-    if (!form.name.trim()) next.name = 'Informe o nome da conta.';
-    if (!form.institution.trim()) next.institution = 'Informe a instituição.';
-    setErrors(next);
-    if (Object.keys(next).length > 0) return;
-
-    addAccount({
-      name: form.name.trim(),
-      institution: form.institution.trim(),
-      type: form.type,
-      color: '#6366f1',
-      icon: 'wallet',
-      currency: 'BRL',
-    });
-    setForm((prev) => ({ ...prev, name: '', institution: '' }));
-    setErrors({});
-  };
-
   return (
     <OperationalPageLayout
       title="Contas"
       description={`${accounts.length} contas • saldo em conta corrente ${formatCurrency(totalBalance)}`}
-      mobileEntryLabel="Nova conta"
+      mobileEntryLabel={editing ? 'Editar conta' : 'Nova conta'}
+      mobileEntryOpen={editing ? true : entradaAberta}
+      onMobileEntryOpenChange={(aberto) => {
+        setEntradaAberta(aberto);
+        if (!aberto) { setEditing(null); setVersaoDoCadastro((v) => v + 1); }
+      }}
       actions={
         <Button
           variant="secondary"
@@ -253,61 +267,33 @@ export const AccountsPage: React.FC = () => {
         </Button>
       }
       aside={
-        <QuickEntryPanel
-          title="Nova Conta"
-          onSubmit={handleCreate}
-          submitLabel="Criar conta"
+        /*
+         * Cadastro da seção AO LADO (padrão de Despesas): o MESMO formulário cria e edita — o modal
+         * deixou de existir. `key` remonta o painel a cada save/cancelar para limpar os campos.
+         */
+        <AccountFormModal
+          key={versaoDoCadastro}
+          variant="panel"
+          isOpen
+          onClose={fecharCadastro}
+          editing={editing}
           footer={
-            <div className="space-y-2">
-              <p className="text-xs text-gray-400 dark:text-gray-500">
-                Cor e ícone podem ser ajustados depois em <strong>Editar</strong>.
-              </p>
-              {/*
-                O saldo inicial agora é um LANÇAMENTO (§Saldo), não um campo: fica ao lado do
-                cadastro porque é a primeira coisa que a pessoa quer fazer depois de criar a conta.
-              */}
-              <Button
-                type="button"
-                variant="secondary"
-                size="sm"
-                onClick={() => setSaldoInicialOpen(true)}
-                disabled={contasComSaldoDoApp.length === 0}
-                className="w-full"
-              >
-                <Icon name="wallet" size={14} /> Registrar saldo inicial
-              </Button>
-            </div>
-          }
-        >
-          <Field label="Nome" error={errors.name}>
-            <Input
-              value={form.name}
-              onChange={(e) => setForm((prev) => ({ ...prev, name: e.target.value }))}
-              placeholder="Ex: Conta Corrente"
-              invalid={!!errors.name}
-            />
-          </Field>
-          <Field label="Instituição" error={errors.institution}>
-            <Input
-              value={form.institution}
-              onChange={(e) => setForm((prev) => ({ ...prev, institution: e.target.value }))}
-              placeholder="Ex: Nubank"
-              invalid={!!errors.institution}
-            />
-          </Field>
-          <Field label="Tipo">
-            <Select
-              value={form.type}
-              onChange={(e) => setForm((prev) => ({ ...prev, type: e.target.value as Account['type'] }))}
+            /*
+             * O saldo inicial continua aqui: é um LANÇAMENTO (§Saldo), não um campo da conta — e é o
+             * que a pessoa quer fazer logo depois de criar a conta.
+             */
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              onClick={() => setSaldoInicialOpen(true)}
+              disabled={contasComSaldoDoApp.length === 0}
+              className="w-full"
             >
-              <option value="checking">Corrente</option>
-              <option value="savings">Poupança</option>
-              <option value="digital">Carteira digital</option>
-              <option value="cash">Dinheiro</option>
-              <option value="investment">Investimento</option>
-            </Select>
-          </Field>
-        </QuickEntryPanel>
+              <Icon name="wallet" size={14} /> Registrar saldo inicial
+            </Button>
+          }
+        />
       }
     >
       <DataListPanel
@@ -440,7 +426,7 @@ export const AccountsPage: React.FC = () => {
                     <Icon name={contaPadrao === account.id ? 'badgeCheck' : 'check'} size={16} />
                   </button>
                   <ItemActionsMenu
-                    onEdit={() => { setEditing(account); setModalOpen(true); }}
+                    onEdit={() => setEditing(account)}
                     onDelete={() => setToDelete(account)}
                     itemLabel="conta"
                     expandOnHover
@@ -557,8 +543,6 @@ export const AccountsPage: React.FC = () => {
           </div>
         )}
       </DataListPanel>
-
-      <AccountFormModal isOpen={modalOpen} onClose={() => setModalOpen(false)} editing={editing} />
 
       {/* Atalho de TRANSFERÊNCIA: cria o lançamento `transfer` pelo caminho único de escrita. */}
       <TransferModal isOpen={transferOpen} onClose={() => setTransferOpen(false)} origemId={transferOrigem} />

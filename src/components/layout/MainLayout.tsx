@@ -13,8 +13,10 @@ import { Spinner } from '../ui/Spinner.tsx';
 import { AI_ASSISTANT_ENABLED } from '../../lib/featureFlags.ts';
 import { RECURSOS_DA_PAGINA } from '../../lib/paginaRecursos.ts';
 import { garantirRecursos } from '../../services/db.ts';
+import { useConsultaFatiada } from '../../services/queries.ts';
 import { THEME_OPTIONS } from '../../lib/themeOptions.ts';
 import { assinarNavegacao } from '../../lib/navigation.ts';
+import type { Transaction } from '../../types/index.ts';
 /*
  * ROTAS PREGUICOSAS (T3 — "carregamento de páginas"): cada tela vira um CHUNK próprio, baixado só
  * quando ela é aberta. Antes, as 33 telas entravam no bundle do boot (~1,5 MB): o usuário baixava o
@@ -65,7 +67,7 @@ const AIAssistantPage = lazy(() => import('../../pages/AIAssistantPage.tsx').the
  */
 
 export const MainLayout: React.FC = () => {
-  const { currentWorkspace, setCurrentWorkspace, workspaces, transactions, accounts, categories, theme, setTheme, resolvedTheme } = useApp();
+  const { currentWorkspace, setCurrentWorkspace, workspaces, accounts, categories, theme, setTheme, resolvedTheme } = useApp();
   const { user: authUser, configured: authConfigured, signOut: signOutUser } = useAuth();
   /** Iniciais do avatar: do nome que veio do Google ou, na falta dele, do e-mail. */
   const initials = useMemo(() => {
@@ -94,6 +96,17 @@ export const MainLayout: React.FC = () => {
   const [wsModal, setWsModal] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [showSearch, setShowSearch] = useState(false);
+  /*
+   * BUSCA de lançamentos por FATIA (§4): o servidor já filtra por `?search=` — a busca global não
+   * precisa da coleção inteira de `transactions` em memória. Só busca com 2+ caracteres.
+   */
+  // 🎨 [INÍCIO: COMPONENTE - MAINLAYOUT - BUSCA DE LANCAMENTOS]
+  const { dados: buscaTx } = useConsultaFatiada<Transaction[]>(
+    'transactions',
+    { search: searchQuery.trim(), limit: 5 },
+    searchQuery.trim().length >= 2,
+  );
+  // 🎨 [FIM: COMPONENTE - MAINLAYOUT - BUSCA DE LANCAMENTOS]
   const [themeMenuOpen, setThemeMenuOpen] = useState(false);
   const themeMenuRef = useRef<HTMLDivElement>(null);
 
@@ -117,11 +130,11 @@ export const MainLayout: React.FC = () => {
     const q = searchQuery.trim().toLowerCase();
     if (q.length < 2) return { transactions: [], accounts: [], categories: [] };
     return {
-      transactions: transactions.filter((t) => t.description.toLowerCase().includes(q)).slice(0, 5),
+      transactions: (buscaTx ?? []).slice(0, 5),
       accounts: accounts.filter((a) => a.name.toLowerCase().includes(q) || a.institution.toLowerCase().includes(q)).slice(0, 3),
       categories: categories.filter((c) => c.name.toLowerCase().includes(q)).slice(0, 3),
     };
-  }, [searchQuery, transactions, accounts, categories]);
+  }, [searchQuery, buscaTx, accounts, categories]);
 
   const menuItems = [
     { id: 'dashboard', label: 'Dashboard', icon: 'chartColumn' },

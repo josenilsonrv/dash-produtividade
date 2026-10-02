@@ -80,13 +80,39 @@ const ouvintes = new Map<string, Set<() => void>>();
  *
  * É o "recarrega só isto": uma escrita em `transactions` invalida as fatias de `transactions`
  * (todas as janelas), sem tocar nas demais coleções.
+ *
+ * Alcança também os recursos DERIVADOS montados como `<recurso>/...` — a contagem
+ * (`transactions/count`) e a fatia de um lançamento (`transactions/{id}`) — e as agregações que a
+ * tela assina pelo mesmo prefixo (§1.3). Sem isto, conciliar um lançamento atualizaria a lista mas
+ * deixaria o contador velho.
  */
 export function invalidarFatia(resource: string): void {
-  const marcador = `|${resource}|`;
+  const exato = `|${resource}|`;
+  const prefixo = `|${resource}/`;
+  /*
+   * As SÉRIES do gráfico (`analytics/series/*`) e o RESUMO do Dashboard (`dashboard/summary`)
+   * derivam de `transactions`: invalidar a coleção invalida TAMBÉM eles (senão o gráfico e os cards
+   * ficariam velhos depois de uma escrita/sincronização — §5).
+   */
+  const ehDerivadoDeTransacoes = (valor: string): boolean =>
+    resource === 'transactions'
+    && (valor === 'dashboard/summary' || valor.startsWith('analytics/series/'));
   for (const chave of [...cache.keys()]) {
-    if (chave.includes(marcador)) cache.delete(chave);
+    if (
+      chave.includes(exato)
+      || chave.includes(prefixo)
+      || (resource === 'transactions' && (chave.includes('|dashboard/summary') || chave.includes('|analytics/series/')))
+    ) {
+      cache.delete(chave);
+    }
   }
-  ouvintes.get(resource)?.forEach((avisar) => avisar());
+  // Avisa o próprio recurso, os derivados (`transactions/count`, ...) e os agregados derivados.
+  const derivado = `${resource}/`;
+  for (const [inscrito, conjunto] of ouvintes) {
+    if (inscrito === resource || inscrito.startsWith(derivado) || ehDerivadoDeTransacoes(inscrito)) {
+      conjunto.forEach((avisar) => avisar());
+    }
+  }
 }
 
 /** Busca (ou reaproveita do cache) uma fatia. Deduplica requisições em voo. */

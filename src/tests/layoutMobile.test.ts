@@ -121,6 +121,28 @@ describe('layout mobile - cadastro no celular', () => {
     ).toEqual([]);
   });
 
+  // 🧪 [INÍCIO: TESTE - LAYOUT MOBILE JANELA FECHA AO SALVAR]
+  /*
+   * A janela do celular precisa FECHAR ao salvar. Sem controle da abertura, o `OperationalPageLayout`
+   * usa o estado INTERNO e a janela continuava aberta depois do cadastro — o usuario salvava e ficava
+   * preso na modal (o botao parecia "nao fazer nada"). A guarda exige o MESMO contrato nas duas
+   * pontas: `onMobileEntryOpenChange` (a pagina MANDA fechar) e `setEntradaAberta(false)` no caminho
+   * de SUCESSO (fecha so quando salvou; erro de validacao continua na janela, com os avisos a vista).
+   */
+  it('a janela de cadastro do celular FECHA ao salvar (aside controlada)', () => {
+    const infratores: string[] = [];
+    for (const [arquivo, texto] of Object.entries(ARQUIVOS())) {
+      if (!/(^|\n)\s*aside=\{/.test(texto)) continue;
+      if (!texto.includes('onMobileEntryOpenChange')) {
+        infratores.push(`${arquivo} (sem onMobileEntryOpenChange)`);
+      } else if (!texto.includes('setEntradaAberta(false)')) {
+        infratores.push(`${arquivo} (nao fecha ao salvar)`);
+      }
+    }
+    expect(infratores, `Janela do celular que nao fecha ao salvar: ${infratores.join(', ')}`).toEqual([]);
+  });
+  // 🧪 [FIM: TESTE - LAYOUT MOBILE JANELA FECHA AO SALVAR]
+
   it('o layout so mostra a janela no celular e mantem o cadastro ao lado no desktop', () => {
     const layout = ARQUIVOS()['../components/layout/OperationalPageLayout.tsx'] ?? '';
     expect(layout).toContain('mobileEntryLabel');
@@ -175,10 +197,12 @@ describe('layout mobile - padroes que nao podem regredir', () => {
     expect(metas).not.toContain('GOALS_PER_ROW');
   });
 
-  it('Investimentos segue o padrao das secoes (OperationalPageLayout)', () => {
+  it('Investimentos segue o padrao das secoes (OperationalPageLayout + cadastro ao lado)', () => {
     const investimentos = fonte('../pages/InvestmentsPage.tsx');
     expect(investimentos).toContain('OperationalPageLayout');
-    expect(investimentos).toContain('actions={');
+    // O cadastro da secao vive no PAINEL (`aside`), nao mais numa janela/`actions`.
+    expect(investimentos).toContain('aside={');
+    expect(investimentos).toContain('mobileEntryLabel');
   });
 });
 // 🧪 [FIM: TESTE - LAYOUT MOBILE PADROES QUE NAO PODEM REGREDIR]
@@ -214,10 +238,10 @@ describe('layout mobile - ajustes finos de UX', () => {
     }
   });
 
-  it('o botao "Novo Investimento" segue a largura/tamanho das outras secoes', () => {
+  it('o cadastro de Investimentos e um PAINEL ao lado (variant "panel")', () => {
     const investimentos = fonte('../pages/InvestmentsPage.tsx');
-    expect(investimentos).toContain('size="sm"');
-    expect(investimentos).toContain('className="w-full sm:w-auto"');
+    expect(investimentos).toContain('variant="panel"');
+    expect(investimentos).toContain('onMobileEntryOpenChange');
   });
 });
 // 🧪 [FIM: TESTE - LAYOUT MOBILE AJUSTES FINOS DE U X]

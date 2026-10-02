@@ -3,17 +3,16 @@ import { useMemo, useState } from 'react';
 import { useApp } from '../context/AppContext.tsx';
 import { EmptyState } from '../components/ui/EmptyState.tsx';
 import { ConfirmDialog } from '../components/ui/ConfirmDialog.tsx';
-import { Field, Input, MoneyInput, Select } from '../components/ui/Field.tsx';
 import { ItemActionsMenu } from '../components/ui/ItemActionsMenu.tsx';
 import { ReceivableFormModal } from '../components/forms/ReceivableFormModal.tsx';
 import { OperationalPageLayout } from '../components/layout/OperationalPageLayout.tsx';
-import { QuickEntryPanel } from '../components/layout/QuickEntryPanel.tsx';
 import { DataListPanel } from '../components/layout/DataListPanel.tsx';
 import { PageMetrics } from '../components/layout/PageMetrics.tsx';
 import { Icon } from '../lib/icons.tsx';
 import { todayISO } from '../lib/format.ts';
 import { generateId } from '../lib/id.ts';
 import { contaPadrao } from '../services/settings.ts';
+import { useConsultaFatiada } from '../services/queries.ts';
 import type { Receivable, Transaction } from '../types/index.ts';
 
 // 🎨 [INÍCIO: PÁGINA - RECEIVABLES - EFFECTIVE STATUS]
@@ -38,20 +37,54 @@ const statusBadge: Record<EffectiveStatus, string> = {
 // 🎨 [INÍCIO: PÁGINA - RECEIVABLES - RECEIVABLES PAGE]
 export const ReceivablesPage: React.FC = () => {
   const {
-    clients, receivables, accounts, categories, transactions,
-    addTransaction, updateReceivable, deleteReceivable, addReceivable, formatCurrency, formatDate, pushToast,
+    clients, receivables, accounts, categories,
+    addTransaction, updateReceivable, deleteReceivable, formatCurrency, formatDate, pushToast,
   } = useApp();
 
   const [statusFilter, setStatusFilter] = useState<'' | EffectiveStatus>('');
   const [search, setSearch] = useState('');
-  const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<Receivable | null>(null);
   const [toDelete, setToDelete] = useState<Receivable | null>(null);
+  // 🎨 [INÍCIO: PÁGINA - RECEIVABLES - JANELA DO CELULAR]
+  /*
+   * Controla a janela do celular (`mobileEntryLabel`). Sem isto o layout usa o estado INTERNO e a
+   * janela continuava aberta depois de salvar — o usuário cadastrava e ficava preso na modal.
+   */
+  const [entradaAberta, setEntradaAberta] = useState(false);
+  // 🎨 [FIM: PÁGINA - RECEIVABLES - JANELA DO CELULAR]
 
-  const [form, setForm] = useState({ clientId: '', description: '', amount: '0,00', dueDate: todayISO() });
-  const [errors, setErrors] = useState<Record<string, string>>({});
+  // 🎨 [INÍCIO: PÁGINA - RECEIVABLES - PAINEL DO CADASTRO]
+  /*
+   * O formulário do recebível (criar E editar) vive no PAINEL ao lado (`ReceivableFormModal` em modo
+   * `panel`): não há mais modal do cadastro da própria seção. `versaoDoCadastro` REMONTA o painel a
+   * cada save/cancelar — é o que devolve o formulário ao estado limpo, já que os campos pertencem ao
+   * componente, não à página.
+   */
+  const [versaoDoCadastro, setVersaoDoCadastro] = useState(0);
+
+  /** Fecha a janela do celular, encerra a edição e devolve o painel ao formulário limpo. */
+  const fecharCadastro = () => {
+    setEditing(null);
+    // 🎨 [INÍCIO: PÁGINA - RECEIVABLES - FECHAMENTO DA JANELA]
+    setEntradaAberta(false);
+    // 🎨 [FIM: PÁGINA - RECEIVABLES - FECHAMENTO DA JANELA]
+    setVersaoDoCadastro((v) => v + 1);
+  };
+  // 🎨 [FIM: PÁGINA - RECEIVABLES - PAINEL DO CADASTRO]
 
   const today = todayISO();
+
+  /*
+   * FATIA do DIA (§T3 / `services/queries.ts`): a tela NÃO precisa da coleção de transações INTEIRA.
+   * O único uso de `transactions` aqui é a idempotência do recebimento (`externalId` `recv:<id>`), e
+   * o lançamento criado nasce com a data de HOJE — então basta a fatia de hoje, não o histórico.
+   */
+  // 🎨 [INÍCIO: PÁGINA - RECEIVABLES - FATIA DO DIA]
+  const { dados: doDiaServidor } = useConsultaFatiada<Transaction[]>('transactions', {
+    from: today,
+    to: today,
+  });
+  // 🎨 [FIM: PÁGINA - RECEIVABLES - FATIA DO DIA]
 
   const withStatus = useMemo(
     () =>
@@ -95,7 +128,7 @@ export const ReceivablesPage: React.FC = () => {
       return;
     }
 
-    if (!transactions.some((t) => t.externalId === externalId)) {
+    if (!(doDiaServidor ?? []).some((t) => t.externalId === externalId)) {
       const categoria = categories.find((c) => c.type === 'income');
       const lancamento: Transaction = {
         id: generateId(),
@@ -120,27 +153,6 @@ export const ReceivablesPage: React.FC = () => {
     pushToast('Recebimento lançado no extrato.', 'success');
   };
 
-  const handleCreate = () => {
-    const next: Record<string, string> = {};
-    if (!form.clientId) next.clientId = 'Selecione o cliente.';
-    if (!form.description.trim()) next.description = 'Informe a descrição.';
-    const amount = Number(form.amount.replace(',', '.'));
-    if (!amount || amount <= 0) next.amount = 'Informe um valor maior que zero.';
-    if (!form.dueDate) next.dueDate = 'Informe o vencimento.';
-    setErrors(next);
-    if (Object.keys(next).length > 0) return;
-
-    addReceivable({
-      clientId: form.clientId,
-      description: form.description.trim(),
-      amount,
-      dueDate: form.dueDate,
-      status: 'open',
-    });
-    setForm((prev) => ({ ...prev, description: '', amount: '0,00' }));
-    setErrors({});
-  };
-
   const inputClass =
     'px-4 py-2 rounded-xl border border-gray-200 dark:border-gray-600 bg-white dark:bg-gray-700 text-gray-900 dark:text-white text-sm focus:ring-2 focus:ring-indigo-500 outline-none';
 
@@ -148,48 +160,24 @@ export const ReceivablesPage: React.FC = () => {
     <OperationalPageLayout
       title="Contas a Receber"
       description={`${receivables.length} recebíveis • ${clients.length} clientes`}
-      mobileEntryLabel="Novo recebível"
+      mobileEntryLabel={editing ? 'Editar recebível' : 'Novo recebível'}
+      mobileEntryOpen={editing ? true : entradaAberta}
+      onMobileEntryOpenChange={(aberto) => {
+        setEntradaAberta(aberto);
+        if (!aberto) { setEditing(null); setVersaoDoCadastro((v) => v + 1); }
+      }}
       aside={
-        <QuickEntryPanel title="Novo Recebível" onSubmit={handleCreate} submitLabel="Registrar">
-          <Field label="Cliente" error={errors.clientId}>
-            <Select
-              value={form.clientId}
-              onChange={(e) => setForm((prev) => ({ ...prev, clientId: e.target.value }))}
-              invalid={!!errors.clientId}
-            >
-              <option value="">Selecione...</option>
-              {clients.map((c) => (
-                <option key={c.id} value={c.id}>{c.name}</option>
-              ))}
-            </Select>
-          </Field>
-
-          <Field label="Descrição" error={errors.description}>
-            <Input
-              value={form.description}
-              onChange={(e) => setForm((prev) => ({ ...prev, description: e.target.value }))}
-              placeholder="Ex: Consultoria de setembro"
-              invalid={!!errors.description}
-            />
-          </Field>
-
-          <Field label="Valor (R$)" error={errors.amount}>
-            <MoneyInput
-              value={form.amount}
-              onChange={(valor) => setForm((prev) => ({ ...prev, amount: valor }))}
-              invalid={!!errors.amount}
-            />
-          </Field>
-
-          <Field label="Vencimento" error={errors.dueDate}>
-            <Input
-              type="date"
-              value={form.dueDate}
-              onChange={(e) => setForm((prev) => ({ ...prev, dueDate: e.target.value }))}
-              invalid={!!errors.dueDate}
-            />
-          </Field>
-        </QuickEntryPanel>
+        /*
+         * Cadastro da seção AO LADO (padrão de Despesas): o MESMO formulário cria e edita — o modal
+         * deixou de existir. `key` remonta o painel a cada save/cancelar para limpar os campos.
+         */
+        <ReceivableFormModal
+          key={versaoDoCadastro}
+          variant="panel"
+          isOpen
+          onClose={fecharCadastro}
+          editing={editing}
+        />
       }
     >
       <DataListPanel
@@ -273,7 +261,7 @@ export const ReceivablesPage: React.FC = () => {
                           </button>
                         )}
                         <ItemActionsMenu
-                          onEdit={() => { setEditing(r); setModalOpen(true); }}
+                          onEdit={() => setEditing(r)}
                           onDelete={() => setToDelete(r)}
                           itemLabel="recebível"
                         />
@@ -286,8 +274,6 @@ export const ReceivablesPage: React.FC = () => {
           </div>
         )}
       </DataListPanel>
-
-      <ReceivableFormModal isOpen={modalOpen} onClose={() => setModalOpen(false)} editing={editing} />
 
       <ConfirmDialog
         isOpen={!!toDelete}

@@ -485,4 +485,74 @@ def categorizar(db: Session, candidate: dict[str, Any], *, contexto: CategoriaCo
         candidate["categorySource"] = "fallback"
     _lembrar(contexto.historico, candidate)
 # ⚙️ [FIM: DOMÍNIO - CATEGORIZATION - CATEGORIZAR]
+
+
+# ⚙️ [INÍCIO: DOMÍNIO - CATEGORIZATION - ALCANCE DA REGRA]
+def _fator_preferencial(counterparties: Any) -> dict[str, Any] | None:
+    """Fator de contraparte preferido (espelho de `fatorPreferencial`) — merchant > person > ..."""
+    lista = [
+        fator
+        for fator in (counterparties or [])
+        if isinstance(fator, dict) and str(fator.get("name") or "").strip()
+    ]
+    for kind in ("merchant", "person", "institution", "unknown"):
+        achado = next((fator for fator in lista if fator.get("kind") == kind), None)
+        if achado:
+            return achado
+    return lista[0] if lista else None
+
+
+def _chave_casa(alvo: str, texto: str) -> bool:
+    """Espelho de `src/lib/categorizer.ts::chaveCasa` (sem aliases)."""
+    if not alvo or not texto:
+        return False
+    if alvo == texto:
+        return True
+    if len(alvo) >= TAMANHO_MINIMO_PARA_CONTER and (alvo in texto or texto in alvo):
+        return True
+    return similaridade(alvo, texto) >= SIMILARIDADE_MINIMA
+
+
+def alcance_da_regra(
+    transactions: list[dict[str, Any]],
+    valor: Any,
+    tipo: str = "both",
+) -> dict[str, Any]:
+    """Quantos lancamentos JA existentes a palavra alcancaria (§45) — PREVIA, nao aplica nada.
+
+    Espelho de `src/lib/categorizer.ts::alcanceDaRegra`: usa o MESMO casamento (`chaveCasa`) sobre o
+    texto que a regra compara (fator de contraparte, com a descricao como reserva). Regra de
+    TRANSFERENCIA (§47) alcanca QUALQUER tipo.
+    """
+    alvo = normalizar(texto_da_chave(valor))
+    alcance: dict[str, Any] = {
+        "total": 0,
+        "despesas": 0,
+        "receitas": 0,
+        "transferencias": 0,
+        "nomes": [],
+    }
+    if not alvo:
+        return alcance
+
+    sem_filtro_de_tipo = tipo in ("both", "transfer")
+    for item in transactions:
+        if not sem_filtro_de_tipo and item.get("type") != tipo:
+            continue
+        fator = _fator_preferencial(item.get("counterparties"))
+        nome = normalizar((fator or {}).get("name") or item.get("description") or "")
+        if not _chave_casa(alvo, nome):
+            continue
+        alcance["total"] += 1
+        item_tipo = item.get("type")
+        if item_tipo == "expense":
+            alcance["despesas"] += 1
+        elif item_tipo == "income":
+            alcance["receitas"] += 1
+        else:
+            alcance["transferencias"] += 1
+        if len(alcance["nomes"]) < 5:
+            alcance["nomes"].append(item.get("description"))
+    return alcance
+# ⚙️ [FIM: DOMÍNIO - CATEGORIZATION - ALCANCE DA REGRA]
 # ⚙️ [FIM: DOMÍNIO - CATEGORIZATION]

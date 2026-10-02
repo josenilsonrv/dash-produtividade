@@ -155,4 +155,29 @@ export async function aguardarImportacao(
   }
 }
 // 🔄 [FIM: SERVIÇO - IMPORTS - AGUARDAR IMPORTACAO]
+
+// 🔄 [INÍCIO: SERVIÇO - IMPORTS - PREVIEW DUPLICATES]
+/** Uma linha coletada para a prévia de duplicatas (§2.6). */
+export interface CandidatoDaPrevia {
+  date: string;
+  amount: number;
+  description: string;
+  accountId?: string;
+  cardId?: string;
+  workspaceId?: string;
+  fitid?: string;
+}
+
+/**
+ * PRÉVIA de duplicatas de um lote (§2.6) — o SERVIDOR conta quantas linhas JÁ existem, com o MESMO
+ * motor da gravação (`domain/dedup.py::classify_candidates`). A tela deixa de varrer a coleção
+ * inteira de `transactions` no navegador só para estimar duplicatas (§4 da fase 3).
+ */
+export function previewDuplicatesRequest(payload: {
+  workspaceId?: string;
+  candidates: CandidatoDaPrevia[];
+}): Promise<{ duplicates: number }> {
+  return api.post<{ duplicates: number }>('/imports/duplicates-preview', payload);
+}
+// 🔄 [FIM: SERVIÇO - IMPORTS - PREVIEW DUPLICATES]
 // 🔄 [FIM: SERVIÇO - IMPORTS]

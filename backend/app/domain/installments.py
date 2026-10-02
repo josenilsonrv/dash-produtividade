@@ -15,17 +15,172 @@ bloquearia (`assert_editable`/§50). O pagamento do ciclo continua sendo UM por 
 """
 from __future__ import annotations
 
+import re
+import unicodedata
 import uuid
+from collections.abc import Mapping, Sequence
 from typing import Any
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..models import CardStatementPayment, CreditCard, Transaction
-from .balances import adjust_account
-from .dates import today_iso
+from .balances import adjust_account, assert_pagamento_em_conta_corrente
+from .dates import add_months_iso, today_iso
+from .finance_rules import parcela_quitada
 from .lancamentos import atualizar as atualizar_lancamento
+from .lancamentos import criar as criar_lancamento
 from .statements import cycle_for_month, reference_month_for_date
+
+
+# ⚙️ [INÍCIO: DOMÍNIO - INSTALLMENTS - REGRA DAS PARCELAS]
+# Teto de parcelas aceito no lancamento manual (o Mercado Pago informa o total que vier).
+LIMITE_DE_PARCELAS = 48
+# `PARCELA 03/10` — o mesmo marcador reconhecido na fatura (§1.3).
+PARCELA_NO_TEXTO = re.compile(r"\bparcela\s*(\d{1,2})\s*/\s*(\d{1,2})\b", re.IGNORECASE)
+
+
+def normalizar_descricao(valor: str) -> str:
+    """Minusculas sem acento — a MESMA normalizacao da chave do grupo (`pdf._normalizar`)."""
+    sem_acento = unicodedata.normalize("NFD", valor or "")
+    return "".join(c for c in sem_acento if unicodedata.category(c) != "Mn").lower().strip()
+
+
+def numero_e_total_de_parcela(descricao: str) -> tuple[int, int] | None:
+    """`PARCELA n/m` -> `(n, m)`; `None` quando nao ha marcador VALIDO (§1.3)."""
+    achado = PARCELA_NO_TEXTO.search(descricao or "")
+    if achado is None:
+        return None
+    numero, total = int(achado.group(1)), int(achado.group(2))
+    if numero < 1 or total < 1 or numero > total:
+        return None
+    return numero, total
+
+
+def sem_marcador_de_parcela(descricao: str) -> str:
+    """A descricao SEM `PARCELA n/m` — o texto que a compra guarda (igual a fatura importada)."""
+    return " ".join(PARCELA_NO_TEXTO.sub(" ", descricao or "").split()).strip(" -.\t")
+
+
+def chave_do_grupo(card_id: str | None, descricao: str, total: int) -> str:
+    """Chave DETERMINISTICA do parcelamento (§1.3): `<cartao>|<descricao normalizada>|<total>`.
+
+    Sendo deterministica, as parcelas criadas a mao e as que vierem DEPOIS no PDF da fatura caem no
+    MESMO grupo — e a deduplicacao por portador (conta OU cartao, §56) barra a linha repetida.
+    """
+    base = sem_marcador_de_parcela(descricao) or descricao
+    return f"{(card_id or '').strip()}|{normalizar_descricao(base)}|{int(total)}"
+
+
+def dividir_em_parcelas(
+    valor_total: float,
+    total: int,
+    data_base: str,
+    valor_da_parcela: float | None = None,
+) -> list[dict[str, Any]]:
+    """Divide um valor em `total` parcelas mes a mes (`[{numero, total, valor, data}]`).
+
+    FONTE UNICA da divisao: usada pelo Mercado Pago (`parcelas_do_pagamento`) e pelo lancamento
+    manual de compra parcelada. A soma e SEMPRE igual ao total — a diferenca de arredondamento vai
+    para a ULTIMA parcela. `valor_da_parcela` e o valor que o PROVEDOR informou (quando informa).
+    """
+    if total <= 1 or not data_base or valor_total <= 0:
+        return []
+
+    por_parcela = round(float(valor_da_parcela or 0), 2)
+    if por_parcela <= 0:
+        por_parcela = round(valor_total / total, 2)
+
+    parcelas: list[dict[str, Any]] = []
+    acumulado = 0.0
+    for numero in range(1, total + 1):
+        if numero == total:
+            valor = round(valor_total - acumulado, 2)  # absorve o arredondamento
+        else:
+            valor = por_parcela
+        acumulado = round(acumulado + valor, 2)
+        parcelas.append(
+            {
+                "numero": numero,
+                "total": total,
+                "valor": valor,
+                "data": add_months_iso(data_base, numero - 1),
+            }
+        )
+    return parcelas
+# ⚙️ [FIM: DOMÍNIO - INSTALLMENTS - REGRA DAS PARCELAS]
+
+
+# ⚙️ [INÍCIO: DOMÍNIO - INSTALLMENTS - CRIAR]
+def criar(
+    db: Session,
+    *,
+    dados: dict[str, Any],
+    total_parcelas: int,
+    workspace_id: str | None,
+    user_id: str | None = None,
+) -> dict[str, Any]:
+    """CRIA um parcelamento A MAO pelo FLUXO UNICO (§M3) — o MESMO tratamento da fatura importada.
+
+    A conta, as datas, o status e a chave do grupo saem das MESMAS funcoes que a importacao usa:
+
+    - `dividir_em_parcelas`: o valor de cada parcela (a ULTIMA absorve o arredondamento) e as datas
+      mes a mes;
+    - `chave_do_grupo`: o grupo DETERMINISTICO `<cartao>|<descricao>|<total>` — o MESMO que uma
+      importacao posterior do PDF da fatura encontraria (nao nasce um segundo parcelamento);
+    - `lancamentos.criar`: defaults, contraparte, categorizacao, proveniencia e efeito no saldo.
+
+    Cada parcela nasce PAGA quando a data ja chegou e PENDENTE quando ainda nao (a regra das
+    parcelas, §58). Compra de CARTAO nao tem conta (`accountId` vazio, §I1) e nao move o saldo
+    (§D2, garantido pelo `apply_effect`). So' o `source` e' `manual` — a diferenca intencional
+    entre o que foi digitado e o que veio de fora (§50).
+    """
+    if total_parcelas < 2:
+        raise ValueError("Informe ao menos 2 parcelas.")
+    if total_parcelas > LIMITE_DE_PARCELAS:
+        raise ValueError(f"O limite e' de {LIMITE_DE_PARCELAS} parcelas.")
+
+    base = dict(dados)
+    valor_total = float(base.get("amount") or 0)
+    if valor_total <= 0:
+        raise ValueError("O valor da compra precisa ser maior que zero.")
+    data_base = str(base.get("date") or "")
+    if not data_base:
+        raise ValueError("Informe a data da compra.")
+    descricao = str(base.get("description") or "").strip()
+    if not descricao:
+        raise ValueError("Informe a descricao.")
+
+    card_id = str(base.get("cardId") or "").strip()
+    if card_id:
+        # Compra de CARTAO nao tem conta (§I1): ela so' e' debitada no pagamento da fatura.
+        base["accountId"] = ""
+
+    grupo = chave_do_grupo(card_id or None, descricao, total_parcelas)
+    hoje = today_iso()
+
+    criados: list[str] = []
+    for parcela in dividir_em_parcelas(valor_total, total_parcelas, data_base):
+        linha: dict[str, Any] = {
+            **base,
+            "description": descricao,
+            "amount": parcela["valor"],
+            "date": parcela["data"],
+            "status": "paid" if str(parcela["data"]) <= hoje else "pending",
+            "installmentGroup": grupo,
+            "installmentNumber": parcela["numero"],
+            "installmentTotal": parcela["total"],
+        }
+        # §59: parcela PAGA fora de compra de cartao exige CONTA CORRENTE — ANTES de gravar.
+        if linha["status"] == "paid":
+            assert_pagamento_em_conta_corrente(db, linha)
+        row = criar_lancamento(
+            db, linha, source="manual", workspace_id=workspace_id, user_id=user_id
+        )
+        criados.append(str(row.id))
+
+    return {"created": len(criados), "transactionIds": criados, "installmentGroup": grupo}
+# ⚙️ [FIM: DOMÍNIO - INSTALLMENTS - CRIAR]
 
 
 # ⚙️ [INÍCIO: DOMÍNIO - INSTALLMENTS - CICLO ALVO]
@@ -259,4 +414,87 @@ def editar(
     ignoradas = [row.id for row in linhas if row not in abertas]
     return {"edited": len(abertas), "transactionIds": [row.id for row in abertas], "ignored": ignoradas}
 # ⚙️ [FIM: DOMÍNIO - INSTALLMENTS - EDITAR]
+
+
+# ⚙️ [INÍCIO: DOMÍNIO - INSTALLMENTS - PARCELA QUITADA NO CICLO]
+def parcela_quitada_no_ciclo(
+    transaction: Mapping[str, Any],
+    cards: Sequence[Mapping[str, Any]] | None = None,
+    payments: Sequence[Mapping[str, Any]] | None = None,
+) -> bool:
+    """Espelho de `src/lib/installments.ts::parcelaQuitadaNoCiclo` (§9/A + §D1=A).
+
+    Cartão: quitada pelo CICLO (`reference_month_for_date` + `closingDay` e um `CardStatementPayment`
+    do ciclo); sem cartão: pelo `status`. Sem o cartão no contexto a parcela fica ABERTA.
+    """
+    card_id = transaction.get("cardId")
+    if not card_id:
+        return parcela_quitada(transaction, False)
+    card = next((c for c in (cards or []) if c.get("id") == card_id), None)
+    if card is None:
+        return parcela_quitada(transaction, False)
+    reference = reference_month_for_date(
+        str(transaction.get("date") or ""), int(card.get("closingDay") or 1)
+    )
+    ciclo_pago = any(
+        p.get("cardId") == card_id and p.get("referenceMonth") == reference
+        for p in (payments or [])
+    )
+    return parcela_quitada(transaction, ciclo_pago)
+# ⚙️ [FIM: DOMÍNIO - INSTALLMENTS - PARCELA QUITADA NO CICLO]
+
+
+# ⚙️ [INÍCIO: DOMÍNIO - INSTALLMENTS - BUILD INSTALLMENT GROUPS]
+def build_installment_groups(
+    transactions: Sequence[Mapping[str, Any]],
+    cards: Sequence[Mapping[str, Any]] | None = None,
+    payments: Sequence[Mapping[str, Any]] | None = None,
+) -> list[dict[str, Any]]:
+    """Agrupa por `installmentGroup` — espelho de `buildInstallmentGroups` (`src/lib/installments.ts`).
+
+    FONTE ÚNICA do parcelamento (tela de Parcelamentos e indicadores do Dashboard): o servidor
+    devolve os grupos PRONTOS, do maior saldo devedor para o menor, com `items`/`openItems`.
+    """
+    agrupado: dict[str, list[Mapping[str, Any]]] = {}
+    for transaction in transactions:
+        grupo = transaction.get("installmentGroup")
+        if grupo:
+            agrupado.setdefault(str(grupo), []).append(transaction)
+
+    grupos: list[dict[str, Any]] = []
+    for group_id, items in agrupado.items():
+        ordenados = sorted(items, key=lambda t: (t.get("installmentNumber") or 0))
+        primeiro = ordenados[0]
+        total_parcelas = primeiro.get("installmentTotal")
+        if total_parcelas is None:
+            total_parcelas = len(ordenados)
+        quitadas = [i for i in ordenados if parcela_quitada_no_ciclo(i, cards, payments)]
+        canceladas = [i for i in ordenados if i.get("status") == "cancelled"]
+        abertas = [
+            i
+            for i in ordenados
+            if i.get("status") != "cancelled" and not parcela_quitada_no_ciclo(i, cards, payments)
+        ]
+        grupos.append(
+            {
+                "id": group_id,
+                "title": re.sub(
+                    r"\s*-\s*Parcela.*$",
+                    "",
+                    str(primeiro.get("description") or "Parcelamento"),
+                    flags=re.IGNORECASE,
+                ),
+                "total": total_parcelas,
+                "paid": len(quitadas),
+                "cancelled": len(canceladas),
+                "monthly": float(primeiro.get("amount") or 0),
+                "paidAmount": sum(float(i.get("amount") or 0) for i in quitadas),
+                "remaining": sum(float(i.get("amount") or 0) for i in abertas),
+                "items": ordenados,
+                "openItems": abertas,
+            }
+        )
+    grupos.sort(key=lambda grupo: grupo["remaining"], reverse=True)
+    return grupos
+# ⚙️ [FIM: DOMÍNIO - INSTALLMENTS - BUILD INSTALLMENT GROUPS]
 # ⚙️ [FIM: DOMÍNIO - INSTALLMENTS]

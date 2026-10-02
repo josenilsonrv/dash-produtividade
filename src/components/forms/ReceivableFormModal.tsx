@@ -1,5 +1,6 @@
 // 🎨 [INÍCIO: COMPONENTE - RECEIVABLEFORMMODAL]
 import { useEffect, useState } from 'react';
+import type { ReactNode } from 'react';
 import { FormModal } from '../ui/FormModal.tsx';
 import { Field, Input, MoneyInput, Select } from '../ui/Field.tsx';
 import { useApp } from '../../context/AppContext.tsx';
@@ -11,6 +12,9 @@ export interface ReceivableFormModalProps {
   isOpen: boolean;
   onClose: () => void;
   editing?: Receivable | null;
+  /** `'panel'` renderiza o cadastro AO LADO (aside) em vez da janela. */
+  variant?: 'modal' | 'panel';
+  footer?: ReactNode;
 }
 // 🎨 [FIM: COMPONENTE - RECEIVABLEFORMMODAL - RECEIVABLE FORM MODAL PROPS]
 
@@ -33,7 +37,7 @@ const emptyForm = (): FormState => ({
 // 🎨 [FIM: COMPONENTE - RECEIVABLEFORMMODAL - FORM STATE]
 
 // 🎨 [INÍCIO: COMPONENTE - RECEIVABLEFORMMODAL - RECEIVABLE FORM MODAL]
-export const ReceivableFormModal: React.FC<ReceivableFormModalProps> = ({ isOpen, onClose, editing }) => {
+export const ReceivableFormModal: React.FC<ReceivableFormModalProps> = ({ isOpen, onClose, editing, variant, footer }) => {
   const { clients, addReceivable, updateReceivable } = useApp();
   const [form, setForm] = useState<FormState>(emptyForm);
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -88,6 +92,8 @@ export const ReceivableFormModal: React.FC<ReceivableFormModalProps> = ({ isOpen
       onSubmit={handleSubmit}
       submitLabel={editing ? 'Salvar alterações' : 'Adicionar'}
       size="md"
+      variant={variant}
+      footer={footer}
     >
       <Field label="Cliente" error={errors.clientId}>
         <Select value={form.clientId} onChange={(e) => set('clientId', e.target.value)} invalid={!!errors.clientId}>

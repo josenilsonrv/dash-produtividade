@@ -1,5 +1,6 @@
 // 🎨 [INÍCIO: COMPONENTE - INVESTMENTFORMMODAL]
 import { useEffect, useState } from 'react';
+import type { ReactNode } from 'react';
 import { FormModal } from '../ui/FormModal.tsx';
 import { Field, Input, MoneyInput, Select } from '../ui/Field.tsx';
 import { useApp } from '../../context/AppContext.tsx';
@@ -11,6 +12,9 @@ export interface InvestmentFormModalProps {
   isOpen: boolean;
   onClose: () => void;
   editing?: Investment | null;
+  /** `'panel'` renderiza o cadastro AO LADO (aside) em vez da janela. */
+  variant?: 'modal' | 'panel';
+  footer?: ReactNode;
 }
 // 🎨 [FIM: COMPONENTE - INVESTMENTFORMMODAL - INVESTMENT FORM MODAL PROPS]
 
@@ -37,7 +41,7 @@ const emptyForm = (): FormState => ({
 // 🎨 [FIM: COMPONENTE - INVESTMENTFORMMODAL - FORM STATE]
 
 // 🎨 [INÍCIO: COMPONENTE - INVESTMENTFORMMODAL - INVESTMENT FORM MODAL]
-export const InvestmentFormModal: React.FC<InvestmentFormModalProps> = ({ isOpen, onClose, editing }) => {
+export const InvestmentFormModal: React.FC<InvestmentFormModalProps> = ({ isOpen, onClose, editing, variant, footer }) => {
   const { addInvestment, updateInvestment } = useApp();
   const [form, setForm] = useState<FormState>(emptyForm);
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -93,6 +97,8 @@ export const InvestmentFormModal: React.FC<InvestmentFormModalProps> = ({ isOpen
       title={editing ? 'Editar Investimento' : 'Novo Investimento'}
       onSubmit={handleSubmit}
       submitLabel={editing ? 'Salvar alterações' : 'Adicionar'}
+      variant={variant}
+      footer={footer}
     >
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
         <Field label="Nome" error={errors.name} className="sm:col-span-2">

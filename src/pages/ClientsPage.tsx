@@ -5,11 +5,9 @@ import { Button } from '../components/ui/Button.tsx';
 import { Card } from '../components/ui/Card.tsx';
 import { ConfirmDialog } from '../components/ui/ConfirmDialog.tsx';
 import { EmptyState } from '../components/ui/EmptyState.tsx';
-import { Field, Input, Select } from '../components/ui/Field.tsx';
 import { ItemActionsMenu } from '../components/ui/ItemActionsMenu.tsx';
 import { PageMetrics } from '../components/layout/PageMetrics.tsx';
 import { OperationalPageLayout } from '../components/layout/OperationalPageLayout.tsx';
-import { QuickEntryPanel } from '../components/layout/QuickEntryPanel.tsx';
 import { DataListPanel } from '../components/layout/DataListPanel.tsx';
 import { ClientFormModal } from '../components/forms/ClientFormModal.tsx';
 import { ReceivableFormModal } from '../components/forms/ReceivableFormModal.tsx';
@@ -19,86 +17,65 @@ import type { Client, Receivable } from '../types/index.ts';
 
 /** Clientes (Empresa) + carteira de recebíveis, com cadastro rápido e indicadores da carteira. */
 export const ClientsPage: React.FC = () => {
-  const { clients, receivables, addClient, formatCurrency, deleteClient, updateReceivable, deleteReceivable } = useApp();
-  const [clientModal, setClientModal] = useState(false);
+  const { clients, receivables, formatCurrency, deleteClient, updateReceivable, deleteReceivable } = useApp();
   const [editingClient, setEditingClient] = useState<Client | null>(null);
   const [clientToDelete, setClientToDelete] = useState<Client | null>(null);
   const [recModal, setRecModal] = useState(false);
   const [editingRec, setEditingRec] = useState<Receivable | null>(null);
   const [recToDelete, setRecToDelete] = useState<Receivable | null>(null);
-  const [form, setForm] = useState({ name: '', type: 'pj' as Client['type'], email: '', phone: '', document: '' });
-  const [errors, setErrors] = useState<Record<string, string>>({});
+  // 🎨 [INÍCIO: PÁGINA - CLIENTS - JANELA DO CELULAR]
+  /*
+   * Controla a janela do celular (`mobileEntryLabel`). Sem isto o layout usa o estado INTERNO e a
+   * janela continuava aberta depois de salvar — o usuário cadastrava e ficava preso na modal.
+   */
+  const [entradaAberta, setEntradaAberta] = useState(false);
+  // 🎨 [FIM: PÁGINA - CLIENTS - JANELA DO CELULAR]
+
+  // 🎨 [INÍCIO: PÁGINA - CLIENTS - PAINEL DO CADASTRO]
+  /*
+   * O formulário do cliente (criar E editar) vive no PAINEL ao lado (`ClientFormModal` em modo
+   * `panel`): não há mais modal do cadastro da própria seção. `versaoDoCadastro` REMONTA o painel a
+   * cada save/cancelar — é o que devolve o formulário ao estado limpo, já que os campos pertencem ao
+   * componente, não à página.
+   */
+  const [versaoDoCadastro, setVersaoDoCadastro] = useState(0);
+
+  /** Fecha a janela do celular, encerra a edição e devolve o painel ao formulário limpo. */
+  const fecharCadastro = () => {
+    setEditingClient(null);
+    // 🎨 [INÍCIO: PÁGINA - CLIENTS - FECHAMENTO DA JANELA]
+    setEntradaAberta(false);
+    // 🎨 [FIM: PÁGINA - CLIENTS - FECHAMENTO DA JANELA]
+    setVersaoDoCadastro((v) => v + 1);
+  };
+  // 🎨 [FIM: PÁGINA - CLIENTS - PAINEL DO CADASTRO]
 
   // Indicadores da carteira (derivados, nunca digitados).
   const pendingTotal = receivables.filter((r) => r.status === 'open').reduce((s, r) => s + r.amount, 0);
   const receivedTotal = receivables.filter((r) => r.status === 'received').reduce((s, r) => s + r.amount, 0);
 
-  /** Cadastro rápido do cliente (documento/e-mail são opcionais). */
-  const handleCreate = () => {
-    const next: Record<string, string> = {};
-    if (!form.name.trim()) next.name = 'Informe o nome do cliente.';
-    if (form.email.trim() && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(form.email.trim())) next.email = 'E-mail inválido.';
-    setErrors(next);
-    if (Object.keys(next).length > 0) return;
-
-    addClient({
-      name: form.name.trim(),
-      type: form.type,
-      email: form.email.trim(),
-      phone: form.phone.trim(),
-      document: form.document.trim() || undefined,
-    });
-    setForm((prev) => ({ ...prev, name: '', email: '', phone: '', document: '' }));
-    setErrors({});
-  };
-
   return (
     <OperationalPageLayout
       title="Clientes"
       description={`${clients.length} clientes cadastrados`}
-      mobileEntryLabel="Novo cliente"
+      mobileEntryLabel={editingClient ? 'Editar cliente' : 'Novo cliente'}
+      mobileEntryOpen={editingClient ? true : entradaAberta}
+      onMobileEntryOpenChange={(aberto) => {
+        setEntradaAberta(aberto);
+        if (!aberto) { setEditingClient(null); setVersaoDoCadastro((v) => v + 1); }
+      }}
       aside={
-        <QuickEntryPanel title="Novo Cliente" onSubmit={handleCreate} submitLabel="Cadastrar">
-          <Field label="Nome" error={errors.name}>
-            <Input
-              value={form.name}
-              onChange={(e) => setForm((prev) => ({ ...prev, name: e.target.value }))}
-              placeholder="Ex: Empresa ABC Ltda"
-              invalid={!!errors.name}
-            />
-          </Field>
-          <Field label="Tipo">
-            <Select
-              value={form.type}
-              onChange={(e) => setForm((prev) => ({ ...prev, type: e.target.value as Client['type'] }))}
-            >
-              <option value="pj">Pessoa jurídica</option>
-              <option value="pf">Pessoa física</option>
-            </Select>
-          </Field>
-          <Field label="E-mail" error={errors.email}>
-            <Input
-              type="email"
-              value={form.email}
-              onChange={(e) => setForm((prev) => ({ ...prev, email: e.target.value }))}
-              placeholder="contato@empresa.com"
-              invalid={!!errors.email}
-            />
-          </Field>
-          <Field label="Telefone">
-            <Input
-              value={form.phone}
-              onChange={(e) => setForm((prev) => ({ ...prev, phone: e.target.value }))}
-              placeholder="(11) 99999-0000"
-            />
-          </Field>
-          <Field label="Documento" hint="Opcional (CNPJ/CPF)">
-            <Input
-              value={form.document}
-              onChange={(e) => setForm((prev) => ({ ...prev, document: e.target.value }))}
-            />
-          </Field>
-        </QuickEntryPanel>
+        /*
+         * Cadastro da seção AO LADO (padrão de Despesas): o MESMO formulário cria e edita — o modal
+         * deixou de existir. `key` remonta o painel a cada save/cancelar para limpar os campos.
+         */
+        <ClientFormModal
+          key={versaoDoCadastro}
+          variant="panel"
+          isOpen
+          onClose={fecharCadastro}
+          editing={editingClient}
+        />
       }
     >
       <DataListPanel
@@ -133,7 +110,7 @@ export const ClientsPage: React.FC = () => {
                   </div>
                 </div>
                 <ItemActionsMenu
-                  onEdit={() => { setEditingClient(client); setClientModal(true); }}
+                  onEdit={() => setEditingClient(client)}
                   onDelete={() => setClientToDelete(client)}
                   itemLabel="cliente"
                 />
@@ -206,7 +183,6 @@ export const ClientsPage: React.FC = () => {
       </div>
       </DataListPanel>
 
-      <ClientFormModal isOpen={clientModal} onClose={() => setClientModal(false)} editing={editingClient} />
       <ReceivableFormModal isOpen={recModal} onClose={() => setRecModal(false)} editing={editingRec} />
 
       <ConfirmDialog

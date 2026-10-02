@@ -68,6 +68,13 @@ def add_months_iso(iso: str, months: int, preferred_day: int | None = None) -> s
 # ⚙️ [FIM: DOMÍNIO - DATES - ADD MONTHS ISO]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - DATES - DAYS BETWEEN ISO]
+def days_between_iso(start: str, end: str) -> int:
+    """Dias inteiros de `start` ate `end` (negativo quando `end` e' anterior a `start`)."""
+    return (parse_iso(end) - parse_iso(start)).days
+# ⚙️ [FIM: DOMÍNIO - DATES - DAYS BETWEEN ISO]
+
+
 # ⚙️ [INÍCIO: DOMÍNIO - DATES - SHIFT MONTH]
 def shift_month(reference_month: str, delta: int) -> str:
     """Desloca um mes de referencia `YYYY-MM` em `delta` meses."""

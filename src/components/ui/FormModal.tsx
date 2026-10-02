@@ -2,6 +2,7 @@
 import type { ReactNode } from 'react';
 import { Modal } from './Modal.tsx';
 import type { ModalSize } from './Modal.tsx';
+import { FormPanel } from './FormPanel.tsx';
 import { Button } from './Button.tsx';
 import { Icon } from '../../lib/icons.tsx';
 
@@ -18,6 +19,14 @@ export interface FormModalProps {
   canSubmit?: boolean;
   onDelete?: () => void;
   deleteLabel?: string;
+  /**
+   * Onde o formulário vive:
+   * - `modal` (padrão): janela sobreposta — o "+" global, o Orçamento no PC e os gerenciadores;
+   * - `panel`: cadastro AO LADO (`OperationalPageLayout.aside`), sem overlay — o padrão das seções.
+   */
+  variant?: 'modal' | 'panel';
+  /** Conteúdo extra abaixo do botão salvar (só é usado no modo painel). */
+  footer?: ReactNode;
 }
 // 🎨 [FIM: COMPONENTE - FORMMODAL - FORM MODAL PROPS]
 
@@ -34,7 +43,33 @@ export const FormModal: React.FC<FormModalProps> = ({
   canSubmit = true,
   onDelete,
   deleteLabel = 'Excluir',
-}) => (
+  variant = 'modal',
+  footer,
+}) => {
+  /*
+   * MODO PAINEL: o MESMO formulário (campos + validação + submit), sem janela — vive na coluna
+   * esquerda (`OperationalPageLayout.aside`), o padrão das seções. Quem escolhe o container é só
+   * esta variante; nenhuma regra é duplicada aqui.
+   */
+  if (variant === 'panel') {
+    return (
+      <FormPanel
+        title={title}
+        onSubmit={onSubmit}
+        submitLabel={submitLabel}
+        submitting={submitting}
+        canSubmit={canSubmit}
+        onDelete={onDelete}
+        deleteLabel={deleteLabel}
+        onCancel={onClose}
+        footer={footer}
+      >
+        {children}
+      </FormPanel>
+    );
+  }
+
+  return (
   <Modal isOpen={isOpen} onClose={onClose} title={title} size={size}>
     <form
       onSubmit={(e) => {
@@ -70,6 +105,7 @@ export const FormModal: React.FC<FormModalProps> = ({
       </div>
     </form>
   </Modal>
-);
+  );
+};
 // 🎨 [FIM: COMPONENTE - FORMMODAL - FORM MODAL]
 // 🎨 [FIM: COMPONENTE - FORMMODAL]

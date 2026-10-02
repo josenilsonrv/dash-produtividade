@@ -79,7 +79,7 @@ const avisoDoDesfazer = (job: ImportJob): string =>
 
 // 🎨 [INÍCIO: PÁGINA - IMPORT - IMPORT PAGE]
 export const ImportPage: React.FC = () => {
-  const { importJobs, transactions, categories, undoImport, formatDate, currentWorkspace, pushToast, refreshAfterSync } = useApp();
+  const { importJobs, categories, undoImport, formatDate, currentWorkspace, pushToast, refreshAfterSync } = useApp();
   const [fileConfig, setFileConfig] = useState<FileModalConfig | null>(null);
   const [ofOpen, setOfOpen] = useState(false);
   const [mpOpen, setMpOpen] = useState(false);
@@ -276,7 +276,6 @@ export const ImportPage: React.FC = () => {
                                 estrutura configurada (Data | Descrição | Valor). */}
                             <ImportBatchDetails
                               job={item}
-                              transactions={transactions}
                               categories={categories}
                               estrutura={estruturaDoLote(item, usosDosLotes())}
                             />

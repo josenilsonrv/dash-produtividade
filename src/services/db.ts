@@ -2,6 +2,7 @@
 import { createRemoteCollection as createCollection } from './collection.ts';
 import { descartarEscritasPendentes, enviarEscritasPendentes } from './collection.ts';
 import { api } from './api.ts';
+import { invalidarFatia } from './queries.ts';
 import { load, remove, save } from './storage.ts';
 import type {
   Account, Budget, CardStatementPayment, Category, CategoryKeyword, CategoryRule, Client, CostCenter, CreditCard, Employee, Goal, GoalMovement, ImportJob, Institution,
@@ -299,10 +300,13 @@ export async function refreshAfterSync(): Promise<void> {
   await Promise.all([
     collections.accounts.sync(),
     collections.cards.sync(),
-    collections.transactions.sync(),
     collections.importJobs.sync(),
     collections.openFinanceConnections.sync(),
   ]);
+  // §5 (virada): `transactions` NÃO é mais sincronizada aqui (coleção inteira) — só as FATIAS/
+  // agregações são invalidadas e as telas releem a JANELA delas (que inclui as SÉRIES do gráfico e
+  // o resumo do Dashboard, derivados de `transactions`).
+  invalidarFatia('transactions');
 }
 
 /**

@@ -22,13 +22,19 @@ PDF de scanner (imagem) nao tem camada de texto: a tela avisa que esse caso exig
 from __future__ import annotations
 
 import re
-import unicodedata
 from datetime import date
 from io import BytesIO
 from typing import Any
 
 from pypdf import PdfReader
 from pypdf.generic import ContentStream
+
+from .installments import (
+    chave_do_grupo,
+    numero_e_total_de_parcela,
+    normalizar_descricao,
+    sem_marcador_de_parcela,
+)
 
 # Linha que nao e lancamento (saldo, cabecalho, rodape). A ancora `^` e proposital: a palavra
 # so indica resumo/cabecalho quando ABRE a descricao — assim "POSTO TOTAL" (um posto de
@@ -52,8 +58,8 @@ NAO_E_LANCAMENTO_FATURA = re.compile(
     re.IGNORECASE,
 )
 
-# `PARCELA 03/10` (ou `03/10` apos "PARCELA") — opcional, so no modo fatura (§1.3).
-PARCELA = re.compile(r"\bparcela\s*(\d{1,2})\s*/\s*(\d{1,2})\b", re.IGNORECASE)
+# O marcador `PARCELA n/m` e a chave DETERMINISTICA do grupo vivem no DOMINIO de parcelas
+# (`installments`) — fonte unica com o lancamento manual (§1.3).
 
 DATA_NO_INICIO = re.compile(r"^\s*(\d{1,2})[/\-.](\d{1,2})(?:[/\-.](\d{2,4}))?\s*")
 
@@ -267,9 +273,8 @@ def extrair_fragmentos(conteudo: bytes) -> list[dict[str, Any]]:
 
 # ⚙️ [INÍCIO: DOMÍNIO - PDF - NORMALIZAR]
 def _normalizar(valor: str) -> str:
-    """Minusculas sem acento — a comparacao das palavras-chave nao depende de acentuacao."""
-    sem_acento = unicodedata.normalize("NFD", valor or "")
-    return "".join(c for c in sem_acento if unicodedata.category(c) != "Mn").lower().strip()
+    """Minusculas sem acento — a MESMA normalizacao do dominio de parcelas (`installments`)."""
+    return normalizar_descricao(valor)
 # ⚙️ [FIM: DOMÍNIO - PDF - NORMALIZAR]
 
 
@@ -550,18 +555,14 @@ def _marcar_parcela(item: dict[str, Any], descricao: str, card_id: str | None) -
     total), para que as parcelas vistas em faturas diferentes caiam no MESMO grupo. Uma fatura so
     traz UMA parcela, entao nao ha como saber aqui a "primeira data" — por isso o grupo nao a usa.
     """
-    encontrada = PARCELA.search(descricao)
-    if not encontrada:
+    achado = numero_e_total_de_parcela(descricao)
+    if achado is None:
         return
-    numero = int(encontrada.group(1))
-    total = int(encontrada.group(2))
-    if numero < 1 or total < 1 or numero > total:
-        return
-    sem_marcador = " ".join(PARCELA.sub(" ", descricao).split()).strip(" -.\t")
-    item["description"] = sem_marcador or descricao
+    numero, total = achado
+    item["description"] = sem_marcador_de_parcela(descricao) or descricao
     item["installmentNumber"] = numero
     item["installmentTotal"] = total
-    item["installmentGroup"] = f"{(card_id or '').strip()}|{_normalizar(item['description'])}|{total}"
+    item["installmentGroup"] = chave_do_grupo(card_id, descricao, total)
 # ⚙️ [FIM: DOMÍNIO - PDF - MARCAR PARCELA]
 
 

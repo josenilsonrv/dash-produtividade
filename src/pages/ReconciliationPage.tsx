@@ -1,14 +1,16 @@
 // 🎨 [INÍCIO: PÁGINA - RECONCILIATION]
 import { useMemo, useState } from 'react';
 import { useApp } from '../context/AppContext.tsx';
+import { useConsultaFatiada } from '../services/queries.ts';
 import { Button } from '../components/ui/Button.tsx';
 import { Card } from '../components/ui/Card.tsx';
 import { EmptyState } from '../components/ui/EmptyState.tsx';
 import { PageMetrics } from '../components/layout/PageMetrics.tsx';
 import { Icon } from '../lib/icons.tsx';
-import { DUPLICATE_LEVEL_LABEL, findDuplicateEntreContas } from '../lib/importDedup.ts';
+import { DUPLICATE_LEVEL_LABEL } from '../lib/importDedup.ts';
 import { ImportFileModal } from '../components/import/ImportFileModal.tsx';
 import type { ImportFormat } from '../components/import/ImportFileModal.tsx';
+import type { ImportJob, Transaction } from '../types/index.ts';
 
 /**
  * Conciliação (§44): compara os lançamentos IMPORTADOS com a base.
@@ -16,25 +18,107 @@ import type { ImportFormat } from '../components/import/ImportFileModal.tsx';
  * Estados: conciliada, não conciliada e possível correspondência.
  * Possíveis correspondências nunca entram sozinhas — o usuário decide aqui.
  */
+
+/** Teto de linhas por FATIA (§T3): a tela não baixa a coleção inteira. */
+const LIMITE = 200;
+
+/** Linha separada para conciliação (§44) — o item guarda o PAR que a dedup encontrou (§2.2). */
+type ItemPossivel = NonNullable<ImportJob['possibleItems']>[number];
+
+/**
+ * Uma "possível correspondência": a linha separada + o lançamento que JÁ EXISTE.
+ *
+ * O par chega do servidor (`matchedTransactionId`) — antes a tela recomparava o item contra a
+ * COLEÇÃO INTEIRA (`findDuplicateEntreContas`). Aqui só buscamos o original por id (fatia de 1).
+ */
+// 🎨 [INÍCIO: PÁGINA - RECONCILIATION - POSSIVEL CORRESPONDENCIA]
+const PossivelCorrespondencia: React.FC<{ job: ImportJob; item: ItemPossivel; index: number }> = ({ job, item, index }) => {
+  const { accounts, confirmPossibleItem, dismissPossibleItem, formatCurrency, formatDate } = useApp();
+  const { dados: original } = useConsultaFatiada<Transaction>(
+    `transactions/${item.matchedTransactionId}`,
+    {},
+    Boolean(item.matchedTransactionId),
+  );
+
+  return (
+    <div className="flex flex-col gap-3 px-3 py-3 rounded-inner border border-amber-200 dark:border-amber-900/40 bg-amber-50 dark:bg-amber-900/10">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 min-w-0">
+        <div className="min-w-0">
+          <p className="text-[10px] uppercase tracking-wide text-gray-400">{job.format}</p>
+          <p className="text-sm text-gray-900 dark:text-white truncate">{item.description}</p>
+          <p className="text-xs text-gray-500 dark:text-gray-400">
+            {formatDate(item.date)} • {formatCurrency(item.amount)} •{' '}
+            {accounts.find((a) => a.id === item.accountId)?.name ?? '—'}
+          </p>
+        </div>
+        <div className="min-w-0">
+          <p className="text-[10px] uppercase tracking-wide text-gray-400">Já existe</p>
+          {original ? (
+            <>
+              <p className="text-sm text-gray-900 dark:text-white truncate">{original.description}</p>
+              <p className="text-xs text-gray-500 dark:text-gray-400">
+                {formatDate(original.date)} • {formatCurrency(original.amount)} •{' '}
+                {accounts.find((a) => a.id === original.accountId)?.name ?? '—'}
+              </p>
+            </>
+          ) : (
+            <p className="text-xs text-gray-500 dark:text-gray-400">correspondência não localizada</p>
+          )}
+        </div>
+      </div>
+      <div className="flex flex-wrap items-center justify-end gap-2">
+        <Button size="sm" variant="secondary" onClick={() => { void dismissPossibleItem(job.id, index); }}>
+          <Icon name="close" size={14} /> Confirmar duplicata
+        </Button>
+        <Button size="sm" onClick={() => { void confirmPossibleItem(job.id, index); }}>
+          <Icon name="check" size={14} /> Não é duplicata
+        </Button>
+      </div>
+    </div>
+  );
+};
+// 🎨 [FIM: PÁGINA - RECONCILIATION - POSSIVEL CORRESPONDENCIA]
+
 export const ReconciliationPage: React.FC = () => {
   const {
-    transactions, accounts, importJobs, confirmPossibleItem, dismissPossibleItem,
-    setTransactionReconciliation, formatCurrency, formatDate, currentWorkspace,
+    accounts, importJobs, setTransactionReconciliation, formatCurrency, formatDate,
   } = useApp();
 
   const [showReconciled, setShowReconciled] = useState(false);
   const [importFormat, setImportFormat] = useState<ImportFormat | null>(null);
 
-  const imported = transactions.filter((t) => t.importJobId);
-  const unreconciled = imported.filter((t) => !t.reconciled);
-  const reconciled = imported.filter((t) => t.reconciled);
+  /*
+   * FATIA (T3/§2.3): a lista vem do SERVIDOR, já restrita aos IMPORTADOS e a um dos lados da
+   * conciliação (`reconciled`). Antes a tela lia `transactions` inteira e separava em memória — o
+   * que obrigava a baixar o histórico todo só para conciliar algumas linhas. Os contadores também
+   * saem do servidor (`/count`), então nem o número depende de trazer a coleção.
+   */
+  // 🎨 [INÍCIO: PÁGINA - RECONCILIATION - FATIA POR CONCILIACAO]
+  const { dados: listadasServidor } = useConsultaFatiada<Transaction[]>('transactions', {
+    imported: true,
+    reconciled: showReconciled,
+    limit: LIMITE,
+  });
+  const listed = listadasServidor ?? [];
+
+  const { dados: contagemPendentes } = useConsultaFatiada<{ total: number }>('transactions/count', {
+    imported: true,
+    reconciled: false,
+  });
+  const { dados: contagemConciliadas } = useConsultaFatiada<{ total: number }>('transactions/count', {
+    imported: true,
+    reconciled: true,
+  });
+  const unreconciledCount = contagemPendentes?.total ?? 0;
+  const reconciledCount = contagemConciliadas?.total ?? 0;
+  const importedCount = unreconciledCount + reconciledCount;
+  // 🎨 [FIM: PÁGINA - RECONCILIATION - FATIA POR CONCILIACAO]
 
   const pendingJobs = useMemo(
     () => importJobs.filter((job) => (job.possibleItems ?? []).length > 0),
     [importJobs],
   );
   const possibleCount = pendingJobs.reduce((sum, job) => sum + (job.possibleItems ?? []).length, 0);
-  const listed = showReconciled ? reconciled : unreconciled;
 
   const head = (
     <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3">
@@ -66,10 +150,10 @@ export const ReconciliationPage: React.FC = () => {
           items={[
             {
               label: 'Não conciliadas',
-              value: String(unreconciled.length),
-              tone: unreconciled.length > 0 ? 'negative' : 'positive',
+              value: String(unreconciledCount),
+              tone: unreconciledCount > 0 ? 'negative' : 'positive',
             },
-            { label: 'Conciliadas', value: String(reconciled.length), tone: 'positive' },
+            { label: 'Conciliadas', value: String(reconciledCount), tone: 'positive' },
             {
               label: 'Possíveis correspondências',
               value: String(possibleCount),
@@ -92,55 +176,9 @@ export const ReconciliationPage: React.FC = () => {
             {pendingJobs.map((job) => (
               <div key={job.id} className="space-y-2">
                 <p className="text-xs uppercase tracking-wide text-gray-400">{job.file}</p>
-                {(job.possibleItems ?? []).map((item, index) => {
-                  // O PAR: a correspondência que a deduplicação cruzada encontrou (§R4). O item
-                  // separado chega sem `workspaceId` (a linha ainda não é da base), então o lote
-                  // empresta o dele para a comparação.
-                  const par = findDuplicateEntreContas(
-                    { ...item, workspaceId: job.workspaceId ?? currentWorkspace.id },
-                    transactions,
-                  );
-                  const original = par ? transactions.find((t) => t.id === par.transactionId) : undefined;
-                  return (
-                    <div
-                      key={`${job.id}-${index}`}
-                      className="flex flex-col gap-3 px-3 py-3 rounded-inner border border-amber-200 dark:border-amber-900/40 bg-amber-50 dark:bg-amber-900/10"
-                    >
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 min-w-0">
-                        <div className="min-w-0">
-                          <p className="text-[10px] uppercase tracking-wide text-gray-400">{job.format}</p>
-                          <p className="text-sm text-gray-900 dark:text-white truncate">{item.description}</p>
-                          <p className="text-xs text-gray-500 dark:text-gray-400">
-                            {formatDate(item.date)} • {formatCurrency(item.amount)} •{' '}
-                            {accounts.find((a) => a.id === item.accountId)?.name ?? '—'}
-                          </p>
-                        </div>
-                        <div className="min-w-0">
-                          <p className="text-[10px] uppercase tracking-wide text-gray-400">Já existe</p>
-                          {original ? (
-                            <>
-                              <p className="text-sm text-gray-900 dark:text-white truncate">{original.description}</p>
-                              <p className="text-xs text-gray-500 dark:text-gray-400">
-                                {formatDate(original.date)} • {formatCurrency(original.amount)} •{' '}
-                                {accounts.find((a) => a.id === original.accountId)?.name ?? '—'}
-                              </p>
-                            </>
-                          ) : (
-                            <p className="text-xs text-gray-500 dark:text-gray-400">correspondência não localizada</p>
-                          )}
-                        </div>
-                      </div>
-                      <div className="flex flex-wrap items-center justify-end gap-2">
-                        <Button size="sm" variant="secondary" onClick={() => { void dismissPossibleItem(job.id, index); }}>
-                          <Icon name="close" size={14} /> Confirmar duplicata
-                        </Button>
-                        <Button size="sm" onClick={() => { void confirmPossibleItem(job.id, index); }}>
-                          <Icon name="check" size={14} /> Não é duplicata
-                        </Button>
-                      </div>
-                    </div>
-                  );
-                })}
+                {(job.possibleItems ?? []).map((item, index) => (
+                  <PossivelCorrespondencia key={`${job.id}-${index}`} job={job} item={item} index={index} />
+                ))}
               </div>
             ))}
           </div>
@@ -157,8 +195,8 @@ export const ReconciliationPage: React.FC = () => {
               <Icon name={showReconciled ? 'eye' : 'badgeCheck'} size={14} />
               {showReconciled ? 'Ver pendentes' : 'Ver conciliados'}
             </Button>
-            {!showReconciled && unreconciled.length > 0 && (
-              <Button size="sm" onClick={() => unreconciled.forEach((t) => setTransactionReconciliation(t.id, true))}>
+            {!showReconciled && unreconciledCount > 0 && (
+              <Button size="sm" onClick={() => listed.forEach((t) => setTransactionReconciliation(t.id, true))}>
                 <Icon name="badgeCheck" size={14} /> Conciliar todas
               </Button>
             )}
@@ -167,16 +205,16 @@ export const ReconciliationPage: React.FC = () => {
 
         {listed.length === 0 ? (
           <EmptyState
-            icon={imported.length === 0 ? 'upload' : 'badgeCheck'}
+            icon={importedCount === 0 ? 'upload' : 'badgeCheck'}
             title={
-              imported.length === 0
+              importedCount === 0
                 ? 'Nenhum lançamento importado'
                 : showReconciled
                   ? 'Nada conciliado ainda'
                   : 'Tudo conciliado'
             }
             description={
-              imported.length === 0
+              importedCount === 0
                 ? 'Use os botões OFX / CSV / Excel no topo para importar um extrato e comece a conciliar.'
                 : 'Use os botões acima para alternar a visualização.'
             }

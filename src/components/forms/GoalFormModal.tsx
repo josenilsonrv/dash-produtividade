@@ -1,5 +1,6 @@
 // 🎨 [INÍCIO: COMPONENTE - GOALFORMMODAL]
 import { useEffect, useState } from 'react';
+import type { ReactNode } from 'react';
 import { FormModal } from '../ui/FormModal.tsx';
 import { Field, Input, MoneyInput, Select } from '../ui/Field.tsx';
 import { IconPicker } from '../ui/IconPicker.tsx';
@@ -12,6 +13,9 @@ export interface GoalFormModalProps {
   isOpen: boolean;
   onClose: () => void;
   editing?: Goal | null;
+  /** `'panel'` renderiza o cadastro AO LADO (aside) em vez da janela. */
+  variant?: 'modal' | 'panel';
+  footer?: ReactNode;
 }
 // 🎨 [FIM: COMPONENTE - GOALFORMMODAL - GOAL FORM MODAL PROPS]
 
@@ -42,7 +46,7 @@ const emptyForm = (): FormState => ({
 // 🎨 [FIM: COMPONENTE - GOALFORMMODAL - FORM STATE]
 
 // 🎨 [INÍCIO: COMPONENTE - GOALFORMMODAL - GOAL FORM MODAL]
-export const GoalFormModal: React.FC<GoalFormModalProps> = ({ isOpen, onClose, editing }) => {
+export const GoalFormModal: React.FC<GoalFormModalProps> = ({ isOpen, onClose, editing, variant, footer }) => {
   const { accounts, addGoal, updateGoal } = useApp();
   const [form, setForm] = useState<FormState>(emptyForm);
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -101,6 +105,8 @@ export const GoalFormModal: React.FC<GoalFormModalProps> = ({ isOpen, onClose, e
       title={editing ? 'Editar Meta' : 'Nova Meta'}
       onSubmit={handleSubmit}
       submitLabel={editing ? 'Salvar alterações' : 'Criar meta'}
+      variant={variant}
+      footer={footer}
     >
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
         <Field label="Nome" error={errors.name} className="sm:col-span-2">

@@ -90,11 +90,24 @@ export const CreditCardSummary: React.FC<CreditCardSummaryProps> = ({
         </div>
 
         <div className="mt-4 pt-4 border-t border-gray-100 dark:border-gray-700 flex items-center justify-between gap-2">
-          <p className="text-xs text-gray-500 dark:text-gray-400">
-            {currentPurchaseCount === 0
-              ? 'Sem compras nesta fatura'
-              : `${currentPurchaseCount} compra${currentPurchaseCount > 1 ? 's' : ''} nesta fatura`}
-          </p>
+          <div className="min-w-0">
+            <p className="text-xs text-gray-500 dark:text-gray-400">
+              {currentPurchaseCount === 0
+                ? 'Sem compras nesta fatura'
+                : `${currentPurchaseCount} compra${currentPurchaseCount > 1 ? 's' : ''} nesta fatura`}
+            </p>
+            {/*
+              ATRASO (§C-status): o número de dias vem PRONTO do motor da fatura
+              (`buildStatement` → `daysOverdue`, a mesma regra do servidor) — aqui só exibimos, em
+              vermelho suave, com o singular correto para 1 dia.
+            */}
+            {statement.status === 'atrasada' && statement.daysOverdue > 0 && (
+              <p className="mt-0.5 inline-flex items-center gap-1 text-xs font-medium text-red-600 dark:text-red-400">
+                <Icon name="alert" size={12} />
+                {statement.daysOverdue} {statement.daysOverdue === 1 ? 'dia' : 'dias'} em atraso
+              </p>
+            )}
+          </div>
           <button
             onClick={onToggle}
             aria-expanded={expanded}

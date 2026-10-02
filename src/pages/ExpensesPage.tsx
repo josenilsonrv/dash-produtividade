@@ -14,12 +14,15 @@ import { TransactionFields } from '../components/forms/TransactionFields.tsx';
 import { CategoryManagerModal } from '../components/forms/CategoryManagerModal.tsx';
 import { Icon } from '../lib/icons.tsx';
 import { downloadText, toCsv } from '../lib/download.ts';
-import { formatMonthLabel, getCurrentMonth, monthsFromDates } from '../lib/format.ts';
+import { formatMonthLabel, getCurrentMonth } from '../lib/format.ts';
 import { emptyTransactionForm, formToTransaction, validateTransactionForm } from '../lib/transactionForm.ts';
 import { contaPadrao } from '../services/settings.ts';
+import { useConsultaFatiada } from '../services/queries.ts';
+import { useDashboardSummary } from '../hooks/useDashboardSummary.ts';
 import { contaComoDespesa, fixedExpensesTotal, largestExpense, totalByType } from '../lib/totals.ts';
 import { addMonthsISO } from '../lib/recurrence.ts';
 import type { TransactionFormState } from '../lib/transactionForm.ts';
+import type { Transaction } from '../types/index.ts';
 
 // 🎨 [INÍCIO: PÁGINA - EXPENSES - EXPENSE TAB]
 export type ExpenseTab = 'all' | 'fixed' | 'variable';
@@ -33,7 +36,7 @@ export type ExpenseTab = 'all' | 'fixed' | 'variable';
 // 🎨 [FIM: PÁGINA - EXPENSES - EXPENSE TAB]
 // 🎨 [INÍCIO: PÁGINA - EXPENSES - EXPENSES PAGE]
 export const ExpensesPage: React.FC<{ initialTab?: ExpenseTab }> = ({ initialTab = 'all' }) => {
-  const { transactions, categories, accounts, costCenters, currentWorkspace, addTransaction, addRecurrenceRule, formatCurrency, formatDate } = useApp();
+  const { categories, accounts, costCenters, currentWorkspace, addTransaction, addRecurrenceRule, formatCurrency, formatDate } = useApp();
   const labels = useWorkspaceConfig().expenses;
 
   const [tab, setTab] = useState<ExpenseTab>(initialTab);
@@ -44,21 +47,39 @@ export const ExpensesPage: React.FC<{ initialTab?: ExpenseTab }> = ({ initialTab
   const [form, setForm] = useState<TransactionFormState>(() =>
     emptyTransactionForm({ accountId: contaPadrao(accounts) }),
   );
+  // 🎨 [INÍCIO: PÁGINA - EXPENSES - JANELA DO CELULAR]
+  /*
+   * Controla a janela do celular (`mobileEntryLabel`). Sem isto o layout usa o estado INTERNO e a
+   * janela continuava aberta depois de salvar — o usuário cadastrava e ficava preso na modal.
+   */
+  const [entradaAberta, setEntradaAberta] = useState(false);
+  // 🎨 [FIM: PÁGINA - EXPENSES - JANELA DO CELULAR]
 
-  const expenses = useMemo(
-    () => transactions.filter((t) => t.type === 'expense').sort((a, b) => b.date.localeCompare(a.date)),
-    [transactions],
-  );
-
-  const months = useMemo(() => monthsFromDates(expenses.map((t) => t.date)), [expenses]);
+  /*
+   * FATIA por PERÍODO (§T3 / `services/queries.ts`): a tela NÃO precisa da coleção de transações
+   * INTEIRA. O seletor de mês vem de `transactions/months?type=expense` (§3.2) e a lista lê o MÊS
+   * selecionado do servidor (`GET /api/transactions?type=expense&from&to`).
+   */
+  // 🎨 [INÍCIO: PÁGINA - EXPENSES - FATIA POR PERIODO]
+  const { dados: mesesServidor } = useConsultaFatiada<string[]>('transactions/months', { type: 'expense' });
+  const months = mesesServidor ?? [];
   const month = months.includes(selectedMonth) ? selectedMonth : months[0] ?? getCurrentMonth();
-  const monthExpenses = useMemo(() => expenses.filter((t) => t.date.startsWith(month)), [expenses, month]);
+
+  const { dados: doMesServidor } = useConsultaFatiada<Transaction[]>('transactions', {
+    type: 'expense',
+    from: `${month}-01`,
+    to: `${month}-31`,
+  });
+  const monthExpenses = doMesServidor ?? [];
+  // 🎨 [FIM: PÁGINA - EXPENSES - FATIA POR PERIODO]
 
   // Números pelo CONTRATO (§3) — a tela só RENDERIZA; nenhuma soma inline (§M4).
   const total = totalByType(monthExpenses, 'expense');
   const fixedTotal = fixedExpensesTotal(monthExpenses);
   const variableTotal = total - fixedTotal;
-  const average = months.length > 0 ? totalByType(expenses, 'expense') / months.length : 0;
+  // MÉDIA mensal (all-time) vem do SERVIDOR (§4): `expenseAverage` do resumo — nunca somar o histórico aqui.
+  const resumo = useDashboardSummary(month);
+  const average = resumo?.expenseAverage ?? 0;
   const largest = largestExpense(monthExpenses);
 
   const visible = useMemo(() => {
@@ -106,6 +127,9 @@ export const ExpensesPage: React.FC<{ initialTab?: ExpenseTab }> = ({ initialTab
 
     setForm((prev) => emptyTransactionForm({ accountId: prev.accountId, isFixed: prev.isFixed }));
     setErrors({});
+    // 🎨 [INÍCIO: PÁGINA - EXPENSES - FECHAMENTO DA JANELA]
+    setEntradaAberta(false);
+    // 🎨 [FIM: PÁGINA - EXPENSES - FECHAMENTO DA JANELA]
   };
 
   const handleExport = () => {
@@ -138,6 +162,8 @@ export const ExpensesPage: React.FC<{ initialTab?: ExpenseTab }> = ({ initialTab
       title={labels.title}
       description={labels.description}
       mobileEntryLabel="Nova despesa"
+      mobileEntryOpen={entradaAberta}
+      onMobileEntryOpenChange={(aberto) => setEntradaAberta(aberto)}
       aside={
         <QuickEntryPanel
           title={labels.quickEntryTitle}
@@ -211,7 +237,7 @@ export const ExpensesPage: React.FC<{ initialTab?: ExpenseTab }> = ({ initialTab
           />
         }
       >
-        {expenses.length === 0 ? (
+        {monthExpenses.length === 0 ? (
           <EmptyState
             icon="trendingDown"
             title="Nenhum lançamento cadastrado"

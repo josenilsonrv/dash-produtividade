@@ -1,5 +1,5 @@
 // 🎨 [INÍCIO: PÁGINA - INSTALLMENTS]
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useApp } from '../context/AppContext.tsx';
 import { Button } from '../components/ui/Button.tsx';
 import { Card, MetricCard } from '../components/ui/Card.tsx';
@@ -10,24 +10,38 @@ import { Field, Input, MoneyInput } from '../components/ui/Field.tsx';
 import { Icon } from '../lib/icons.tsx';
 import { downloadText, toCsv } from '../lib/download.ts';
 import { formatMonthLabel, getCurrentMonth, monthsFromDates } from '../lib/format.ts';
-import { buildInstallmentGroups, parcelaQuitadaNoCiclo } from '../lib/installments.ts';
+import { fetchInstallments } from '../services/analytics.ts';
+import { estaCancelada } from '../lib/installments.ts';
 import type { InstallmentGroup } from '../lib/installments.ts';
 
 /** Parcelamentos: agrupa transações por `installmentGroup` e mostra o progresso. */
 export const InstallmentsPage: React.FC = () => {
-  const { transactions, categories, cards, cardStatementPayments, anteciparParcelas, cancelarParcelas, editarParcelas, formatCurrency, formatDate } = useApp();
+  const { categories, currentWorkspace, anteciparParcelas, cancelarParcelas, editarParcelas, formatCurrency, formatDate } = useApp();
   const [expanded, setExpanded] = useState<string | null>(null);
   const [editGroup, setEditGroup] = useState<InstallmentGroup | null>(null);
   const [editForm, setEditForm] = useState({ description: '', amount: '0,00' });
   const [confirm, setConfirm] = useState<{ kind: 'advance' | 'cancel'; group: InstallmentGroup } | null>(null);
 
-  // Agrupamento na FONTE ÚNICA (`src/lib/installments.ts`): o mesmo cálculo alimenta os
-  // indicadores do Dashboard — antes cada tela tinha a sua própria conta. O contexto de cartão
-  // é o que permite quitar a parcela pelo CICLO da fatura (§9/A), não pelo `status`.
-  const groups = useMemo<InstallmentGroup[]>(
-    () => buildInstallmentGroups(transactions, { cards, payments: cardStatementPayments }),
-    [transactions, cards, cardStatementPayments],
-  );
+  /*
+   * GRUPOS do SERVIDOR (§4 da fase 3): a tela NÃO baixa a coleção de transações inteira.
+   * `GET /api/analytics/installments` devolve os grupos PRONTOS (mesma conta de
+   * `buildInstallmentGroups` — paridade em `backend/tests/test_installments_parity.py`). Depois de
+   * antecipar/cancelar/editar, `versao` refaz a busca (a ação é de domínio no servidor).
+   */
+  // 🎨 [INÍCIO: PÁGINA - INSTALLMENTS - GRUPOS DO SERVIDOR]
+  const [grupos, setGrupos] = useState<InstallmentGroup[] | null>(null);
+  const [versao, setVersao] = useState(0);
+  useEffect(() => {
+    let ativo = true;
+    fetchInstallments(currentWorkspace.id)
+      .then((payload) => { if (ativo) setGrupos(payload); })
+      .catch(() => {
+        // Sem rede/erro: fica o último payload conhecido (ou vazio até a primeira resposta).
+      });
+    return () => { ativo = false; };
+  }, [currentWorkspace.id, versao]);
+  const groups = grupos ?? [];
+  // 🎨 [FIM: PÁGINA - INSTALLMENTS - GRUPOS DO SERVIDOR]
 
   const activeGroups = groups.filter((g) => g.remaining > 0);
   const monthlyCommitted = activeGroups.reduce((s, g) => s + g.monthly, 0);
@@ -51,7 +65,7 @@ export const InstallmentsPage: React.FC = () => {
     if (!confirm) return;
     const transactionIds = confirm.group.openItems.map((item) => item.id);
     setConfirm(null);
-    void anteciparParcelas({ transactionIds });
+    void anteciparParcelas({ transactionIds }).then(() => setVersao((v) => v + 1)).catch(() => {});
   };
 
   /**
@@ -63,7 +77,7 @@ export const InstallmentsPage: React.FC = () => {
     if (!confirm) return;
     const transactionIds = confirm.group.openItems.map((item) => item.id);
     setConfirm(null);
-    void cancelarParcelas({ transactionIds });
+    void cancelarParcelas({ transactionIds }).then(() => setVersao((v) => v + 1)).catch(() => {});
   };
 
   /**
@@ -78,20 +92,28 @@ export const InstallmentsPage: React.FC = () => {
       transactionIds,
       descriptionBase: editForm.description.trim(),
       amount: editAmount,
-    });
+    }).then(() => setVersao((v) => v + 1)).catch(() => {});
   };
 
   const months = useMemo(
-    () => monthsFromDates(transactions.filter((t) => t.installmentGroup).map((t) => t.date)),
-    [transactions],
+    () => monthsFromDates(groups.flatMap((g) => g.items.map((i) => i.date))),
+    [groups],
   );
   const month = months[0] ?? getCurrentMonth();
-  // "Parcela paga no mês" pelo CONTRATO: no cartão quem quita é o CICLO da fatura (§9/A).
-  const paidThisMonth = transactions.filter(
-    (t) =>
-      t.installmentGroup
-      && t.date.startsWith(month)
-      && parcelaQuitadaNoCiclo(t, { cards, payments: cardStatementPayments }),
+  /*
+   * "Parcela paga no mês" pelo CONTRATO (§9/A): o servidor já resolve a quitação por CICLO de fatura
+   * — o que NÃO está em `openItems` e não foi cancelado está quitado.
+   */
+  const idsAbertos = useMemo(
+    () => new Set(groups.flatMap((g) => g.openItems.map((i) => i.id))),
+    [groups],
+  );
+  const paidThisMonth = useMemo(
+    () =>
+      groups
+        .flatMap((g) => g.items)
+        .filter((i) => i.date.startsWith(month) && !estaCancelada(i) && !idsAbertos.has(i.id)),
+    [groups, month, idsAbertos],
   );
 
   const handleExport = () => {

@@ -4,9 +4,7 @@ import { AnimatePresence } from 'framer-motion';
 import { useApp } from '../context/AppContext.tsx';
 import { ConfirmDialog } from '../components/ui/ConfirmDialog.tsx';
 import { EmptyState } from '../components/ui/EmptyState.tsx';
-import { Field, Input, MoneyInput, Select } from '../components/ui/Field.tsx';
 import { OperationalPageLayout } from '../components/layout/OperationalPageLayout.tsx';
-import { QuickEntryPanel } from '../components/layout/QuickEntryPanel.tsx';
 import { DataListPanel } from '../components/layout/DataListPanel.tsx';
 import { PageMetrics } from '../components/layout/PageMetrics.tsx';
 import { GoalSummary } from '../components/goals/GoalSummary.tsx';
@@ -21,19 +19,37 @@ import type { Goal } from '../types/index.ts';
  * grid compacto, um card expandido por vez, detalhes INLINE (sem rota/modal).
  */
 export const GoalsPage: React.FC = () => {
-  const { goals, goalMovements, addGoal, formatCurrency, deleteGoal } = useApp();
+  const { goals, goalMovements, formatCurrency, deleteGoal } = useApp();
 
   const [expandedId, setExpandedId] = useState<string | null>(null);
-  const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<Goal | null>(null);
   const [toDelete, setToDelete] = useState<Goal | null>(null);
-  const [form, setForm] = useState({
-    name: '',
-    targetAmount: '0,00',
-    deadline: '',
-    priority: 'medium' as Goal['priority'],
-  });
-  const [errors, setErrors] = useState<Record<string, string>>({});
+  // 🎨 [INÍCIO: PÁGINA - GOALS - JANELA DO CELULAR]
+  /*
+   * Controla a janela do celular (`mobileEntryLabel`). Sem isto o layout usa o estado INTERNO e a
+   * janela continuava aberta depois de salvar — o usuário cadastrava e ficava preso na modal.
+   */
+  const [entradaAberta, setEntradaAberta] = useState(false);
+  // 🎨 [FIM: PÁGINA - GOALS - JANELA DO CELULAR]
+
+  // 🎨 [INÍCIO: PÁGINA - GOALS - PAINEL DO CADASTRO]
+  /*
+   * O formulário da meta (criar E editar) vive no PAINEL ao lado (`GoalFormModal` em modo `panel`):
+   * não há mais modal do cadastro da própria seção. `versaoDoCadastro` REMONTA o painel a cada
+   * save/cancelar — é o que devolve o formulário ao estado limpo, já que os campos pertencem ao
+   * componente, não à página.
+   */
+  const [versaoDoCadastro, setVersaoDoCadastro] = useState(0);
+
+  /** Fecha a janela do celular, encerra a edição e devolve o painel ao formulário limpo. */
+  const fecharCadastro = () => {
+    setEditing(null);
+    // 🎨 [INÍCIO: PÁGINA - GOALS - FECHAMENTO DA JANELA]
+    setEntradaAberta(false);
+    // 🎨 [FIM: PÁGINA - GOALS - FECHAMENTO DA JANELA]
+    setVersaoDoCadastro((v) => v + 1);
+  };
+  // 🎨 [FIM: PÁGINA - GOALS - PAINEL DO CADASTRO]
 
   const totalTarget = goals.reduce((s, g) => s + g.targetAmount, 0);
   const totalSaved = goals.reduce((s, g) => s + g.currentAmount, 0);
@@ -43,79 +59,28 @@ export const GoalsPage: React.FC = () => {
 
 
 
-  /** Cadastro rápido: cor e ícone ficam no modal de edição. */
-  const handleCreate = () => {
-    const next: Record<string, string> = {};
-    if (!form.name.trim()) next.name = 'Informe o nome da meta.';
-    const targetAmount = Number(form.targetAmount.replace(',', '.'));
-    if (!targetAmount || targetAmount <= 0) next.targetAmount = 'Informe um valor maior que zero.';
-    if (!form.deadline) next.deadline = 'Informe o prazo.';
-    setErrors(next);
-    if (Object.keys(next).length > 0) return;
-
-    addGoal({
-      name: form.name.trim(),
-      targetAmount,
-      currentAmount: 0,
-      deadline: form.deadline,
-      priority: form.priority,
-      icon: 'target',
-      color: '#6366f1',
-    });
-    setForm((prev) => ({ ...prev, name: '', targetAmount: '0,00', deadline: '' }));
-    setErrors({});
-  };
-
   return (
     <OperationalPageLayout
       title="Metas e Cofrinhos"
       description={`${goals.length} metas • reservas que não são despesas`}
-      mobileEntryLabel="Nova meta"
+      mobileEntryLabel={editing ? 'Editar meta' : 'Nova meta'}
+      mobileEntryOpen={editing ? true : entradaAberta}
+      onMobileEntryOpenChange={(aberto) => {
+        setEntradaAberta(aberto);
+        if (!aberto) { setEditing(null); setVersaoDoCadastro((v) => v + 1); }
+      }}
       aside={
-        <QuickEntryPanel
-          title="Nova Meta"
-          onSubmit={handleCreate}
-          submitLabel="Criar meta"
-          footer={
-            <p className="text-xs text-gray-400 dark:text-gray-500">
-              Cor e ícone podem ser ajustados depois em <strong>Editar</strong>.
-            </p>
-          }
-        >
-          <Field label="Nome" error={errors.name}>
-            <Input
-              value={form.name}
-              onChange={(e) => setForm((prev) => ({ ...prev, name: e.target.value }))}
-              placeholder="Ex: Reserva de emergência"
-              invalid={!!errors.name}
-            />
-          </Field>
-          <Field label="Valor alvo (R$)" error={errors.targetAmount}>
-            <MoneyInput
-              value={form.targetAmount}
-              onChange={(valor) => setForm((prev) => ({ ...prev, targetAmount: valor }))}
-              invalid={!!errors.targetAmount}
-            />
-          </Field>
-          <Field label="Prazo" error={errors.deadline}>
-            <Input
-              type="date"
-              value={form.deadline}
-              onChange={(e) => setForm((prev) => ({ ...prev, deadline: e.target.value }))}
-              invalid={!!errors.deadline}
-            />
-          </Field>
-          <Field label="Prioridade">
-            <Select
-              value={form.priority}
-              onChange={(e) => setForm((prev) => ({ ...prev, priority: e.target.value as Goal['priority'] }))}
-            >
-              <option value="low">Baixa</option>
-              <option value="medium">Média</option>
-              <option value="high">Alta</option>
-            </Select>
-          </Field>
-        </QuickEntryPanel>
+        /*
+         * Cadastro da seção AO LADO (padrão de Despesas): o MESMO formulário cria e edita — o modal
+         * deixou de existir. `key` remonta o painel a cada save/cancelar para limpar os campos.
+         */
+        <GoalFormModal
+          key={versaoDoCadastro}
+          variant="panel"
+          isOpen
+          onClose={fecharCadastro}
+          editing={editing}
+        />
       }
     >
       <DataListPanel
@@ -151,7 +116,7 @@ export const GoalsPage: React.FC = () => {
                     expanded={expandedId === goal.id}
                     movementCount={movementCount(goal.id)}
                     onToggle={() => setExpandedId((prev) => (prev === goal.id ? null : goal.id))}
-                    onEdit={() => { setEditing(goal); setModalOpen(true); }}
+                    onEdit={() => setEditing(goal)}
                     onDelete={() => setToDelete(goal)}
                   />
                   {expandedId === goal.id && (
@@ -166,8 +131,6 @@ export const GoalsPage: React.FC = () => {
           </div>
         )}
       </DataListPanel>
-
-      <GoalFormModal isOpen={modalOpen} onClose={() => setModalOpen(false)} editing={editing} />
 
       <ConfirmDialog
         isOpen={!!toDelete}

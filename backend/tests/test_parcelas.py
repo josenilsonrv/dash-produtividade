@@ -224,4 +224,132 @@ def test_acoes_de_parcela_validam_payload(client: TestClient) -> None:
     assert valor_invalido.status_code == 422
     assert _por_id(client, "p1")["amount"] == 300
 # 🧪 [FIM: TESTE - ACOES DE PARCELA VALIDAM PAYLOAD]
+# 🧪 [INÍCIO: TESTE - CRIAR PARCELAMENTO A MAO]
+def test_criar_parcelamento_de_cartao_usa_o_mesmo_grupo_da_fatura(client: TestClient) -> None:
+    """§C/§M3: a compra parcelada A MAO tem o MESMO tratamento da fatura importada.
+
+    Grupo deterministico (`<cartao>|<descricao>|<total>`), datas mes a mes, soma EXATA do total e
+    a primeira parcela PAGA / as futuras PENDENTES. Compra de cartao nao tem conta e nao move o
+    saldo (§I1/§D2).
+    """
+    _account(client, balance=1000)
+    _card(client)
+
+    criado = client.post(
+        "/api/transactions/installments/create",
+        json={
+            "workspaceId": "w1",
+            "type": "expense",
+            "description": "TV SAMSUNG",
+            "amount": 1000,
+            "date": f"{_ciclo()}-01",
+            "categoryId": "cat1",
+            "accountId": "acc1",
+            "cardId": "card1",
+            "tags": [],
+            "installments": 4,
+        },
+    )
+    assert criado.status_code == 201, criado.text
+    corpo = criado.json()
+    assert corpo["created"] == 4
+    # A MESMA chave da importacao da fatura (deterministica): cartao|descricao|total.
+    assert corpo["installmentGroup"] == "card1|tv samsung|4"
+
+    linhas = client.get("/api/transactions?workspaceId=w1").json()
+    assert len(linhas) == 4
+    linhas.sort(key=lambda linha: linha["installmentNumber"])
+    assert [linha["installmentNumber"] for linha in linhas] == [1, 2, 3, 4]
+    assert all(linha["installmentTotal"] == 4 for linha in linhas)
+    assert all(linha["installmentGroup"] == "card1|tv samsung|4" for linha in linhas)
+    assert round(sum(linha["amount"] for linha in linhas), 2) == 1000  # soma EXATA
+
+    datas = [linha["date"] for linha in linhas]
+    assert datas == sorted(datas)
+    assert len({data[:7] for data in datas}) == 4  # uma por mes
+
+    # A parcela do mes nasce PAGA; as futuras, PENDENTES.
+    assert linhas[0]["status"] == "paid"
+    assert all(linha["status"] == "pending" for linha in linhas[1:])
+
+    # Compra de CARTAO nao tem conta e NAO move o saldo (§I1/§D2).
+    assert all(not (linha.get("accountId") or "") for linha in linhas)
+    assert client.get("/api/accounts/acc1").json()["balance"] == 1000
+# 🧪 [FIM: TESTE - CRIAR PARCELAMENTO A MAO]
+
+
+# 🧪 [INÍCIO: TESTE - CRIAR PARCELAMENTO SEM CARTAO]
+def test_parcelamento_sem_cartao_movimenta_so_a_parcela_do_mes(client: TestClient) -> None:
+    """Sem cartao: a parcela do mes sai do saldo e as futuras ficam PENDENTES (previsto)."""
+    _account(client, balance=1000)
+
+    criado = client.post(
+        "/api/transactions/installments/create",
+        json={
+            "workspaceId": "w1",
+            "type": "expense",
+            "description": "Curso",
+            "amount": 300,
+            "date": f"{_ciclo()}-01",
+            "categoryId": "cat1",
+            "accountId": "acc1",
+            "installments": 3,
+        },
+    )
+    assert criado.status_code == 201, criado.text
+    # Sem cartao o grupo comeca vazio (a chave e' `<cartao>|<descricao>|<total>`).
+    assert criado.json()["installmentGroup"] == "|curso|3"
+
+    linhas = client.get("/api/transactions?workspaceId=w1").json()
+    assert len(linhas) == 3
+    assert round(sum(linha["amount"] for linha in linhas), 2) == 300
+    # So' a parcela com data ate' hoje saiu do saldo (100 de 1000).
+    assert client.get("/api/accounts/acc1").json()["balance"] == 900
+# 🧪 [FIM: TESTE - CRIAR PARCELAMENTO SEM CARTAO]
+
+
+# 🧪 [INÍCIO: TESTE - CRIAR PARCELAMENTO VALIDA]
+def test_criar_parcelamento_valida_quantidade_e_conta_corrente(client: TestClient) -> None:
+    """Menos de 2 parcelas, acima do limite ou parcela PAGA fora da conta corrente → 422."""
+    _account(client, balance=1000)
+    base = {
+        "workspaceId": "w1",
+        "type": "expense",
+        "description": "Curso",
+        "amount": 300,
+        "date": f"{_ciclo()}-01",
+        "categoryId": "cat1",
+        "accountId": "acc1",
+    }
+
+    uma = client.post("/api/transactions/installments/create", json={**base, "installments": 1})
+    assert uma.status_code == 422
+
+    demais = client.post("/api/transactions/installments/create", json={**base, "installments": 99})
+    assert demais.status_code == 422
+
+    poupanca = client.post(
+        "/api/accounts",
+        json={
+            "id": "acc2",
+            "workspaceId": "w1",
+            "name": "Poupanca",
+            "institution": "Banco",
+            "type": "savings",
+            "color": "#000000",
+            "icon": "wallet",
+            "currency": "BRL",
+        },
+    )
+    assert poupanca.status_code == 201, poupanca.text
+
+    fora_da_corrente = client.post(
+        "/api/transactions/installments/create",
+        json={**base, "accountId": "acc2", "installments": 3},
+    )
+    assert fora_da_corrente.status_code == 422  # §59
+
+    # NADA foi gravado em nenhuma das recusas.
+    assert client.get("/api/transactions?workspaceId=w1").json() == []
+# 🧪 [FIM: TESTE - CRIAR PARCELAMENTO VALIDA]
 # 🧪 [FIM: TESTE - PARCELAS]

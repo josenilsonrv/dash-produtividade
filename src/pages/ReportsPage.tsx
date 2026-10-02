@@ -1,5 +1,5 @@
 // 🎨 [INÍCIO: PÁGINA - REPORTS]
-import { Fragment, useMemo, useState } from 'react';
+import { Fragment, useEffect, useMemo, useState } from 'react';
 import { AnimatePresence } from 'framer-motion';
 import { useApp } from '../context/AppContext.tsx';
 import { Button } from '../components/ui/Button.tsx';
@@ -11,7 +11,9 @@ import { reportSections } from '../lib/reportSections.ts';
 import type { ReportKind } from '../lib/reportSections.ts';
 import { downloadText, openPrintableHtml, toCsv } from '../lib/download.ts';
 import { formatDate, todayISO } from '../lib/format.ts';
-import { totalByType } from '../lib/totals.ts';
+import { fetchMonthly } from '../services/analytics.ts';
+import { buscarFatia } from '../services/queries.ts';
+import type { Transaction } from '../types/index.ts';
 
 /**
  * Relatórios: visão anual + 8 cards que abrem painéis de análise INLINE.
@@ -20,7 +22,7 @@ import { totalByType } from '../lib/totals.ts';
  * "Personalizado" exporta só o período/tipo escolhido — os botões do topo exportam tudo.
  */
 export const ReportsPage: React.FC = () => {
-  const { transactions, currentWorkspace, formatCurrency } = useApp();
+  const { currentWorkspace, formatCurrency } = useApp();
   // Um relatório expandido por vez (mesma mecânica da tela de Cartões).
   const [expandedKind, setExpandedKind] = useState<ReportKind | null>(null);
 
@@ -30,26 +32,41 @@ export const ReportsPage: React.FC = () => {
 
   const toggleReport = (kind: ReportKind) => setExpandedKind((prev) => (prev === kind ? null : kind));
 
-  const monthlyData = useMemo(() => {
-    const months = [];
-    for (let i = 11; i >= 0; i--) {
-      const d = new Date();
-      d.setMonth(d.getMonth() - i);
-      const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
-      const label = d.toLocaleDateString('pt-BR', { month: 'short', year: '2-digit' });
-      const monthTx = transactions.filter(t => t.date.startsWith(key));
-      // Receitas/despesas do mês pelo CONTRATO (§3) — mesma regra do Dashboard e da DRE.
-      const inc = totalByType(monthTx, 'income');
-      const exp = totalByType(monthTx, 'expense');
-      months.push({ month: label, receitas: inc, despesas: exp });
-    }
-    return months;
-  }, [transactions]);
+  /*
+   * FATIA/AGREGADO por SERVIDOR (§4 da fase 3): a visão anual (12 meses) vem de
+   * `GET /api/analytics/monthly` — a tela NÃO baixa a coleção de `transactions` ao abrir.
+   */
+  // 🎨 [INÍCIO: PÁGINA - REPORTS - SERIE DE 12 MESES DO SERVIDOR]
+  const [monthlyData, setMonthlyData] = useState<{ month: string; receitas: number; despesas: number }[]>([]);
+  useEffect(() => {
+    let ativo = true;
+    fetchMonthly(currentWorkspace.id, 12)
+      .then((pontos) => {
+        if (!ativo) return;
+        setMonthlyData(
+          pontos.map((p) => {
+            const [ano, mes] = p.month.split('-').map(Number);
+            const label = new Date(ano, mes - 1, 1).toLocaleDateString('pt-BR', { month: 'short', year: '2-digit' });
+            return { month: label, receitas: p.income, despesas: p.expense };
+          }),
+        );
+      })
+      .catch(() => {
+        // Sem rede/erro: mantém a série conhecida.
+      });
+    return () => { ativo = false; };
+  }, [currentWorkspace.id]);
+  // 🎨 [FIM: PÁGINA - REPORTS - SERIE DE 12 MESES DO SERVIDOR]
 
   const handleExportCsv = () => {
-    const rows: (string | number)[][] = [['Data', 'Descrição', 'Tipo', 'Valor']];
-    transactions.forEach((t) => rows.push([t.date, t.description, t.type, t.amount]));
-    downloadText(`relatorio-transacoes-${todayISO()}.csv`, toCsv(rows), 'text/csv;charset=utf-8');
+    // EXPORT é ação EXPLÍCITA: busca o histórico completo SOB DEMANDA (nunca ao abrir a tela).
+    void buscarFatia<Transaction[]>('transactions', {})
+      .then((todas) => {
+        const rows: (string | number)[][] = [['Data', 'Descrição', 'Tipo', 'Valor']];
+        todas.forEach((t) => rows.push([t.date, t.description, t.type, t.amount]));
+        downloadText(`relatorio-transacoes-${todayISO()}.csv`, toCsv(rows), 'text/csv;charset=utf-8');
+      })
+      .catch(() => {});
   };
 
   const handleExportPdf = () => {

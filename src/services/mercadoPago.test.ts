@@ -100,11 +100,12 @@ describe('recarregamento das telas', () => {
     const dados = await importarDoMercadoPago('w1', { hours: 24 });
 
     expect(syncMudouAlgo(dados)).toBe(false);
-    // Mesmo quando o resumo diz "0 novo", o CACHE é relido: o banco pode já ter os lançamentos
-    // (ex.: uma tentativa anterior que gravou e estourou o tempo). Era o "sincronizou e não
-    // aparece" — os lançamentos existiam no banco e a tela continuava vazia até um F5.
+    // Mesmo quando o resumo diz "0 novo", o refresh pós-sync roda SEMPRE: o banco pode já ter os
+    // lançamentos (ex.: tentativa anterior que gravou e estourou o tempo). §5 (virada): a coleção de
+    // `transactions` NÃO é mais recarregada inteira — o refresh INVALIDA as fatias (as telas releem
+    // a janela) e re-lê as demais coleções; por isso o sinal aqui é a releitura das contas.
     expect(urls[0]).toContain('/mercadopago/sync');
-    expect(urls.some((u) => u.includes('/transactions'))).toBe(true);
+    expect(urls.some((u) => u.includes('/accounts'))).toBe(true);
   });
 
   it('"Importar do Mercado Pago" espera o teto de LOTE: a ingestão cresce com o histórico', async () => {

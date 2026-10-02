@@ -100,6 +100,19 @@ describe('financialSeries — gráfico de barras e saldo (contrato §3)', () => 
     const ultimo = model.points[model.points.length - 1];
     expect(Number(ultimo.outflow)).toBe(100);
   });
+
+  it('monta o modelo a partir dos BUCKETS do SERVIDOR (sem a coleção)', () => {
+    const buckets = [
+      { key: '2024-02', label: 'Fev', income: 1000, expense: 300, fixed: 100, variable: 200, cashIn: 1000, cashOut: 300 },
+      { key: '2024-03', label: 'Mar', income: 2000, expense: 500, fixed: 200, variable: 300, cashIn: 2000, cashOut: 500 },
+    ];
+    const model = buildChartModel('incomeExpense', 'personal', { accounts: semSaldo, context: 'personal', buckets });
+
+    expect(model.points).toHaveLength(2);
+    const ultimo = model.points[model.points.length - 1];
+    expect(Number(ultimo.income)).toBe(2000);
+    expect(Number(ultimo.expense)).toBe(500);
+  });
 });
 
 /**

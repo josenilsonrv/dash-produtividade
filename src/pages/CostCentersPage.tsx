@@ -12,9 +12,10 @@ import { QuickEntryPanel } from '../components/layout/QuickEntryPanel.tsx';
 import { DataListPanel } from '../components/layout/DataListPanel.tsx';
 import { PageMetrics } from '../components/layout/PageMetrics.tsx';
 import { Icon } from '../lib/icons.tsx';
-import { formatMonthLabel, getCurrentMonth, monthsFromDates } from '../lib/format.ts';
+import { formatMonthLabel, getCurrentMonth } from '../lib/format.ts';
 import { costCenterStructure } from '../lib/reportSections.ts';
-import type { CostCenter } from '../types/index.ts';
+import { useConsultaFatiada } from '../services/queries.ts';
+import type { CostCenter, Transaction } from '../types/index.ts';
 
 // 🎨 [INÍCIO: PÁGINA - COSTCENTERS - CENTER LINE]
 interface CenterLine {
@@ -48,7 +49,7 @@ const UNASSIGNED = '__unassigned__';
 // 🎨 [FIM: PÁGINA - COSTCENTERS - CENTER GROUP]
 // 🎨 [INÍCIO: PÁGINA - COSTCENTERS - COST CENTERS PAGE]
 export const CostCentersPage: React.FC = () => {
-  const { transactions, categories, costCenters, addCostCenter, updateCostCenter, deleteCostCenter, formatCurrency } = useApp();
+  const { categories, costCenters, addCostCenter, updateCostCenter, deleteCostCenter, formatCurrency } = useApp();
 
   const [name, setName] = useState('');
   const [nameError, setNameError] = useState('');
@@ -56,15 +57,30 @@ export const CostCentersPage: React.FC = () => {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editingName, setEditingName] = useState('');
   const [toDelete, setToDelete] = useState<CostCenter | null>(null);
+  // 🎨 [INÍCIO: PÁGINA - COSTCENTERS - JANELA DO CELULAR]
+  /*
+   * Controla a janela do celular (`mobileEntryLabel`). Sem isto o layout usa o estado INTERNO e a
+   * janela continuava aberta depois de salvar — o usuário cadastrava e ficava preso na modal.
+   */
+  const [entradaAberta, setEntradaAberta] = useState(false);
+  // 🎨 [FIM: PÁGINA - COSTCENTERS - JANELA DO CELULAR]
 
-  const expenses = useMemo(
-    () => transactions.filter((t) => t.type === 'expense'),
-    [transactions],
-  );
-
-  const months = useMemo(() => monthsFromDates(expenses.map((t) => t.date)), [expenses]);
+  /*
+   * FATIA por PERÍODO (§T3 / `services/queries.ts`): a tela NÃO precisa da coleção de transações
+   * INTEIRA. O seletor de mês vem de `transactions/months?type=expense` (§3.2) e o mês lido do
+   * servidor (`GET /api/transactions?type=expense&from&to`).
+   */
+  // 🎨 [INÍCIO: PÁGINA - COSTCENTERS - FATIA POR PERIODO]
+  const { dados: mesesServidor } = useConsultaFatiada<string[]>('transactions/months', { type: 'expense' });
+  const months = mesesServidor ?? [];
   const month = months.includes(selectedMonth) ? selectedMonth : months[0] ?? getCurrentMonth();
-  const monthExpenses = useMemo(() => expenses.filter((t) => t.date.startsWith(month)), [expenses, month]);
+  const { dados: doMesServidor } = useConsultaFatiada<Transaction[]>('transactions', {
+    type: 'expense',
+    from: `${month}-01`,
+    to: `${month}-31`,
+  });
+  const monthExpenses = doMesServidor ?? [];
+  // 🎨 [FIM: PÁGINA - COSTCENTERS - FATIA POR PERIODO]
 
   const groups = useMemo<CenterGroup[]>(() => {
     const build = (id: string, center?: CostCenter): CenterGroup => {
@@ -106,6 +122,9 @@ export const CostCentersPage: React.FC = () => {
     addCostCenter({ name: value });
     setName('');
     setNameError('');
+    // 🎨 [INÍCIO: PÁGINA - COSTCENTERS - FECHAMENTO DA JANELA]
+    setEntradaAberta(false);
+    // 🎨 [FIM: PÁGINA - COSTCENTERS - FECHAMENTO DA JANELA]
   };
 
   const handleRename = (id: string) => {
@@ -123,6 +142,8 @@ export const CostCentersPage: React.FC = () => {
       title="Centros de Custo"
       description="Custos fixos e variáveis por centro de custo do workspace ativo"
       mobileEntryLabel="Novo centro de custo"
+      mobileEntryOpen={entradaAberta}
+      onMobileEntryOpenChange={(aberto) => setEntradaAberta(aberto)}
       aside={
         <QuickEntryPanel title="Novo Centro de Custo" onSubmit={handleCreate} submitLabel="Adicionar">
           <Field label="Nome" error={nameError}>

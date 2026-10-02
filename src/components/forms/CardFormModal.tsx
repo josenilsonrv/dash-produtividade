@@ -1,5 +1,6 @@
 // 🎨 [INÍCIO: COMPONENTE - CARDFORMMODAL]
 import { useEffect, useState } from 'react';
+import type { ReactNode } from 'react';
 import { FormModal } from '../ui/FormModal.tsx';
 import { Field, Input, MoneyInput, Select } from '../ui/Field.tsx';
 import { useApp } from '../../context/AppContext.tsx';
@@ -10,6 +11,9 @@ export interface CardFormModalProps {
   isOpen: boolean;
   onClose: () => void;
   editing?: CreditCard | null;
+  /** `'panel'` renderiza o cadastro AO LADO (aside) em vez da janela. */
+  variant?: 'modal' | 'panel';
+  footer?: ReactNode;
 }
 // 🎨 [FIM: COMPONENTE - CARDFORMMODAL - CARD FORM MODAL PROPS]
 
@@ -42,7 +46,7 @@ const emptyForm = (): FormState => ({
 // 🎨 [FIM: COMPONENTE - CARDFORMMODAL - FORM STATE]
 
 // 🎨 [INÍCIO: COMPONENTE - CARDFORMMODAL - CARD FORM MODAL]
-export const CardFormModal: React.FC<CardFormModalProps> = ({ isOpen, onClose, editing }) => {
+export const CardFormModal: React.FC<CardFormModalProps> = ({ isOpen, onClose, editing, variant, footer }) => {
   const { accounts, addCard, updateCard } = useApp();
   const [form, setForm] = useState<FormState>(emptyForm);
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -109,6 +113,8 @@ export const CardFormModal: React.FC<CardFormModalProps> = ({ isOpen, onClose, e
       title={editing ? 'Editar Cartão' : 'Novo Cartão'}
       onSubmit={handleSubmit}
       submitLabel={editing ? 'Salvar alterações' : 'Criar cartão'}
+      variant={variant}
+      footer={footer}
     >
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
         <Field label="Nome" error={errors.name}>

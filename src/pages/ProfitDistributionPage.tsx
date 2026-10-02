@@ -1,5 +1,5 @@
 // 🎨 [INÍCIO: PÁGINA - PROFITDISTRIBUTION]
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useApp } from '../context/AppContext.tsx';
 import { ConfirmDialog } from '../components/ui/ConfirmDialog.tsx';
 import { EmptyState } from '../components/ui/EmptyState.tsx';
@@ -9,10 +9,12 @@ import { QuickEntryPanel } from '../components/layout/QuickEntryPanel.tsx';
 import { DataListPanel } from '../components/layout/DataListPanel.tsx';
 import { PageMetrics } from '../components/layout/PageMetrics.tsx';
 import { Icon } from '../lib/icons.tsx';
-import { buildDre } from '../lib/dre.ts';
 import { formatMonthLabel, getCurrentMonth, todayISO } from '../lib/format.ts';
 import { generateId } from '../lib/id.ts';
+import { fetchDre } from '../services/analytics.ts';
+import { useConsultaFatiada } from '../services/queries.ts';
 import { contaPadrao } from '../services/settings.ts';
+import type { DreResult } from '../lib/dre.ts';
 import type { ProfitDistribution, Transaction } from '../types/index.ts';
 
 // 🎨 [INÍCIO: PÁGINA - PROFITDISTRIBUTION - DISTRIBUTION FORM]
@@ -52,13 +54,20 @@ const emptyForm = (accounts: { id: string }[]): DistributionForm => ({
 // 🎨 [INÍCIO: PÁGINA - PROFITDISTRIBUTION - PROFIT DISTRIBUTION PAGE]
 export const ProfitDistributionPage: React.FC = () => {
   const {
-    profitDistributions, transactions, categories, accounts,
+    profitDistributions, categories, accounts, currentWorkspace,
     addProfitDistribution, addTransaction, deleteProfitDistribution, formatCurrency, formatDate,
   } = useApp();
 
   const [form, setForm] = useState<DistributionForm>(() => emptyForm(accounts));
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [toDelete, setToDelete] = useState<ProfitDistribution | null>(null);
+  // 🎨 [INÍCIO: PÁGINA - PROFITDISTRIBUTION - JANELA DO CELULAR]
+  /*
+   * Controla a janela do celular (`mobileEntryLabel`). Sem isto o layout usa o estado INTERNO e a
+   * janela continuava aberta depois de salvar — o usuário cadastrava e ficava preso na modal.
+   */
+  const [entradaAberta, setEntradaAberta] = useState(false);
+  // 🎨 [FIM: PÁGINA - PROFITDISTRIBUTION - JANELA DO CELULAR]
 
   const currentMonth = getCurrentMonth();
   const year = currentMonth.slice(0, 4);
@@ -70,8 +79,30 @@ export const ProfitDistributionPage: React.FC = () => {
     .filter((d) => d.competence.startsWith(year))
     .reduce((s, d) => s + d.amount, 0);
 
-  // O lucro apurado vem da MESMA fonte da DRE.
-  const dre = buildDre(currentMonth, transactions, categories);
+  // O lucro apurado vem da MESMA fonte da DRE (§F2): `GET /api/analytics/dre` do mês corrente.
+  const [dre, setDre] = useState<DreResult | null>(null);
+  useEffect(() => {
+    let ativo = true;
+    fetchDre(currentWorkspace.id, currentMonth)
+      .then((payload) => { if (ativo) setDre(payload); })
+      .catch(() => {
+        // Sem rede/erro: fica o último payload conhecido (ou 0 até a primeira resposta).
+      });
+    return () => { ativo = false; };
+  }, [currentWorkspace.id, currentMonth]);
+  const netResult = dre?.netResult ?? 0;
+
+  /*
+   * FATIA do DIA da retirada (§T3 / `services/queries.ts`): o único uso de `transactions` aqui era a
+   * idempotência (`externalId` `profit:<id>`). O lançamento nasce na data escolhida, então a fatia
+   * do dia basta — sem hidratar a coleção inteira de transações.
+   */
+  // 🎨 [INÍCIO: PÁGINA - PROFITDISTRIBUTION - FATIA DO DIA]
+  const { dados: doDiaServidor } = useConsultaFatiada<Transaction[]>('transactions', {
+    from: form.date,
+    to: form.date,
+  });
+  // 🎨 [FIM: PÁGINA - PROFITDISTRIBUTION - FATIA DO DIA]
   const partners = new Set(profitDistributions.map((d) => d.partner.toLowerCase()));
 
   /** Categorias de saída (custo/despesa ou ambas) — a subcategoria é o "submotivo". */
@@ -104,7 +135,7 @@ export const ProfitDistributionPage: React.FC = () => {
      * mesmo recebível não duplica o lançamento.
      */
     const externalId = `profit:${distribuicao.id}`;
-    if (!transactions.some((t) => t.externalId === externalId)) {
+    if (!(doDiaServidor ?? []).some((t) => t.externalId === externalId)) {
       const lancamento: Transaction = {
         id: generateId(),
         type: 'expense',
@@ -127,6 +158,9 @@ export const ProfitDistributionPage: React.FC = () => {
 
     setForm((prev) => ({ ...prev, partner: '', amount: '0,00' }));
     setErrors({});
+    // 🎨 [INÍCIO: PÁGINA - PROFITDISTRIBUTION - FECHAMENTO DA JANELA]
+    setEntradaAberta(false);
+    // 🎨 [FIM: PÁGINA - PROFITDISTRIBUTION - FECHAMENTO DA JANELA]
   };
 
   return (
@@ -134,6 +168,8 @@ export const ProfitDistributionPage: React.FC = () => {
       title="Distribuição de Lucros"
       description="Rateio do resultado entre os sócios — fora da DRE operacional"
       mobileEntryLabel="Nova distribuição"
+      mobileEntryOpen={entradaAberta}
+      onMobileEntryOpenChange={(aberto) => setEntradaAberta(aberto)}
       aside={
         <QuickEntryPanel title="Nova Distribuição" onSubmit={handleSubmit} submitLabel="Registrar">
           <Field label="Sócio" error={errors.partner}>
@@ -190,8 +226,8 @@ export const ProfitDistributionPage: React.FC = () => {
               { label: 'Sócios', value: String(partners.size) },
               {
                 label: 'Lucro apurado (mês)',
-                value: formatCurrency(dre.netResult),
-                tone: dre.netResult >= 0 ? 'positive' : 'negative',
+                value: formatCurrency(netResult),
+                tone: netResult >= 0 ? 'positive' : 'negative',
               },
             ]}
           />

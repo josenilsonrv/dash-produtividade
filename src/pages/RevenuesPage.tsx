@@ -14,12 +14,14 @@ import { TransactionFields } from '../components/forms/TransactionFields.tsx';
 import { CategoryFormModal } from '../components/forms/CategoryFormModal.tsx';
 import { Icon } from '../lib/icons.tsx';
 import { downloadText, toCsv } from '../lib/download.ts';
-import { formatMonthLabel, getCurrentMonth, monthsFromDates } from '../lib/format.ts';
+import { formatMonthLabel, getCurrentMonth } from '../lib/format.ts';
 import { categoryBreakdownWithColor, statusBreakdown } from '../lib/reportSections.ts';
 import { creditosSemContrapartidaTotal, monthTotals } from '../lib/totals.ts';
 import { emptyTransactionForm, formToTransaction, validateTransactionForm } from '../lib/transactionForm.ts';
 import { contaPadrao } from '../services/settings.ts';
+import { useConsultaFatiada } from '../services/queries.ts';
 import type { TransactionFormState } from '../lib/transactionForm.ts';
+import type { Transaction } from '../types/index.ts';
 
 /**
  * Entradas de caixa no padrão compacto `FAZER | ACOMPANHAR`.
@@ -28,7 +30,7 @@ import type { TransactionFormState } from '../lib/transactionForm.ts';
  * na Empresa — os rótulos vêm de `useWorkspaceConfig()`.
  */
 export const RevenuesPage: React.FC = () => {
-  const { transactions, categories, accounts, currentWorkspace, addTransaction, formatCurrency, formatDate } = useApp();
+  const { categories, accounts, currentWorkspace, addTransaction, formatCurrency, formatDate } = useApp();
   const labels = useWorkspaceConfig().revenues;
 
   const [selectedMonth, setSelectedMonth] = useState('');
@@ -38,20 +40,36 @@ export const RevenuesPage: React.FC = () => {
   const [form, setForm] = useState<TransactionFormState>(() =>
     emptyTransactionForm({ type: 'income', accountId: contaPadrao(accounts) }),
   );
+  // 🎨 [INÍCIO: PÁGINA - REVENUES - JANELA DO CELULAR]
+  /*
+   * Controla a janela do celular (`mobileEntryLabel`). Sem isto o layout usa o estado INTERNO e a
+   * janela continuava aberta depois de salvar — o usuário cadastrava e ficava preso na modal.
+   */
+  const [entradaAberta, setEntradaAberta] = useState(false);
+  // 🎨 [FIM: PÁGINA - REVENUES - JANELA DO CELULAR]
 
-  const income = useMemo(
-    () => transactions.filter((t) => t.type === 'income').sort((a, b) => b.date.localeCompare(a.date)),
-    [transactions],
-  );
-
-  const months = useMemo(() => monthsFromDates(income.map((t) => t.date)), [income]);
+  /*
+   * FATIA por PERÍODO (§T3 / `services/queries.ts`): a tela NÃO precisa da coleção de transações
+   * INTEIRA. O seletor de mês vem de `transactions/months?type=income` (só os meses COM receita, §3.2)
+   * e a lista lê o MÊS selecionado do servidor (`GET /api/transactions?from&to`). Abrir as Receitas
+   * não baixa o histórico todo — o que importa quando a base cresce.
+   */
+  // 🎨 [INÍCIO: PÁGINA - REVENUES - FATIA POR PERIODO]
+  const { dados: mesesServidor } = useConsultaFatiada<string[]>('transactions/months', { type: 'income' });
+  const months = mesesServidor ?? [];
   const month = months.includes(selectedMonth) ? selectedMonth : months[0] ?? getCurrentMonth();
-  const monthIncome = useMemo(() => income.filter((t) => t.date.startsWith(month)), [income, month]);
+
+  const { dados: doMesServidor } = useConsultaFatiada<Transaction[]>('transactions', {
+    from: `${month}-01`,
+    to: `${month}-31`,
+  });
   /** TODOS os lançamentos do mês: base do CONTRATO (§3), que também enxerga o crédito sem contrapartida. */
-  const monthTransactions = useMemo(
-    () => transactions.filter((t) => t.date.startsWith(month)),
-    [transactions, month],
+  const monthTransactions = doMesServidor ?? [];
+  const monthIncome = useMemo(
+    () => monthTransactions.filter((t) => t.type === 'income').sort((a, b) => b.date.localeCompare(a.date)),
+    [monthTransactions],
   );
+  // 🎨 [FIM: PÁGINA - REVENUES - FATIA POR PERIODO]
 
   /*
    * "Recebido" = o MESMO número do Dashboard e da DRE: `monthTotals` (contrato §3) soma a receita
@@ -101,6 +119,9 @@ export const RevenuesPage: React.FC = () => {
     addTransaction(formToTransaction({ ...form, type: 'income' }));
     setForm((prev) => emptyTransactionForm({ type: 'income', accountId: prev.accountId }));
     setErrors({});
+    // 🎨 [INÍCIO: PÁGINA - REVENUES - FECHAMENTO DA JANELA]
+    setEntradaAberta(false);
+    // 🎨 [FIM: PÁGINA - REVENUES - FECHAMENTO DA JANELA]
   };
 
   const handleExport = () => {
@@ -123,6 +144,8 @@ export const RevenuesPage: React.FC = () => {
       title={labels.title}
       description={labels.description}
       mobileEntryLabel="Nova receita"
+      mobileEntryOpen={entradaAberta}
+      onMobileEntryOpenChange={(aberto) => setEntradaAberta(aberto)}
       aside={
         <QuickEntryPanel
           title={labels.quickEntryTitle}
@@ -185,7 +208,7 @@ export const RevenuesPage: React.FC = () => {
           />
         }
       >
-        {income.length === 0 ? (
+        {monthIncome.length === 0 ? (
           <EmptyState
             icon="trendingUp"
             title="Nenhum lançamento cadastrado"

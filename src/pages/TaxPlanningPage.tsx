@@ -10,7 +10,8 @@ import { QuickEntryPanel } from '../components/layout/QuickEntryPanel.tsx';
 import { DataListPanel } from '../components/layout/DataListPanel.tsx';
 import { PageMetrics } from '../components/layout/PageMetrics.tsx';
 import { Icon } from '../lib/icons.tsx';
-import { buildDre } from '../lib/dre.ts';
+import { fetchDre } from '../services/analytics.ts';
+import type { DreResult } from '../lib/dre.ts';
 import { monthlyPayroll } from '../lib/payroll.ts';
 import {
   formatCurrency, formatDate, formatMonthLabel, formatPercent, lastMonths, todayISO,
@@ -81,20 +82,43 @@ const basisLabel = (basis: 'revenue' | 'profit' | 'fixed'): string =>
 export const TaxPlanningPage: React.FC = () => {
   const {
     currentWorkspace, taxProfile, saveTaxProfile,
-    transactions, categories, proLaboreList, employees,
+    proLaboreList, employees,
   } = useApp();
 
   const [form, setForm] = useState<ProfileForm>(() => toForm(taxProfile));
   const [errors, setErrors] = useState<Record<string, string>>({});
+  // 🎨 [INÍCIO: PÁGINA - TAXPLANNING - JANELA DO CELULAR]
+  /*
+   * Controla a janela do celular (`mobileEntryLabel`). Sem isto o layout usa o estado INTERNO e a
+   * janela continuava aberta depois de salvar — o usuário cadastrava e ficava preso na modal.
+   */
+  const [entradaAberta, setEntradaAberta] = useState(false);
+  // 🎨 [FIM: PÁGINA - TAXPLANNING - JANELA DO CELULAR]
 
   // Troca de ambiente ou novo salvamento recarrega o formulário.
   useEffect(() => { setForm(toForm(taxProfile)); }, [taxProfile]);
 
   const months = useMemo(() => lastMonths(12), []);
-  const dreMonths = useMemo(
-    () => months.map((month) => buildDre(month, transactions, categories)),
-    [months, transactions, categories],
-  );
+
+  /*
+   * DRE de cada mês VEM DO SERVIDOR (§F2 / §4 da fase 3): a tela NÃO lê a coleção de `transactions`.
+   * UMA leva de requisições (por mês) alimenta a sugestão de alíquota e a projeção anual.
+   */
+  // 🎨 [INÍCIO: PÁGINA - TAXPLANNING - DRE MONTHS DO SERVIDOR]
+  const [dreMonths, setDreMonths] = useState<DreResult[]>([]);
+  useEffect(() => {
+    let ativo = true;
+    Promise.all(
+      months.map((month) => fetchDre(currentWorkspace.id, month).catch(() => null)),
+    ).then((resultados) => {
+      if (!ativo) return;
+      setDreMonths(resultados.filter((r): r is DreResult => r !== null));
+    }).catch(() => {
+      // Sem rede/erro: mantém o que já havia (a tela mostra as métricas disponíveis).
+    });
+    return () => { ativo = false; };
+  }, [months, currentWorkspace.id]);
+  // 🎨 [FIM: PÁGINA - TAXPLANNING - DRE MONTHS DO SERVIDOR]
 
   const payroll = useMemo(() => monthlyPayroll(proLaboreList, employees), [proLaboreList, employees]);
   const suggestion = useMemo(() => suggestEffectiveRate(dreMonths), [dreMonths]);
@@ -148,6 +172,9 @@ export const TaxPlanningPage: React.FC = () => {
     setErrors(next);
     if (Object.keys(next).length > 0) return;
     saveTaxProfile({ ...profile, updatedAt: todayISO() });
+    // 🎨 [INÍCIO: PÁGINA - TAXPLANNING - FECHAMENTO DA JANELA]
+    setEntradaAberta(false);
+    // 🎨 [FIM: PÁGINA - TAXPLANNING - FECHAMENTO DA JANELA]
   };
 
   if (currentWorkspace.type !== 'business') {
@@ -173,6 +200,8 @@ export const TaxPlanningPage: React.FC = () => {
       title="Planejamento Tributário"
       description="Estimativa gerencial sobre a sua DRE e a sua folha — não substitui a apuração do contador"
       mobileEntryLabel="Perfil tributário"
+      mobileEntryOpen={entradaAberta}
+      onMobileEntryOpenChange={(aberto) => setEntradaAberta(aberto)}
       aside={
         <QuickEntryPanel
           title="Perfil Tributário"

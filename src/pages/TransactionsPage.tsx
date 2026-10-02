@@ -2,33 +2,48 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useApp } from '../context/AppContext.tsx';
 import { useConsultaFatiada } from '../services/queries.ts';
-import { garantirRecursos } from '../services/db.ts';
+import { useEmVista } from '../hooks/useEmVista.ts';
 import { Button } from '../components/ui/Button.tsx';
 import { Card } from '../components/ui/Card.tsx';
 import { EmptyState } from '../components/ui/EmptyState.tsx';
 import { ConfirmDialog } from '../components/ui/ConfirmDialog.tsx';
 import { ItemActionsMenu } from '../components/ui/ItemActionsMenu.tsx';
+import { StatusBadge } from '../components/ui/StatusBadge.tsx';
 import { TransactionFormModal } from '../components/forms/TransactionFormModal.tsx';
 import { Icon, resolveIcon } from '../lib/icons.tsx';
-import { alcanceDaRegra, ehRotuloEstrutural, fatorPreferencial, ROTULO_DO_FATOR, textoDaChave, validarChaveDaRegra } from '../lib/categorizer.ts';
+import { ehRotuloEstrutural, fatorPreferencial, ROTULO_DO_FATOR, textoDaChave, validarChaveDaRegra } from '../lib/categorizer.ts';
+import { estadoDaPaginacao } from '../lib/listaPaginada.ts';
+import { formatMonthLabel } from '../lib/format.ts';
+import { fetchRulePreview } from '../services/categoryRules.ts';
+import type { AlcanceDaRegra } from '../lib/categorizer.ts';
 import { isImported, mudancaEmLote, sourceLabel } from '../lib/transactionSource.ts';
+import { classificacaoNoCiclo } from '../lib/installments.ts';
+import { STATUS_LABEL } from '../lib/financeRules.ts';
 import { useWorkspaceConfig } from '../hooks/useWorkspaceConfig.ts';
 import type { Transaction } from '../types/index.ts';
 
 /**
- * Teto de RENDERIZAÇÃO da tabela (mesmo padrão de `PreviaDoLote`).
+ * Tamanho do LOTE da tabela: quantos lançamentos vêm por vez do servidor (`?limit=`).
  *
- * O resto fica a um clique no "Mostrar mais" e a contagem sempre à vista. Antes a tabela desenhava
- * SEMPRE só os 20 primeiros (`slice(0, 20)`): o cabeçalho dizia "137 transações encontradas" e as
- * outras 117 não existiam em lugar nenhum — corte fixo que mentia sobre o que havia.
+ * O resto entra pela ROLAGEM (a sentinela no fim da lista, §6) e a contagem fica sempre à vista.
+ * Antes a tabela desenhava SEMPRE só os 20 primeiros (`slice(0, 20)`): o cabeçalho dizia "137
+ * transações encontradas" e as outras 117 não existiam em lugar nenhum — corte fixo que mentia
+ * sobre o que havia.
  */
 const LIMITE_VISIVEL = 20;
 
 export const TransactionsPage: React.FC = () => {
-  const { transactions, categories, accounts, formatCurrency, formatDate, deleteTransaction, updateTransaction, addCategoryRule, pushToast } = useApp();
-  const [filter, setFilter] = useState({ type: '', category: '', account: '', status: '', search: '', origin: '' });
-  const [modalOpen, setModalOpen] = useState(false);
+  const { categories, accounts, cards, cardStatementPayments, currentWorkspace, formatCurrency, formatDate, deleteTransaction, updateTransaction, addCategoryRule, pushToast } = useApp();
+  const [filter, setFilter] = useState({ type: '', category: '', account: '', status: '', search: '', origin: '', month: '' });
   const [editing, setEditing] = useState<Transaction | null>(null);
+  // 🎨 [INÍCIO: PÁGINA - TRANSACTIONS - ESTADO DA JANELA]
+  /*
+   * O cadastro da seção vive na JANELA (`TransactionFormModal`) — o MESMO formulário cria e edita,
+   * como no "+" global do menu inferior (`MainLayout`). `modalOpen` abre/fecha e `editing` decide
+   * entre criar e editar. (Antes o formulário ficava AO LADO, no painel da tela.)
+   */
+  const [modalOpen, setModalOpen] = useState(false);
+  // 🎨 [FIM: PÁGINA - TRANSACTIONS - ESTADO DA JANELA]
   const [toDelete, setToDelete] = useState<Transaction | null>(null);
   const [selected, setSelected] = useState<string[]>([]);
   const [limite, setLimite] = useState(LIMITE_VISIVEL);
@@ -42,10 +57,39 @@ export const TransactionsPage: React.FC = () => {
   const despesaLabel = useWorkspaceConfig().expenses.title;
 
   /*
+   * Contexto do CARTÃO (§C-status): a COMPRA herda a situação da FATURA do ciclo dela — a linha de
+   * cartão mostra "Pendente"/"Paga" conforme o ciclo foi pago, sem reescrever o `status` que veio do
+   * provedor (§50/§D1=A). Depende só de `cards` + `cardStatementPayments`.
+   */
+  const contextoCartao = useMemo(
+    () => ({ cards, payments: cardStatementPayments }),
+    [cards, cardStatementPayments],
+  );
+
+  // 🎨 [INÍCIO: PÁGINA - TRANSACTIONS - FILTRO DE MES]
+  /*
+   * Filtro de MÊS/ANO: as opções vêm de `GET /api/transactions/months` (endpoint leve, só `YYYY-MM`)
+   * e o mês escolhido vira o intervalo `from`/`to` resolvido NO SERVIDOR — o MESMO par entra na lista
+   * e na contagem, para as duas falarem do mesmo conjunto. "Todos os meses" (valor vazio) é o
+   * padrão: nada muda até a pessoa escolher um mês.
+   *
+   * O filtro é comparado como TEXTO (`date` é `String(10)` no formato `YYYY-MM-DD`), então `-31`
+   * fecha qualquer mês — inclusive fevereiro — e nenhum lançamento fica de fora por causa da data.
+   */
+  const { dados: mesesServidor } = useConsultaFatiada<string[]>('transactions/months');
+  const months = mesesServidor ?? [];
+  const intervaloDoMes = useMemo(
+    () => (filter.month ? { from: `${filter.month}-01`, to: `${filter.month}-31` } : {}),
+    [filter.month],
+  );
+  // 🎨 [FIM: PÁGINA - TRANSACTIONS - FILTRO DE MES]
+
+  /*
    * FATIA paginada (T3 / `services/queries.ts`): a lista vem do SERVIDOR, JÁ FILTRADA (tipo,
-   * categoria, conta — origem OU destino —, situação, busca e origem) e LIMITADA; "Mostrar mais"
-   * aumenta o `limit`. O total vem de `GET /api/transactions/count`, com os MESMOS filtros. Assim a
-   * tela não baixa o histórico inteiro só para listar.
+   * categoria, conta — origem OU destino —, situação, busca, origem e MÊS) e LIMITADA; a ROLAGEM cresce
+   * o `limit`. O total vem de `GET /api/transactions/count`, com os MESMOS filtros — e, quando ele
+   * falha, a paginação segue pelo LOTE INCOMPLETO (`lib/listaPaginada.ts`), em vez de fingir que
+   * acabou. Assim a tela não baixa o histórico inteiro só para listar.
    */
   // 🎨 [INÍCIO: PÁGINA - TRANSACTIONS - FATIA PAGINADA]
   const filtrosDaConsulta = useMemo(
@@ -56,38 +100,67 @@ export const TransactionsPage: React.FC = () => {
       status: filter.status || undefined,
       search: filter.search.trim() || undefined,
       imported: filter.origin === 'imported' ? true : undefined,
+      ...intervaloDoMes,
       limit: limite,
     }),
-    [filter, limite],
+    [filter, limite, intervaloDoMes],
   );
-  const { dados } = useConsultaFatiada<Transaction[]>('transactions', filtrosDaConsulta);
+  const { dados, carregando: carregandoLista } = useConsultaFatiada<Transaction[]>('transactions', filtrosDaConsulta);
   const filteredTransactions = dados ?? [];
 
-  const { dados: contagem } = useConsultaFatiada<{ total: number }>('transactions/count', {
+  const { dados: contagem, carregando: contandoTotal, erro: erroDaContagem } = useConsultaFatiada<{ total: number }>('transactions/count', {
     type: filter.type || undefined,
     categoryId: filter.category || undefined,
     accountId: filter.account || undefined,
     status: filter.status || undefined,
     search: filter.search.trim() || undefined,
     imported: filter.origin === 'imported' ? true : undefined,
+    ...intervaloDoMes,
   });
-  const total = contagem?.total ?? filteredTransactions.length;
+  /*
+   * `total` NÃO pode cair para "o que já está na tela" quando a contagem falha: era assim que a
+   * lista travava nos 20 do primeiro lote, sem "Mostrar mais" e sem rolagem (caso real: um backend
+   * desatualizado respondendo 404 em `/transactions/count`). A decisão vive em `lib/listaPaginada.ts`.
+   */
   const visiveis = filteredTransactions;
+  const {
+    podeCarregarMais,
+    texto: textoDaPaginacao,
+    aviso: avisoDaContagem,
+    resumo: resumoDaLista,
+  } = estadoDaPaginacao({
+    total: contagem?.total ?? null,
+    quantidade: visiveis.length,
+    limite,
+    contando: contandoTotal,
+    erro: erroDaContagem,
+  });
   // 🎨 [FIM: PÁGINA - TRANSACTIONS - FATIA PAGINADA]
 
   /*
-   * Mostrar mais (`LIMITE_VISIVEL` por vez / `limit` no servidor). Trocar qualquer filtro (ou a
-   * busca) volta ao primeiro lote — senão a pessoa procuraria um lançamento numa lista "esticada"
-   * por um filtro anterior.
+   * O lote cresce de `LIMITE_VISIVEL` em `LIMITE_VISIVEL` (`limit` no servidor). Trocar qualquer
+   * filtro (ou a busca) volta ao primeiro lote — senão a pessoa procuraria um lançamento numa lista
+   * "esticada" por um filtro anterior.
    */
   useEffect(() => { setLimite(LIMITE_VISIVEL); }, [filter]);
 
   /*
-   * O "alcance" da regra permanente (abaixo) é um preview sobre o HISTÓRICO inteiro; a coleção
-   * completa só é hidratada quando o usuário LIGA essa opção — nunca ao abrir a tela.
+   * SCROLL INFINITO (§6 — rolagem como GATILHO): a "sentinela" no fim da lista carrega o próximo
+   * lote quando entra na viewport (`useEmVista` com `once:false`) — é o ÚNICO caminho de "ver mais"
+   * (a lista não tem botão). A rolagem só decide QUANDO pedir mais — nunca "resolve" agregado.
    */
-  useEffect(() => { if (bulkPermanente) void garantirRecursos(['transactions']); }, [bulkPermanente]);
+  // 🎨 [INÍCIO: PÁGINA - TRANSACTIONS - SCROLL INFINITO]
+  const { ref: sentinelaRef, emVista } = useEmVista<HTMLDivElement>({ once: false, rootMargin: '200px' });
+  useEffect(() => {
+    if (!emVista || carregandoLista) return;
+    // Quem decide é a PAGINAÇÃO (`podeCarregarMais`), não o total: sem contagem, o fim da lista só
+    // se prova com um lote incompleto — e até lá a rolagem continua pedindo.
+    if (!podeCarregarMais) return;
+    setLimite((valor) => valor + LIMITE_VISIVEL);
+  }, [emVista, carregandoLista, podeCarregarMais, filteredTransactions.length]);
+  // 🎨 [FIM: PÁGINA - TRANSACTIONS - SCROLL INFINITO]
 
+  /** Abre o cadastro em JANELA (criar ou editar). */
   const openNew = () => {
     setEditing(null);
     setModalOpen(true);
@@ -127,14 +200,24 @@ export const TransactionsPage: React.FC = () => {
    */
   const erroDaChaveEmLote = fatorComum ? validarChaveDaRegra(fatorComum.name) : undefined;
   const podeTornarPermanenteEmLote = Boolean(fatorComum) && !erroDaChaveEmLote;
-  /** Alcance da palavra comum (mesmo motor do modal) — o usuário vê o efeito antes de aplicar. */
-  const alcanceEmLote = useMemo(
-    () =>
-      bulkPermanente && fatorComum && podeTornarPermanenteEmLote
-        ? alcanceDaRegra(fatorComum.name, transactions, 'both')
-        : null,
-    [bulkPermanente, fatorComum, podeTornarPermanenteEmLote, transactions],
-  );
+  /**
+   * Alcance da palavra comum — do SERVIDOR (§45): a tela NÃO varre a coleção inteira de
+   * `transactions` para contar o que a regra pegaria (`GET /api/categoryRules/preview`).
+   */
+  // 🎨 [INÍCIO: PÁGINA - TRANSACTIONS - ALCANCE EM LOTE DO SERVIDOR]
+  const [alcanceEmLote, setAlcanceEmLote] = useState<AlcanceDaRegra | null>(null);
+  useEffect(() => {
+    if (!(bulkPermanente && fatorComum && podeTornarPermanenteEmLote)) {
+      setAlcanceEmLote(null);
+      return;
+    }
+    let ativo = true;
+    fetchRulePreview(currentWorkspace.id, fatorComum.name, 'both')
+      .then((alcance) => { if (ativo) setAlcanceEmLote(alcance); })
+      .catch(() => {});
+    return () => { ativo = false; };
+  }, [bulkPermanente, fatorComum, podeTornarPermanenteEmLote, currentWorkspace.id]);
+  // 🎨 [FIM: PÁGINA - TRANSACTIONS - ALCANCE EM LOTE DO SERVIDOR]
 
   /** Alvos selecionados, já resolvidos para lançamentos (o estado guarda só os ids). */
   const alvosSelecionados = (): Transaction[] =>
@@ -197,19 +280,42 @@ export const TransactionsPage: React.FC = () => {
 
   return (
     <div className="space-y-6">
+      {/* 🎨 [INÍCIO: PÁGINA - TRANSACTIONS - CABECALHO] */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold text-gray-900 dark:text-white">Transações</h1>
-          <p className="text-gray-500 dark:text-gray-400">{total} transações encontradas</p>
+          <p className="text-gray-500 dark:text-gray-400">
+            {resumoDaLista}{filter.month ? ` · ${formatMonthLabel(filter.month)}` : ''}
+          </p>
         </div>
+        {/*
+         * Cadastro no cabeçalho, na mesma string de classe do botão das outras seções: abre a
+         * JANELA. A tela deixou de ter o formulário AO LADO (voltou a ser modal).
+         */}
         <Button size="sm" className="w-full sm:w-auto" onClick={openNew}>
           <Icon name="add" size={16} /> Nova Transação
         </Button>
       </div>
+      {/* 🎨 [FIM: PÁGINA - TRANSACTIONS - CABECALHO] */}
 
       {/* Filters */}
       <Card className="p-4">
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3">
+        {/*
+          A grade acomoda os 7 controles: 4 por linha no laptop e todos numa linha no monitor
+          grande (`xl:grid-cols-7`) — nenhum select espremido.
+        */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-7 gap-3">
+          <select
+            value={filter.month}
+            onChange={(e) => setFilter({ ...filter, month: e.target.value })}
+            className={inputClass}
+            aria-label="Filtrar por mês"
+          >
+            <option value="">Todos os meses</option>
+            {months.map((m) => (
+              <option key={m} value={m}>{formatMonthLabel(m)}</option>
+            ))}
+          </select>
           <input type="text" placeholder="Buscar..." value={filter.search} onChange={(e) => setFilter({ ...filter, search: e.target.value })} className={inputClass} />
           <select value={filter.type} onChange={(e) => setFilter({ ...filter, type: e.target.value })} className={inputClass}>
             <option value="">Todos os tipos</option>
@@ -227,9 +333,9 @@ export const TransactionsPage: React.FC = () => {
           </select>
           <select value={filter.status} onChange={(e) => setFilter({ ...filter, status: e.target.value })} className={inputClass}>
             <option value="">Todos status</option>
-            <option value="paid">Pago</option>
-            <option value="pending">Pendente</option>
-            <option value="overdue">Atrasado</option>
+            <option value="paid">{STATUS_LABEL.paid}</option>
+            <option value="pending">{STATUS_LABEL.pending}</option>
+            <option value="overdue">{STATUS_LABEL.overdue}</option>
           </select>
           <select value={filter.origin} onChange={(e) => setFilter({ ...filter, origin: e.target.value })} className={inputClass}>
             <option value="">Todas as origens</option>
@@ -258,10 +364,10 @@ export const TransactionsPage: React.FC = () => {
               title="Situação do lançamento (pago, pendente, atrasado, cancelado)"
             >
               <option value="">Definir situação...</option>
-              <option value="paid">Pago/Recebido</option>
-              <option value="pending">Pendente</option>
-              <option value="overdue">Atrasado</option>
-              <option value="cancelled">Cancelado</option>
+              <option value="paid">{STATUS_LABEL.paid}</option>
+              <option value="pending">{STATUS_LABEL.pending}</option>
+              <option value="overdue">{STATUS_LABEL.overdue}</option>
+              <option value="cancelled">{STATUS_LABEL.cancelled}</option>
             </select>
             <Button size="sm" onClick={applyBulkStatus} disabled={!bulkStatus}>
               <Icon name="check" size={14} /> Aplicar situação
@@ -367,13 +473,7 @@ export const TransactionsPage: React.FC = () => {
                     <td className="px-4 py-3 text-sm text-gray-600 dark:text-gray-300 hidden sm:table-cell">{cat?.name || '-'}</td>
                     <td className="px-4 py-3 text-sm text-gray-600 dark:text-gray-300 hidden md:table-cell">{acc?.name || '-'}</td>
                     <td className="px-4 py-3 hidden lg:table-cell">
-                      <span className={`px-2 py-1 text-xs rounded-full font-medium ${
-                        t.status === 'paid' ? 'bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400' :
-                        t.status === 'pending' ? 'bg-yellow-100 text-yellow-700 dark:bg-yellow-900/30 dark:text-yellow-400' :
-                        'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400'
-                      }`}>
-                        {t.status === 'paid' ? 'Pago' : t.status === 'pending' ? 'Pendente' : 'Atrasado'}
-                      </span>
+                      <StatusBadge status={classificacaoNoCiclo(t, contextoCartao)} />
                     </td>
                     <td className={`px-4 py-3 text-sm font-semibold text-right ${t.type === 'income' ? 'text-green-600' : t.type === 'transfer' ? 'text-blue-600' : 'text-red-500'}`}>
                       {t.type === 'income' ? '+' : t.type === 'transfer' ? <Icon name="switch" size={14} className="inline -mt-0.5" /> : '-'} {formatCurrency(t.amount)}
@@ -392,20 +492,25 @@ export const TransactionsPage: React.FC = () => {
             </tbody>
           </table>
         </div>
-        {visiveis.length < total && (
-          <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 border-t border-gray-100 dark:border-gray-700">
-            <p className="text-xs text-gray-400 dark:text-gray-500">
-              Mostrando {visiveis.length} de {total} transações.
-            </p>
-            <button
-              type="button"
-              onClick={() => setLimite((valor) => valor + LIMITE_VISIVEL)}
-              className="text-xs font-medium text-indigo-600 dark:text-indigo-400 underline underline-offset-2"
-            >
-              Mostrar mais {Math.min(LIMITE_VISIVEL, total - visiveis.length)}
-            </button>
+        {/* 🎨 [INÍCIO: PÁGINA - TRANSACTIONS - LEGENDA DA PAGINACAO] */}
+        {/*
+          SEM botão: o próximo lote entra pela ROLAGEM (a sentinela logo abaixo). A legenda fica
+          porque uma lista que cresce sozinha precisa dizer quantos são — e avisar quando o total
+          não pôde ser contado, em vez de esconder isso.
+        */}
+        {(podeCarregarMais || avisoDaContagem) && (
+          <div className="space-y-1 px-4 py-3 border-t border-gray-100 dark:border-gray-700">
+            {podeCarregarMais && (
+              <p className="text-xs text-gray-400 dark:text-gray-500">{textoDaPaginacao}</p>
+            )}
+            {avisoDaContagem && (
+              <p className="text-xs text-amber-700 dark:text-amber-300">{avisoDaContagem}</p>
+            )}
           </div>
         )}
+        {/* 🎨 [FIM: PÁGINA - TRANSACTIONS - LEGENDA DA PAGINACAO] */}
+        {/* Sentinela do scroll infinito: ao entrar na viewport, pede o próximo lote (§6). */}
+        <div ref={sentinelaRef} aria-hidden className="h-px w-full" />
         {visiveis.length === 0 && (
           <EmptyState
             icon="switch"
@@ -416,7 +521,10 @@ export const TransactionsPage: React.FC = () => {
         )}
       </Card>
 
+      {/* 🎨 [INÍCIO: PÁGINA - TRANSACTIONS - JANELA DO CADASTRO] */}
+      {/* O MESMO formulário cria e edita (`editing`); a tela apenas abre/fecha a janela. */}
       <TransactionFormModal isOpen={modalOpen} onClose={() => setModalOpen(false)} editing={editing} />
+      {/* 🎨 [FIM: PÁGINA - TRANSACTIONS - JANELA DO CADASTRO] */}
 
       <ConfirmDialog
         isOpen={!!toDelete}

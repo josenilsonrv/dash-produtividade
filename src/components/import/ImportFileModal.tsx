@@ -8,7 +8,8 @@ import { Icon } from '../../lib/icons.tsx';
 import { useApp } from '../../context/AppContext.tsx';
 import { parseAmount, parseCsv, parseDate } from '../../lib/csv.ts';
 import { parseOfx } from '../../lib/ofx.ts';
-import { classifyCandidates } from '../../lib/importDedup.ts';
+import { previewDuplicatesRequest } from '../../services/imports.ts';
+import { useConsultaFatiada } from '../../services/queries.ts';
 import { contaPadrao } from '../../services/settings.ts';
 import { analisarPdf, previewPdf } from '../../services/importPdf.ts';
 import type { CandidatoIgnorado, PdfAnalise, PdfConfig } from '../../services/importPdf.ts';
@@ -187,10 +188,13 @@ const SeletorDeDestino: React.FC<SeletorDeDestinoProps> = ({
 // 🎨 [INÍCIO: COMPONENTE - IMPORTFILEMODAL - IMPORT FILE MODAL]
 export const ImportFileModal: React.FC<ImportFileModalProps> = ({ isOpen, onClose, format, destinoPadrao }) => {
   const {
-    accounts, cards, transactions, importTransactions, importarLoteAssincrono,
+    accounts, cards, importTransactions, importarLoteAssincrono,
     currentWorkspace, formatCurrency,
   } =
     useApp();
+  /** Total de lançamentos (para o aviso de volume) — do SERVIDOR, sem baixar a coleção (§4). */
+  const { dados: contagemTx } = useConsultaFatiada<{ total: number }>('transactions/count', {});
+  const totalTx = contagemTx?.total ?? 0;
 
   const [step, setStep] = useState<Step>('file');
   const [fileName, setFileName] = useState('');
@@ -624,27 +628,31 @@ export const ImportFileModal: React.FC<ImportFileModalProps> = ({ isOpen, onClos
       .filter((row) => row.date && row.amount > 0);
   }, [format, linhasProntas, rows, dateCol, amountCol, descCol]);
 
-  // Estimativa de duplicadas para o botão. A decisão FINAL é do SERVIDOR (§2.6): o cliente não
-  // grava mais com `classifyCandidatesCruzado` — só usa a contagem como prévia. O portador é a
-  // CONTA ou o CARTAO (§P2), igual ao backend.
-  const duplicates = useMemo(() => {
+  // 🎨 [INÍCIO: COMPONENTE - IMPORTFILEMODAL - PREVIA DE DUPLICATAS DO SERVIDOR]
+  const [duplicates, setDuplicates] = useState(0);
+  useEffect(() => {
     const alvo = destinoDoLote(destino, accountId, cardId);
-    const { duplicates: matched } = classifyCandidates(
-      parsedRows.map((r) => ({
-        date: r.date,
-        amount: r.amount,
-        description: r.description,
-        accountId: alvo.accountId ?? '',
-        cardId: alvo.cardId,
-        // O workspace FAZ PARTE da identidade da duplicata (`sameWorkspace`): sem ele a comparação
-        // nunca casava e a estimativa era SEMPRE 0 — a tela dizia que nada era duplicata.
-        workspaceId: currentWorkspace?.id,
-        fitid: r.fitid,
-      })),
-      transactions,
-    );
-    return matched.length;
-  }, [parsedRows, transactions, destino, accountId, cardId]);
+    const candidates = parsedRows.map((r) => ({
+      date: r.date,
+      amount: r.amount,
+      description: r.description,
+      accountId: alvo.accountId ?? '',
+      cardId: alvo.cardId,
+      // O workspace FAZ PARTE da identidade da duplicata (`sameWorkspace`).
+      workspaceId: currentWorkspace?.id,
+      fitid: r.fitid,
+    }));
+    if (candidates.length === 0) {
+      setDuplicates(0);
+      return;
+    }
+    let ativo = true;
+    previewDuplicatesRequest({ workspaceId: currentWorkspace?.id, candidates })
+      .then((resposta) => { if (ativo) setDuplicates(resposta.duplicates); })
+      .catch(() => {});
+    return () => { ativo = false; };
+  }, [parsedRows, destino, accountId, cardId, currentWorkspace?.id]);
+  // 🎨 [FIM: COMPONENTE - IMPORTFILEMODAL - PREVIA DE DUPLICATAS DO SERVIDOR]
 
   /**
    * Categoria E origem da decisão por linha (§46): a sobreposição do usuário é `manual`;
@@ -687,10 +695,10 @@ export const ImportFileModal: React.FC<ImportFileModalProps> = ({ isOpen, onClos
    * precisa dele). Nesse caso o aviso de volume perde o sentido: o lote não fica preso no POST.
    */
   const vaiParaAFila =
-    deveUsarFilaAssincrona(parsedRows.length, transactions.length) && Boolean(arquivo);
+    deveUsarFilaAssincrona(parsedRows.length, totalTx) && Boolean(arquivo);
   const avisoVolume = vaiParaAFila
     ? null
-    : avisoDeVolume(parsedRows.length, transactions.length);
+    : avisoDeVolume(parsedRows.length, totalTx);
   const pendenciaDaEstrutura =
     temEstrutura && modeloEstrutura ? pendenciasDoModelo(modeloEstrutura) : null;
   /** Enquanto a estrutura escolhida não foi lida, o botão principal é "Aplicar". */

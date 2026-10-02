@@ -13,6 +13,7 @@ import { Icon } from '../lib/icons.tsx';
 import { RECURRENCE_LABEL, addMonthsISO } from '../lib/recurrence.ts';
 import { monthlyEquivalentOf } from '../lib/payroll.ts';
 import { todayISO } from '../lib/format.ts';
+import { useConsultaFatiada } from '../services/queries.ts';
 import type { ProLabore, RecurrenceFrequency } from '../types/index.ts';
 
 // 🎨 [INÍCIO: PÁGINA - PROLABORE - PRO LABORE FORM]
@@ -46,7 +47,7 @@ const emptyForm = (accountId = ''): ProLaboreForm => ({
 // 🎨 [INÍCIO: PÁGINA - PROLABORE - PRO LABORE PAGE]
 export const ProLaborePage: React.FC = () => {
   const {
-    proLaboreList, accounts, costCenters, categories, transactions,
+    proLaboreList, accounts, costCenters, categories,
     addProLabore, updateProLabore, deleteProLabore, addRecurrenceRule,
     formatCurrency,
   } = useApp();
@@ -55,12 +56,27 @@ export const ProLaborePage: React.FC = () => {
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [editing, setEditing] = useState<ProLabore | null>(null);
   const [toDelete, setToDelete] = useState<ProLabore | null>(null);
+  // 🎨 [INÍCIO: PÁGINA - PROLABORE - JANELA DO CELULAR]
+  /*
+   * Controla a janela do celular (`mobileEntryLabel`). Sem isto o layout usa o estado INTERNO e a
+   * janela continuava aberta depois de salvar — o usuário cadastrava e ficava preso na modal.
+   */
+  const [entradaAberta, setEntradaAberta] = useState(false);
+  // 🎨 [FIM: PÁGINA - PROLABORE - JANELA DO CELULAR]
 
   const activeItems = proLaboreList.filter((p) => p.active);
 
   /** Equivalente mensal do pró-labore — mesma regra usada pelo Planejamento Tributário. */
   const monthlyTotal = activeItems.reduce((s, p) => s + monthlyEquivalentOf(p.frequency, p.amount), 0);
-  const generatedCount = transactions.filter((t) => t.recurrenceId).length;
+  /*
+   * Ocorrências já geradas pela recorrência = lançamentos com `source='recurrence'`. O TOTAL vem do
+   * SERVIDOR (`GET /api/transactions/count?source=recurrence`, §4 da fase 3) — a tela não baixa a
+   * coleção inteira só para contá-los.
+   */
+  // 🎨 [INÍCIO: PÁGINA - PROLABORE - CONTAGEM DE GERADAS]
+  const { dados: geradas } = useConsultaFatiada<{ total: number }>('transactions/count', { source: 'recurrence' });
+  const generatedCount = geradas?.total ?? 0;
+  // 🎨 [FIM: PÁGINA - PROLABORE - CONTAGEM DE GERADAS]
 
   const expenseCategories = categories.filter((c) => c.type === 'expense');
 
@@ -115,6 +131,9 @@ export const ProLaborePage: React.FC = () => {
     }
 
     resetForm();
+    // 🎨 [INÍCIO: PÁGINA - PROLABORE - FECHAMENTO DA JANELA]
+    setEntradaAberta(false);
+    // 🎨 [FIM: PÁGINA - PROLABORE - FECHAMENTO DA JANELA]
   };
 
   const startEdit = (item: ProLabore) => {
@@ -137,8 +156,11 @@ export const ProLaborePage: React.FC = () => {
       title="Pró-labore"
       description={`${activeItems.length} sócio(s) ativo(s)`}
       mobileEntryLabel={editing ? 'Editar pró-labore' : 'Novo pró-labore'}
-      mobileEntryOpen={editing ? true : undefined}
-      onMobileEntryOpenChange={(aberto) => { if (!aberto) resetForm(); }}
+      mobileEntryOpen={editing ? true : entradaAberta}
+      onMobileEntryOpenChange={(aberto) => {
+        setEntradaAberta(aberto);
+        if (!aberto) resetForm();
+      }}
       aside={
         <QuickEntryPanel
           title={editing ? 'Editar Pró-labore' : 'Novo Pró-labore'}

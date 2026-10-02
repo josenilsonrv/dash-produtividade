@@ -1132,6 +1132,29 @@ de PDF, já no destino **Cartão**. As compras da fatura entram como **lançamen
   mesma compra **não** se confundem.
 - **Sem migração:** o `cardId` e as parcelas já existem no schema.
 
+### Lançar uma compra parcelada à mão
+
+Além de importar a fatura, dá para **parcelar no próprio lançamento**: no formulário (Nova Transação),
+o campo **Parcelas** (só em **Despesa COM cartão**, de 2 a 48) faz o **SERVIDOR** dividir o valor e criar **uma
+parcela por mês** — o MESMO tratamento da fatura importada:
+
+- **grupo determinístico** (`<cartão>|<descrição>|<total>`): reimportar depois o PDF da MESMA compra
+  cai no MESMO parcelamento (não nasce um segundo) e a deduplicação por portador barra a linha repetida;
+- **datas mês a mês** a partir da data da compra; a **última parcela absorve os centavos** — a soma é
+  sempre o valor total;
+- **a parcela do mês entra "Paga"; as futuras, "Pendentes"** (aparecem nos "Parcelamentos Futuros");
+- **no cartão**: a compra entra **sem conta** e **não move o saldo** — o dinheiro sai no pagamento da
+  fatura (§14), e cada parcela cai na fatura do **seu** mês;
+- **sem cartão**: só a parcela do mês sai do saldo; as futuras ficam **previstas**;
+- **editar nunca re-parcela** (o parcelamento é da criação) e a "regra permanente" fica desabilitada;
+- a **prévia** na tela ("12x de R$ 208,34") usa o mesmo divisor do servidor — a conta final é dele.
+
+> **Vocabulário (unificado):** fatura e lançamento usam a **MESMA escala** —
+> **Aberta → Pendente → Atrasada → Paga** (fatura) e **Pendente / Atrasada / Paga / Cancelada**
+> (lançamento). "Fechada" virou **Pendente** e "Vencida" virou **Atrasada**. A **compra no cartão mostra
+> a situação do CICLO dela** (fica "Paga" quando a fatura é paga, sem reescrever o status do banco).
+> Quando a fatura está atrasada, o **card do cartão** mostra **"N dias em atraso"** no rodapé.
+
 
 
 

@@ -67,6 +67,19 @@ describe('consultas fatiadas', () => {
     expect(urls[2]).toContain('/transactions');
   });
 
+  it('invalida também os recursos derivados do mesmo prefixo (count/agregações)', async () => {
+    const { urls } = stubFetch([]);
+    await buscarFatia('transactions', {});
+    await buscarFatia('transactions/count', { imported: true });
+    expect(urls).toHaveLength(2);
+
+    invalidarFatia('transactions');
+
+    await buscarFatia('transactions', {}); // refeita
+    await buscarFatia('transactions/count', { imported: true }); // refeita (derivada)
+    expect(urls).toHaveLength(4);
+  });
+
   it('trocar de workspace zera o cache das fatias', async () => {
     const { urls } = stubFetch([]);
     await buscarFatia('transactions', {});

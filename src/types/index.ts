@@ -853,7 +853,15 @@ export interface ImportJob {
   /** Detalhe por nível de duplicidade (§43). */
   levels?: Record<DuplicateLevel, number>;
   /** Linhas separadas para conciliação (§44): não entram sozinhas na base. */
-  possibleItems?: Omit<Transaction, 'id'>[];
+  possibleItems?: (Omit<Transaction, 'id'> & {
+    /**
+     * O PAR que a dedup cruzada encontrou (§2.2): o `id` do lançamento que "já existe".
+     * Guardado no lote para a tela NÃO recomparar contra a base inteira.
+     */
+    matchedTransactionId?: string | null;
+    /** Nível da correspondência (§43) que gerou o par. */
+    matchedLevel?: DuplicateLevel | null;
+  })[];
   /**
    * Estado do lote ASSÍNCRONO (F2). Ausente = lote síncrono (já concluído quando a resposta sai)
    * ou histórico anterior a esta entrega.
@@ -1058,6 +1066,28 @@ export interface AppContextType {
    * conta pelo fluxo único) e o registro do ciclo, que volta a ficar em aberto.
    */
   undoCardStatementPayment: (paymentId: string) => Promise<void>;
+  /**
+   * CRIA um parcelamento À MÃO (§C/§M3): o SERVIDOR divide o valor e grava uma parcela por mês — o
+   * MESMO tratamento da fatura importada (grupo determinístico, datas mês a mês, status por data).
+   * `installments` é a QUANTIDADE; `amount` é o valor TOTAL da compra. Devolve o resultado, ou
+   * `null` quando falhou (o erro já foi mostrado por toast).
+   */
+  criarParcelamento: (input: {
+    installments: number;
+    amount: number;
+    description: string;
+    date: string;
+    type?: Transaction['type'];
+    categoryId?: string;
+    subcategoryId?: string;
+    costCenterId?: string;
+    accountId?: string;
+    cardId?: string;
+    tags?: string[];
+    notes?: string;
+    isFixed?: boolean;
+    isRecurring?: boolean;
+  }) => Promise<{ created: number } | null>;
   /**
    * ANTECIPA parcelas (§9/A + Modelo 1): ação de domínio no servidor. Traz as parcelas para o
    * ciclo da quitação e quita (cartão) / realiza (sem cartão).

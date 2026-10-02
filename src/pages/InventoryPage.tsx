@@ -17,7 +17,8 @@ import { todayISO } from '../lib/format.ts';
 import { naturezaDoMovimento, valorDoMovimento } from '../lib/inventoryFlow.ts';
 import { CHAVE_ESTOQUE, categoriaDeSistema } from '../lib/systemCategories.ts';
 import { contaPadrao } from '../services/settings.ts';
-import type { InventoryMovement, InventoryMovementType, InventoryProduct } from '../types/index.ts';
+import { useConsultaFatiada } from '../services/queries.ts';
+import type { InventoryMovement, InventoryMovementType, InventoryProduct, Transaction } from '../types/index.ts';
 
 /** Situação financeira de uma movimentação: dá para lançar, já foi lançada ou não mexe no caixa. */
 // 🎨 [INÍCIO: PÁGINA - INVENTORY - STATUS FINANCEIRO]
@@ -52,13 +53,20 @@ export const InventoryPage: React.FC = () => {
   const {
     inventoryProducts, inventoryMovements, addInventoryProduct, updateInventoryProduct,
     deleteInventoryProduct, addInventoryMovement, deleteInventoryMovement, formatCurrency, formatDate,
-    transactions, accounts, categories, lancarMovimentoDeEstoque, pushToast,
+    accounts, categories, lancarMovimentoDeEstoque, pushToast,
   } = useApp();
 
   const [form, setForm] = useState<ProductForm>(emptyForm);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [editing, setEditing] = useState<InventoryProduct | null>(null);
   const [toDelete, setToDelete] = useState<InventoryProduct | null>(null);
+  // 🎨 [INÍCIO: PÁGINA - INVENTORY - JANELA DO CELULAR]
+  /*
+   * Controla a janela do celular (`mobileEntryLabel`). Sem isto o layout usa o estado INTERNO e a
+   * janela continuava aberta depois de salvar — o usuário cadastrava e ficava preso na modal.
+   */
+  const [entradaAberta, setEntradaAberta] = useState(false);
+  // 🎨 [FIM: PÁGINA - INVENTORY - JANELA DO CELULAR]
   const [movingId, setMovingId] = useState<string | null>(null);
   const [move, setMove] = useState<{ type: InventoryMovementType; quantity: string }>({ type: 'in', quantity: '' });
   // Lançamento no financeiro: qual movimentação está com o painel aberto e o que já está lançado.
@@ -67,11 +75,20 @@ export const InventoryPage: React.FC = () => {
   const [launchCategoryId, setLaunchCategoryId] = useState('');
   const [showBatch, setShowBatch] = useState(false);
 
-  /** Ids externos já lançados — a chave de idempotência do estoque é `estoque:<id>`. */
+  /**
+   * Ids externos já lançados — a chave de idempotência do estoque é `estoque:<id>`.
+   *
+   * FATIA por ORIGEM (§4 da fase 3): vêm do SERVIDOR só os lançamentos com `source='stock'`
+   * (`GET /api/transactions?source=stock`) — a categoria pode ser trocada pelo usuário, então a
+   * origem é o único filtro que isola com segurança o que a tela de Estoque gerou.
+   */
+  // 🎨 [INÍCIO: PÁGINA - INVENTORY - FATIA POR ORIGEM]
+  const { dados: lancamentosDeEstoque } = useConsultaFatiada<Transaction[]>('transactions', { source: 'stock' });
   const chavesLancadas = useMemo(
-    () => new Set(transactions.map((t) => t.externalId).filter((id): id is string => Boolean(id))),
-    [transactions],
+    () => new Set((lancamentosDeEstoque ?? []).map((t) => t.externalId).filter((id): id is string => Boolean(id))),
+    [lancamentosDeEstoque],
   );
+  // 🎨 [FIM: PÁGINA - INVENTORY - FATIA POR ORIGEM]
 
   /**
    * Situação financeira da movimentação: já lançada, sem dinheiro (perda/ajuste) ou lançável.
@@ -191,6 +208,9 @@ export const InventoryPage: React.FC = () => {
     else addInventoryProduct(payload);
 
     resetForm();
+    // 🎨 [INÍCIO: PÁGINA - INVENTORY - FECHAMENTO DA JANELA]
+    setEntradaAberta(false);
+    // 🎨 [FIM: PÁGINA - INVENTORY - FECHAMENTO DA JANELA]
   };
 
   const startEdit = (product: InventoryProduct) => {
@@ -233,8 +253,11 @@ export const InventoryPage: React.FC = () => {
         </Button>
       }
       mobileEntryLabel={editing ? 'Editar produto' : 'Novo produto'}
-      mobileEntryOpen={editing ? true : undefined}
-      onMobileEntryOpenChange={(aberto) => { if (!aberto) resetForm(); }}
+      mobileEntryOpen={editing ? true : entradaAberta}
+      onMobileEntryOpenChange={(aberto) => {
+        setEntradaAberta(aberto);
+        if (!aberto) resetForm();
+      }}
       aside={
         <QuickEntryPanel
           title={editing ? 'Editar Produto' : 'Novo Produto'}

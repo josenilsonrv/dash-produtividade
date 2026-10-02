@@ -27,6 +27,7 @@ from ..domain.inventory import (
 from ..domain.installments import (
     antecipar as antecipar_parcelas_dominio,
     cancelar as cancelar_parcelas_dominio,
+    criar as criar_parcelamento_dominio,
     editar as editar_parcelas_dominio,
 )
 from ..domain.lancamentos import (
@@ -89,6 +90,7 @@ def today() -> dict[str, str]:
 # 🔄 [INÍCIO: ROTA - TRANSACTIONS - MESES]
 @router.get("/months")
 def list_months(
+    type: str | None = None,
     workspaceId: str | None = Query(None, alias="workspaceId"),
     db: Session = Depends(get_db),
     user_id: str | None = Depends(get_current_user_id),
@@ -97,12 +99,17 @@ def list_months(
 
     Fatia-por-periodo: a tela monta o seletor de mes por aqui, sem precisar trazer a colecao de
     transacoes INTEIRA so para descobrir quais meses existem. Ja vem do mais novo para o mais antigo.
+
+    Com `type` (ex.: `income`), so entram os meses que TEM lancamento daquele tipo — e o que deixa a
+    tela de Receitas listar so os meses com receita sem varrer o historico (§3.2).
     """
     statement = select(Transaction.date)
     if user_id is not None:
         statement = statement.where(Transaction.workspaceId.in_(owned_workspace_ids(db, user_id)))
     if workspaceId:
         statement = statement.where(Transaction.workspaceId == workspaceId)
+    if type:
+        statement = statement.where(Transaction.type == type)
     meses = {str(data)[:7] for data in db.execute(statement).scalars().all() if data}
     return sorted(meses, reverse=True)
 # 🔄 [FIM: ROTA - TRANSACTIONS - MESES]
@@ -119,6 +126,12 @@ def list_transactions(
     status: str | None = None,
     search: str | None = None,
     imported: bool | None = None,
+    reconciled: bool | None = None,
+    source: str | None = None,
+    importJobId: str | None = None,
+    goalId: str | None = None,
+    investmentId: str | None = None,
+    patrimonyItemId: str | None = None,
     from_date: str | None = Query(None, alias="from"),
     to_date: str | None = Query(None, alias="to"),
     limit: int | None = Query(None, ge=1, le=1000),
@@ -158,6 +171,35 @@ def list_transactions(
             if imported
             else Transaction.source.in_(INTERNAL_SOURCES)
         )
+    # 🔄 [INÍCIO: ROTA - TRANSACTIONS - FILTRO SOURCE - LIST]
+    if source:
+        # Origem EXATA do lancamento (ex.: `stock`): a tela de Estoque le so os lancamentos que ela
+        # mesma gerou, sem baixar a colecao inteira so para achar o `externalId` (§4 da fase 3).
+        statement = statement.where(Transaction.source == source)
+    # 🔄 [FIM: ROTA - TRANSACTIONS - FILTRO SOURCE - LIST]
+    # 🔄 [INÍCIO: ROTA - TRANSACTIONS - FILTRO IMPORTJOB - LIST]
+    if importJobId:
+        # Lote de importacao (§46): o detalhe de um lote le so os lancamentos DELE — sem varrer a
+        # colecao inteira so para achar o `importJobId` (§4 da fase 3).
+        statement = statement.where(Transaction.importJobId == importJobId)
+    # 🔄 [FIM: ROTA - TRANSACTIONS - FILTRO IMPORTJOB - LIST]
+    # 🔄 [INÍCIO: ROTA - TRANSACTIONS - FILTRO VINCULO - LIST]
+    if goalId:
+        statement = statement.where(Transaction.goalId == goalId)
+    if investmentId:
+        statement = statement.where(Transaction.investmentId == investmentId)
+    if patrimonyItemId:
+        # Historico de UMA subcategoria de patrimonio (§22): o modal le so os lancamentos VINCULADOS
+        # a ela — sem varrer a colecao inteira so para filtrar por `goalId`/`investmentId`/item.
+        statement = statement.where(Transaction.patrimonyItemId == patrimonyItemId)
+    # 🔄 [FIM: ROTA - TRANSACTIONS - FILTRO VINCULO - LIST]
+    # 🔄 [INÍCIO: ROTA - TRANSACTIONS - FILTRO CONCILIADO - LIST]
+    if reconciled is not None:
+        # §44: a CONCILIACAO e o estado de um lancamento importado conferido com a base. Este
+        # filtro deixa a tela pedir so um dos lados (pendente x conciliado) como FATIA, sem baixar
+        # a colecao inteira so para separar na memoria (`ReconciliationPage`).
+        statement = statement.where(Transaction.reconciled == reconciled)
+    # 🔄 [FIM: ROTA - TRANSACTIONS - FILTRO CONCILIADO - LIST]
 
     # Ordem ESTAVEL para a fatia paginada: data (mais nova primeiro) e, no empate, o id.
     statement = statement.order_by(Transaction.date.desc(), Transaction.id)
@@ -180,6 +222,12 @@ def count_transactions(
     status: str | None = None,
     search: str | None = None,
     imported: bool | None = None,
+    reconciled: bool | None = None,
+    source: str | None = None,
+    importJobId: str | None = None,
+    goalId: str | None = None,
+    investmentId: str | None = None,
+    patrimonyItemId: str | None = None,
     from_date: str | None = Query(None, alias="from"),
     to_date: str | None = Query(None, alias="to"),
     db: Session = Depends(get_db),
@@ -217,6 +265,29 @@ def count_transactions(
             if imported
             else Transaction.source.in_(INTERNAL_SOURCES)
         )
+    # 🔄 [INÍCIO: ROTA - TRANSACTIONS - FILTRO SOURCE - COUNT]
+    if source:
+        # Mesma regua da LISTA: o total do Estoque sai so dos lancamentos com `source` exato.
+        statement = statement.where(Transaction.source == source)
+    # 🔄 [FIM: ROTA - TRANSACTIONS - FILTRO SOURCE - COUNT]
+    # 🔄 [INÍCIO: ROTA - TRANSACTIONS - FILTRO IMPORTJOB - COUNT]
+    if importJobId:
+        # Mesma regua da LISTA: o total do lote sai so dos lancamentos com `importJobId` exato.
+        statement = statement.where(Transaction.importJobId == importJobId)
+    # 🔄 [FIM: ROTA - TRANSACTIONS - FILTRO IMPORTJOB - COUNT]
+    # 🔄 [INÍCIO: ROTA - TRANSACTIONS - FILTRO VINCULO - COUNT]
+    if goalId:
+        statement = statement.where(Transaction.goalId == goalId)
+    if investmentId:
+        statement = statement.where(Transaction.investmentId == investmentId)
+    if patrimonyItemId:
+        statement = statement.where(Transaction.patrimonyItemId == patrimonyItemId)
+    # 🔄 [FIM: ROTA - TRANSACTIONS - FILTRO VINCULO - COUNT]
+    # 🔄 [INÍCIO: ROTA - TRANSACTIONS - FILTRO CONCILIADO - COUNT]
+    if reconciled is not None:
+        # Mesma regua da LISTA: o total da Conciliacao (pendentes x conciliadas) sai por aqui.
+        statement = statement.where(Transaction.reconciled == reconciled)
+    # 🔄 [FIM: ROTA - TRANSACTIONS - FILTRO CONCILIADO - COUNT]
 
     total = db.scalar(select(func.count()).select_from(statement.subquery()))
     return {"total": int(total or 0)}
@@ -537,5 +608,45 @@ def editar_parcelas(
     db.commit()
     return resultado
 # 🔄 [FIM: ROTA - TRANSACTIONS - EDITAR PARCELAS]
+
+@router.post("/installments/create", status_code=201)
+# 🔄 [INÍCIO: ROTA - TRANSACTIONS - CRIAR PARCELAMENTO]
+def criar_parcelamento(
+    payload: dict[str, Any] = Body(...),
+    db: Session = Depends(get_db),
+    user_id: str | None = Depends(get_current_user_id),
+) -> dict[str, Any]:
+    """CRIA um parcelamento A MAO (§C/§M3) — acao de DOMINIO.
+
+    O servidor faz a conta: divide o valor (`installments.dividir_em_parcelas`), monta o grupo
+    deterministico (`chave_do_grupo`) e grava cada parcela pelo FLUXO UNICO — o MESMO tratamento de
+    uma fatura importada. `installments` no corpo e' a QUANTIDADE de parcelas (nao vai para a
+    linha); todo o resto do payload e' o lancamento base (descricao, valor TOTAL, data, cartao...).
+    """
+    workspace_id = payload.get("workspaceId")
+    if user_id is not None and workspace_id and workspace_id not in owned_workspace_ids(db, user_id):
+        raise HTTPException(403, "Workspace nao pertence ao usuario autenticado.")
+
+    dados = dict(payload)
+    try:
+        total = int(dados.pop("installments", 0) or 0)
+    except (TypeError, ValueError) as exc:
+        raise HTTPException(422, "Informe a quantidade de parcelas.") from exc
+
+    try:
+        resultado = criar_parcelamento_dominio(
+            db,
+            dados=dados,
+            total_parcelas=total,
+            workspace_id=workspace_id,
+            user_id=user_id,
+        )
+    except ValueError as exc:
+        # Nada e' gravado (o `commit` so' acontece no fim): descarta o que ficou pela metade.
+        db.rollback()
+        raise HTTPException(422, str(exc)) from exc
+    db.commit()
+    return resultado
+# 🔄 [FIM: ROTA - TRANSACTIONS - CRIAR PARCELAMENTO]
 
 # 🔄 [FIM: ROTA - TRANSACTIONS]

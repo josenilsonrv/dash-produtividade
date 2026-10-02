@@ -73,6 +73,7 @@ usado pelo `Collection.replace()` do frontend). Para os recursos com regra de ne
 | PUT · DELETE | `/api/transactions/{id}` | Edita/exclui revertendo o efeito no saldo |
 | PATCH | `/api/transactions/{id}/reconciliation` | Marca/desmarca conciliação (§44) |
 | POST | `/api/transactions/reconcile/pending` | Concilia todos os lançamentos pendentes |
+| POST | `/api/transactions/installments/create` | **Cria um parcelamento à mão** (§M3): o **servidor** divide o valor (`dividir_em_parcelas` — datas mês a mês, a ÚLTIMA parcela absorve o arredondamento) e grava as N parcelas pelo **fluxo único**, com o grupo **determinístico** da fatura (`chave_do_grupo`: `<cartão>\|<descrição>\|<total>`) — o MESMO tratamento da importação do PDF. `installments` no corpo é a **QUANTIDADE** (2 a 48) e `amount` é o valor **TOTAL**. Compra de cartão entra **sem conta** e **não move o saldo** (§D2); parcela PAGA fora do cartão exige conta corrente (§59 → **422**) |
 | POST | `/api/statements/pay` | Paga a fatura do ciclo: debita a conta **uma vez pelo valor em aberto** e grava o `CardStatementPayment` (**não** altera o `status` das compras; **409** se o ciclo já foi pago) |
 | GET | `/api/statements/{cardId}?referenceMonth=YYYY-MM` | Fatura derivada do ciclo; a quitação vem do `CardStatementPayment` do ciclo, não do `status` das compras |
 | POST | `/api/recurrences/run` | Gera ocorrências vencidas (**idempotente**) |

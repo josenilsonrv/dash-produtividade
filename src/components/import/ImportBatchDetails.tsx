@@ -3,6 +3,7 @@ import { useMemo } from 'react';
 import { formatCurrency, formatDate, formatTime } from '../../lib/format.ts';
 import { categorySourceLabel } from '../../lib/transactionSource.ts';
 import { nomeDeOrigem, resumoDoLote, transacoesDoLote } from '../../lib/importBatch.ts';
+import { useConsultaFatiada } from '../../services/queries.ts';
 import { Icon } from '../../lib/icons.tsx';
 import type { Category, ImportJob, Transaction } from '../../types/index.ts';
 
@@ -21,7 +22,6 @@ import type { Category, ImportJob, Transaction } from '../../types/index.ts';
 // 🎨 [INÍCIO: COMPONENTE - IMPORTBATCHDETAILS - IMPORT BATCH DETAILS PROPS]
 export interface ImportBatchDetailsProps {
   job: ImportJob;
-  transactions: Transaction[];
   categories: Category[];
   /** `contrato` = `Data | Descrição | Valor`; `completa` (padrão) = a tabela do Histórico. */
   estrutura?: 'contrato' | 'completa';
@@ -31,10 +31,13 @@ export interface ImportBatchDetailsProps {
 // 🎨 [INÍCIO: COMPONENTE - IMPORTBATCHDETAILS - IMPORT BATCH DETAILS]
 export const ImportBatchDetails: React.FC<ImportBatchDetailsProps> = ({
   job,
-  transactions,
   categories,
   estrutura = 'completa',
 }) => {
+  // FATIA por lote (§4 da fase 3): só os lançamentos DESTE `importJobId` vêm do servidor — a tela
+  // de Importação não baixa a coleção inteira de `transactions` só para abrir um lote.
+  const { dados } = useConsultaFatiada<Transaction[]>('transactions', { importJobId: job.id });
+  const transactions = useMemo(() => dados ?? [], [dados]);
   // Sob demanda: só o lote aberto é calculado (H1/§11 — Histórico com muitos lotes).
   const linhas = useMemo(() => transacoesDoLote(transactions, job), [transactions, job]);
   const resumo = useMemo(() => resumoDoLote(linhas), [linhas]);

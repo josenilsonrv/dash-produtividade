@@ -12,7 +12,8 @@ import { PageMetrics } from '../components/layout/PageMetrics.tsx';
 import { Icon } from '../lib/icons.tsx';
 import { PatrimonyMovementModal } from '../components/forms/PatrimonyMovementModal.tsx';
 import { buildPatrimony, PATRIMONY_CATEGORY_LABEL } from '../lib/patrimony.ts';
-import { openCardAmount } from '../lib/creditCardStatements.ts';
+import { getCurrentMonth } from '../lib/format.ts';
+import { useDashboardSummary } from '../hooks/useDashboardSummary.ts';
 import type { PatrimonyCategory, PatrimonyItem } from '../types/index.ts';
 
 const ASSET_CATEGORIES: PatrimonyCategory[] = ['property', 'vehicle', 'otherAsset'];
@@ -28,7 +29,7 @@ const LIABILITY_CATEGORIES: PatrimonyCategory[] = ['loan', 'financing', 'debt'];
 // 🎨 [FIM: PÁGINA - PATRIMONY - DOC]
 export const PatrimonyPage: React.FC = () => {
   const {
-    accounts, investments, cards, transactions, patrimonyItems, cardStatementPayments,
+    accounts, investments, patrimonyItems,
     addPatrimonyItem, deletePatrimonyItem, formatCurrency,
   } = useApp();
 
@@ -38,14 +39,25 @@ export const PatrimonyPage: React.FC = () => {
   const [amount, setAmount] = useState('0,00');
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [toDelete, setToDelete] = useState<PatrimonyItem | null>(null);
+  // 🎨 [INÍCIO: PÁGINA - PATRIMONY - JANELA DO CELULAR]
+  /*
+   * Controla a janela do celular (`mobileEntryLabel`). Sem isto o layout usa o estado INTERNO e a
+   * janela continuava aberta depois de salvar — o usuário cadastrava e ficava preso na modal.
+   */
+  const [entradaAberta, setEntradaAberta] = useState(false);
+  // 🎨 [FIM: PÁGINA - PATRIMONY - JANELA DO CELULAR]
   /** MOVIMENTAÇÃO (§22): aporte/resgate do ITEM escolhido (ativos). */
   const [movendo, setMovendo] = useState<PatrimonyItem | null>(null);
 
-  // Fatura aberta dos cartões entra como PASSIVO (mesma fonte do módulo de cartões).
-  const cardDebt = useMemo(
-    () => cards.reduce((sum, card) => sum + openCardAmount(card, transactions, cardStatementPayments), 0),
-    [cards, transactions, cardStatementPayments],
-  );
+  /*
+   * FATURA ABERTA dos cartões = PASSIVO (mesma fonte do módulo de cartões). Vem do SERVIDOR
+   * (`GET /api/dashboard/summary` → `cardOpen`, §11.3; dono: `domain/statements.py::faturas_abertas`)
+   * — a tela NÃO lê a coleção de `transactions` para calcular o passivo (§4 da fase 3).
+   */
+  // 🎨 [INÍCIO: PÁGINA - PATRIMONY - FATURA ABERTA DO SERVIDOR]
+  const resumo = useDashboardSummary(getCurrentMonth());
+  const cardDebt = resumo?.cardOpen ?? 0;
+  // 🎨 [FIM: PÁGINA - PATRIMONY - FATURA ABERTA DO SERVIDOR]
 
   const snapshot = useMemo(
     () => buildPatrimony(accounts, investments, patrimonyItems, cardDebt),
@@ -75,6 +87,9 @@ export const PatrimonyPage: React.FC = () => {
     setName('');
     setAmount('');
     setErrors({});
+    // 🎨 [INÍCIO: PÁGINA - PATRIMONY - FECHAMENTO DA JANELA]
+    setEntradaAberta(false);
+    // 🎨 [FIM: PÁGINA - PATRIMONY - FECHAMENTO DA JANELA]
   };
 
   return (
@@ -82,6 +97,8 @@ export const PatrimonyPage: React.FC = () => {
       title="Patrimônio"
       description="Ativos − Passivos = Patrimônio Líquido do workspace ativo"
       mobileEntryLabel="Novo item"
+      mobileEntryOpen={entradaAberta}
+      onMobileEntryOpenChange={(aberto) => setEntradaAberta(aberto)}
       aside={
         <QuickEntryPanel title="Novo Item" onSubmit={handleSubmit} submitLabel="Adicionar">
           <SegmentedControl

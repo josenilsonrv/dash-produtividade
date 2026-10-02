@@ -200,4 +200,68 @@ def test_nao_duplicata_registrada_nao_e_reportada_de_novo(
     assert job["possible"] == 0
     assert job["imported"] == 1
 # 🧪 [FIM: TESTE - NAO DUPLICATA REGISTRADA NAO E REPORTAD]
+
+
+# 🧪 [INÍCIO: TESTE - ITEM DE CONCILIACAO GUARDA O PAR]
+def test_item_de_conciliacao_guarda_o_par(client: TestClient, db_session: Session) -> None:
+    """§2.2: cada `possibleItems` carrega `matchedTransactionId`/`matchedLevel` — o lançamento que
+    "já existe". É o que dispensa a tela de recomparar o item contra a base inteira."""
+    _preparar(db_session)
+
+    job = _importar(client)
+
+    item = job["possibleItems"][0]
+    assert item["matchedTransactionId"] == "t1"
+    assert item["matchedLevel"] == "similar"
+    # Os campos do PAR convivem com os da linha separada (o item continua importável no "confirm").
+    assert item["description"] == "Supermercado Pão de Açúcar Centro"
+# 🧪 [FIM: TESTE - ITEM DE CONCILIACAO GUARDA O PAR]
+
+
+# 🧪 [INÍCIO: TESTE - FILTRO RECONCILIADO EM LISTA E COUNT]
+def test_filtro_reconciled_separa_os_importados(client: TestClient, db_session: Session) -> None:
+    """§2.2: `imported=true&reconciled=<bool>` fatia a Conciliação no servidor (lista e `/count`)."""
+    _preparar(db_session)
+
+    resposta = client.post(
+        "/api/imports",
+        json={
+            "workspaceId": "w1",
+            "items": [
+                {
+                    "type": "expense",
+                    "description": "Padaria do bairro",
+                    "amount": 12,
+                    "date": "2025-02-01",
+                    "accountId": "acc2",
+                    "status": "paid",
+                    "tags": [],
+                }
+            ],
+            "meta": {"file": "padaria.ofx", "format": "OFX"},
+        },
+    )
+    assert resposta.status_code == 201, resposta.text
+
+    # Toda importada nasce NÃO conciliada.
+    pendentes = client.get(
+        "/api/transactions?workspaceId=w1&imported=true&reconciled=false"
+    ).json()
+    assert len(pendentes) == 1
+    assert client.get(
+        "/api/transactions?workspaceId=w1&imported=true&reconciled=true"
+    ).json() == []
+    assert client.get(
+        "/api/transactions/count?workspaceId=w1&imported=true&reconciled=false"
+    ).json() == {"total": 1}
+
+    # Concilia e confere a troca de lado (mesma regua na lista e no count).
+    client.patch(f"/api/transactions/{pendentes[0]['id']}/reconciliation", json={"reconciled": True})
+    assert client.get(
+        "/api/transactions?workspaceId=w1&imported=true&reconciled=false"
+    ).json() == []
+    assert len(
+        client.get("/api/transactions?workspaceId=w1&imported=true&reconciled=true").json()
+    ) == 1
+# 🧪 [FIM: TESTE - FILTRO RECONCILIADO EM LISTA E COUNT]
 # 🧪 [FIM: TESTE - DEDUP_CRUZADA]

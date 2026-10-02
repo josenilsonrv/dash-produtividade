@@ -163,6 +163,7 @@ Onde cada coisa é persistida hoje — é aqui que se vê o que ainda **não** p
 | `src/lib/pdfEstrutura.ts` | **Regra pura** do modelo de extração: papéis (DATA/DESCRIÇÃO/VALOR/IGNORAR), validação do contrato, formato enviado ao servidor, compatibilidade de modelo salvo e a estrutura de visualização do lote | `src/lib/pdfEstrutura.ts` |
 | `src/lib/importMessages.ts` | **Mensagem real da falha de importação**: a do servidor prevalece sobre o texto genérico, e o `console.error` leva o status HTTP. Pura, para ser testada sem DOM | — |
 | `src/components/import/PreviaDoLote.tsx` | **Prévia conferível** (§T2/§T5): três contagens separadas (lidas, fora da tabela, não reconhecidas), TODAS as linhas renderizadas e o detalhamento de cada linha descartada com o motivo traduzido | — |
+| `src/services/installments.ts` | **Parcelamentos**: `criarParcelamento()` (o **campo "Parcelas"** do formulário) chama `POST /transactions/installments/create` — o **SERVIDOR divide o valor** e grava uma parcela por mês, com o grupo determinístico da fatura (§M3). As ações de domínio `anteciparParcelas`/`cancelarParcelas`/`editarParcelas` seguem aqui (§9/A) | `/api` (`transactions/installments/*`) |
 | `src/services/statements.ts` | **Fatura de cartão**: `payStatement()` chama `POST /statements/pay` — o ÚNICO caminho de pagamento (§D3). O cliente não reimplementa (marcar `status`/criar pagamento via coleção dava 409/404 e o pagamento não persistia) | `/api` (`statements/pay`) |
 
 Cada dado tem **uma única fonte de verdade**: o servidor. O `localStorage` é apenas
@@ -721,10 +722,19 @@ data/valor) e paginação do histórico no cliente.
 à vista. É limite de *renderização*, não de dado: nenhuma linha é escondida sem aviso — o problema
 do antigo corte fixo em 50 era justamente mentir sobre o que existia.
 
-A tabela de **Transações** segue o mesmo padrão (`LIMITE_VISIVEL = 20` + "Mostrar mais", com
-"Mostrando X de Y transações"): antes ela desenhava **sempre** os 20 primeiros (`slice(0, 20)`) e o
+A tabela de **Transações** carrega em lotes de **20** (`LIMITE_VISIVEL`) **pela rolagem** (sentinela no
+fim da lista, §6) — o botão "Mostrar mais" deixou de existir — e a legenda "Mostrando X de Y
+transações" fica à vista. Antes ela desenhava **sempre** os 20 primeiros (`slice(0, 20)`) e o
 cabeçalho anunciava 137 — as demais linhas não existiam em lugar nenhum. Trocar qualquer filtro
-volta ao primeiro lote.
+volta ao primeiro lote, inclusive o **mês/ano** (novo no topo: opções de
+`GET /api/transactions/months`, padrão "Todos os meses", que vira `from`/`to` na lista **e** na
+contagem).
+
+Quando a contagem do servidor **falha** (rota fora do ar ou backend desatualizado — aconteceu: um
+uvicorn antigo respondia 404 em `/transactions/count`), a tela **não** finge que acabou:
+`src/lib/listaPaginada.ts` mantém a rolagem pedindo o próximo lote (o fim só se prova com um lote
+incompleto) e avisa "não foi possível contar o total". Antes o fallback era `total = o que já está
+na tela`, o que travava a lista em 20 lançamentos sem nenhuma saída.
 
 **Barra de rolagem das janelas:** o corpo do `Modal` ganhou `min-h-0`. Sem ele, num flex em coluna,
 o corpo não encolhe abaixo do conteúdo: o `max-h-[90vh]` do modal cortava o excesso com
@@ -815,8 +825,8 @@ E uma guarda de **presença** (falha se o texto **não** existir):
 - **Cards que abrem painel INLINE** (conceito dos Relatórios): o card é um `<button>` com
   `aria-expanded`/`aria-controls` e chevron; ao clicar, o painel abre **logo abaixo da linha**
   (`AnimatePresence` + `motion.div`, respeitando `prefers-reduced-motion`), empurrando o conteúdo —
-  um painel por vez. O **Orçamento** usa esse padrão para o cadastro (`Novo Orçamento`), sem painel
-  lateral; a edição continua no `BudgetFormModal`.
+  um painel por vez. O **Orçamento** abre o cadastro por um **botão PADRÃO no cabeçalho** (mesmas classes de "Nova Transação"); o painel
+  continua INLINE com o efeito de expansão e fecha ao **clicar fora**, no `Esc` ou no **X**. A edição continua no `BudgetFormModal`.
 - **Ações do card** (`ItemActionsMenu`, `src/components/ui/ItemActionsMenu.tsx`): **editar/excluir
   não ficam mais sempre visíveis**. O card mostra só a âncora **⋮**; ao clicar, as ações entram com
   transição suave **da direita para a esquerda** (mesmo respeito a reduced motion) e o menu

@@ -13,7 +13,7 @@ from __future__ import annotations
 from typing import Any
 
 from .categorization import FONTE_MERCADOPAGO, contraparte, contrapartes_unicas
-from .dates import add_months_iso
+from .installments import dividir_em_parcelas
 from .naming import (
     LIMITE_DA_DESCRICAO,  # reexportado: quem ja importa daqui continua funcionando
     ROTULOS_DE_METODO,
@@ -563,26 +563,10 @@ def parcelas_do_pagamento(pagamento: dict[str, Any], data_base: str) -> list[dic
         valor_da_parcela = round(float(pagamento.get("installment_amount") or 0), 2)
     except (TypeError, ValueError):
         valor_da_parcela = 0.0
-    if valor_da_parcela <= 0:
-        valor_da_parcela = round(valor_total / total, 2)
 
-    parcelas: list[dict[str, Any]] = []
-    acumulado = 0.0
-    for numero in range(1, total + 1):
-        if numero == total:
-            valor = round(valor_total - acumulado, 2)  # absorve o arredondamento
-        else:
-            valor = valor_da_parcela
-        acumulado = round(acumulado + valor, 2)
-        parcelas.append(
-            {
-                "numero": numero,
-                "total": total,
-                "valor": valor,
-                "data": add_months_iso(data_base, numero - 1),
-            }
-        )
-    return parcelas
+    # A DIVISAO e' do dominio de parcelas (FONTE UNICA, `installments.dividir_em_parcelas`): aqui
+    # so' traduzimos o pagamento do provedor para o formato comum `[{numero, total, valor, data}]`.
+    return dividir_em_parcelas(valor_total, total, data_base, valor_da_parcela)
 # ⚙️ [FIM: DOMÍNIO - MERCADOPAGO - PARCELAS DO PAGAMENTO]
 
 

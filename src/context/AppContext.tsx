@@ -12,8 +12,10 @@ import { deleteStatementPayment, payStatement } from '../services/statements.ts'
 import {
   anteciparParcelas as anteciparParcelasApi,
   cancelarParcelas as cancelarParcelasApi,
+  criarParcelamento as criarParcelamentoApi,
   editarParcelas as editarParcelasApi,
 } from '../services/installments.ts';
+import type { CriarParcelamentoInput } from '../services/installments.ts';
 import {
   aguardarImportacao,
   confirmPossibleItemRequest,
@@ -53,7 +55,7 @@ import {
   registrarMovimentacaoDePatrimonio,
 } from '../services/patrimonyMovements.ts';
 import { assinarMudanca, conectarTempoReal } from '../services/realtime.ts';
-import { definirWorkspaceDaConsulta } from '../services/queries.ts';
+import { definirWorkspaceDaConsulta, invalidarFatia } from '../services/queries.ts';
 import { Toast } from '../components/ui/Toast.tsx';
 import type {
   Account, AppContextType, Budget, Category, Client, CostCenter, CreditCard, Employee, Goal, GoalMovementInput, ImportJob,
@@ -74,19 +76,32 @@ const WORKSPACE_KEY = 'currentWorkspaceId';
 
 /** Hook interno: mantém em React state uma coleção persistida no backend. */
 // 🔄 [INÍCIO: APPCONTEXT - USE COLLECTION]
-function useCollection<T extends Identifiable>(collection: Collection<T>) {
+function useCollection<T extends Identifiable>(
+  collection: Collection<T>,
+  opcoes: { fatiado?: boolean } = {},
+) {
+  const { fatiado = false } = opcoes;
   const [items, setItems] = useState<T[]>(() => collection.all());
 
   /**
    * Reflete o cache local na hora e, em seguida, recarrega do servidor.
    * O `sync()` espera as escritas em voo, o que evita ler um estado desatualizado
    * logo depois de criar/editar um registro.
+   *
+   * FATIADO (§5 — hoje só `transactions`): a coleção NÃO é recarregada inteira. `refresh()` só
+   * INVALIDA as fatias/agregações do recurso (`invalidarFatia`, que alcança também as SÉRIES do
+   * gráfico e o resumo do Dashboard); as telas releem a JANELA delas. É o que tira o
+   * `transactions.sync()` (coleção inteira) do caminho da escrita, da sincronização e do tempo real.
    */
   const refresh = useCallback(async () => {
+    if (fatiado) {
+      invalidarFatia(collection.resource);
+      return;
+    }
     setItems(collection.all());
     await collection.sync();
     setItems(collection.all());
-  }, [collection]);
+  }, [collection, fatiado]);
 
   const create = useCallback((item: T) => { const created = collection.create(item); void refresh(); return created; }, [collection, refresh]);
   const update = useCallback((id: string, changes: Partial<T>) => { collection.update(id, changes); void refresh(); }, [collection, refresh]);
@@ -209,7 +224,7 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
   const categoryKeywords = useCollection(db.categoryKeywords);
   const categoryRules = useCollection(db.categoryRules);
   const costCenters = useCollection(db.costCenters);
-  const transactions = useCollection(db.transactions);
+  const transactions = useCollection(db.transactions, { fatiado: true });
   const budgets = useCollection(db.budgets);
   const goals = useCollection(db.goals);
   const goalMovements = useCollection(db.goalMovements);
@@ -234,10 +249,12 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
     await Promise.all([
       accounts.refresh(),
       cards.refresh(),
-      transactions.refresh(),
       importJobs.refresh(),
     ]);
-  }, [accounts.refresh, cards.refresh, transactions.refresh, importJobs.refresh]);
+    // §5 (virada): `transactions` NÃO recarrega a coleção — só invalida as fatias/agregações, que
+    // alcançam as SÉRIES do gráfico e o resumo do Dashboard; as telas releem a JANELA delas.
+    invalidarFatia('transactions');
+  }, [accounts.refresh, cards.refresh, importJobs.refresh]);
 
   /**
    * Canal de TEMPO REAL (WebSocket): o backend avisa QUAIS recursos mudaram e cada coleção
@@ -398,6 +415,29 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
     ]);
     pushToast('Pagamento desfeito: a fatura voltou a ficar em aberto.', 'info');
   }, [transactions, accounts, cardStatementPayments, pushToast]);
+
+  /**
+   * CRIA um parcelamento À MÃO (§C/§M3): o SERVIDOR divide o valor e grava uma parcela por mês — o
+   * MESMO tratamento da fatura importada (grupo determinístico, datas mês a mês, status por data).
+   *
+   * O cliente manda o lançamento base + `installments` (a QUANTIDADE) e NÃO faz conta nenhuma: a
+   * divisão é do servidor (`domain/installments.dividir_em_parcelas`). Depois recarregamos
+   * transações e contas (o efeito no saldo é do servidor, §F1).
+   */
+  const criarParcelamento = useCallback(async (input: CriarParcelamentoInput) => {
+    try {
+      const resultado = await criarParcelamentoApi({ ...input, workspaceId: currentWorkspace.id });
+      await Promise.all([transactions.refresh(), accounts.refresh()]);
+      pushToast(`Parcelamento criado: ${resultado.created} parcela(s).`, 'success');
+      return resultado;
+    } catch (erro) {
+      pushToast(
+        erro instanceof Error ? erro.message : 'Não foi possível criar o parcelamento.',
+        'error',
+      );
+      return null;
+    }
+  }, [transactions, accounts, currentWorkspace, pushToast]);
 
   /**
    * ANTECIPA parcelas (§9/A + Modelo 1): ação de DOMÍNIO no servidor. Traz as parcelas para o
@@ -936,6 +976,8 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
     try {
       await confirmPossibleItemRequest(jobId, index);
       await Promise.all([transactions.refresh(), accounts.refresh(), importJobs.refresh()]);
+      // §2.3: a linha importada entra na FATIA de importados da Conciliação.
+      invalidarFatia('transactions');
       pushToast('Linha importada e marcada como "não é duplicata".', 'success');
     } catch (error) {
       console.error(`[FinControl] falha ao confirmar a linha: ${detalheDaFalhaDeImportacao(error)}`, error);
@@ -970,6 +1012,9 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
   const setTransactionReconciliation = useCallback((id: string, reconciled: boolean) => {
     db.transactions.update(id, { reconciled });
     transactions.refresh();
+    // §2.3/§1.3: a tela lê FATIA (`transactions?imported&reconciled`). Invalidar aqui faz a fatia
+    // refazer sozinha — antes ela dependia do `sync()` da coleção inteira para se atualizar.
+    invalidarFatia('transactions');
   }, [transactions]);
 
   const addWorkspace = useCallback((input: Omit<Workspace, 'id'>): Workspace => {
@@ -1249,6 +1294,7 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
 
     payCardStatement,
     undoCardStatementPayment,
+    criarParcelamento,
     anteciparParcelas,
     cancelarParcelas,
     editarParcelas,

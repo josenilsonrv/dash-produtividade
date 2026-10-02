@@ -192,7 +192,7 @@ def test_pagar_fatura_quita_compras_e_debita_a_conta(client: TestClient) -> None
     # A quitacao vem do CardStatementPayment do ciclo, nao do status das compras.
     assert statement["paidAmount"] == 150
     assert statement["openAmount"] == 0
-    assert statement["status"] == "paid"
+    assert statement["status"] == "paga"
     assert statement["referenceMonth"] == "2025-01"
 
     # O ciclo atual (sem o parametro) nao tem essas compras.
@@ -239,7 +239,7 @@ def test_desfazer_pagamento_de_fatura_reverte_conta_e_ciclo(client: TestClient) 
     statement = client.get("/api/statements/card1?referenceMonth=2025-01").json()
     assert statement["paidAmount"] == 0
     assert statement["openAmount"] == 100
-    assert statement["status"] != "paid"
+    assert statement["status"] != "paga"
     # O lancamento vinculado sai junto (nao sobra rastro solto em Transacoes).
     restantes = client.get("/api/transactions?workspaceId=w1").json()
     assert all(item.get("cardStatementPaymentId") != payment_id for item in restantes)
@@ -282,7 +282,7 @@ def test_pagamento_sem_conta_registra_o_ciclo_sem_mover_saldo(client: TestClient
     assert pago.json()["transaction"] is None
     assert client.get("/api/accounts/acc1").json()["balance"] == 1000
     # O ciclo continua quitado no HISTORICO (a decisao foi do usuario).
-    assert client.get("/api/statements/card1?referenceMonth=2025-01").json()["status"] == "paid"
+    assert client.get("/api/statements/card1?referenceMonth=2025-01").json()["status"] == "paga"
 # 🧪 [FIM: TESTE - PAGAMENTO SEM CONTA NAO MOVE SALDO]
 
 
@@ -613,12 +613,16 @@ def test_dashboard_summary(client: TestClient) -> None:
     assert summary["pending"] == 550
     assert summary["pendingCount"] == 2
     assert {item["description"] for item in summary["pendingItems"]} == {"Aluguel", "Mensalidade"}
+    # MEDIA mensal de DESPESA (§4 da fase 3): (200 pago + 300 do cartao) / 1 mes com despesa = 500.
+    assert summary["expenseAverage"] == 500
 
     # Paridade de PERÍODO (§5): com `month` o resumo é do mês informado — mesma janela do frontend.
     do_mes = client.get("/api/dashboard/summary?workspaceId=w1&month=2025-01").json()
     assert do_mes["income"] == 500
     assert do_mes["expense"] == 500
     assert do_mes["month"] == "2025-01"
+    # A média é ALL-TIME (§4): independe do mês pedido.
+    assert do_mes["expenseAverage"] == 500
 
     vazio = client.get("/api/dashboard/summary?workspaceId=w1&month=2024-12").json()
     assert vazio["income"] == 0

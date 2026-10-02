@@ -1,5 +1,5 @@
 // 🎨 [INÍCIO: COMPONENTE - REPORTEXPANDEDPANEL]
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { motion, useReducedMotion } from 'framer-motion';
 import { useApp } from '../../context/AppContext.tsx';
 import { Card } from '../ui/Card.tsx';
@@ -11,17 +11,18 @@ import { Field, Input, Select } from '../ui/Field.tsx';
 import { FinancialTimeSeriesChart } from '../charts/FinancialTimeSeriesChart.tsx';
 import { FinancialDonutChart } from '../charts/FinancialDonutChart.tsx';
 import { useFinancialChartModel } from '../../hooks/useFinancialChartModel.ts';
+import { useDashboardSummary } from '../../hooks/useDashboardSummary.ts';
+import { useConsultaFatiada, buscarFatia } from '../../services/queries.ts';
+import { fetchInstallments } from '../../services/analytics.ts';
 import { buildPatrimony } from '../../lib/patrimony.ts';
 import { saldoEmContasCorrentes } from '../../lib/saldo.ts';
-import {
-  buildInstallmentGroups,
-  installmentsMonthlyCommitted,
-  installmentsRemaining,
-} from '../../lib/installments.ts';
-import { currentStatementForCard, openCardAmount, STATEMENT_STATUS_LABEL } from '../../lib/creditCardStatements.ts';
+import type { InstallmentGroup } from '../../lib/installments.ts';
+import { currentStatementForCard, openCardAmount } from '../../lib/creditCardStatements.ts';
+import type { CardStatement } from '../../lib/creditCardStatements.ts';
+import { CLASSIFICACAO_LABEL } from '../../lib/financeRules.ts';
 import { expectedTotals } from '../../lib/financialSeries.ts';
 import { downloadText, openPrintableHtml, toCsv } from '../../lib/download.ts';
-import { formatCurrency, formatDate, formatPercent, lastMonths, todayISO } from '../../lib/format.ts';
+import { formatCurrency, formatDate, formatPercent, getCurrentMonth, lastMonths, todayISO } from '../../lib/format.ts';
 import {
   averageTicket,
   categoryBreakdown,
@@ -36,6 +37,7 @@ import {
 import type { ReportKind, ReportSection } from '../../lib/reportSections.ts';
 import { totalByType } from '../../lib/totals.ts';
 import { Icon } from '../../lib/icons.tsx';
+import type { Transaction, CreditCard } from '../../types/index.ts';
 
 /**
  * Painel expansível de um relatório. Aberto INLINE abaixo da linha do card (mesmo
@@ -117,24 +119,24 @@ const BreakdownList: React.FC<{ items: ListRow[]; emptyMessage: string }> = ({ i
 /** Transações dos últimos 12 meses — mesma janela do gráfico do topo da página. */
 // 🎨 [FIM: COMPONENTE - REPORTEXPANDEDPANEL - LIST ROW]
 // 🎨 [INÍCIO: COMPONENTE - REPORTEXPANDEDPANEL - USE LAST12 MONTHS]
-function useLast12Months(): ReturnType<typeof useApp>['transactions'] {
-  const { transactions } = useApp();
-  return useMemo(() => {
-    const start = `${lastMonths(12)[0]}-01`;
-    return transactions.filter((t) => t.date >= start);
-  }, [transactions]);
+function useLast12Months(): Transaction[] {
+  // FATIA por PERÍODO (§4 da fase 3): os últimos 12 meses vêm do SERVIDOR — o painel não baixa a coleção.
+  const { dados } = useConsultaFatiada<Transaction[]>('transactions', {
+    from: `${lastMonths(12)[0]}-01`,
+  });
+  return dados ?? [];
 }
 
 
 /** Receitas: status do recebimento e concentração das entradas (últimos 12 meses). */
 const IncomePanel: React.FC<PanelProps> = ({ section, onCollapse }) => {
-  const { transactions, categories } = useApp();
+  const { categories } = useApp();
   const scoped = useLast12Months();
   const status = useMemo(() => statusBreakdown(scoped, 'income'), [scoped]);
   // Números do SISTEMA: total do tipo pelo contrato + previsto de CAIXA (sem cartão, §3).
   const total = useMemo(() => totalByType(scoped, 'income'), [scoped]);
   const expected = useMemo(() => expectedTotals(scoped).income, [scoped]);
-  const variation = useMemo(() => monthOverMonthVariation(transactions, 'income'), [transactions]);
+  const variation = useMemo(() => monthOverMonthVariation(scoped, 'income'), [scoped]);
   const top = useMemo(() => categoryBreakdown(scoped, 'income', categories).slice(0, 5), [scoped, categories]);
   const ticket = useMemo(() => averageTicket(scoped, 'income'), [scoped]);
   const receivedShare = status.expected > 0 ? (status.paid / status.expected) * 100 : 0;
@@ -171,14 +173,14 @@ const IncomePanel: React.FC<PanelProps> = ({ section, onCollapse }) => {
 
 /** Despesas/Custos: status do pagamento e estrutura das saídas (fixo × variável / centro de custo). */
 const ExpensePanel: React.FC<PanelProps> = ({ section, onCollapse }) => {
-  const { transactions, categories, costCenters, currentWorkspace } = useApp();
+  const { categories, costCenters, currentWorkspace } = useApp();
   const business = currentWorkspace.type === 'business';
   const scoped = useLast12Months();
   const status = useMemo(() => statusBreakdown(scoped, 'expense'), [scoped]);
   // Números do SISTEMA: total do tipo pelo contrato + previsto de CAIXA (sem cartão, §3).
   const total = useMemo(() => totalByType(scoped, 'expense'), [scoped]);
   const expected = useMemo(() => expectedTotals(scoped).expense, [scoped]);
-  const variation = useMemo(() => monthOverMonthVariation(transactions, 'expense'), [transactions]);
+  const variation = useMemo(() => monthOverMonthVariation(scoped, 'expense'), [scoped]);
   const top = useMemo(() => categoryBreakdown(scoped, 'expense', categories).slice(0, 5), [scoped, categories]);
   const byCostCenter = useMemo(
     () => (business ? costCenterBreakdown(scoped, 'expense', costCenters) : []),
@@ -310,7 +312,28 @@ const CashFlowPanel: React.FC<PanelProps> = ({ section, onCollapse }) => {
 
 /** Cartões: exposição de crédito por cartão (limite, uso, fatura atual). */
 const CardsPanel: React.FC<PanelProps> = ({ section, onCollapse }) => {
-  const { cards, transactions, cardStatementPayments } = useApp();
+  const { cards, cardStatementPayments } = useApp();
+  // FATIA por `cardId` (§4 da fase 3): cada cartão lê as PRÓPRIAS transações — sem a coleção inteira.
+  const [details, setDetails] = useState<{ card: CreditCard; used: number; statement: CardStatement }[]>([]);
+  useEffect(() => {
+    let ativo = true;
+    Promise.all(
+      cards.map((card) =>
+        buscarFatia<Transaction[]>('transactions', { cardId: card.id })
+          .then((ts) => ({
+            card,
+            used: openCardAmount(card, ts, cardStatementPayments),
+            statement: currentStatementForCard(card, ts, cardStatementPayments),
+          }))
+          .catch(() => ({
+            card,
+            used: 0,
+            statement: currentStatementForCard(card, [], cardStatementPayments),
+          })),
+      ),
+    ).then((resultado) => { if (ativo) setDetails(resultado); });
+    return () => { ativo = false; };
+  }, [cards, cardStatementPayments]);
 
   if (cards.length === 0) {
     return (
@@ -321,10 +344,6 @@ const CardsPanel: React.FC<PanelProps> = ({ section, onCollapse }) => {
     );
   }
 
-  const details = cards.map((card) => {
-    const used = openCardAmount(card, transactions, cardStatementPayments);
-    return { card, used, statement: currentStatementForCard(card, transactions, cardStatementPayments) };
-  });
   const committed = details.reduce((sum, item) => sum + item.statement.openAmount, 0);
 
   return (
@@ -345,7 +364,7 @@ const CardsPanel: React.FC<PanelProps> = ({ section, onCollapse }) => {
                   <span className="text-xs font-mono text-gray-400">****{card.last4}</span>
                 </p>
                 <span className="text-xs text-gray-500">
-                  {statement.label} · {STATEMENT_STATUS_LABEL[statement.status]}
+                  {statement.label} · {CLASSIFICACAO_LABEL[statement.status]}
                 </span>
               </div>
               <div className="mt-3 h-2 rounded-full bg-gray-100 dark:bg-gray-700 overflow-hidden">
@@ -369,11 +388,10 @@ const CardsPanel: React.FC<PanelProps> = ({ section, onCollapse }) => {
 
 /** Patrimônio: riqueza líquida, composição e alavancagem (fonte única `buildPatrimony`). */
 const PatrimonyPanel: React.FC<PanelProps> = ({ section, onCollapse }) => {
-  const { accounts, investments, patrimonyItems, cards, transactions, cardStatementPayments } = useApp();
-  const cardDebt = useMemo(
-    () => cards.reduce((sum, card) => sum + openCardAmount(card, transactions, cardStatementPayments), 0),
-    [cards, transactions, cardStatementPayments],
-  );
+  const { accounts, investments, patrimonyItems } = useApp();
+  // PASSIVO das faturas vem do SERVIDOR (`cardOpen` do resumo, §11.3) — sem a coleção (§4 da fase 3).
+  const resumo = useDashboardSummary(getCurrentMonth());
+  const cardDebt = resumo?.cardOpen ?? 0;
   const snapshot = useMemo(
     () => buildPatrimony(accounts, investments, patrimonyItems, cardDebt),
     [accounts, investments, patrimonyItems, cardDebt],
@@ -416,12 +434,20 @@ const PatrimonyPanel: React.FC<PanelProps> = ({ section, onCollapse }) => {
 
 /** Parcelamentos: dívida futura — saldo devedor, comprometimento mensal e concentração. */
 const InstallmentsPanel: React.FC<PanelProps> = ({ section, onCollapse }) => {
-  const { transactions, cards, cardStatementPayments } = useApp();
-  const context = { cards, payments: cardStatementPayments };
-  const groups = useMemo(() => buildInstallmentGroups(transactions, context), [transactions, cards, cardStatementPayments]);
-  const remaining = useMemo(() => installmentsRemaining(transactions, context), [transactions, cards, cardStatementPayments]);
-  const monthly = useMemo(() => installmentsMonthlyCommitted(transactions, context), [transactions, cards, cardStatementPayments]);
+  const { currentWorkspace } = useApp();
+  // GRUPOS do SERVIDOR (§4 da fase 3): `GET /api/analytics/installments` — sem a coleção.
+  const [grupos, setGrupos] = useState<InstallmentGroup[] | null>(null);
+  useEffect(() => {
+    let ativo = true;
+    fetchInstallments(currentWorkspace.id)
+      .then((g) => { if (ativo) setGrupos(g); })
+      .catch(() => {});
+    return () => { ativo = false; };
+  }, [currentWorkspace.id]);
+  const groups = grupos ?? [];
   const active = groups.filter((group) => group.remaining > 0);
+  const remaining = groups.reduce((sum, g) => sum + g.remaining, 0);
+  const monthly = active.reduce((sum, g) => sum + g.monthly, 0);
   const average = active.length > 0 ? monthly / active.length : 0;
 
   return (
@@ -475,23 +501,25 @@ type CustomType = 'all' | 'income' | 'expense';
 
 /** Personalizado: recorte sob demanda com exportação própria (distinta do topo da página). */
 const CustomPanel: React.FC<PanelProps> = ({ section, onCollapse }) => {
-  const { transactions, currentWorkspace } = useApp();
+  const { currentWorkspace } = useApp();
   const [start, setStart] = useState(() => `${lastMonths(12)[0]}-01`);
   const [end, setEnd] = useState(() => todayISO());
   const [type, setType] = useState<CustomType>('all');
   const expenseLabel = currentWorkspace.type === 'business' ? 'Custos' : 'Despesas';
 
+  // FATIA por PERÍODO (§4 da fase 3): o recorte vem do SERVIDOR (`from`/`to`); o TIPO filtra aqui
+  // (transferência fica de fora do recorte, como antes).
+  const { dados } = useConsultaFatiada<Transaction[]>('transactions', { from: start, to: end });
   const filtered = useMemo(
     () =>
-      transactions
+      (dados ?? [])
         .filter((t) => {
           if (t.type === 'transfer') return false;
-          if (t.date < start || t.date > end) return false;
           if (type !== 'all' && t.type !== type) return false;
           return true;
         })
         .sort((a, b) => b.date.localeCompare(a.date)),
-    [transactions, start, end, type],
+    [dados, type],
   );
 
   // Recorte pelo CONTRATO (§3) — a mesma regra dos cards do topo e do Dashboard.

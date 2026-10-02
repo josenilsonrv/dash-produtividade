@@ -8,6 +8,7 @@ import {
   referenceMonthForDate,
   shiftMonth,
   statementLabel,
+  statementsForCard,
 } from './creditCardStatements.ts';
 import { todayISO } from './format.ts';
 import type { CardStatementPayment, CreditCard, Transaction } from '../types/index.ts';
@@ -134,7 +135,7 @@ describe('creditCardStatements — compras e valor em aberto', () => {
 
     // §D1=A: compra `paid` do provedor NAO quita a fatura.
     const aberta = currentStatementForCard(card, [compraPaga]);
-    expect(aberta.status).not.toBe('paid');
+    expect(aberta.status).not.toBe('paga');
     expect(aberta.openAmount).toBe(100);
 
     // O pagamento do ciclo é o que quita.
@@ -142,9 +143,20 @@ describe('creditCardStatements — compras e valor em aberto', () => {
     const pago = currentStatementForCard(card, [compraPaga], [
       { id: 'p1', cardId: 'card1', referenceMonth: refAtual, paidAt: hoje, amount: 100 },
     ]);
-    expect(pago.status).toBe('paid');
+    expect(pago.status).toBe('paga');
     expect(pago.paidAmount).toBe(100);
     expect(pago.openAmount).toBe(0);
+    expect(pago.daysOverdue).toBe(0);
+  });
+
+  it('fatura ATRASADA traz os dias corridos de atraso (`daysOverdue`)', () => {
+    // Ciclo de 3 meses atrás: já fechou, já venceu e nunca foi pago.
+    const ref = shiftMonth(referenceMonthForDate(todayISO(), card.closingDay), -3);
+    const antiga = purchase({ id: 'antiga', amount: 100, date: `${ref}-05` });
+    const atrasada = statementsForCard(card, [antiga]).find((s) => s.referenceMonth === ref);
+
+    expect(atrasada?.status).toBe('atrasada');
+    expect(atrasada?.daysOverdue ?? 0).toBeGreaterThan(0);
   });
 });
 // 🧪 [FIM: TESTE - CREDIT CARD STATEMENTS COMPRAS E VALOR EM AB]

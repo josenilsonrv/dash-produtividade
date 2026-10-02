@@ -60,6 +60,13 @@ export const EmployeesPage: React.FC = () => {
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [editing, setEditing] = useState<Employee | null>(null);
   const [toDelete, setToDelete] = useState<Employee | null>(null);
+  // 🎨 [INÍCIO: PÁGINA - EMPLOYEES - JANELA DO CELULAR]
+  /*
+   * Controla a janela do celular (`mobileEntryLabel`). Sem isto o layout usa o estado INTERNO e a
+   * janela continuava aberta depois de salvar — o usuário cadastrava e ficava preso na modal.
+   */
+  const [entradaAberta, setEntradaAberta] = useState(false);
+  // 🎨 [FIM: PÁGINA - EMPLOYEES - JANELA DO CELULAR]
   // Folha do mês (§55/R3): competência, vencimento, conta/categoria e a prévia por colaborador.
   const [folhaOpen, setFolhaOpen] = useState(false);
   const [competencia, setCompetencia] = useState(() => getCurrentMonth());
@@ -139,6 +146,9 @@ export const EmployeesPage: React.FC = () => {
     setEditing(null);
     setForm(emptyForm());
     setErrors({});
+    // 🎨 [INÍCIO: PÁGINA - EMPLOYEES - FECHAMENTO DA JANELA]
+    setEntradaAberta(false);
+    // 🎨 [FIM: PÁGINA - EMPLOYEES - FECHAMENTO DA JANELA]
   };
 
   const startEdit = (employee: Employee) => {
@@ -164,8 +174,11 @@ export const EmployeesPage: React.FC = () => {
         </Button>
       }
       mobileEntryLabel={editing ? 'Editar colaborador' : 'Novo colaborador'}
-      mobileEntryOpen={editing ? true : undefined}
-      onMobileEntryOpenChange={(aberto) => { if (!aberto) { setEditing(null); setForm(emptyForm()); setErrors({}); } }}
+      mobileEntryOpen={editing ? true : entradaAberta}
+      onMobileEntryOpenChange={(aberto) => {
+        setEntradaAberta(aberto);
+        if (!aberto) { setEditing(null); setForm(emptyForm()); setErrors({}); }
+      }}
       aside={
         <QuickEntryPanel
           title={editing ? 'Editar Colaborador' : 'Novo Colaborador'}

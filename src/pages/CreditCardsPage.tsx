@@ -2,27 +2,52 @@
 import { Fragment, useMemo, useState } from 'react';
 import { AnimatePresence } from 'framer-motion';
 import { useApp } from '../context/AppContext.tsx';
-import { Button } from '../components/ui/Button.tsx';
 import { Card } from '../components/ui/Card.tsx';
 import { ConfirmDialog } from '../components/ui/ConfirmDialog.tsx';
 import { EmptyState } from '../components/ui/EmptyState.tsx';
-import { Icon } from '../lib/icons.tsx';
+import { OperationalPageLayout } from '../components/layout/OperationalPageLayout.tsx';
 import { CardFormModal } from '../components/forms/CardFormModal.tsx';
 import { CreditCardSummary } from '../components/cards/CreditCardSummary.tsx';
 import { CreditCardExpandedPanel } from '../components/cards/CreditCardExpandedPanel.tsx';
 import { currentStatementForCard, openCardAmount } from '../lib/creditCardStatements.ts';
-import type { CardStatement } from '../lib/creditCardStatements.ts';
-import type { CreditCard } from '../types/index.ts';
+import { useConsultaFatiada } from '../services/queries.ts';
+import type { CreditCard, Transaction } from '../types/index.ts';
 
 /** Cartões por linha no desktop (mesma proporção de antes). */
 const CARDS_PER_ROW = 2;
 
 // 🎨 [INÍCIO: PÁGINA - CREDITCARDS - CARD DETAIL]
-interface CardDetail {
+/**
+ * Cartão em um TILE: a fatura e o limite são derivados só das transações DAQUELE cartão.
+ *
+ * Cada tile lê a própria FATIA (`GET /api/transactions?cardId=...`, §T3) em vez de a página inteira
+ * hidratar a coleção de transações — o mesmo motor (`creditCardStatements`) recebe a fatia do cartão.
+ */
+const CardTile: React.FC<{
   card: CreditCard;
-  statement: CardStatement;
-  limitUsed: number;
-}
+  expanded: boolean;
+  onToggle: () => void;
+  onEdit: () => void;
+  onDelete: () => void;
+}> = ({ card, expanded, onToggle, onEdit, onDelete }) => {
+  const { cardStatementPayments } = useApp();
+  const { dados } = useConsultaFatiada<Transaction[]>('transactions', { cardId: card.id });
+  const doCartao = dados ?? [];
+  const statement = currentStatementForCard(card, doCartao, cardStatementPayments);
+  const limitUsed = openCardAmount(card, doCartao, cardStatementPayments);
+
+  return (
+    <CreditCardSummary
+      card={card}
+      statement={statement}
+      limitUsed={limitUsed}
+      expanded={expanded}
+      onToggle={onToggle}
+      onEdit={onEdit}
+      onDelete={onDelete}
+    />
+  );
+};
 
 /**
  * Central de cartões: o grid continua compacto e cada cartão abre seus detalhes
@@ -31,76 +56,94 @@ interface CardDetail {
 // 🎨 [FIM: PÁGINA - CREDITCARDS - CARD DETAIL]
 // 🎨 [INÍCIO: PÁGINA - CREDITCARDS - CREDIT CARDS PAGE]
 export const CreditCardsPage: React.FC = () => {
-  const { cards, transactions, cardStatementPayments, deleteCard } = useApp();
-  const [modalOpen, setModalOpen] = useState(false);
+  const { cards, deleteCard } = useApp();
   const [editing, setEditing] = useState<CreditCard | null>(null);
   const [toDelete, setToDelete] = useState<CreditCard | null>(null);
+  // 🎨 [INÍCIO: PÁGINA - CREDITCARDS - JANELA DO CELULAR]
+  /*
+   * A página é DONA da janela do celular (`mobileEntryLabel`) e a FECHA ao salvar/cancelar. Sem
+   * isto o layout usaria o estado INTERNO e a janela continuaria aberta depois do cadastro.
+   */
+  const [entradaAberta, setEntradaAberta] = useState(false);
+  // 🎨 [FIM: PÁGINA - CREDITCARDS - JANELA DO CELULAR]
+
+  // 🎨 [INÍCIO: PÁGINA - CREDITCARDS - PAINEL DO CADASTRO]
+  /*
+   * O formulário do cartão (criar E editar) vive no PAINEL ao lado (`CardFormModal` em modo `panel`):
+   * não há mais modal do cadastro da própria seção. `versaoDoCadastro` REMONTA o painel a cada
+   * save/cancelar — é o que devolve o formulário ao estado limpo.
+   */
+  const [versaoDoCadastro, setVersaoDoCadastro] = useState(0);
+
+  /** Fecha a janela do celular, encerra a edição e devolve o painel ao formulário limpo. */
+  const fecharCadastro = () => {
+    setEditing(null);
+    // 🎨 [INÍCIO: PÁGINA - CREDITCARDS - FECHAMENTO DA JANELA]
+    setEntradaAberta(false);
+    // 🎨 [FIM: PÁGINA - CREDITCARDS - FECHAMENTO DA JANELA]
+    setVersaoDoCadastro((v) => v + 1);
+  };
+  // 🎨 [FIM: PÁGINA - CREDITCARDS - PAINEL DO CADASTRO]
   // Um cartão expandido por vez. Para permitir vários, basta trocar por Set<string>.
   const [expandedId, setExpandedId] = useState<string | null>(null);
 
-  const details = useMemo<CardDetail[]>(
-    () =>
-      cards.map((card) => ({
-        card,
-        statement: currentStatementForCard(card, transactions, cardStatementPayments),
-        limitUsed: openCardAmount(card, transactions, cardStatementPayments),
-      })),
-    [cards, transactions, cardStatementPayments],
-  );
-
+  // Grid em linhas de 2 — a fatura/limite de cada cartão é lida no próprio tile (fatia por `cardId`).
   const rows = useMemo(() => {
-    const chunks: CardDetail[][] = [];
-    for (let i = 0; i < details.length; i += CARDS_PER_ROW) {
-      chunks.push(details.slice(i, i + CARDS_PER_ROW));
+    const chunks: CreditCard[][] = [];
+    for (let i = 0; i < cards.length; i += CARDS_PER_ROW) {
+      chunks.push(cards.slice(i, i + CARDS_PER_ROW));
     }
     return chunks;
-  }, [details]);
+  }, [cards]);
 
   return (
-    <div className="space-y-6">
-      {/*
-       * Cabecalho responsivo (como nas demais secoes): no celular o titulo fica sozinho e o botao
-       * de "Novo" desce para a propria linha, com a MESMA classe dos outros botoes de secao.
-       */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold text-gray-900 dark:text-white">Cartões de Crédito</h1>
-          <p className="text-gray-500 dark:text-gray-400">{cards.length} cartões cadastrados</p>
-        </div>
-        <Button size="sm" className="w-full sm:w-auto" onClick={() => { setEditing(null); setModalOpen(true); }}>
-          <Icon name="add" size={16} /> Novo Cartão
-        </Button>
-      </div>
+    <OperationalPageLayout
+      title="Cartões de Crédito"
+      description={`${cards.length} cartões cadastrados`}
+      mobileEntryLabel={editing ? 'Editar cartão' : 'Novo cartão'}
+      mobileEntryOpen={editing ? true : entradaAberta}
+      onMobileEntryOpenChange={(aberto) => {
+        setEntradaAberta(aberto);
+        if (!aberto) { setEditing(null); setVersaoDoCadastro((v) => v + 1); }
+      }}
+      aside={
+        /*
+         * Cadastro da seção AO LADO (padrão de Despesas): o MESMO formulário cria e edita — o modal
+         * deixou de existir. `key` remonta o painel a cada save/cancelar para limpar os campos.
+         */
+        <CardFormModal
+          key={versaoDoCadastro}
+          variant="panel"
+          isOpen
+          onClose={fecharCadastro}
+          editing={editing}
+        />
+      }
+    >
+      <div className="space-y-6">
 
       {cards.length === 0 ? (
         <Card className="p-6">
           <EmptyState
             icon="creditCard"
             title="Nenhum cartão cadastrado"
-            description="Cadastre um cartão para acompanhar faturas, limites e parcelamentos."
-            action={
-              <Button onClick={() => { setEditing(null); setModalOpen(true); }}>
-                <Icon name="add" size={16} /> Novo Cartão
-              </Button>
-            }
+            description="Use o formulário ao lado para cadastrar um cartão e acompanhar faturas, limites e parcelamentos."
           />
         </Card>
       ) : (
         <div className="space-y-6">
           {rows.map((row, rowIndex) => {
-            const expanded = expandedId ? row.find((item) => item.card.id === expandedId) ?? null : null;
+            const expanded = expandedId ? row.find((c) => c.id === expandedId) ?? null : null;
             return (
               <Fragment key={rowIndex}>
                 <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-                  {row.map(({ card, statement, limitUsed }) => (
-                    <CreditCardSummary
+                  {row.map((card) => (
+                    <CardTile
                       key={card.id}
                       card={card}
-                      statement={statement}
-                      limitUsed={limitUsed}
                       expanded={expandedId === card.id}
                       onToggle={() => setExpandedId((prev) => (prev === card.id ? null : card.id))}
-                      onEdit={() => { setEditing(card); setModalOpen(true); }}
+                      onEdit={() => setEditing(card)}
                       onDelete={() => setToDelete(card)}
                     />
                   ))}
@@ -109,8 +152,8 @@ export const CreditCardsPage: React.FC = () => {
                 <AnimatePresence>
                   {expanded && (
                     <CreditCardExpandedPanel
-                      key={expanded.card.id}
-                      card={expanded.card}
+                      key={expanded.id}
+                      card={expanded}
                       onCollapse={() => setExpandedId(null)}
                     />
                   )}
@@ -121,8 +164,6 @@ export const CreditCardsPage: React.FC = () => {
         </div>
       )}
 
-      <CardFormModal isOpen={modalOpen} onClose={() => setModalOpen(false)} editing={editing} />
-
       <ConfirmDialog
         isOpen={!!toDelete}
         title="Excluir cartão"
@@ -131,7 +172,8 @@ export const CreditCardsPage: React.FC = () => {
         onConfirm={() => { if (toDelete) deleteCard(toDelete.id); }}
         onClose={() => setToDelete(null)}
       />
-    </div>
+      </div>
+    </OperationalPageLayout>
   );
 };
 // 🎨 [FIM: PÁGINA - CREDITCARDS - CREDIT CARDS PAGE]

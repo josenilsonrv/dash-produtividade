@@ -78,7 +78,6 @@ export function contaComoReceita(transaction: Transaction): boolean {
  * A compra de cartão entra mesmo `pending`: ela é despesa do mês da compra. `cancelled` fica de
  * fora — nem a compra de cartão cancelada é despesa (§3).
  */
-// ⚙️ [FIM: LIB - FINANCERULES - CONTA COMO RECEITA]
 // ⚙️ [INÍCIO: LIB - FINANCERULES - CONTA COMO DESPESA]
 export function contaComoDespesa(transaction: Transaction): boolean {
   if (transaction.type !== 'expense' || transaction.status === 'cancelled') return false;
@@ -153,4 +152,87 @@ export function parcelaQuitada(transaction: Transaction, cicloPago: boolean): bo
   return isPaid(transaction);
 }
 // ⚙️ [FIM: LIB - FINANCERULES - PARCELA QUITADA]
+// ⚙️ [INÍCIO: LIB - FINANCERULES - CLASSIFICACAO]
+/**
+ * CLASSIFICAÇÃO ÚNICA (§C-status): o MESMO vocabulário — `aberta`, `pendente`, `atrasada`, `paga`
+ * (e `cancelada`) — para a FATURA, para a COMPRA de cartão e para qualquer LANÇAMENTO, venha ele de
+ * sincronização, de importação de arquivo ou de digitação manual. Antes cada tela tinha o seu
+ * vocabulário ("Fechada"/"Vencida" na fatura, "Atrasado" no lançamento, "A receber" nas métricas) e
+ * a mesma situação aparecia com três nomes diferentes.
+ *
+ * Espelho exato de `backend/app/domain/finance_rules.py` (paridade em `test_calculos_parity.py`).
+ */
+export type Classificacao = 'aberta' | 'pendente' | 'atrasada' | 'paga' | 'cancelada';
+
+/** A FATURA nunca é `cancelada`: usa 4 dos 5 estados (um ciclo não se cancela). */
+export type ClassificacaoDaFatura = Exclude<Classificacao, 'cancelada'>;
+
+export const CLASSIFICACAO_LABEL: Record<Classificacao, string> = {
+  aberta: 'Aberta',
+  pendente: 'Pendente',
+  atrasada: 'Atrasada',
+  paga: 'Paga',
+  cancelada: 'Cancelada',
+};
+
+/**
+ * Rótulo do `status` ARMAZENADO do lançamento (o que o usuário ESCOLHE no formulário e nos
+ * filtros) — o MESMO vocabulário da classificação (§C-status), para a tela nunca dizer "Pago" de um
+ * lado e "Paga" do outro.
+ */
+export const STATUS_LABEL: Record<Transaction['status'], string> = {
+  paid: 'Paga',
+  pending: 'Pendente',
+  overdue: 'Atrasada',
+  cancelled: 'Cancelada',
+};
+
+/**
+ * Classificação do CICLO da fatura: `aberta` → `pendente` → `atrasada` → `paga`.
+ *
+ * - `paga`: existe pagamento que zerou o em aberto — quem manda é o `CardStatementPayment` do ciclo
+ *   (§D1=A), NUNCA o `status` das compras;
+ * - `aberta`: o ciclo ainda não fechou (ou não há nada a pagar nele);
+ * - `pendente`: já fechou e ainda não venceu — fechada é "pendente" (nada foi pago);
+ * - `atrasada`: passou do vencimento sem pagamento.
+ */
+// ⚙️ [FIM: LIB - FINANCERULES - CLASSIFICACAO]
+// ⚙️ [INÍCIO: LIB - FINANCERULES - CLASSIFICACAO DA FATURA]
+export function classificacaoDaFatura(input: {
+  total: number;
+  openAmount: number;
+  closingDate: string;
+  dueDate: string;
+  hoje: string;
+}): ClassificacaoDaFatura {
+  if (input.total > 0 && input.openAmount === 0) return 'paga';
+  if (input.total === 0) return 'aberta';
+  if (input.hoje > input.dueDate) return 'atrasada';
+  if (input.hoje > input.closingDate) return 'pendente';
+  return 'aberta';
+}
+
+/**
+ * Classificação de um LANÇAMENTO — a MESMA escala da fatura.
+ *
+ * - `cancelada` nunca entra em nada;
+ * - compra de CARTÃO (`cardId`) herda a classificação do CICLO (`ciclo`), quando o chamador a
+ *   conhece: a compra fica `pendente` enquanto a fatura não for paga e vira `paga` quando for — sem
+ *   reescrever o `status` que veio do provedor (§50). O ciclo `aberta` conta como `pendente` (a
+ *   compra não está "aberta": nada foi pago ainda);
+ * - sem cartão e sem ciclo: `paga` (`paid`), `atrasada` (`overdue`) ou `pendente`.
+ */
+// ⚙️ [FIM: LIB - FINANCERULES - CLASSIFICACAO DA FATURA]
+// ⚙️ [INÍCIO: LIB - FINANCERULES - CLASSIFICACAO DO LANCAMENTO]
+export function classificacaoDoLancamento(
+  transaction: Transaction,
+  ciclo?: Classificacao | null,
+): Classificacao {
+  if (transaction.status === 'cancelled') return 'cancelada';
+  if (transaction.cardId && ciclo) return ciclo === 'aberta' ? 'pendente' : ciclo;
+  if (transaction.status === 'paid') return 'paga';
+  if (transaction.status === 'overdue') return 'atrasada';
+  return 'pendente';
+}
+// ⚙️ [FIM: LIB - FINANCERULES - CLASSIFICACAO DO LANCAMENTO]
 // ⚙️ [FIM: LIB - FINANCERULES]

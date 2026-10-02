@@ -22,6 +22,7 @@ from ..domain.ignored import (
     registrar_nao_duplicata,
 )
 from ..domain.ingest import ingerir_lote
+from ..domain.dedup import classify_candidates
 from ..domain.lastro import remover_lastro_orfaos
 from ..domain.lancamentos import criar as criar_lancamento
 from ..domain.pdf import (
@@ -87,6 +88,34 @@ def _chave_do_item(item: dict[str, Any]) -> str:
     continua sendo decidida a cada vez (melhor perguntar de novo do que gravar errado).
     """
     return str(item.get("externalId") or "").strip()
+
+
+@router.post("/duplicates-preview")
+def duplicates_preview(
+    payload: dict[str, Any] = Body(...),
+    db: Session = Depends(get_db),
+    user_id: str | None = Depends(get_current_user_id),
+) -> dict[str, int]:
+    """PREVIA de duplicatas de um lote ANTES de gravar (§2.6).
+
+    O cliente manda as linhas coletadas; o servidor conta quantas ja existem usando o MESMO motor da
+    gravacao (`domain/dedup.py::classify_candidates`) sobre os lancamentos AUTORIZADOS. Assim o
+    preview deixa de varrer a colecao inteira de `transactions` no navegador (§4 da fase 3).
+    """
+    workspace_id = payload.get("workspaceId")
+    if user_id is not None and workspace_id and workspace_id not in owned_workspace_ids(db, user_id):
+        raise HTTPException(403, "Workspace nao pertence ao usuario autenticado.")
+
+    consulta = select(Transaction)
+    if workspace_id:
+        consulta = consulta.where(Transaction.workspaceId == workspace_id)
+    elif user_id is not None:
+        consulta = consulta.where(Transaction.workspaceId.in_(owned_workspace_ids(db, user_id)))
+    existentes = [linha.to_dict() for linha in db.execute(consulta).scalars().all()]
+
+    candidatos = [c for c in (payload.get("candidates") or []) if isinstance(c, dict)]
+    _, duplicatas = classify_candidates(candidatos, existentes)
+    return {"duplicates": len(duplicatas)}
 
 
 @router.post("", status_code=201)

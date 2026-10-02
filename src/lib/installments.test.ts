@@ -2,6 +2,8 @@
 import { describe, expect, it } from 'vitest';
 import {
   buildInstallmentGroups,
+  classificacaoNoCiclo,
+  dividirEmParcelas,
   installmentsMonthlyCommitted,
   installmentsRemaining,
 } from './installments.ts';
@@ -189,4 +191,71 @@ describe('installments — quitação pelo CICLO da fatura (§9/A)', () => {
   });
 });
 // 🧪 [FIM: TESTE - INSTALLMENTS QUITA O PELO C I C L O DA FATUR]
+// 🧪 [INÍCIO: TESTE - INSTALLMENTS CLASSIFICACAO NO CICLO]
+describe('installments — classificação da compra pelo CICLO (§C-status)', () => {
+  const contexto = { cards: [cartao()], payments: [pagamento('2025-01')] };
+
+  it('a compra é PAGA quando o ciclo dela foi pago (o `status` do provedor não decide)', () => {
+    const compra = parcela({ cardId: 'card1', date: '2025-01-10', status: 'pending' });
+    expect(classificacaoNoCiclo(compra, contexto)).toBe('paga');
+  });
+
+  it('a compra é ATRASADA quando o ciclo venceu sem pagamento', () => {
+    const compra = parcela({ cardId: 'card1', date: '2025-01-10' });
+    // 10/01 cai no ciclo 2025-01, que vence em 01/02/2025 (já passou).
+    expect(classificacaoNoCiclo(compra, { cards: [cartao()], payments: [] })).toBe('atrasada');
+  });
+
+  it('a compra é PENDENTE no ciclo que ainda não venceu (compra nunca está "aberta")', () => {
+    const compra = parcela({ cardId: 'card1', date: '2030-01-10' });
+    expect(classificacaoNoCiclo(compra, { cards: [cartao()], payments: [] })).toBe('pendente');
+  });
+
+  it('cancelada vence o ciclo pago', () => {
+    const compra = parcela({ cardId: 'card1', date: '2025-01-10', status: 'cancelled' });
+    expect(classificacaoNoCiclo(compra, contexto)).toBe('cancelada');
+  });
+
+  it('sem cartão (ou cartão desconhecido) vale a regra do `status`', () => {
+    expect(classificacaoNoCiclo(parcela({ status: 'paid' }), {})).toBe('paga');
+    expect(classificacaoNoCiclo(parcela({ status: 'pending' }), {})).toBe('pendente');
+    expect(classificacaoNoCiclo(parcela({ status: 'overdue' }), {})).toBe('atrasada');
+    expect(classificacaoNoCiclo(parcela({ cardId: 'outro' }), contexto)).toBe('paga');
+  });
+});
+// 🧪 [FIM: TESTE - INSTALLMENTS CLASSIFICACAO NO CICLO]
+// 🧪 [INÍCIO: TESTE - INSTALLMENTS DIVIDIR EM PARCELAS]
+describe('installments — divisão em parcelas (espelho do domínio)', () => {
+  it('divide em partes iguais e a ÚLTIMA absorve o arredondamento', () => {
+    const parcelas = dividirEmParcelas(1000, 4, '2026-01-10');
+    expect(parcelas.map((p) => p.valor)).toEqual([250, 250, 250, 250]);
+    expect(parcelas.map((p) => p.numero)).toEqual([1, 2, 3, 4]);
+    expect(parcelas.map((p) => p.total)).toEqual([4, 4, 4, 4]);
+  });
+
+  it('a soma continua EXATA quando a divisão não é por igual', () => {
+    const parcelas = dividirEmParcelas(100, 3, '2026-01-10');
+    expect(parcelas[0].valor).toBe(33.33);
+    expect(parcelas[2].valor).toBe(33.34); // absorve o centavo
+    const soma = parcelas.reduce((total, p) => total + p.valor, 0);
+    expect(Math.round(soma * 100) / 100).toBe(100);
+  });
+
+  it('as datas andam MÊS a mês a partir da data da compra', () => {
+    expect(dividirEmParcelas(300, 3, '2026-01-10').map((p) => p.data)).toEqual([
+      '2026-01-10',
+      '2026-02-10',
+      '2026-03-10',
+    ]);
+    // Fim de mês é ajustado (31/01 + 1 mês = 28/02).
+    expect(dividirEmParcelas(200, 2, '2026-01-31')[1].data).toBe('2026-02-28');
+  });
+
+  it('uma parcela (à vista) ou valor/data inválidos devolvem lista vazia', () => {
+    expect(dividirEmParcelas(100, 1, '2026-01-10')).toEqual([]);
+    expect(dividirEmParcelas(0, 3, '2026-01-10')).toEqual([]);
+    expect(dividirEmParcelas(100, 3, '')).toEqual([]);
+  });
+});
+// 🧪 [FIM: TESTE - INSTALLMENTS DIVIDIR EM PARCELAS]
 // ⚙️ [FIM: LIB - INSTALLMENTS]

@@ -5,9 +5,10 @@ import { Field, Input, MoneyInput, Select } from '../ui/Field.tsx';
 import { Icon } from '../../lib/icons.tsx';
 import { useApp } from '../../context/AppContext.tsx';
 import { todayISO } from '../../lib/format.ts';
-import { historicoDaSubcategoria, tipoDaMovimentacao } from '../../lib/patrimonyMovements.ts';
+import { tipoDaMovimentacao } from '../../lib/patrimonyMovements.ts';
 import type { VinculoDePatrimonio } from '../../lib/patrimonyMovements.ts';
-import type { AlvoDePatrimonio, TipoDeMovimentacaoDePatrimonio } from '../../types/index.ts';
+import { useConsultaFatiada } from '../../services/queries.ts';
+import type { AlvoDePatrimonio, TipoDeMovimentacaoDePatrimonio, Transaction } from '../../types/index.ts';
 
 /**
  * MOVIMENTAÇÃO DE PATRIMÔNIO (§Saldo / §22) — aporte, resgate e rendimento de UMA subcategoria.
@@ -59,7 +60,7 @@ export const PatrimonyMovementModal: React.FC<PatrimonyMovementModalProps> = ({
   tipos,
 }) => {
   const {
-    accounts, categories, transactions, formatCurrency, formatDate,
+    accounts, categories, formatCurrency, formatDate,
     registrarMovimentacaoDePatrimonio, excluirMovimentacaoDePatrimonio,
   } = useApp();
 
@@ -81,11 +82,20 @@ export const PatrimonyMovementModal: React.FC<PatrimonyMovementModalProps> = ({
     () => categories.filter((categoria) => categoria.type === 'income' || categoria.type === 'both'),
     [categories],
   );
-  /** Histórico desta subcategoria — os lançamentos VINCULADOS, do mais recente ao mais antigo. */
-  const historico = useMemo(
-    () => historicoDaSubcategoria(transactions, VINCULO_POR_ALVO[alvo], alvoId),
-    [transactions, alvo, alvoId],
+  /*
+   * Histórico desta subcategoria — os lançamentos VINCULADOS, do SERVIDOR (§22/§4 da fase 3):
+   * a fatia filtra por `goalId`/`investmentId`/`patrimonyItemId`, do mais recente ao mais antigo.
+   */
+  // 🎨 [INÍCIO: COMPONENTE - PATRIMONYMOVEMENTMODAL - HISTORICO DO SERVIDOR]
+  const { dados: historicoServidor, recarregar } = useConsultaFatiada<Transaction[]>(
+    'transactions',
+    { [VINCULO_POR_ALVO[alvo]]: alvoId },
   );
+  const historico = useMemo(
+    () => [...(historicoServidor ?? [])].sort((a, b) => b.date.localeCompare(a.date)),
+    [historicoServidor],
+  );
+  // 🎨 [FIM: COMPONENTE - PATRIMONYMOVEMENTMODAL - HISTORICO DO SERVIDOR]
 
   // Reabrir a modal recomeça o formulário (nunca herda o tipo/valor da vez anterior).
   useEffect(() => {
@@ -116,7 +126,7 @@ export const PatrimonyMovementModal: React.FC<PatrimonyMovementModalProps> = ({
       accountId: tipo === 'rendimento' ? undefined : accountId,
       categoryId: tipo === 'rendimento' ? categoryId : undefined,
     })
-      .then(() => setValor('0,00'))
+      .then(() => { setValor('0,00'); recarregar(); })
       .catch(() => undefined) // o erro já foi avisado pelo contexto (toast)
       .finally(() => setSalvando(false));
   };
@@ -237,7 +247,7 @@ export const PatrimonyMovementModal: React.FC<PatrimonyMovementModalProps> = ({
                     <button
                       type="button"
                       onClick={() => {
-                        void excluirMovimentacaoDePatrimonio(lancamento.id);
+                        void excluirMovimentacaoDePatrimonio(lancamento.id).then(() => recarregar()).catch(() => {});
                       }}
                       title="Desfazer esta movimentação"
                       aria-label="Desfazer esta movimentação"

@@ -1,6 +1,7 @@
 // 🔄 [INÍCIO: SERVIÇO - CATEGORYRULES]
 import { api } from './api.ts';
 import { db } from './db.ts';
+import type { AlcanceDaRegra } from '../lib/categorizer.ts';
 import type { CategoryRule, CategoryRuleInput } from '../types/index.ts';
 
 /**
@@ -58,4 +59,22 @@ export function removeCategoryRule(id: string): void {
   db.categoryRules.remove(id);
 }
 // 🔄 [FIM: SERVIÇO - CATEGORYRULES - REMOVE CATEGORY RULE]
+
+// 🔄 [INÍCIO: SERVIÇO - CATEGORYRULES - FETCH RULE PREVIEW]
+/**
+ * Prévia do ALCANCE de uma palavra de regra (§45): quantos lançamentos já existentes ela pegaria.
+ *
+ * O cálculo é do SERVIDOR (`GET /api/categoryRules/preview`, dono `domain/categorization.py::
+ * alcance_da_regra`, paridade em `test_categorization_parity.py`) — a tela deixa de varrer a coleção
+ * inteira de `transactions` só para contar o que a regra pegaria.
+ */
+export function fetchRulePreview(
+  workspaceId: string,
+  key: string,
+  type: CategoryRule['type'],
+): Promise<AlcanceDaRegra> {
+  const parametros = new URLSearchParams({ workspaceId, key, type });
+  return api.get<AlcanceDaRegra>(`/categoryRules/preview?${parametros.toString()}`);
+}
+// 🔄 [FIM: SERVIÇO - CATEGORYRULES - FETCH RULE PREVIEW]
 // 🔄 [FIM: SERVIÇO - CATEGORYRULES]

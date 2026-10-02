@@ -1,5 +1,6 @@
 // 🎨 [INÍCIO: COMPONENTE - CLIENTFORMMODAL]
 import { useEffect, useState } from 'react';
+import type { ReactNode } from 'react';
 import { FormModal } from '../ui/FormModal.tsx';
 import { Field, Input, Select } from '../ui/Field.tsx';
 import { useApp } from '../../context/AppContext.tsx';
@@ -10,6 +11,9 @@ export interface ClientFormModalProps {
   isOpen: boolean;
   onClose: () => void;
   editing?: Client | null;
+  /** `'panel'` renderiza o cadastro AO LADO (aside) em vez da janela. */
+  variant?: 'modal' | 'panel';
+  footer?: ReactNode;
 }
 // 🎨 [FIM: COMPONENTE - CLIENTFORMMODAL - CLIENT FORM MODAL PROPS]
 
@@ -26,7 +30,7 @@ const emptyForm = (): FormState => ({ name: '', email: '', phone: '', type: 'pf'
 // 🎨 [FIM: COMPONENTE - CLIENTFORMMODAL - FORM STATE]
 
 // 🎨 [INÍCIO: COMPONENTE - CLIENTFORMMODAL - CLIENT FORM MODAL]
-export const ClientFormModal: React.FC<ClientFormModalProps> = ({ isOpen, onClose, editing }) => {
+export const ClientFormModal: React.FC<ClientFormModalProps> = ({ isOpen, onClose, editing, variant, footer }) => {
   const { addClient, updateClient } = useApp();
   const [form, setForm] = useState<FormState>(emptyForm);
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -77,6 +81,8 @@ export const ClientFormModal: React.FC<ClientFormModalProps> = ({ isOpen, onClos
       title={editing ? 'Editar Cliente' : 'Novo Cliente'}
       onSubmit={handleSubmit}
       submitLabel={editing ? 'Salvar alterações' : 'Criar cliente'}
+      variant={variant}
+      footer={footer}
     >
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
         <Field label="Nome" error={errors.name} className="sm:col-span-2">

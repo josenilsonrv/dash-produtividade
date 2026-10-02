@@ -15,7 +15,12 @@ from sqlalchemy.orm import Session
 from ..config import env_summary, settings
 from ..db import engine, get_db, revisoes_do_banco
 from ..domain.balances import saldo_das_contas_correntes
-from ..domain.finance_rules import e_previsto, totais as totais_do_contrato
+from ..domain.finance_rules import (
+    conta_como_despesa,
+    e_previsto,
+    mes_de_competencia,
+    totais as totais_do_contrato,
+)
 from ..domain.patrimony import patrimonio_liquido
 from ..domain.patrimony_movements import movimentacao_do_mes
 from ..domain.statements import faturas_abertas
@@ -1057,6 +1062,22 @@ def dashboard_summary(
     )
     movement = movimentacao_do_mes(todos, month or "", contas_de_investimento)
 
+    # MEDIA MENSAL de DESPESA (§4 da fase 3): fecha com o "Média" da tela de Despesas
+    # (`src/lib/totals.ts::totalByType(expenses,'expense') / meses`). É ALL-TIME (independe do `month`):
+    # o numerador usa o MESMO contrato (`conta_como_despesa`) e o denominador conta os meses que TEM
+    # lançamento de `type == expense` (qualquer status) — espelho de `monthsFromDates`.
+    meses_com_despesa = {
+        mes_de_competencia(t)
+        for t in todos
+        if t.get("type") == "expense" and mes_de_competencia(t)
+    }
+    total_despesa_all_time = sum(
+        float(t.get("amount") or 0) for t in todos if conta_como_despesa(t)
+    )
+    expense_average = (
+        round(total_despesa_all_time / len(meses_com_despesa), 2) if meses_com_despesa else 0.0
+    )
+
     # "Pendente" pelo CONTRATO (§M5/§3): previsto de CAIXA = pendente/atrasado SEM cartao e SEM
     # transferencia. Antes contava qualquer `status == "pending"` (incluia cartao e ignorava
     # atrasado), divergindo do frontend. Os itens vao junto para ficar explicito o que entrou.
@@ -1090,6 +1111,8 @@ def dashboard_summary(
         "pending": pending,
         "pendingCount": pending_count,
         "pendingItems": pending_items,
+        # Média mensal de despesa (all-time, §4 da fase 3) — "Média" da tela de Despesas.
+        "expenseAverage": expense_average,
         "month": month or "",
     }
 # 🔄 [FIM: ROTA - ADMIN - DASHBOARD SUMMARY]

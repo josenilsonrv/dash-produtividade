@@ -1,6 +1,9 @@
 // ⚙️ [INÍCIO: LIB - FINANCERULES]
 import { describe, expect, it } from 'vitest';
 import {
+  CLASSIFICACAO_LABEL,
+  classificacaoDaFatura,
+  classificacaoDoLancamento,
   contaComoDespesa,
   contaComoReceita,
   creditoSemContrapartida,
@@ -12,6 +15,7 @@ import {
   mesDeCompetencia,
   parcelaQuitada,
 } from './financeRules.ts';
+import type { Classificacao } from './financeRules.ts';
 import type { Transaction } from '../types/index.ts';
 
 const tx = (overrides: Partial<Transaction> = {}): Transaction => ({
@@ -170,4 +174,69 @@ describe('financeRules — transferência para a MESMA conta (§47)', () => {
   });
 });
 // 🧪 [FIM: TESTE - FINANCE RULES TRANSFERENCIA PARA A MESMA CONTA]
+// 🧪 [INÍCIO: TESTE - FINANCE RULES CLASSIFICACAO UNICA]
+describe('financeRules — classificação única (aberta/pendente/atrasada/paga)', () => {
+  /* Vetores do CONTRATO — os MESMOS pares de `backend/tests/test_calculos_parity.py` (paridade). */
+  const LANCAMENTO: [
+    Transaction['type'],
+    Transaction['status'],
+    boolean,
+    Classificacao | null,
+    Classificacao,
+  ][] = [
+    ['expense', 'paid', false, null, 'paga'],
+    ['expense', 'pending', false, null, 'pendente'],
+    ['expense', 'overdue', false, null, 'atrasada'],
+    ['expense', 'cancelled', false, null, 'cancelada'],
+    // Compra de cartão: a classificação vem do CICLO da fatura (o `status` do provedor não decide).
+    ['expense', 'paid', true, 'aberta', 'pendente'],
+    ['expense', 'paid', true, 'pendente', 'pendente'],
+    ['expense', 'paid', true, 'atrasada', 'atrasada'],
+    ['expense', 'paid', true, 'paga', 'paga'],
+    ['expense', 'pending', true, 'paga', 'paga'],
+    // Sem o ciclo em mãos, o cartão cai na regra do `status`.
+    ['expense', 'pending', true, null, 'pendente'],
+    ['expense', 'paid', true, null, 'paga'],
+    // Cancelada vence tudo, inclusive o ciclo pago.
+    ['expense', 'cancelled', true, 'paga', 'cancelada'],
+    ['income', 'paid', false, null, 'paga'],
+    ['income', 'pending', false, null, 'pendente'],
+    ['transfer', 'paid', false, null, 'paga'],
+  ];
+
+  const FATURA: [number, number, string, string, string, Classificacao][] = [
+    [100, 0, '2025-01-22', '2025-02-05', '2025-01-10', 'paga'], // paga antes do vencimento
+    [100, 0, '2025-01-22', '2025-02-05', '2025-02-10', 'paga'], // paga depois do vencimento
+    [0, 0, '2025-01-22', '2025-02-05', '2025-01-10', 'aberta'], // sem compras
+    [100, 100, '2025-01-22', '2025-02-05', '2025-01-10', 'aberta'], // antes do fechamento
+    [100, 100, '2025-01-22', '2025-02-05', '2025-01-25', 'pendente'], // fechou, não venceu
+    [100, 60, '2025-01-22', '2025-02-05', '2025-01-25', 'pendente'], // pagou parte
+    [100, 100, '2025-01-22', '2025-02-05', '2025-02-10', 'atrasada'], // venceu sem pagamento
+    [100, 40, '2025-01-22', '2025-02-05', '2025-02-10', 'atrasada'], // pagou parte e venceu
+  ];
+
+  it('classifica o LANÇAMENTO na mesma escala da fatura', () => {
+    LANCAMENTO.forEach(([type, status, card, ciclo, esperado]) => {
+      const t = tx({ type, status, cardId: card ? CARD : undefined });
+      expect(classificacaoDoLancamento(t, ciclo)).toBe(esperado);
+    });
+  });
+
+  it('classifica a FATURA: aberta → pendente → atrasada → paga', () => {
+    FATURA.forEach(([total, openAmount, closingDate, dueDate, hoje, esperado]) => {
+      expect(classificacaoDaFatura({ total, openAmount, closingDate, dueDate, hoje })).toBe(esperado);
+    });
+  });
+
+  it('um vocabulário só — o mesmo do espelho Python', () => {
+    expect(CLASSIFICACAO_LABEL).toEqual({
+      aberta: 'Aberta',
+      pendente: 'Pendente',
+      atrasada: 'Atrasada',
+      paga: 'Paga',
+      cancelada: 'Cancelada',
+    });
+  });
+});
+// 🧪 [FIM: TESTE - FINANCE RULES CLASSIFICACAO UNICA]
 // ⚙️ [FIM: LIB - FINANCERULES]

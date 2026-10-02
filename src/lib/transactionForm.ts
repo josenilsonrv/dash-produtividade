@@ -2,6 +2,7 @@
 import { generateId } from './id.ts';
 import { todayISO } from './format.ts';
 import { motivoPagamentoForaDaContaCorrente } from './saldo.ts';
+import { LIMITE_DE_PARCELAS } from './installments.ts';
 import type { Account, Transaction } from '../types/index.ts';
 
 /**
@@ -26,6 +27,11 @@ export interface TransactionFormState {
   notes: string;
   isFixed: boolean;
   isRecurring: boolean;
+  /**
+   * Quantidade de PARCELAS como texto (`1` = à vista). A DIVISÃO é do SERVIDOR
+   * (`POST /api/transactions/installments/create`): aqui só se decide SE o lançamento é parcelado.
+   */
+  installments: string;
 }
 
 export const emptyTransactionForm = (
@@ -47,6 +53,7 @@ export const emptyTransactionForm = (
   notes: '',
   isFixed: false,
   isRecurring: false,
+  installments: '1',
   ...overrides,
 });
 
@@ -67,6 +74,8 @@ export const transactionToForm = (t: Transaction): TransactionFormState => ({
   notes: t.notes ?? '',
   isFixed: t.isFixed,
   isRecurring: t.isRecurring ?? false,
+  // Editar NUNCA re-parcela: o parcelamento é da CRIAÇÃO (grupo/fatos não se reescrevem, §50).
+  installments: '1',
 });
 
 /**
@@ -99,6 +108,19 @@ export function validateTransactionForm(
     if (!form.accountId) next.accountId = 'Selecione a conta.';
     if (!form.categoryId) next.categoryId = 'Selecione a categoria.';
   }
+  /*
+   * PARCELAS: só uma DESPESA parcela, e o limite é o MESMO do domínio
+   * (`installments.LIMITE_DE_PARCELAS`). A conta é do servidor — a tela só evita um 422 previsível.
+   */
+  const parcelas = Number(form.installments || '1');
+  if (parcelas > 1) {
+    if (form.type !== 'expense') {
+      next.installments = 'Só uma despesa pode ser parcelada.';
+    } else if (!Number.isInteger(parcelas) || parcelas > LIMITE_DE_PARCELAS) {
+      next.installments = `Informe de 2 a ${LIMITE_DE_PARCELAS} parcelas.`;
+    }
+  }
+
   /*
    * §59: PAGO só em CONTA CORRENTE — o espelho do servidor (`domain/balances.py`), para a tela
    * avisar antes de enviar. O erro sai no campo da conta que o usuário preencheu (na transferência

@@ -9,14 +9,8 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
-from .dates import add_days_iso, clamp_day, month_label, shift_month, today_iso, to_iso
-
-STATEMENT_STATUS_LABEL = {
-    "open": "Aberta",
-    "closed": "Fechada",
-    "paid": "Paga",
-    "overdue": "Vencida",
-}
+from .dates import add_days_iso, clamp_day, days_between_iso, month_label, shift_month, today_iso, to_iso
+from .finance_rules import classificacao_da_fatura
 
 
 # ⚙️ [INÍCIO: DOMÍNIO - STATEMENTS - REFERENCE MONTH FOR DATE]
@@ -128,16 +122,16 @@ def build_statement(
     open_amount = total - paid_amount
     today = today_iso()
 
-    if total > 0 and open_amount == 0:
-        status = "paid"
-    elif open_amount == 0:
-        status = "open"
-    elif today > cycle["dueDate"]:
-        status = "overdue"
-    elif today > cycle["closingDate"]:
-        status = "closed"
-    else:
-        status = "open"
+    # CLASSIFICACAO UNICA (`aberta`/`pendente`/`atrasada`/`paga`): a MESMA regra da tela, do
+    # lancamento e da compra de cartao (`finance_rules.classificacao_da_fatura`). "Fechada" deixou
+    # de existir como rotulo proprio: ciclo fechado e nao pago e "pendente".
+    status = classificacao_da_fatura(
+        total=total,
+        open_amount=open_amount,
+        closing_date=str(cycle["closingDate"]),
+        due_date=str(cycle["dueDate"]),
+        hoje=today,
+    )
 
     return {
         **cycle,
@@ -148,6 +142,11 @@ def build_statement(
         "paidAmount": paid_amount,
         "openAmount": open_amount,
         "status": status,
+        # DIAS EM ATRASO (`0` fora do estado `atrasada`): nasce AQUI, junto de quem decide a
+        # classificacao, para a tela apenas exibir o numero (`CreditCardSummary`).
+        "daysOverdue": (
+            max(0, days_between_iso(str(cycle["dueDate"]), today)) if status == "atrasada" else 0
+        ),
     }
 # ⚙️ [FIM: DOMÍNIO - STATEMENTS - BUILD STATEMENT]
 
@@ -187,7 +186,6 @@ def current_reference_month(closing_day: int) -> str:
 
 
 __all__ = [
-    "STATEMENT_STATUS_LABEL",
     "reference_month_for_date",
     "cycle_for_month",
     "card_purchases",

@@ -12,10 +12,74 @@
 | `npm run build` | `tsc` (tipos) + bundle | ~5-10 s |
 | `npm run smoke` | Build SSR de `scripts/smoke-render.tsx` + render das telas + guardas | ~30-45 s |
 | `npm run test:backend` | `pytest backend/tests` (SQLite em memória), incluindo a inspeção do servidor | ~40-60 s |
+| **backend em 3 etapas (3A/3B/3C)** | os MESMOS 60 arquivos de `backend/tests/test_*.py`, em 3 blocos temáticos (ver abaixo) | ~15-25 s cada |
 | `npm run inspect` | `test:frontend` + `build` + `test:backend` (inspeção completa) | ~60-80 s |
 | `npm run verify` | `test:frontend` + `smoke` + `build` | ~50-70 s |
 | hook `.githooks/pre-push` | `test:frontend` + `build` + `pytest` (via `scripts/antes-do-push.mjs`) | ~60-80 s |
 | `... -m pytest backend/tests` | o mesmo, direto no venv | ~40-60 s |
+
+## Suítes COMPLETAS — a ordem recomendada (4 etapas)
+
+Rode **tudo**, nesta ordem, antes de publicar. As etapas rápidas cabem no primeiro plano; o backend
+entra **dividido em 3** — assim **nenhum bloco passa do teto de ~30 s** e você não precisa do
+segundo plano do Problema 1.
+
+| # | Etapa | Comando | Referência de hoje |
+|---|---|---|---|
+| 1 | Unitários + auditorias do front | `npm run test:frontend` | **73 arquivos / 621 testes**, ~20 s |
+| 2 | Tipos + bundle | `$env:VITE_API_URL='/api'; npm run build` | ~5 s |
+| 3A | Backend — **domínio, cálculos e paridade** | lista `$A` abaixo | **188 testes** |
+| 3B | Backend — **rotas/API e fluxos** | lista `$B` abaixo | verde |
+| 3C | Backend — **integrações, serviços e infra** | lista `$C` abaixo | verde (com os 5 `s` do RLS) |
+| 4 | Push | `git push` (roda o hook = etapas 1+2+3 de novo) | — |
+
+> O `VITE_API_URL=/api` da etapa 2 é o mesmo que o hook usa: a guarda de build do `vite.config.ts`
+> **falha de propósito** em produção sem a variável.
+
+### Etapa 3 dividida — as três listas (cobrem os 60 arquivos `test_*.py`)
+
+```powershell
+# 3A — DOMÍNIO, CÁLCULOS e PARIDADE (23 arquivos)
+$A = 'test_calculos_parity','test_categorization_parity','test_dedup_parity','test_dre_parity',
+     'test_installments_parity','test_naming_parity','test_patrimony_parity','test_recurrence_parity',
+     'test_series_parity','test_statements_parity','test_balances','test_divergence','test_invariantes',
+     'test_dedup_cruzada','test_matching','test_provenance','test_origem_contrato','test_categorization',
+     'test_categorizacao_fluxo','test_category_keywords','test_system_categories','test_ingest',
+     'test_ingest_fatiado'
+
+# 3B — ROTAS/API e FLUXOS (22 arquivos)
+$B = 'test_accounts','test_accounts_remocao','test_analytics','test_antecipacao','test_api_domain',
+     'test_api_transactions','test_audit','test_category_rules','test_fluxo_provedor','test_import_preview',
+     'test_import_queue','test_inventory_api','test_inventory_flow','test_lastro','test_maintenance',
+     'test_parcelas','test_patrimony_movements','test_payroll','test_payroll_api','test_regressions',
+     'test_remocao_agnostica','test_series_api'
+
+# 3C — INTEGRAÇÕES, SERVIÇOS e INFRA (15 arquivos — inclui os arquivos pesados)
+$C = 'test_bootstrap','test_config','test_env_example','test_inspecao_sistema','test_logs_sem_segredo',
+     'test_mercadopago','test_observability','test_openfinance','test_pdf','test_pdf_config',
+     'test_pdf_estrutura','test_rate_limit','test_realtime','test_rls_integration','test_security'
+```
+
+**UMA etapa por chamada** (é o que mantém cada bloco abaixo do teto de ~30 s):
+
+```powershell
+node scripts/python-do-venv.mjs -m pytest ($A | ForEach-Object { "backend/tests/$_.py" }) -q -p no:warnings
+# ... e, na chamada seguinte, troque $A por $B e depois por $C. Leia "pytest_exit=0" e o progresso
+# com apenas "." e "s" (sem F/E) — o resumo nao chega ao arquivo em alguns terminais.
+```
+
+**Guarda do split** (nenhum arquivo de teste fica de fora): a união das três listas tem de bater com
+os arquivos no disco — `Compare-Object` **vazio** é o esperado.
+
+```powershell
+$lista     = @($A + $B + $C) | Sort-Object -Unique
+$noDisco   = (Get-ChildItem backend\tests\test_*.py).BaseName | Sort-Object
+Compare-Object $lista $noDisco        # vazio = cobertura completa
+```
+
+**Quando usar a suíte inteira de uma vez:** `npm run test:backend` (ou o pytest direto) roda a união
+das três — use só quando aceitar o segundo plano do Problema 1. O hook de pre-push roda assim; por
+isso o `git push` também precisa do padrão destacado (Problema 4).
 
 ## Problema 1 — o harness corta comando em ~30 s (e mata o processo)
 

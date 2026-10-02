@@ -15,7 +15,7 @@ import uuid
 from datetime import datetime, timezone
 from typing import Any
 
-from fastapi import APIRouter, Body, Depends, HTTPException
+from fastapi import APIRouter, Body, Depends, HTTPException, Query
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -23,6 +23,7 @@ from ..db import get_db
 from ..domain.balances import apply_effect
 from ..domain.categorization import (
     LIMITE_DA_CHAVE,
+    alcance_da_regra,
     categoria_por_regra,
     chave,
     decisao_nao_sobrescrivivel,
@@ -213,8 +214,33 @@ def _reaplicar(db: Session, regra: CategoryRule, user_id: str | None) -> tuple[i
     return alterados, ignorados
 
 
-@router.post("", status_code=201)
+@router.get("/preview")
 # 🔄 [FIM: ROTA - CATEGORY RULES - REAPLICAR]
+# 🔄 [INÍCIO: ROTA - CATEGORY RULES - PREVIEW]
+def preview(
+    key: str = Query(...),
+    type: str = Query(default="both"),
+    workspaceId: str | None = Query(default=None),
+    db: Session = Depends(get_db),
+    user_id: str | None = Depends(get_current_user_id),
+) -> dict[str, Any]:
+    """PREVIA do alcance de uma palavra de regra (§45): quantos lancamentos ela pegaria HOJE.
+
+    O calculo mora em `domain/categorization.py::alcance_da_regra` (dono unico, espelho de
+    `src/lib/categorizer.ts::alcanceDaRegra` — paridade em `test_categorization_parity.py`). O router
+    so monta as ENTRADAS (lancamentos autorizados) — a tela deixa de varrer a colecao inteira.
+    """
+    consulta = select(Transaction)
+    if workspaceId:
+        if user_id is not None and workspaceId not in owned_workspace_ids(db, user_id):
+            raise HTTPException(403, "Workspace nao pertence ao usuario autenticado.")
+        consulta = consulta.where(Transaction.workspaceId == workspaceId)
+    elif user_id is not None:
+        consulta = consulta.where(Transaction.workspaceId.in_(owned_workspace_ids(db, user_id)))
+    transacoes = [row.to_dict() for row in db.execute(consulta).scalars().all()]
+    return alcance_da_regra(transacoes, key, type)
+@router.post("", status_code=201)
+# 🔄 [FIM: ROTA - CATEGORY RULES - PREVIEW]
 # 🔄 [INÍCIO: ROTA - CATEGORY RULES - CREATE RULE]
 def create_rule(
     payload: dict[str, Any] = Body(...),

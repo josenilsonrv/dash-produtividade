@@ -1,0 +1,97 @@
+// 🧪 [INÍCIO: TESTE - TRANSACOESJANELAEFILTRO]
+import { describe, expect, it } from 'vitest';
+
+/**
+ * Travas da tela de Transações (auditoria estática, como `layoutMobile`/`botoesAudit`).
+ *
+ * Cada regra aqui nasceu de um defeito real. A primeira: com a contagem do servidor indisponível
+ * (backend antigo respondendo 404 em `/transactions/count`), o fallback `total = itens na tela`
+ * tornava falsa a condição de "tem mais" e a lista travava nos 20 do primeiro lote — sem botão e
+ * sem rolagem, ou seja, o histórico inteiro ficava inalcançável em silêncio.
+ */
+const ARQUIVOS = (): Record<string, string> => ({
+  ...import.meta.glob('../pages/**/*.tsx', { query: '?raw', import: 'default', eager: true }),
+});
+
+const fonte = (caminho: string): string => ARQUIVOS()[caminho] ?? '';
+
+// 🧪 [INÍCIO: TESTE - TRANSACOES PAGINACAO SEM CONTAGEM]
+describe('Transações — a lista nunca esconde o histórico', () => {
+  const pagina = (): string => fonte('../pages/TransactionsPage.tsx');
+
+  it('a decisão de "tem mais" vem do helper, não do tamanho do lote carregado', () => {
+    expect(pagina()).toContain('estadoDaPaginacao');
+    // O fallback que travava a lista: `total` caindo para "o que já está na tela".
+    expect(pagina()).not.toContain('contagem?.total ?? filteredTransactions.length');
+  });
+
+  it('a ROLAGEM é quem pede o próximo lote (e usa `podeCarregarMais`)', () => {
+    expect(pagina()).toContain('if (!podeCarregarMais) return;');
+    expect(pagina()).toContain('sentinelaRef');
+  });
+
+  it('a legenda e o aviso da contagem aparecem na tela', () => {
+    expect(pagina()).toContain('{textoDaPaginacao}');
+    expect(pagina()).toContain('{avisoDaContagem}');
+  });
+
+  it('não existe botão "Mostrar mais" (o carregamento é automático pela rolagem)', () => {
+    expect(pagina()).not.toContain('Mostrar mais {');
+  });
+});
+// 🧪 [FIM: TESTE - TRANSACOES PAGINACAO SEM CONTAGEM]
+// 🧪 [INÍCIO: TESTE - TRANSACOES JANELA NO CADASTRO]
+describe('Transações — o cadastro volta a ser JANELA (sem painel ao lado)', () => {
+  const pagina = (): string => fonte('../pages/TransactionsPage.tsx');
+
+  it('abre a JANELA e não tem cadastro AO LADO', () => {
+    expect(pagina()).toContain('<TransactionFormModal isOpen={modalOpen}');
+    expect(pagina()).not.toContain('aside={');
+    expect(pagina()).not.toContain('variant="panel"');
+    expect(pagina()).not.toContain('OperationalPageLayout');
+  });
+
+  it('o cabeçalho tem o botão que abre a janela ("Nova Transação")', () => {
+    const texto = pagina();
+    expect(texto).toContain('Nova Transação');
+    expect(texto).toContain('onClick={openNew}');
+    // A string de classe é a mesma do botão padrão das seções (auditoria `botoesAudit`).
+    expect(texto).toContain('size="sm" className="w-full sm:w-auto"');
+  });
+});
+// 🧪 [FIM: TESTE - TRANSACOES JANELA NO CADASTRO]
+// 🧪 [INÍCIO: TESTE - TRANSACOES FILTRO DE MES]
+describe('Transações — filtro de mês/ano', () => {
+  const pagina = (): string => fonte('../pages/TransactionsPage.tsx');
+
+  it('as opções do mês vêm do servidor e o padrão é "Todos os meses"', () => {
+    const texto = pagina();
+    expect(texto).toContain("useConsultaFatiada<string[]>('transactions/months')");
+    expect(texto).toContain('Todos os meses');
+    expect(texto).toContain('formatMonthLabel');
+  });
+
+  it('o mês escolhido vira from/to e entra na LISTA e na CONTAGEM', () => {
+    const texto = pagina();
+    expect(texto).toContain('from: `${filter.month}-01`');
+    expect(texto).toContain('to: `${filter.month}-31`');
+    // Duas aplicações: a fatia da lista e o `/count` — a MESMA régua nas duas (lista e total).
+    expect(texto.match(/\.\.\.intervaloDoMes,/g)?.length).toBe(2);
+  });
+
+  it('os filtros que já existiam continuam na tela (nada foi perdido)', () => {
+    const texto = pagina();
+    for (const opcao of [
+      'Todas as origens',
+      'Todas categorias',
+      'Todas contas',
+      'Todos os tipos',
+      'Todos status',
+    ]) {
+      expect(texto, `filtro ausente: ${opcao}`).toContain(opcao);
+    }
+    expect(texto).toContain('placeholder="Buscar..."');
+  });
+});
+// 🧪 [FIM: TESTE - TRANSACOES FILTRO DE MES]
+// 🧪 [FIM: TESTE - TRANSACOESJANELAEFILTRO]

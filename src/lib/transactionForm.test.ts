@@ -1,6 +1,7 @@
 // ⚙️ [INÍCIO: LIB - TRANSACTIONFORM]
 import { describe, expect, it } from 'vitest';
 import { emptyTransactionForm, validateTransactionForm } from './transactionForm.ts';
+import { LIMITE_DE_PARCELAS } from './installments.ts';
 import type { Account } from '../types/index.ts';
 
 describe('validação do lançamento', () => {
@@ -149,4 +150,54 @@ describe('§59 — pago só em conta corrente', () => {
   });
 });
 // 🧪 [FIM: TESTE - PAGO SO EM CONTA CORRENTE]
+// 🧪 [INÍCIO: TESTE - PARCELAS NA VALIDACAO]
+describe('validação do parcelamento (§C/§M3)', () => {
+  const base = { amount: '1000', description: 'TV', accountId: 'acc1', categoryId: 'cat1' };
+
+  it('por padrão é à vista (`installments` = 1) e passa', () => {
+    expect(emptyTransactionForm(base).installments).toBe('1');
+    expect(validateTransactionForm(emptyTransactionForm(base))).toEqual({});
+  });
+
+  it('aceita de 2 até o LIMITE de parcelas numa DESPESA', () => {
+    expect(validateTransactionForm(emptyTransactionForm({ ...base, installments: '12' }))).toEqual({});
+    expect(
+      validateTransactionForm(
+        emptyTransactionForm({ ...base, installments: String(LIMITE_DE_PARCELAS) }),
+      ),
+    ).toEqual({});
+  });
+
+  it('recusa acima do limite e quantidade que não é inteira', () => {
+    const acima = validateTransactionForm(
+      emptyTransactionForm({ ...base, installments: String(LIMITE_DE_PARCELAS + 1) }),
+    );
+    expect(acima.installments).toBeTruthy();
+
+    const fracionado = validateTransactionForm(
+      emptyTransactionForm({ ...base, installments: '2.5' }),
+    );
+    expect(fracionado.installments).toBeTruthy();
+  });
+
+  it('só DESPESA parcela — receita e transferência são recusadas', () => {
+    const receita = validateTransactionForm(
+      emptyTransactionForm({ ...base, type: 'income', installments: '3' }),
+    );
+    expect(receita.installments).toBeTruthy();
+
+    const transferencia = validateTransactionForm(
+      emptyTransactionForm({
+        type: 'transfer',
+        amount: '1000',
+        description: 'Resgate',
+        accountId: 'acc1',
+        toAccountId: 'acc2',
+        installments: '3',
+      }),
+    );
+    expect(transferencia.installments).toBeTruthy();
+  });
+});
+// 🧪 [FIM: TESTE - PARCELAS NA VALIDACAO]
 // ⚙️ [FIM: LIB - TRANSACTIONFORM]

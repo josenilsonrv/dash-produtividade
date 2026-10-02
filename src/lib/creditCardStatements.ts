@@ -1,6 +1,8 @@
 // ⚙️ [INÍCIO: LIB - CREDITCARDSTATEMENTS]
 import type { CardStatementPayment, CreditCard, Transaction } from '../types/index.ts';
 import { todayISO } from './format.ts';
+import { classificacaoDaFatura } from './financeRules.ts';
+import type { ClassificacaoDaFatura } from './financeRules.ts';
 
 /**
  * Motor de FATURAS de cartão de crédito.
@@ -24,7 +26,8 @@ export interface StatementCycle {
 // ⚙️ [FIM: LIB - CREDITCARDSTATEMENTS - STATEMENT CYCLE]
 
 // ⚙️ [INÍCIO: LIB - CREDITCARDSTATEMENTS - STATEMENT STATUS]
-export type StatementStatus = 'open' | 'closed' | 'paid' | 'overdue';
+/** A fatura usa 4 das 5 classificações únicas (§C-status) — nunca é `cancelada`. */
+export type StatementStatus = ClassificacaoDaFatura;
 // ⚙️ [FIM: LIB - CREDITCARDSTATEMENTS - STATEMENT STATUS]
 
 // ⚙️ [INÍCIO: LIB - CREDITCARDSTATEMENTS - CARD STATEMENT]
@@ -37,14 +40,9 @@ export interface CardStatement extends StatementCycle {
   paidAmount: number;
   openAmount: number;
   status: StatementStatus;
+  /** Dias corridos de atraso — `0` fora do estado `atrasada` (§C-status). */
+  daysOverdue: number;
 }
-
-export const STATEMENT_STATUS_LABEL: Record<StatementStatus, string> = {
-  open: 'Aberta',
-  closed: 'Fechada',
-  paid: 'Paga',
-  overdue: 'Vencida',
-};
 
 const pad = (n: number): string => String(n).padStart(2, '0');
 const toISO = (y: number, m: number, d: number): string => `${y}-${pad(m)}-${pad(d)}`;
@@ -57,6 +55,13 @@ export const addDays = (iso: string, days: number): string => {
   const [y, m, d] = iso.split('-').map(Number);
   const date = new Date(y, m - 1, d + days);
   return toISO(date.getFullYear(), date.getMonth() + 1, date.getDate());
+};
+
+/** Dias inteiros entre duas datas ISO (negativo quando `end` é anterior a `start`). */
+const daysBetween = (start: string, end: string): number => {
+  const [y1, m1, d1] = start.split('-').map(Number);
+  const [y2, m2, d2] = end.split('-').map(Number);
+  return Math.round((Date.UTC(y2, m2 - 1, d2) - Date.UTC(y1, m1 - 1, d1)) / 86400000);
 };
 
 const MONTHS = [
@@ -174,16 +179,16 @@ function buildStatement(
   const openAmount = total - paidAmount;
   const today = todayISO();
 
-  const status: StatementStatus =
-    total > 0 && openAmount === 0
-      ? 'paid'
-      : openAmount === 0
-        ? 'open'
-        : today > cycle.dueDate
-          ? 'overdue'
-          : today > cycle.closingDate
-            ? 'closed'
-            : 'open';
+  // CLASSIFICAÇÃO ÚNICA (`aberta`/`pendente`/`atrasada`/`paga`) — a MESMA regra do servidor
+  // (`domain/finance_rules.py::classificacao_da_fatura`). "Fechada" deixou de existir como rótulo
+  // próprio: ciclo fechado e não pago é "pendente".
+  const status: StatementStatus = classificacaoDaFatura({
+    total,
+    openAmount,
+    closingDate: cycle.closingDate,
+    dueDate: cycle.dueDate,
+    hoje: today,
+  });
 
   return {
     ...cycle,
@@ -194,6 +199,9 @@ function buildStatement(
     paidAmount,
     openAmount,
     status,
+    // DIAS EM ATRASO (`0` fora do estado `atrasada`) — A MESMA regra do servidor
+    // (`domain/statements.py::build_statement`).
+    daysOverdue: status === 'atrasada' ? Math.max(0, daysBetween(cycle.dueDate, today)) : 0,
   };
 }
 

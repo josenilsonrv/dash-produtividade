@@ -2,22 +2,17 @@
 import { useMemo } from 'react';
 import { useApp } from '../../context/AppContext.tsx';
 import { EmptyState } from '../ui/EmptyState.tsx';
-import { STATEMENT_STATUS_LABEL } from '../../lib/creditCardStatements.ts';
+import { StatusBadge } from '../ui/StatusBadge.tsx';
 import type { CardStatement } from '../../lib/creditCardStatements.ts';
 import type { Transaction } from '../../types/index.ts';
 
-const STATUS_CLASS: Record<CardStatement['status'], string> = {
-  open: 'bg-indigo-100 text-indigo-700 dark:bg-indigo-900/30 dark:text-indigo-300',
-  closed: 'bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-400',
-  paid: 'bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400',
-  overdue: 'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400',
-};
-
+/**
+ * Selo da fatura: delega ao `StatusBadge` — cor e rótulo vivem num lugar só (§C-status), para a
+ * mesma situação nunca aparecer com dois nomes entre a fatura e os lançamentos.
+ */
 // 🎨 [INÍCIO: COMPONENTE - STATEMENTPARTS - STATEMENT STATUS BADGE]
 export const StatementStatusBadge: React.FC<{ status: CardStatement['status'] }> = ({ status }) => (
-  <span className={`px-2 py-1 text-xs rounded-full font-medium ${STATUS_CLASS[status]}`}>
-    {STATEMENT_STATUS_LABEL[status]}
-  </span>
+  <StatusBadge status={status} />
 );
 
 

@@ -1,5 +1,6 @@
 // 🎨 [INÍCIO: COMPONENTE - ACCOUNTFORMMODAL]
 import { useEffect, useState } from 'react';
+import type { ReactNode } from 'react';
 import { FormModal } from '../ui/FormModal.tsx';
 import { Field, Input, Select } from '../ui/Field.tsx';
 import { IconPicker } from '../ui/IconPicker.tsx';
@@ -12,6 +13,9 @@ export interface AccountFormModalProps {
   isOpen: boolean;
   onClose: () => void;
   editing?: Account | null;
+  /** `'panel'` renderiza o cadastro AO LADO (aside) em vez da janela. */
+  variant?: 'modal' | 'panel';
+  footer?: ReactNode;
 }
 // 🎨 [FIM: COMPONENTE - ACCOUNTFORMMODAL - ACCOUNT FORM MODAL PROPS]
 
@@ -38,7 +42,7 @@ const emptyForm = (): FormState => ({
 // 🎨 [FIM: COMPONENTE - ACCOUNTFORMMODAL - FORM STATE]
 
 // 🎨 [INÍCIO: COMPONENTE - ACCOUNTFORMMODAL - ACCOUNT FORM MODAL]
-export const AccountFormModal: React.FC<AccountFormModalProps> = ({ isOpen, onClose, editing }) => {
+export const AccountFormModal: React.FC<AccountFormModalProps> = ({ isOpen, onClose, editing, variant, footer }) => {
   const { addAccount, updateAccount } = useApp();
   const [form, setForm] = useState<FormState>(emptyForm);
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -92,6 +96,8 @@ export const AccountFormModal: React.FC<AccountFormModalProps> = ({ isOpen, onCl
       title={editing ? 'Editar Conta' : 'Nova Conta'}
       onSubmit={handleSubmit}
       submitLabel={editing ? 'Salvar alterações' : 'Criar conta'}
+      variant={variant}
+      footer={footer}
     >
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
         <Field label="Nome" error={errors.name}>

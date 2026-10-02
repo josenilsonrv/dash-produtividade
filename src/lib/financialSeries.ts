@@ -52,13 +52,20 @@ export interface ChartModel {
 
 // ⚙️ [INÍCIO: LIB - FINANCIALSERIES - FINANCIAL SERIES INPUT]
 export interface FinancialSeriesInput {
-  transactions: Transaction[];
+  /** Coleção de lançamentos — usada como FALLBACK quando o servidor não manda `buckets`/pontos. */
+  transactions?: Transaction[];
   accounts: Account[];
   context: ChartContext;
   /** Nº de meses nas views mensais (padrão 6). */
   months?: number;
   /** Quando informado, as views de caixa/projeção usam escala DIÁRIA neste horizonte. */
   days?: number;
+  /** Buckets MENSAIS vindos do SERVIDOR (`/api/analytics/series/monthly`) — §4 da fase 3. */
+  buckets?: MonthBucket[];
+  /** Pontos DIÁRIOS de caixa vindos do SERVIDOR (`/api/analytics/series/daily`). */
+  dailyPoints?: CashDay[];
+  /** Saldo de abertura da view `balance` computado pelo SERVIDOR (evita depender da coleção). */
+  openingBalance?: number;
 }
 
 // ============ HELPERS DE DATA ============
@@ -121,7 +128,7 @@ export function expectedTotals(
 // ⚙️ [FIM: LIB - FINANCIALSERIES - EXPECTED TOTALS]
 
 // ⚙️ [INÍCIO: LIB - FINANCIALSERIES - MONTH BUCKET]
-interface MonthBucket {
+export interface MonthBucket {
   key: string;
   label: string;
   /** RECEITA do mês por competência (`contaComoReceita`). */
@@ -303,14 +310,10 @@ function fixedVariableModel(buckets: MonthBucket[]): ChartModel {
 // ⚙️ [INÍCIO: LIB - FINANCIALSERIES - MONTHLY BALANCE MODEL]
 function monthlyBalanceModel(
   context: ChartContext,
-  transactions: Transaction[],
-  accounts: Account[],
   buckets: MonthBucket[],
+  openingBalance: number,
 ): ChartModel {
-  const periodStart = `${buckets[0].key}-01`;
-  // Desfaz o que já aconteceu dentro do período para descobrir o saldo inicial.
-  const netInside = transactions.reduce((sum, t) => (t.date >= periodStart ? sum + paidNet(t) : sum), 0);
-  let running = totalBalance(accounts) - netInside;
+  let running = openingBalance;
 
   const points = buckets.map((b) => {
     const opening = running;
@@ -332,7 +335,7 @@ function monthlyBalanceModel(
     series: [{ key: 'closing', label: BALANCE_LABEL[context], color: CHART_COLORS.balance, kind: 'area' }],
     highlight: { key: 'net', label: 'Variação' },
     tooltip: 'cashflow',
-    empty: transactions.length === 0,
+    empty: buckets.every((b) => b.cashIn === 0 && b.cashOut === 0) && openingBalance === 0,
   };
 }
 
@@ -340,7 +343,7 @@ function monthlyBalanceModel(
 // ⚙️ [FIM: LIB - FINANCIALSERIES - MONTHLY BALANCE MODEL]
 
 // ⚙️ [INÍCIO: LIB - FINANCIALSERIES - CASH DAY]
-interface CashDay {
+export interface CashDay {
   date: string;
   label: string;
   realized: boolean;
@@ -406,14 +409,7 @@ function walkCashSeries(transactions: Transaction[], accounts: Account[], days: 
 // ⚙️ [FIM: LIB - FINANCIALSERIES - WALK CASH SERIES]
 
 // ⚙️ [INÍCIO: LIB - FINANCIALSERIES - DAILY CASH MODEL]
-function dailyCashModel(
-  context: ChartContext,
-  transactions: Transaction[],
-  accounts: Account[],
-  days: number,
-): ChartModel {
-  const series = walkCashSeries(transactions, accounts, days);
-
+function dailyCashModel(context: ChartContext, series: CashDay[]): ChartModel {
   return {
     points: series.map((d) => ({
       label: d.label,
@@ -425,15 +421,14 @@ function dailyCashModel(
     })),
     series: [{ key: 'closing', label: BALANCE_LABEL[context], color: CHART_COLORS.balance, kind: 'area' }],
     tooltip: 'cashflow',
-    empty: transactions.length === 0 && totalBalance(accounts) === 0,
+    empty: series.every((d) => d.inflow === 0 && d.outflow === 0),
   };
 }
 // ⚙️ [FIM: LIB - FINANCIALSERIES - DAILY CASH MODEL]
 
 // ⚙️ [INÍCIO: LIB - FINANCIALSERIES - PROJECTION MODEL]
-function projectionModel(transactions: Transaction[], accounts: Account[], days: number): ChartModel {
+function projectionModel(series: CashDay[]): ChartModel {
   const today = todayISO();
-  const series = walkCashSeries(transactions, accounts, days);
 
   return {
     points: series.map((d) => ({
@@ -443,7 +438,6 @@ function projectionModel(transactions: Transaction[], accounts: Account[], days:
       inflow: d.inflow,
       outflow: d.outflow,
       // Duas séries separadas: o realizado (contínuo) e o projetado (tracejado)
-      // nunca são misturados — se encontram em HOJE.
       realizado: d.realized ? d.closing : null,
       projetado: d.date >= today ? d.closing : null,
     })),
@@ -453,7 +447,7 @@ function projectionModel(transactions: Transaction[], accounts: Account[], days:
     ],
     tooltip: 'projection',
     markerLabel: labelOfDay(today),
-    empty: transactions.length === 0 && totalBalance(accounts) === 0,
+    empty: series.every((d) => d.inflow === 0 && d.outflow === 0),
   };
 }
 
@@ -468,24 +462,32 @@ export function buildChartModel(
   input: FinancialSeriesInput,
 ): ChartModel {
   const months = input.months ?? 6;
+  const transactions = input.transactions ?? [];
 
   if (view === 'projection' && context === 'business') {
-    return projectionModel(input.transactions, input.accounts, input.days ?? 60);
+    const serie = input.dailyPoints ?? walkCashSeries(transactions, input.accounts, input.days ?? 60);
+    return projectionModel(serie);
   }
 
   if (view === 'balance' && context === 'business' && typeof input.days === 'number') {
-    return dailyCashModel(context, input.transactions, input.accounts, input.days);
+    const serie = input.dailyPoints ?? walkCashSeries(transactions, input.accounts, input.days);
+    return dailyCashModel(context, serie);
   }
 
-  const buckets = monthBuckets(input.transactions, months);
+  const buckets = input.buckets ?? monthBuckets(transactions, months);
 
   switch (view) {
     case 'cumulative':
       return cumulativeModel(context, buckets);
     case 'fixedVariable':
       return fixedVariableModel(buckets);
-    case 'balance':
-      return monthlyBalanceModel(context, input.transactions, input.accounts, buckets);
+    case 'balance': {
+      // Saldo INICIAL: do SERVIDOR quando disponível; senão desfaz o que já aconteceu no período.
+      const periodStart = buckets[0] ? `${buckets[0].key}-01` : todayISO();
+      const netInside = transactions.reduce((sum, t) => (t.date >= periodStart ? sum + paidNet(t) : sum), 0);
+      const opening = input.openingBalance ?? (totalBalance(input.accounts) - netInside);
+      return monthlyBalanceModel(context, buckets, opening);
+    }
     case 'incomeExpense':
     default:
       return incomeExpenseModel(context, buckets);

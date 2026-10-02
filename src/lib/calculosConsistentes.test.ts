@@ -211,7 +211,7 @@ describe('invariantes da fatura (§6)', () => {
     expect(paga.total).toBe(150);
     expect(paga.paidAmount).toBe(150);
     expect(paga.openAmount).toBe(0);
-    expect(paga.status).toBe('paid');
+    expect(paga.status).toBe('paga');
   });
 
   it('limite usado / passivo = Σ compras de ciclos NÃO pagos', () => {

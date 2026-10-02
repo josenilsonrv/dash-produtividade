@@ -6,6 +6,9 @@ import type { IconName } from '../../lib/icons.tsx';
 import { useApp } from '../../context/AppContext.tsx';
 import { useWorkspaceConfig } from '../../hooks/useWorkspaceConfig.ts';
 import type { TransactionFormState } from '../../lib/transactionForm.ts';
+import { STATUS_LABEL } from '../../lib/financeRules.ts';
+import { dividirEmParcelas, LIMITE_DE_PARCELAS } from '../../lib/installments.ts';
+import { valorDaMoeda } from '../../lib/money.ts';
 import type { Transaction } from '../../types/index.ts';
 
 const TYPE_TABS: { value: Transaction['type']; label: string; icon: IconName }[] = [
@@ -58,7 +61,7 @@ export const TransactionFields: React.FC<TransactionFieldsProps> = ({
   dateLabel = 'Data',
   lockFacts = false,
 }) => {
-  const { categories, accounts, cards, costCenters } = useApp();
+  const { categories, accounts, cards, costCenters, formatCurrency } = useApp();
   /*
    * Na EMPRESA não existe "despesa": o lançamento de saída é CUSTO (§48). O rótulo vem da
    * configuração do ambiente — a mesma fonte das telas de Custos/Receitas.
@@ -71,6 +74,24 @@ export const TransactionFields: React.FC<TransactionFieldsProps> = ({
     [categories, form.type],
   );
   const selectedCategory = categories.find((c) => c.id === form.categoryId);
+
+  /*
+   * PRÉVIA do parcelamento: a CONTA é do SERVIDOR (`POST /api/transactions/installments/create`).
+   * Abaixo do campo mostramos o **valor de cada parcela** de acordo com a quantidade digitada —
+   * com o MESMO divisor (`dividirEmParcelas`, espelho do domínio). **À vista (1x) não mostra nada**:
+   * o valor é o próprio total, que já está no campo. O valor sai do parser dono do dinheiro
+   * (`valorDaMoeda`), então funciona com QUALQUER formato (`1.234,56`, `1234.56`, `10,00`).
+   */
+  const parcelas = Number(form.installments || '1');
+  const parcelasValidas = Number.isInteger(parcelas) && parcelas >= 1 ? parcelas : 1;
+  const valorTotal = useMemo(() => valorDaMoeda(form.amount), [form.amount]);
+  const previa = useMemo(
+    () => dividirEmParcelas(valorTotal, parcelasValidas, form.date),
+    [valorTotal, parcelasValidas, form.date],
+  );
+  /** Valor de CADA parcela (à vista, o próprio total) e o da última (absorve o arredondamento). */
+  const valorDaParcela = parcelasValidas > 1 ? (previa[0]?.valor ?? 0) : valorTotal;
+  const ultimaParcela = parcelasValidas > 1 ? (previa[previa.length - 1]?.valor ?? 0) : valorTotal;
 
   const wrapper = layout === 'grid' ? 'grid grid-cols-1 sm:grid-cols-2 gap-4' : 'space-y-4';
 
@@ -230,6 +251,8 @@ export const TransactionFields: React.FC<TransactionFieldsProps> = ({
                 onChange('cardId', e.target.value);
                 // Compra no cartão só debita a conta quando a fatura é paga.
                 if (e.target.value && form.status === 'paid') onChange('status', 'pending');
+                // O campo "Parcelas" só existe COM cartão: limpar o cartão volta para à vista.
+                if (!e.target.value) onChange('installments', '1');
               }}
             >
               <option value="">Sem cartão</option>
@@ -240,12 +263,41 @@ export const TransactionFields: React.FC<TransactionFieldsProps> = ({
           </Field>
         )}
 
+        {/*
+          PARCELAS (§C/§M3): só para DESPESA **com cartão** selecionado — é a compra parcelada do
+          cartão. O campo apenas ESCOLHE a quantidade: a divisão, as datas e o grupo determinístico
+          são do SERVIDOR (o MESMO caminho da fatura importada). A prévia usa o espelho puro
+          (`dividirEmParcelas`) para o usuário ver o valor de cada parcela ANTES de gravar.
+        */}
+        {/* 🎨 [INÍCIO: COMPONENTE - TRANSACTIONFIELDS - PARCELAS] */}
+        {showCard && form.type === 'expense' && form.cardId && (
+          <Field label="Parcelas" error={errors.installments}>
+            <Input
+              type="number"
+              min="1"
+              max={LIMITE_DE_PARCELAS}
+              value={form.installments}
+              onChange={(e) => onChange('installments', e.target.value)}
+              invalid={!!errors.installments}
+            />
+            {parcelasValidas > 1 && valorTotal > 0 && (
+              <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
+                {parcelasValidas}x de {formatCurrency(valorDaParcela)}
+                {ultimaParcela !== valorDaParcela
+                  ? ` — última de ${formatCurrency(ultimaParcela)}`
+                  : ''}
+              </p>
+            )}
+          </Field>
+        )}
+        {/* 🎨 [FIM: COMPONENTE - TRANSACTIONFIELDS - PARCELAS] */}
+
         <Field label="Status">
           <Select value={form.status} onChange={(e) => onChange('status', e.target.value as Transaction['status'])}>
-            <option value="paid">Pago/Recebido</option>
-            <option value="pending">Pendente</option>
-            <option value="overdue">Atrasado</option>
-            <option value="cancelled">Cancelado</option>
+            <option value="paid">{STATUS_LABEL.paid}</option>
+            <option value="pending">{STATUS_LABEL.pending}</option>
+            <option value="overdue">{STATUS_LABEL.overdue}</option>
+            <option value="cancelled">{STATUS_LABEL.cancelled}</option>
           </Select>
         </Field>
 

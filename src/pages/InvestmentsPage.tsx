@@ -1,7 +1,6 @@
 // 🎨 [INÍCIO: PÁGINA - INVESTMENTS]
 import { useState } from 'react';
 import { useApp } from '../context/AppContext.tsx';
-import { Button } from '../components/ui/Button.tsx';
 import { Card, MetricCard } from '../components/ui/Card.tsx';
 import { ItemActionsMenu } from '../components/ui/ItemActionsMenu.tsx';
 import { ConfirmDialog } from '../components/ui/ConfirmDialog.tsx';
@@ -16,9 +15,33 @@ import type { Investment } from '../types/index.ts';
 /** Carteira de investimentos: totais, alocação por tipo e lista com edição/exclusão. */
 export const InvestmentsPage: React.FC = () => {
   const { investments, formatCurrency, deleteInvestment } = useApp();
-  const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<Investment | null>(null);
   const [toDelete, setToDelete] = useState<Investment | null>(null);
+  // 🎨 [INÍCIO: PÁGINA - INVESTMENTS - JANELA DO CELULAR]
+  /*
+   * A página é DONA da janela do celular (`mobileEntryLabel`) e a FECHA ao salvar/cancelar. Sem
+   * isto o layout usaria o estado INTERNO e a janela continuaria aberta depois do cadastro.
+   */
+  const [entradaAberta, setEntradaAberta] = useState(false);
+  // 🎨 [FIM: PÁGINA - INVESTMENTS - JANELA DO CELULAR]
+
+  // 🎨 [INÍCIO: PÁGINA - INVESTMENTS - PAINEL DO CADASTRO]
+  /*
+   * O formulário do investimento (criar E editar) vive no PAINEL ao lado (`InvestmentFormModal` em
+   * modo `panel`): não há mais modal do cadastro da própria seção. `versaoDoCadastro` REMONTA o
+   * painel a cada save/cancelar — é o que devolve o formulário ao estado limpo.
+   */
+  const [versaoDoCadastro, setVersaoDoCadastro] = useState(0);
+
+  /** Fecha a janela do celular, encerra a edição e devolve o painel ao formulário limpo. */
+  const fecharCadastro = () => {
+    setEditing(null);
+    // 🎨 [INÍCIO: PÁGINA - INVESTMENTS - FECHAMENTO DA JANELA]
+    setEntradaAberta(false);
+    // 🎨 [FIM: PÁGINA - INVESTMENTS - FECHAMENTO DA JANELA]
+    setVersaoDoCadastro((v) => v + 1);
+  };
+  // 🎨 [FIM: PÁGINA - INVESTMENTS - PAINEL DO CADASTRO]
   /** MOVIMENTAÇÃO (§22): aporte/resgate/rendimento da subcategoria escolhida. */
   const [movendo, setMovendo] = useState<Investment | null>(null);
 
@@ -36,17 +59,30 @@ export const InvestmentsPage: React.FC = () => {
 
   return (
     /*
-     * Mesmo PADRÃO das demais seções (`OperationalPageLayout`): título, descrição e as ações no
-     * cabeçalho — que no celular empilha em vez de espremer o título. Antes o cabeçalho era um
-     * `flex items-center justify-between` fixo e o botão ficava fora do padrão da seção.
+     * Mesmo PADRÃO das demais seções (`OperationalPageLayout`): título, descrição e o cadastro AO
+     * LADO (`aside`) — que no celular vira uma janela aberta pelo botão sob o título.
      */
     <OperationalPageLayout
       title="Investimentos"
       description="Patrimônio investido"
-      actions={
-        <Button size="sm" className="w-full sm:w-auto" onClick={() => { setEditing(null); setModalOpen(true); }}>
-          <Icon name="add" size={16} /> Novo Investimento
-        </Button>
+      mobileEntryLabel={editing ? 'Editar investimento' : 'Novo investimento'}
+      mobileEntryOpen={editing ? true : entradaAberta}
+      onMobileEntryOpenChange={(aberto) => {
+        setEntradaAberta(aberto);
+        if (!aberto) { setEditing(null); setVersaoDoCadastro((v) => v + 1); }
+      }}
+      aside={
+        /*
+         * Cadastro da seção AO LADO (padrão de Despesas): o MESMO formulário cria e edita — o modal
+         * deixou de existir. `key` remonta o painel a cada save/cancelar para limpar os campos.
+         */
+        <InvestmentFormModal
+          key={versaoDoCadastro}
+          variant="panel"
+          isOpen
+          onClose={fecharCadastro}
+          editing={editing}
+        />
       }
     >
       <div className="space-y-6">
@@ -90,7 +126,7 @@ export const InvestmentsPage: React.FC = () => {
                     <Icon name="switch" size={16} />
                   </button>
                   <ItemActionsMenu
-                    onEdit={() => { setEditing(inv); setModalOpen(true); }}
+                      onEdit={() => setEditing(inv)}
                     onDelete={() => setToDelete(inv)}
                     itemLabel="investimento"
                     className="ml-2"
@@ -103,9 +139,7 @@ export const InvestmentsPage: React.FC = () => {
 
       </div>
 
-      {/* Modais fora do empilhamento, como nas demais seções. */}
-      <InvestmentFormModal isOpen={modalOpen} onClose={() => setModalOpen(false)} editing={editing} />
-
+      {/* A movimentação (§22) continua em JANELA: tem histórico e atende várias subcategorias. */}
       <PatrimonyMovementModal
         isOpen={!!movendo}
         onClose={() => setMovendo(null)}

@@ -100,7 +100,8 @@ def test_build_statement_status_paga() -> None:
     assert statement["total"] == 100
     assert statement["paidAmount"] == 100
     assert statement["openAmount"] == 0
-    assert statement["status"] == "paid"
+    assert statement["status"] == "paga"
+    assert statement["daysOverdue"] == 0  # paga nao tem atraso
     assert statement["label"] == "Janeiro 2025"
     assert statement["cardId"] == "card1"
 # 🧪 [FIM: TESTE - BUILD STATEMENT STATUS PAGA]
@@ -116,7 +117,7 @@ def test_compra_paid_do_provedor_nao_quita_a_fatura() -> None:
     assert statement["total"] == 100
     assert statement["paidAmount"] == 0
     assert statement["openAmount"] == 100
-    assert statement["status"] != "paid"
+    assert statement["status"] != "paga"
 # 🧪 [FIM: TESTE - COMPRA PAID DO PROVEDOR NAO QUITA A FAT]
 
 
@@ -135,7 +136,8 @@ def test_pagamento_menor_que_o_total_deixa_o_resto_em_aberto() -> None:
 def test_build_statement_sem_compras_esta_aberta() -> None:
     statement = build_statement(CARD, "2025-01", [])
     assert statement["total"] == 0
-    assert statement["status"] == "open"
+    assert statement["status"] == "aberta"
+    assert statement["daysOverdue"] == 0
 # 🧪 [FIM: TESTE - BUILD STATEMENT SEM COMPRAS ESTA ABERTA]
 
 
@@ -146,7 +148,8 @@ def test_build_statement_vencida_no_passado() -> None:
     ]
     statement = build_statement(CARD, "2020-01", purchases)
     assert statement["openAmount"] == 100
-    assert statement["status"] == "overdue"  # vencimento 05/02/2020 ja passou
+    assert statement["status"] == "atrasada"  # vencimento 05/02/2020 ja passou
+    assert statement["daysOverdue"] > 0  # dias corridos de atraso (§C-status)
 # 🧪 [FIM: TESTE - BUILD STATEMENT VENCIDA NO PASSADO]
 
 
@@ -156,7 +159,7 @@ def test_build_statement_futura_esta_aberta() -> None:
         {"id": "t1", "type": "expense", "status": "pending", "amount": 100, "date": "2030-01-10"},
     ]
     statement = build_statement(CARD, "2030-01", purchases)
-    assert statement["status"] == "open"
+    assert statement["status"] == "aberta"
     assert statement["purchases"][0]["id"] == "t1"
 # 🧪 [FIM: TESTE - BUILD STATEMENT FUTURA ESTA ABERTA]
 

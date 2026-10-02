@@ -13,7 +13,8 @@ import {
 import {
   cardPurchases, currentStatementForCard, futureStatementsForCard, openCardAmount, statementsForCard,
 } from '../../lib/creditCardStatements.ts';
-import type { CreditCard } from '../../types/index.ts';
+import { useConsultaFatiada } from '../../services/queries.ts';
+import type { CreditCard, Transaction } from '../../types/index.ts';
 
 // 🎨 [INÍCIO: COMPONENTE - CREDITCARDEXPANDEDPANEL - CARD TAB]
 type CardTab = 'current' | 'future' | 'purchases' | 'installments' | 'history';
@@ -32,8 +33,12 @@ export interface CreditCardExpandedPanelProps {
 // 🎨 [FIM: COMPONENTE - CREDITCARDEXPANDEDPANEL - CREDIT CARD EXPANDED PANEL PROPS]
 // 🎨 [INÍCIO: COMPONENTE - CREDITCARDEXPANDEDPANEL - CREDIT CARD EXPANDED PANEL]
 export const CreditCardExpandedPanel: React.FC<CreditCardExpandedPanelProps> = ({ card, onCollapse }) => {
-  const { transactions, cardStatementPayments, formatCurrency, formatDate } = useApp();
+  const { cardStatementPayments, formatCurrency, formatDate } = useApp();
   const [tab, setTab] = useState<CardTab>('current');
+
+  // FATIA por `cardId` (§T3): o painel só precisa das transações DESTE cartão, não da coleção inteira.
+  const { dados } = useConsultaFatiada<Transaction[]>('transactions', { cardId: card.id });
+  const transactions = useMemo(() => dados ?? [], [dados]);
 
   const statement = useMemo(
     () => currentStatementForCard(card, transactions, cardStatementPayments),

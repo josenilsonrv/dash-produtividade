@@ -181,19 +181,23 @@ def _compativel(regra: dict[str, Any], tipo: str, source: str) -> bool:
 
 # ⚙️ [INÍCIO: DOMÍNIO - CATEGORIZATION - APLICAR REGRA DE TRANSFERENCIA]
 def aplicar_regra_de_transferencia(candidate: dict[str, Any], regra: dict[str, Any]) -> None:
-    """Regra de transferencia (§47): alem da categoria, entrega o TIPO e o DESTINO ensinados.
+    """Regra de transferencia (§47): alem da categoria, entrega o TIPO, a ORIGEM e o DESTINO.
 
     A regra de categoria normal so decide `categoryId`; esta tambem transforma o lancamento em
-    `transfer` e aponta a conta de destino, para a proxima importacao do mesmo nome ja entrar com
-    o par rastreado (sem reensinar). O destino e opcional — sem ele, so o tipo e ajustado.
+    `transfer` e aponta a conta de origem (`accountId`) e de destino (`toAccountId`), para a
+    proxima importacao do mesmo nome ja entrar com o par rastreado (sem reensinar). Origem e
+    destino sao opcionais — sem eles, so o tipo e ajustado.
 
     E o PONTO UNICO dessa decisao: os fluxos de provedor (Mercado Pago e Open Finance) chegam com
     `categoryId` ja resolvido, entao `categorizar` nao roda para eles — quem os converte e esta
-    funcao, chamada junto do casamento da regra (o mesmo destino que o arquivo recebe aqui).
+    funcao, chamada junto do casamento da regra (o mesmo par que o arquivo recebe aqui).
     """
     if str(regra.get("type") or "") != "transfer":
         return
     candidate["type"] = "transfer"
+    origem = str(regra.get("accountId") or "").strip()
+    if origem:
+        candidate["accountId"] = origem
     destino = str(regra.get("toAccountId") or "").strip()
     if destino:
         candidate["toAccountId"] = destino

@@ -59,15 +59,17 @@ def _categoria_do_usuario(db: Session, category_id: str, user_id: str | None) ->
 
 
 # 🔄 [INÍCIO: ROTA - CATEGORY RULES - CONTA DO USUARIO]
-def _conta_do_usuario(db: Session, account_id: str, user_id: str | None) -> Account:
-    """Conta de DESTINO de uma regra de transferencia (§47): precisa existir e ser do usuario."""
+def _conta_do_usuario(
+    db: Session, account_id: str, user_id: str | None, papel: str = "conta de destino"
+) -> Account:
+    """Conta de ORIGEM/DESTINO de uma regra de transferencia (§47): existe e e' do usuario."""
     if not account_id:
-        raise HTTPException(422, "Informe a conta de destino.")
+        raise HTTPException(422, f"Informe a {papel}.")
     conta = db.get(Account, account_id)
     if conta is None:
-        raise HTTPException(422, "Conta de destino nao encontrada.")
+        raise HTTPException(422, f"{papel.capitalize()} nao encontrada.")
     if user_id is not None and conta.workspaceId not in owned_workspace_ids(db, user_id):
-        raise HTTPException(403, "Conta de destino nao pertence ao usuario.")
+        raise HTTPException(403, f"{papel.capitalize()} nao pertence ao usuario.")
     return conta
 # 🔄 [FIM: ROTA - CATEGORY RULES - CONTA DO USUARIO]
 
@@ -81,20 +83,27 @@ def _do_usuario(regra: CategoryRule, user_id: str | None) -> None:
 
 # 🔄 [INÍCIO: ROTA - CATEGORY RULES - REAPLICAR]
 def _converter_para_transferencia(
-    db: Session, linha: Transaction, category_id: str, destino: str | None
+    db: Session,
+    linha: Transaction,
+    category_id: str,
+    destino: str | None,
+    origem: str | None = None,
 ) -> None:
     """Converte um lancamento EXISTENTE em transferencia e ACERTA O SALDO (§47).
 
     Reverte o efeito do que ele era (receita/despesa) e aplica o da transferencia — debito na
-    ORIGEM (`accountId`, que e' o fato do extrato e NAO muda) e credito no DESTINO. Sem esse par o
-    numero da conta continuaria contando a leitura antiga: o usuario veria a transacao convertida
-    na tela com o saldo errado.
+    ORIGEM e credito no DESTINO. Quando a regra ENSINA a conta de origem, ela tambem passa a ser
+    essa: como o efeito antigo e' revertido ANTES, o dinheiro sai da conta antiga e entra na nova (o
+    saldo acompanha dos dois lados). Sem esse par o numero da conta continuaria contando a leitura
+    antiga: o usuario veria a transacao convertida na tela com o saldo errado.
 
     Contas cujo saldo vem da INSTITUICAO (Open Finance) nao sao tocadas — `apply_effect` ja' as
     ignora (§48).
     """
     apply_effect(db, linha.to_dict(), -1)
     linha.type = "transfer"
+    if origem:
+        linha.accountId = origem
     linha.toAccountId = destino
     linha.categoryId = category_id
     linha.categorySource = "rule"
@@ -130,6 +139,7 @@ def _reaplicar(db: Session, regra: CategoryRule, user_id: str | None) -> tuple[i
     regra_dict = regra.to_dict()
     transferencia = str(regra_dict.get("type") or "") == "transfer"
     destino = str(regra_dict.get("toAccountId") or "").strip() or None
+    origem = str(regra_dict.get("accountId") or "").strip() or None
 
     consulta = select(Transaction)
     if user_id is not None:
@@ -143,8 +153,13 @@ def _reaplicar(db: Session, regra: CategoryRule, user_id: str | None) -> tuple[i
         if decisao_nao_sobrescrivivel(linha.categorySource):
             continue
         if transferencia:
-            # Ja' e' exatamente o que a regra ensina (mesmo tipo e mesmo destino): nada a fazer.
-            if str(linha.type) == "transfer" and (linha.toAccountId or None) == destino:
+            # Ja' e' exatamente o que a regra ensina (mesmo tipo, mesma origem e mesmo destino):
+            # nada a fazer. O 3o termo so' entra quando a regra ENSINA a origem.
+            if (
+                str(linha.type) == "transfer"
+                and (linha.toAccountId or None) == destino
+                and (origem is None or linha.accountId == origem)
+            ):
                 continue
         elif linha.categoryId == regra.categoryId:
             continue
@@ -164,7 +179,7 @@ def _reaplicar(db: Session, regra: CategoryRule, user_id: str | None) -> tuple[i
             ignorados += 1
             continue
         if transferencia:
-            _converter_para_transferencia(db, linha, regra.categoryId, destino)
+            _converter_para_transferencia(db, linha, regra.categoryId, destino, origem)
         else:
             linha.categoryId = regra.categoryId
             linha.categorySource = "rule"
@@ -198,11 +213,15 @@ def create_rule(
     kind = str(payload.get("kind") or "").strip()
     tipo = str(payload.get("type") or "both")
     to_account_id = str(payload.get("toAccountId") or "").strip() or None
+    account_id = str(payload.get("accountId") or "").strip() or None
     category_id = str(payload.get("categoryId") or "").strip()
     if tipo == "transfer":
         # Regra de TRANSFERENCIA entre contas proprias (§47): como o dinheiro so mudou de lugar, a
-        # categoria e a neutra "Transferencias" (garantida na hora quando nao vier uma). O destino
-        # e OPCIONAL — uma ponta so continua sendo transferencia; com destino, o par fica rastreado.
+        # categoria e a neutra "Transferencias" (garantida na hora quando nao vier uma). Origem e
+        # destino sao OPCIONAIS — uma ponta so continua sendo transferencia; com elas, o par fica
+        # rastreado e (com `applyNow`) o historico de mesma nomenclatura e' convertido junto.
+        if account_id:
+            _conta_do_usuario(db, account_id, user_id, "conta de origem")
         if to_account_id:
             _conta_do_usuario(db, to_account_id, user_id)
         if not category_id:
@@ -224,10 +243,12 @@ def create_rule(
             existente.categoryId != category_id
             or existente.type != tipo
             or (existente.toAccountId or None) != to_account_id
+            or (existente.accountId or None) != account_id
         ):
             existente.categoryId = category_id
             existente.type = tipo
             existente.toAccountId = to_account_id
+            existente.accountId = account_id
             existente.updatedAt = _agora()
             db.flush()
         # `applyNow` vale TAMBEM quando a regra ja' existia: antes a rota retornava cedo e o
@@ -262,6 +283,7 @@ def create_rule(
         categoryId=category_id,
         type=tipo,
         toAccountId=to_account_id,
+        accountId=account_id,
         source=str(payload.get("source") or ""),
         active=True,
         createdAt=_agora(),
@@ -312,6 +334,12 @@ def update_rule(
         if novo_destino:
             _conta_do_usuario(db, novo_destino, user_id)
         regra.toAccountId = novo_destino
+    if "accountId" in payload:
+        # Origem e OPCIONAL: `null`/vazio limpa (a regra volta a nao mexer na conta de origem).
+        nova_origem = str(payload.get("accountId") or "").strip() or None
+        if nova_origem:
+            _conta_do_usuario(db, nova_origem, user_id, "conta de origem")
+        regra.accountId = nova_origem
     if "source" in payload and payload["source"] is not None:
         regra.source = str(payload["source"])
     if "pattern" in payload and payload["pattern"]:

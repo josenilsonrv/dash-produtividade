@@ -200,6 +200,40 @@ def saldo_das_movimentacoes(db: Session, account_id: str) -> float:
 # ⚙️ [FIM: DOMÍNIO - BALANCES - SALDO DAS MOVIMENTACOES]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - BALANCES - RECONCILIAR SALDOS]
+def reconciliar_saldos(db: Session, workspace_ids: Iterable[str] | None = None) -> int:
+    """RE-BASEIA o saldo das contas `app` pela SOMA dos lancamentos — cura o "drift".
+
+    O saldo de uma conta `app` E' a soma dos lancamentos (`saldo_das_movimentacoes`) mantida por
+    efeito. Quando um caminho mexe nas REFERENCIAS sem reajustar o saldo (ex.: EXCLUIR uma conta de
+    destino, limpando o `toAccountId` das transferencias que apontavam para ela), o campo `balance`
+    fica desalinhado dos lancamentos: nasce um RESIDUO ORFAO (uma conta negativa sem nenhum lancamento
+    que a explique) e os numeros da tela mentem. Aqui o valor volta a ser o canonico.
+
+    Contas cujo saldo vem da INSTITUICAO (Open Finance) NAO entram: quem manda no saldo delas e' o
+    banco (§48). Sem `workspace_ids`, considera todas as contas. Devolve quantas foram ajustadas.
+    """
+    from sqlalchemy import select
+
+    consulta = select(Account)
+    if workspace_ids is not None:
+        ids = [str(identificador) for identificador in workspace_ids if identificador]
+        if not ids:
+            return 0
+        consulta = consulta.where(Account.workspaceId.in_(ids))
+
+    ajustadas = 0
+    for conta in db.execute(consulta).scalars().all():
+        if getattr(conta, "balanceSource", "app") == "institution":
+            continue
+        novo = saldo_das_movimentacoes(db, conta.id)
+        if round(float(conta.balance or 0), 2) != novo:
+            conta.balance = novo
+            ajustadas += 1
+    return ajustadas
+# ⚙️ [FIM: DOMÍNIO - BALANCES - RECONCILIAR SALDOS]
+
+
 # ⚙️ [INÍCIO: DOMÍNIO - BALANCES - SALDO DAS CONTAS CORRENTES]
 # Tipo de conta que representa a CONTA CORRENTE: a base do Saldo (§Saldo).
 TIPO_CONTA_CORRENTE = "checking"

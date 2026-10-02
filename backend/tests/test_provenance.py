@@ -77,10 +77,11 @@ def _create_transaction(
 
 # 🧪 [INÍCIO: TESTE - FATO IMPORTADO NAO PODE SER REESCRITO]
 def test_fato_importado_nao_pode_ser_reescrito(client: TestClient) -> None:
-    """VALOR, DATA e CONTA de um lancamento do extrato nao se alteram.
+    """VALOR, DATA, CARTAO e a CONTA DE ORIGEM ORIGINAL de um lancamento nao se alteram.
 
-    O TIPO nao esta nesta lista (§50): ele e do dono do dado — o teste dele e
-    `test_tipo_e_destino_sao_do_usuario_mesmo_sem_marca`. A SITUACAO tambem saiu: corrigir
+    O TIPO e a CONTA ATUAL nao estao nesta lista (§47/§50): sao do dono do dado — os testes deles
+    sao `test_tipo_e_destino_sao_do_usuario_mesmo_sem_marca` e
+    `test_conta_de_origem_importada_pode_ser_ajustada`. A SITUACAO tambem saiu: corrigir
     "pago/pendente" e decisao de quem organiza.
     """
     _create_account(client)
@@ -89,7 +90,7 @@ def test_fato_importado_nao_pode_ser_reescrito(client: TestClient) -> None:
     for mudanca in (
         {"amount": 999},
         {"date": "2026-08-02"},
-        {"accountId": "acc2"},
+        {"originalAccountId": "acc2"},
     ):
         resposta = client.put("/api/transactions/tx1", json=mudanca)
         assert resposta.status_code == 409, f"{mudanca} deveria ser recusado: {resposta.text}"
@@ -103,6 +104,30 @@ def test_fato_importado_nao_pode_ser_reescrito(client: TestClient) -> None:
     saldos = {item["id"]: item["balance"] for item in client.get("/api/accounts").json()}
     assert saldos["acc1"] == 900.0
 # 🧪 [FIM: TESTE - FATO IMPORTADO NAO PODE SER REESCRITO]
+
+
+# 🧪 [INÍCIO: TESTE - CONTA DE ORIGEM IMPORTADA PODE SER AJUSTADA]
+def test_conta_de_origem_importada_pode_ser_ajustada(client: TestClient) -> None:
+    """§47: a CONTA DE ORIGEM de um importado e' organizacao do usuario — muda, move o saldo e
+    marca o lancamento; o valor de ORIGEM continua guardado (e travado) em `originalAccountId`."""
+    _create_account(client, "acc1", 1000)
+    _create_account(client, "accInv", 0)
+    criado = _create_transaction(client, "txOri", source="mercadopago")
+    assert criado["accountId"] == "acc1"
+    assert criado["originalAccountId"] == "acc1"
+
+    resposta = client.put("/api/transactions/txOri", json={"accountId": "accInv"})
+
+    assert resposta.status_code == 200, resposta.text
+    salvo = resposta.json()
+    assert salvo["accountId"] == "accInv"
+    assert salvo["originalAccountId"] == "acc1"  # o fato de ORIGEM nao se reescreve
+    assert salvo["userEdited"] is True
+    # O efeito no saldo ACOMPANHA: a conta antiga devolve, a nova recebe.
+    saldos = {item["id"]: item["balance"] for item in client.get("/api/accounts").json()}
+    assert saldos["acc1"] == 1000.0
+    assert saldos["accInv"] == -100.0
+# 🧪 [FIM: TESTE - CONTA DE ORIGEM IMPORTADA PODE SER AJUSTADA]
 
 
 # 🧪 [INÍCIO: TESTE - SITUACAO DO LANCAMENTO IMPORTADO PODE S]
@@ -190,6 +215,9 @@ def test_ausencia_de_valor_nao_e_mudanca_de_fato() -> None:
     assert fact_changes(row, {"amount": 100, "accountId": "a1"}) == []
     assert fact_changes(row, {"toAccountId": "", "cardId": None}) == []
     assert fact_changes(row, {"amount": 101}) == ["amount"]
+    # §47: a conta ATUAL e' organizacao (nao e' fato); o valor de ORIGEM e'.
+    assert fact_changes(row, {"accountId": "a2"}) == []
+    assert fact_changes(row, {"originalAccountId": "a2"}) == ["originalAccountId"]
 # 🧪 [FIM: TESTE - AUSENCIA DE VALOR NAO E MUDANCA DE FATO]
 
 
@@ -201,6 +229,10 @@ def test_marcar_autoria_so_quando_mexeu_no_que_e_dele() -> None:
     assert row.userEdited is False
     assert mark_user_edited(row, {"description": "Novo titulo"}) is True
     assert row.userEdited is True
+    # §47: ajustar a CONTA DE ORIGEM tambem marca autoria (organizacao do usuario).
+    outra = SimpleNamespace(userEdited=False)
+    assert mark_user_edited(outra, {"accountId": "acc9"}) is True
+    assert outra.userEdited is True
 # 🧪 [FIM: TESTE - MARCAR AUTORIA SO QUANDO MEXEU NO QUE E]
 
 
@@ -371,12 +403,13 @@ def test_vinculo_com_a_importacao_nao_se_reescreve(
 
 # 🧪 [INÍCIO: TESTE - TRANSFERENCIA INTERNA AINDA RECUSA VALO]
 def test_transferencia_interna_ainda_recusa_valor_e_data(client: TestClient) -> None:
-    """O tipo e do usuario; VALOR, DATA e CONTA continuam fatos — nada abre o extrato inteiro."""
+    """O tipo e a conta de origem sao do usuario; VALOR e DATA continuam fatos — nada abre o
+    extrato inteiro."""
     _create_account(client)
     _create_transaction(client, "tx10", source="mercadopago")
     _marcar_transferencia_interna(client, "tx10")
 
-    for mudanca in ({"amount": 999}, {"date": "2026-08-02"}, {"accountId": "acc2"}):
+    for mudanca in ({"amount": 999}, {"date": "2026-08-02"}):
         resposta = client.put("/api/transactions/tx10", json=mudanca)
         assert resposta.status_code == 409, f"{mudanca} deveria ser recusado: {resposta.text}"
 

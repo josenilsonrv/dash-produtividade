@@ -91,18 +91,23 @@ describe('origem do lançamento (§46)', () => {
 
 // 🧪 [INÍCIO: TESTE - TIPO E DESTINO SAO DO USUARIO]
 describe('tipo e destino são do USUÁRIO (§50)', () => {
-  it('keepFacts não reverte o tipo nem o destino — só valor, data e conta são fato', () => {
+  it('keepFacts não reverte tipo, destino nem a conta de origem — só valor, data e cartão', () => {
     const original = lancamento({ type: 'expense', toAccountId: 'acc1' });
-    const editado = lancamento({ type: 'income', toAccountId: 'acc9', amount: 99 });
+    const editado = lancamento({
+      type: 'income',
+      toAccountId: 'acc9',
+      accountId: 'accInv',
+      amount: 99,
+    });
 
     const salvo = keepFacts(original, editado);
 
-    // A organização do usuário passa.
+    // A organização do usuário passa (tipo, destino e a CONTA de origem — §47).
     expect(salvo.type).toBe('income');
     expect(salvo.toAccountId).toBe('acc9');
+    expect(salvo.accountId).toBe('accInv');
     // O fato do extrato continua o do original.
     expect(salvo.amount).toBe(5);
-    expect(salvo.accountId).toBe('acc1');
     expect(salvo.date).toBe('2026-09-16');
     expect(salvo.status).toBe('paid');
   });
@@ -148,7 +153,7 @@ describe('tipo e destino são do USUÁRIO (§50)', () => {
 
 // 🧪 [INÍCIO: TESTE - SITUA O DO LAN AMENTO CORRIGIR O STATUS DO U]
 describe('situação do lançamento: corrigir o status é do USUÁRIO (§50)', () => {
-  it('keepFacts NÃO reverte a situação — só valor, data e conta são fato', () => {
+  it('keepFacts NÃO reverte a situação — só valor, data e cartão são fato', () => {
     const original = lancamento({ status: 'pending' });
     const editado = lancamento({ status: 'paid', amount: 99, date: '2026-10-01' });
 
@@ -159,7 +164,6 @@ describe('situação do lançamento: corrigir o status é do USUÁRIO (§50)', (
     // E os fatos continuam os do extrato.
     expect(salvo.amount).toBe(5);
     expect(salvo.date).toBe('2026-09-16');
-    expect(salvo.accountId).toBe('acc1');
   });
 
   it('mudancaEmLote aplica a situação em TODOS e preserva os fatos de cada um', () => {
@@ -177,7 +181,7 @@ describe('situação do lançamento: corrigir o status é do USUÁRIO (§50)', (
     expect(mudados.map((t) => t.accountId)).toEqual(['acc1', 'acc1']);
   });
 
-  it('mudancaEmLote aplica o TIPO (não é fato) e preserva valor, data e conta', () => {
+  it('mudancaEmLote aplica o TIPO (não é fato) e preserva valor, data e cartão', () => {
     const alvos = [lancamento({ id: 'a', type: 'expense' })];
 
     const mudados = mudancaEmLote(alvos, { type: 'income' });

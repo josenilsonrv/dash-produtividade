@@ -100,23 +100,24 @@ export function isImported(transaction: Pick<Transaction, 'source' | 'tags'>): b
  * trava os campos, para o usuário não editar algo que não será aceito. Vale no Pessoal e na
  * Empresa: o extrato é o extrato.
  *
- * São fatos o **valor**, a **data**, a **conta** e o **cartão**. O **tipo** e o **destino** NÃO
- * estão aqui: a direção de uma ponta única (transferência entre contas próprias) é leitura nossa,
- * não fato do extrato — quem sabe o que o lançamento é de verdade é o dono do dado.
+ * São fatos o **valor**, a **data** e o **cartão**. O **tipo**, o **destino** e a **conta de
+ * ORIGEM** NÃO estão aqui: a direção de uma ponta única (transferência entre contas próprias) é
+ * leitura nossa, não fato do extrato — quem sabe de onde o dinheiro saiu de verdade é o dono do
+ * dado. O valor de ORIGEM da conta fica guardado em `originalAccountId` (fato no servidor).
  *
  * A **situação** (`status`) também NÃO está: corrigir "pendente → pago" é decisão de quem
  * organiza e não reescreve o extrato (valor, data e contraparte continuam os mesmos). Num
  * lançamento do Mercado Pago, o provedor continua informando a situação — mas só sobrescreve o
  * que você não assumiu (ver o `userEdited`).
  */
-export const FACT_FIELDS = ['amount', 'date', 'accountId', 'cardId'] as const;
+export const FACT_FIELDS = ['amount', 'date', 'cardId'] as const;
 // ⚙️ [FIM: LIB - TRANSACTIONSOURCE - IS IMPORTED]
 
 // ⚙️ [INÍCIO: LIB - TRANSACTIONSOURCE - FACT FIELD]
 export type FactField = (typeof FACT_FIELDS)[number];
 
 export const FACT_LOCK_MESSAGE =
-  'Lançamento importado: valor, data e conta vêm do extrato e não mudam. Tipo, destino, título, categoria e anotações são a sua organização — e o vínculo com a importação fica registrado.';
+  'Lançamento importado: valor, data e cartão vêm do extrato e não mudam. Tipo, conta de origem, destino, título, categoria e anotações são a sua organização — e o vínculo com a importação fica registrado.';
 // ⚙️ [FIM: LIB - TRANSACTIONSOURCE - FACT FIELD]
 // ⚙️ [INÍCIO: LIB - TRANSACTIONSOURCE - KEEP FACTS]
 
@@ -130,8 +131,9 @@ export const isLockedFact = (
  * Devolve o lançamento com os FATOS e o VÍNCULO do original preservados (§50/§53).
  *
  * Cai na mesma regra do backend, mas no cliente: mesmo que algum campo travado escape pela
- * interface, o que é gravado continua sendo o fato do extrato. Tipo e destino NÃO são revertidos:
- * são a organização do usuário.
+ * interface, o que é gravado continua sendo o fato do extrato. Tipo, destino e a CONTA de origem
+ * NÃO são revertidos: são a organização do usuário (§47) — o vínculo abaixo é o que mantém o
+ * rastro de onde a linha veio.
  *
  * O VÍNCULO (`importJobId`, `externalId`, `fitid`, `originalDescription`) é preservado mesmo
  * quando todo o resto muda — é ele que mantém o lançamento rastreável até a importação original
@@ -141,10 +143,10 @@ export const keepFacts = (original: Transaction, edited: Transaction): Transacti
   if (!isImported(original)) return edited;
   return {
     ...edited,
-    // FATOS do extrato: aconteceram, não se reescrevem.
+    // FATOS do extrato: aconteceram, não se reescrevem. A CONTA de origem NÃO entra (§47): o
+    // usuário pode ajustá-la (o valor de ORIGEM continua em `originalAccountId`, no servidor).
     amount: original.amount,
     date: original.date,
-    accountId: original.accountId,
     cardId: original.cardId,
     // VÍNCULO com a importação: o rastro nunca se perde.
     importJobId: original.importJobId,
@@ -157,9 +159,9 @@ export const keepFacts = (original: Transaction, edited: Transaction): Transacti
 /**
  * Mudança em LOTE sobre os alvos selecionados (`{ categoryId }`, `{ status }`, ...).
  *
- * Cada alvo passa por `keepFacts` (§50): o lote NUNCA reescreve valor, data, conta ou cartão de
- * um lançamento importado — só o que é do usuário muda (tipo, destino, título, categoria,
- * situação). Sem isso, "aplicar em lote" seria um caminho paralelo de edição, fora da regra do
+ * Cada alvo passa por `keepFacts` (§50): o lote NUNCA reescreve valor, data ou cartão de
+ * um lançamento importado — só o que é do usuário muda (tipo, conta de origem, destino, título,
+ * categoria, situação). Sem isso, "aplicar em lote" seria um caminho paralelo de edição, fora da regra do
  * modal.
  */
 // ⚙️ [FIM: LIB - TRANSACTIONSOURCE - KEEP FACTS]

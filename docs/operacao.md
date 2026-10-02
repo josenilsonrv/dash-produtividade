@@ -831,8 +831,9 @@ Implementação: `backend/app/domain/provenance.py` (`is_imported`, `fact_change
 dinheiro apenas mudou de conta (money transfer, Pix recebido de banco, pagador = recebedor), o
 lançamento entra como **ponta única** — receita ou despesa — porque a outra conta o app não
 conhece. Ali a direção é **leitura nossa, não fato do extrato**: o **tipo pode ser ajustado**
-por você (inclusive virando `transfer`, escolhendo a conta de destino). Valor, data e conta de
-origem continuam fatos.
+por você (inclusive virando `transfer`, escolhendo a conta de **origem** e a de **destino**). Valor
+e data continuam fatos; a conta de origem ATUAL é organização (o valor ORIGINAL fica em
+`originalAccountId`).
 
 A marca nasce na **coleta** (`transferencia-interna` na tag, gravada por
 `domain/mercadopago.mapear_pagamento` e `domain/openfinance.mapear_transacao`); os lançamentos

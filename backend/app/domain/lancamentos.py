@@ -107,6 +107,9 @@ def criar(
     bruto["counterparties"] = _com_contraparte(bruto, descricao)
     # §53: o NOME ORIGINAL nasce junto com o lançamento e nunca mais muda.
     bruto.setdefault("originalDescription", descricao)
+    # §50: a CONTA DE ORIGEM original tambem nasce aqui — a conta ATUAL pode ser ajustada pelo
+    # usuario (organizacao); o valor de origem fica guardado para a modal ("dados originais").
+    bruto.setdefault("originalAccountId", str(bruto.get("accountId") or ""))
 
     # CATEGORIZAÇÃO (M9/D1-D3): quem JÁ TEM categoria não é reclassificado. Categoria presente é
     # decisão — `manual`/`system` vieram declarados da origem; sem rótulo, é decisão do usuário

@@ -8,6 +8,9 @@ dinheiro saia da conta de origem e NAO entrava em lugar nenhum (o Saldo ficava e
 from __future__ import annotations
 
 from fastapi.testclient import TestClient
+from sqlalchemy.orm import Session
+
+from backend.tests.conftest import semear_saldo
 
 
 # 🧪 [INÍCIO: TESTE - ACC CONTA]
@@ -80,4 +83,48 @@ def test_excluir_conta_de_destino_limpa_regra_e_transferencias(client: TestClien
     linha = client.get("/api/transactions/t1").json()
     assert linha["toAccountId"] is None
 # 🧪 [FIM: TESTE - EXCLUIR CONTA DE DESTINO LIMPA REFERENCIAS]
+
+
+# 🧪 [INÍCIO: TESTE - EXCLUIR CONTA RE-BASEIA O SALDO DAS CONTAS APP]
+def test_excluir_conta_rebaseia_o_saldo_das_contas_app(
+    client: TestClient, db_session: Session
+) -> None:
+    """Excluir conta RE-BASEIA o saldo das contas `app` do workspace (§Saldo).
+
+    Remover as referencias (regra + `toAccountId`) muda o que as contas vizinhas deveriam mostrar.
+    Sem o reajuste, um saldo que ja' estivesse DESALINHADO dos lancamentos — o "drift" que produziu
+    um residuo orfao real de R$ -20 — continuaria mentindo. Aqui o `balance` volta a ser a soma.
+    """
+    _conta(client, "accFixa")
+    _conta(client, "accApagar")
+
+    receita = client.post(
+        "/api/transactions",
+        json={
+            "id": "tFixa",
+            "workspaceId": "w1",
+            "type": "income",
+            "description": "Receita",
+            "amount": 50,
+            "date": "2026-07-01",
+            "accountId": "accFixa",
+            "status": "paid",
+            "tags": [],
+            "isFixed": False,
+        },
+    )
+    assert receita.status_code == 201, receita.text
+    assert client.get("/api/accounts/accFixa").json()["balance"] == 50
+
+    # DESALINHA de proposito: o saldo guardado (999) nao bate com os lancamentos (50).
+    semear_saldo("accFixa", 999)
+    assert client.get("/api/accounts/accFixa").json()["balance"] == 999
+
+    # Excluir QUALQUER conta do workspace re-baseia as contas `app` dele.
+    apagada = client.delete("/api/accounts/accApagar")
+    assert apagada.status_code == 200, apagada.text
+    assert apagada.json()["saldosReconciliados"] >= 1
+
+    assert client.get("/api/accounts/accFixa").json()["balance"] == 50
+# 🧪 [FIM: TESTE - EXCLUIR CONTA RE-BASEIA O SALDO DAS CONTAS APP]
 # 🧪 [FIM: TESTE - ACCOUNTS REMOCAO]

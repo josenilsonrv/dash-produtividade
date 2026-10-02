@@ -9,7 +9,7 @@ from __future__ import annotations
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
-from backend.app.domain.balances import saldo_das_contas_correntes
+from backend.app.domain.balances import saldo_das_contas_correntes, saldo_das_movimentacoes
 from backend.app.domain.categorization import (
     LIMITE_DA_CHAVE,
     carregar_contexto,
@@ -657,6 +657,122 @@ def test_regra_de_transferencia_converte_despesa_e_acerta_o_saldo(
     assert _saldo(db_session, "acc-origem") == -100
     assert _saldo(db_session, "acc-destino") == 100
 # 🧪 [FIM: TESTE - CONVERTE DESPESA ANTERIOR E ACERTA O SALDO]
+
+
+# 🧪 [INÍCIO: TESTE - MOVER O DESTINO NAO DEIXA RESIDUO]
+def _transferencia(client: TestClient, *, valor: float = 100) -> None:
+    """Cria uma TRANSFERENCIA pela API (origem -> destino), com o efeito aplicado pelo SERVIDOR."""
+    resposta = client.post(
+        "/api/transactions",
+        json={
+            "id": "t-transf",
+            "workspaceId": "w1",
+            "type": "transfer",
+            "description": "Pix Cofrinho",
+            "amount": valor,
+            "date": "2026-07-02",
+            "categoryId": "cat1",
+            "categorySource": "fallback",
+            "accountId": "acc-origem",
+            "toAccountId": "acc-destino",
+            "status": "paid",
+            "tags": [],
+            "isFixed": False,
+        },
+    )
+    assert resposta.status_code == 201, resposta.text
+
+
+def test_mover_o_destino_da_transferencia_nao_deixa_residuo(
+    client: TestClient, db_session: Session
+) -> None:
+    """Mover o DESTINO das transferencias de mesma nomenclatura + regra permanente NAO deixa residuo.
+
+    Cenario do usuario: transferencias com o mesmo nome cujo DESTINO era uma conta (ex.: "Conta
+    Corrente"). Ao trocar o destino para OUTRA conta e criar a regra (`applyNow`), a ORIGEM fica
+    INALTERADA, o destino ANTIGO perde o credito e o NOVO destino recebe o valor.
+
+    Partindo de um saldo CONSISTENTE (`balance == soma dos lancamentos`), o procedimento e' SIMETRICO
+    (`_converter_para_transferencia` reverte o efeito ANTIGO e aplica o NOVO): NAO sobra residuo
+    orfao (§47). Se o saldo ja' estivesse desalinhado ANTES (ex.: conta de destino excluida no meio),
+    ai' sim a reversao subtrai uma perna que nunca foi somada — e' o unico jeito de nascer o residuo.
+    """
+    _seed(db_session)
+    _seed_contas(db_session)
+    _transferencia(client, valor=100)
+
+    assert _saldo(db_session, "acc-origem") == -100
+    assert _saldo(db_session, "acc-destino") == 100
+
+    resposta = client.post(
+        "/api/categoryRules",
+        json={
+            "kind": "institution",
+            "pattern": "Pix Cofrinho",
+            "type": "transfer",
+            "toAccountId": "acc-outra",
+            "applyNow": True,
+        },
+    )
+    assert resposta.status_code == 201, resposta.text
+    assert resposta.json()["applied"] == 1
+
+    linha = client.get("/api/transactions/t-transf").json()
+    assert linha["type"] == "transfer"
+    assert linha["toAccountId"] == "acc-outra"
+
+    # A ORIGEM segue debitada; o destino ANTIGO volta a 0; o NOVO destino recebe o credito.
+    assert _saldo(db_session, "acc-origem") == -100
+    assert _saldo(db_session, "acc-destino") == 0
+    assert _saldo(db_session, "acc-outra") == 100
+
+    # SEM RESIDUO: em TODAS as contas o saldo guardado == a soma dos lancamentos.
+    for conta in ("acc-origem", "acc-destino", "acc-outra"):
+        assert _saldo(db_session, conta) == saldo_das_movimentacoes(db_session, conta)
+# 🧪 [FIM: TESTE - MOVER O DESTINO NAO DEIXA RESIDUO]
+
+
+# 🧪 [INÍCIO: TESTE - REGRA DE TRANSFERENCIA ENSINA A CONTA DE ORIGEM]
+def test_regra_de_transferencia_ensina_a_conta_de_origem(
+    client: TestClient, db_session: Session
+) -> None:
+    """§47: a regra tambem ensina a conta de ORIGEM — o historico de mesma nomenclatura passa a ter
+    essa origem e o SALDO e' reacertado (a conta antiga devolve, a nova recebe)."""
+    _seed(db_session)
+    _seed_contas(db_session)
+    _lancamento(client, tipo="expense")  # despesa de 100 em `acc-origem`
+
+    assert _saldo(db_session, "acc-origem") == -100
+
+    resposta = client.post(
+        "/api/categoryRules",
+        json={
+            "kind": "institution",
+            "pattern": "Pix recebido",
+            "type": "transfer",
+            "accountId": "acc-destino",  # ENSINA a origem
+            "toAccountId": "acc-outra",
+            "applyNow": True,
+        },
+    )
+    assert resposta.status_code == 201, resposta.text
+    dados = resposta.json()
+    assert dados["applied"] == 1
+    assert dados["rule"]["accountId"] == "acc-destino"
+
+    linha = client.get("/api/transactions/t-pix").json()
+    assert linha["type"] == "transfer"
+    assert linha["accountId"] == "acc-destino"
+    assert linha["toAccountId"] == "acc-outra"
+
+    # A conta ANTIGA devolve o efeito; a NOVA origem e' debitada; o destino recebe o credito.
+    assert _saldo(db_session, "acc-origem") == 0
+    assert _saldo(db_session, "acc-destino") == -100
+    assert _saldo(db_session, "acc-outra") == 100
+    # SEM RESIDUO: em TODAS as contas o saldo guardado == a soma dos lancamentos.
+    for conta in ("acc-origem", "acc-destino", "acc-outra"):
+        assert _saldo(db_session, conta) == saldo_das_movimentacoes(db_session, conta)
+# 🧪 [FIM: TESTE - REGRA DE TRANSFERENCIA ENSINA A CONTA DE ORIGEM]
 
 
 # 🧪 [INÍCIO: TESTE - CONVERTE RECEITA ANTERIOR E ACERTA O SALDO]

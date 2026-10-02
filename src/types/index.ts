@@ -23,6 +23,13 @@ export interface Transaction {
   /** Centro de custo (Empresa). Classificação gerencial, como `isFixed`. */
   costCenterId?: string;
   accountId: string;
+  /**
+   * CONTA DE ORIGEM ORIGINAL (§50): a conta que a linha tinha ao ENTRAR (import/manual). A conta
+   * ATUAL (`accountId`) passou a ser **organização do usuário** — ajustá-la marca `userEdited` e
+   * move o efeito no saldo; este é o valor de ORIGEM, mostrado em "Dados originais (import)".
+   * Nunca se reescreve.
+   */
+  originalAccountId?: string;
   toAccountId?: string;
   cardId?: string;
   status: 'paid' | 'pending' | 'overdue' | 'cancelled';
@@ -164,6 +171,12 @@ export interface CategoryRule {
    * importações que casarem entram como `transfer` apontando para essa conta.
    */
   type: 'income' | 'expense' | 'both' | 'transfer';
+  /**
+   * Conta de ORIGEM quando `type === 'transfer'` (§47); nulo nas regras de categoria normais.
+   * Ensina de ONDE sai o dinheiro: as próximas importações que casarem entram como `transfer` com
+   * essa origem e, com `applyNow`, o histórico de mesma nomenclatura é convertido junto.
+   */
+  accountId?: string;
   /** Conta de DESTINO quando `type === 'transfer'`; nulo nas regras de categoria normais. */
   toAccountId?: string;
   source: string;
@@ -180,6 +193,8 @@ export interface CategoryRuleInput {
   pattern: string;
   categoryId: string;
   type?: CategoryRule['type'];
+  /** Conta de ORIGEM quando a regra é uma transferência (`type: 'transfer'`, §47). */
+  accountId?: string;
   /** Conta de DESTINO quando a regra é uma transferência (`type: 'transfer'`, §47). */
   toAccountId?: string;
   source?: string;

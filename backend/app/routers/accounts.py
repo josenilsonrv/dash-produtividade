@@ -21,6 +21,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..db import get_db
+from ..domain.balances import reconciliar_saldos
 from ..models import Account, CategoryRule, Transaction
 from ..security import get_current_user_id, owned_workspace_ids
 
@@ -65,14 +66,25 @@ def delete_account(
         .scalars()
         .all()
     )
+    # Workspaces tocados pela limpeza: e' neles que o saldo pode ter ficado desalinhado.
+    workspaces_afetados = {str(conta.workspaceId)} if conta.workspaceId else set()
     for linha in transferencias:
         linha.toAccountId = None
+        if linha.workspaceId:
+            workspaces_afetados.add(str(linha.workspaceId))
 
     db.delete(conta)
+    db.flush()
+    # RE-BASE (§Saldo): remover as referencias acima muda o que as contas vizinhas deveriam mostrar.
+    # Sem este reajuste, um saldo JA' desalinhado dos lancamentos continuaria mentindo — foi assim
+    # que nasceu um residuo real de R$ -20 numa conta (a reversao posterior subtraiu uma perna que
+    # nunca tinha sido somada). Recalcula as contas `app` dos workspaces afetados.
+    saldos_ajustados = reconciliar_saldos(db, workspaces_afetados)
     db.commit()
     return {
         "ok": True,
         "limpeza": {"categoryRules": len(regras), "transfers": len(transferencias)},
+        "saldosReconciliados": saldos_ajustados,
     }
 # 🔄 [FIM: ROTA - ACCOUNTS - DELETE ACCOUNT]
 # 🔄 [FIM: ROTA - ACCOUNTS]

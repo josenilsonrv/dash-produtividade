@@ -7,10 +7,11 @@ import { emptyTransactionForm } from '../../lib/transactionForm.ts';
 import { TransactionFields } from './TransactionFields.tsx';
 
 /**
- * REGRESSÃO (§50/§47): numa transferência IMPORTADA a conta de ORIGEM é fato do extrato (travada),
- * mas a conta de DESTINO é organização do usuário — precisa continuar EDITÁVEL para completar o par
- * (origem → destino) e manter a transferência rastreada. Antes a modal desabilitava o destino junto
- * com os fatos, o que impedia justamente isso.
+ * REGRESSÃO (§50/§47): numa transferência IMPORTADA as CONTAS (origem e destino) são organização do
+ * usuário — continuam EDITÁVEIS para completar o par (origem → destino) e manter a transferência
+ * rastreada. Só os FATOS (valor, data e cartão) ficam travados; o valor ORIGEM da conta vive em
+ * `originalAccountId` (mostrado na modal). Antes a origem era travada junto com os fatos, o que
+ * impedia justamente mover a origem para uma conta de investimento.
  */
 function render(lockFacts: boolean): string {
   return renderToString(
@@ -35,12 +36,12 @@ function atributosDoSelect(html: string, rotulo: string): string {
 }
 
 describe('TransactionFields — contas da transferência importada (§50/§47)', () => {
-  it('destino continua editável mesmo com lockFacts; origem (fato) fica travada', () => {
+  it('com lockFacts as CONTAS (origem e destino) continuam editáveis — só os fatos travam', () => {
     const html = render(true);
 
     expect(html).toContain('Conta de origem');
     expect(html).toContain('Conta de destino');
-    expect(atributosDoSelect(html, 'Conta de origem')).toContain('disabled');
+    expect(atributosDoSelect(html, 'Conta de origem')).not.toContain('disabled');
     expect(atributosDoSelect(html, 'Conta de destino')).not.toContain('disabled');
   });
 

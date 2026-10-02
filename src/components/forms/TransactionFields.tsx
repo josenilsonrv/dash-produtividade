@@ -31,9 +31,10 @@ export interface TransactionFieldsProps {
   /** Rótulo do campo de data (ex.: "Vencimento" para despesas fixas). */
   dateLabel?: string;
   /**
-   * Trava os FATOS do extrato (§50): valor, data e conta/cartão. Usado ao editar um lançamento
-   * IMPORTADO — o que aconteceu não se reescreve. O **tipo** e o **destino** NÃO entram: são a
-   * organização do usuário. A **situação** (`status`) também não: corrigir "pendente → pago" é
+   * Trava os FATOS do extrato (§50): valor, data e cartão. Usado ao editar um lançamento
+   * IMPORTADO — o que aconteceu não se reescreve. O **tipo**, a **conta de origem** e o **destino**
+   * NÃO entram: são a organização do usuário. A **situação** (`status`) também não: corrigir
+   * "pendente → pago" é
    * decisão de quem organiza.
    */
   lockFacts?: boolean;
@@ -99,10 +100,10 @@ export const TransactionFields: React.FC<TransactionFieldsProps> = ({
       {lockFacts && (
         <div className="flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:border-amber-900/60 dark:bg-amber-950/30 dark:text-amber-200">
           <span>
-            <strong>Dados importados.</strong> Valor, data e conta vêm do extrato e não mudam. O{' '}
-            <strong>tipo</strong>, o <strong>destino</strong>, o <strong>título</strong>, a{' '}
-            <strong>categoria</strong> e as anotações são a sua organização — e o vínculo com a
-            importação fica registrado.
+            <strong>Dados importados.</strong> Valor, data e cartão vêm do extrato e não mudam. O{' '}
+            <strong>tipo</strong>, a <strong>conta de origem</strong>, o <strong>destino</strong>, o{' '}
+            <strong>título</strong>, a <strong>categoria</strong> e as anotações são a sua
+            organização — e o vínculo com a importação fica registrado.
           </span>
         </div>
       )}
@@ -173,11 +174,18 @@ export const TransactionFields: React.FC<TransactionFieldsProps> = ({
           </Field>
         )}
 
-        <Field label={form.type === 'transfer' ? 'Conta de origem' : 'Conta'} error={errors.accountId}>
+        <Field
+          label={form.type === 'transfer' ? 'Conta de origem' : 'Conta'}
+          error={errors.accountId}
+          hint={
+            lockFacts
+              ? 'A conta de origem é a sua organização: pode ser ajustada — os dados originais do import ficam abaixo.'
+              : undefined
+          }
+        >
           <Select
             value={form.accountId}
             onChange={(e) => onChange('accountId', e.target.value)}
-            disabled={lockFacts}
             invalid={!!errors.accountId}
           >
             <option value="">Selecione...</option>

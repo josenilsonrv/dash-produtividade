@@ -61,7 +61,7 @@ function mensagemDaRegra(
 
 // 🎨 [INÍCIO: COMPONENTE - TRANSACTIONFORMMODAL - TRANSACTION FORM MODAL]
 export const TransactionFormModal: React.FC<TransactionFormModalProps> = ({ isOpen, onClose, editing, onSaved }) => {
-  const { costCenters, importJobs, addTransaction, updateTransaction, addCategoryRule, pushToast, categories, categoryKeywords, transactions, categoryRules, formatCurrency } = useApp();
+  const { accounts, costCenters, importJobs, addTransaction, updateTransaction, addCategoryRule, pushToast, categories, categoryKeywords, transactions, categoryRules, formatCurrency } = useApp();
   // Inicializa JÁ com os dados de edição (o `useEffect` abaixo reafirma ao abrir): sem isto, o
   // primeiro render mostraria o formulário vazio por um instante.
   const [form, setForm] = useState<TransactionFormState>(() =>
@@ -138,6 +138,12 @@ export const TransactionFormModal: React.FC<TransactionFormModalProps> = ({ isOp
     ? importJobs.find((job) => job.id === editing.importJobId)
     : undefined;
 
+  /** Nome da conta pelo id — o bloco "Dados originais" nunca mostra um id cru. */
+  const nomeDaConta = (id?: string): string => {
+    if (!id) return '';
+    return accounts.find((a) => a.id === id)?.name ?? id;
+  };
+
   /**
    * RESTAURAR (§53): devolve o que é DO USUÁRIO ao estado original — nunca os fatos (§50).
    * `categories` desfaz a escolha manual e volta à categorização automática; `data` devolve o
@@ -199,6 +205,7 @@ export const TransactionFormModal: React.FC<TransactionFormModalProps> = ({ isOp
           pattern: textoDaChave(chaveDaRegra),
           categoryId: form.categoryId,
           type: tipoDaRegra,
+          accountId: ehTransferencia ? form.accountId || undefined : undefined,
           toAccountId: ehTransferencia ? form.toAccountId || undefined : undefined,
           counterpartyId: fator?.id,
           applyNow: aplicarAnteriores,
@@ -239,6 +246,7 @@ export const TransactionFormModal: React.FC<TransactionFormModalProps> = ({ isOp
       pattern: textoDaChave(chaveDaRegra),
       categoryId: form.categoryId,
       type: tipoDaRegra,
+      accountId: ehTransferencia ? form.accountId || undefined : undefined,
       toAccountId: ehTransferencia ? form.toAccountId || undefined : undefined,
       counterpartyId: fator?.id,
       applyNow: aplicarAnteriores,
@@ -275,8 +283,8 @@ export const TransactionFormModal: React.FC<TransactionFormModalProps> = ({ isOp
         errors={errors}
         onChange={set}
         showCostCenter={costCenters.length > 0}
-        /* §50: o extrato é o fato — a tela trava valor, data e conta. Tipo, destino, título,
-           categoria e anotações são a organização do usuário. */
+        /* §50: o extrato é o fato — a tela trava valor, data e cartão. Tipo, conta de origem,
+           destino, título, categoria e anotações são a organização do usuário. */
         lockFacts={Boolean(editing && isImported(editing))}
       />
 
@@ -297,6 +305,7 @@ export const TransactionFormModal: React.FC<TransactionFormModalProps> = ({ isOp
               <>
                 <strong>Regra permanente</strong> — os lançamentos que casarem com a palavra
                 abaixo entram como <strong>transferência</strong>
+                {form.accountId ? ' saindo desta conta de origem' : ''}
                 {form.toAccountId ? ' para esta conta de destino' : ''}
                 {aplicarAnteriores
                   ? ' — os que já existem também são convertidos, e o saldo, atualizado.'
@@ -416,7 +425,7 @@ export const TransactionFormModal: React.FC<TransactionFormModalProps> = ({ isOp
                 className="w-3.5 h-3.5 rounded border-gray-300 text-indigo-600 focus:ring-indigo-500"
               />
               {ehTransferencia
-                ? 'Aplicar também aos lançamentos anteriores que casarem — o tipo e a conta de destino são convertidos e o saldo é atualizado (não mexe no que você ajustou à mão).'
+                ? 'Aplicar também aos lançamentos anteriores que casarem — o tipo, a conta de origem e a de destino são convertidos e o saldo é atualizado (não mexe no que você ajustou à mão).'
                 : 'Aplicar também aos lançamentos anteriores que casarem (não sobrescreve categorias definidas à mão).'}
             </label>
           </div>
@@ -442,15 +451,28 @@ export const TransactionFormModal: React.FC<TransactionFormModalProps> = ({ isOp
             {!editing.source && isImported(editing) && ' (registro anterior à coluna de origem)'}
           </p>
           {isImported(editing) && (
-            <p>
-              <strong>Valor e data importados:</strong> {formatCurrency(editing.amount)} em{' '}
-              {editing.date}
-              {editing.userEdited && (
-                <>
-                  {' '}— <em>você assumiu este lançamento; o vínculo com a importação continua</em>
-                </>
+            <>
+              <p>
+                <strong>Valor e data importados:</strong> {formatCurrency(editing.amount)} em{' '}
+                {editing.date}
+                {editing.userEdited && (
+                  <>
+                    {' '}— <em>você assumiu este lançamento; o vínculo com a importação continua</em>
+                  </>
+                )}
+              </p>
+              {editing.originalAccountId && (
+                <p>
+                  <strong>Conta de origem original (import):</strong>{' '}
+                  {nomeDaConta(editing.originalAccountId)}
+                  {editing.accountId !== editing.originalAccountId && (
+                    <>
+                      {' '}— <em>você moveu para {nomeDaConta(editing.accountId)}</em>
+                    </>
+                  )}
+                </p>
               )}
-            </p>
+            </>
           )}
           {editing.originalDescription && editing.originalDescription !== editing.description && (
             <p>
@@ -499,7 +521,7 @@ export const TransactionFormModal: React.FC<TransactionFormModalProps> = ({ isOp
           {/*
             RESTAURAR (§53): botão com as duas opções. Devolve o que é DO USUÁRIO ao original —
             a categorização automática e/ou o título que veio do banco. Os fatos (§50) não são
-            tocados: valor, data e conta continuam como o extrato registrou.
+            tocados: valor, data e cartão continuam como o extrato registrou.
           */}
           {form.type !== 'transfer' && (
             <details className="pt-1">
@@ -524,8 +546,8 @@ export const TransactionFormModal: React.FC<TransactionFormModalProps> = ({ isOp
               </div>
               <p className="mt-1 text-gray-500 dark:text-gray-400">
                 <strong>Categorias</strong> volta à categorização automática;{' '}
-                <strong>Resetar</strong> devolve o título original. Valor, data, tipo e conta não
-                mudam: são fatos do extrato.
+                <strong>Resetar</strong> devolve o título original. Valor, data e cartão não mudam
+                (são fatos do extrato); o tipo e a conta de origem são a sua organização.
               </p>
             </details>
           )}

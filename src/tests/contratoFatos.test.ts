@@ -55,6 +55,13 @@ describe('contrato de FATOS — o que a tela trava o servidor também trava (§5
     expect(FACT_FIELDS).not.toContain('status');
   });
 
+  it('a CONTA de origem NÃO é fato (§47); o valor ORIGINAL dela é', () => {
+    const servidor = camposDoServidor();
+    expect(servidor.has('accountId')).toBe(false);
+    expect(servidor.has('originalAccountId')).toBe(true);
+    expect(FACT_FIELDS).not.toContain('accountId');
+  });
+
   it('`isLockedFact` só trava (importado && fato)', () => {
     const importado = { source: 'ofx', tags: [] } as Pick<Transaction, 'source' | 'tags'>;
     const digitado = { source: 'manual', tags: [] } as Pick<Transaction, 'source' | 'tags'>;

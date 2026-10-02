@@ -177,6 +177,13 @@ class CategoryRule(Base):
     toAccountId: Mapped[str | None] = mapped_column(
         "toAccountId", String(64), nullable=True
     )
+    # ORIGEM da transferencia quando `type == "transfer"` (§47): as proximas importacoes que
+    # casarem entram como `transfer` COM esta conta de origem e, com `applyNow`, o historico de
+    # mesma nomenclatura e' convertido junto (o efeito no saldo e' reacertado). Nula nas regras de
+    # categoria e quando o usuario nao ensina a origem.
+    accountId: Mapped[str | None] = mapped_column(
+        "accountId", String(64), nullable=True
+    )
     source: Mapped[str] = mapped_column(String(32), nullable=False, default="")
     active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     createdAt: Mapped[str] = mapped_column("createdAt", String(30), nullable=False, default="")
@@ -397,6 +404,13 @@ class Transaction(Base):
     accountId: Mapped[str] = mapped_column("accountId", String(64), nullable=False, default="", index=True)
     toAccountId: Mapped[str | None] = mapped_column("toAccountId", String(64), nullable=True)
     cardId: Mapped[str | None] = mapped_column("cardId", String(64), nullable=True, index=True)
+    # CONTA DE ORIGEM ORIGINAL (§50): a conta que a linha tinha ao ENTRAR (import/manual). A conta
+    # de origem passou a ser ORGANIZACAO do usuario (pode ser ajustada) — este campo guarda o valor
+    # ORIGINAL, para a modal mostrar os "dados originais do import". Gravado na criacao e nunca
+    # reescrito (ver `domain/provenance.py`).
+    originalAccountId: Mapped[str] = mapped_column(
+        "originalAccountId", String(64), nullable=False, default=""
+    )
     status: Mapped[str] = mapped_column(String(16), nullable=False, default="paid")
     tags: Mapped[list[str]] = mapped_column(JsonType, nullable=False, default=list)
     notes: Mapped[str | None] = mapped_column(String(2000), nullable=True)

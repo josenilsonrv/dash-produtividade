@@ -504,6 +504,34 @@ def test_recursos_sem_workspace_sao_globais(client: TestClient) -> None:
 # 🧪 [FIM: TESTE - RECURSOS SEM WORKSPACE SAO GLOBAIS]
 
 
+# 🧪 [INÍCIO: TESTE - CATEGORIA DE SISTEMA GUARDA A CHAVE ESTAVEL]
+def test_categoria_de_sistema_guarda_a_chave_estavel(client: TestClient) -> None:
+    """A `categoryKey` que o app manda (categoria de SISTEMA) tem de ser PERSISTIDA (§M9/D4).
+
+    Sem ela a categoria fica anonima no banco: `categoriaDeSistema` (`src/lib/systemCategories.ts`)
+    nao a reconhece no recarregamento e o app cria uma DUPLICADA a cada uso — o "Saldo inicial"
+    repetido na lista de Receitas. A chave e do APP, mas quem grava e o servidor.
+    """
+    criada = client.post(
+        "/api/categories",
+        json={
+            "id": "catSaldo",
+            "name": "Saldo inicial",
+            "type": "income",
+            "icon": "wallet",
+            "categoryKey": "saldo-inicial",
+        },
+    )
+    assert criada.status_code == 201
+    assert criada.json()["categoryKey"] == "saldo-inicial"
+    assert client.get("/api/categories").json()[0]["categoryKey"] == "saldo-inicial"
+
+    atualizada = client.put("/api/categories/catSaldo", json={"categoryKey": "estoque"})
+    assert atualizada.status_code == 200
+    assert atualizada.json()["categoryKey"] == "estoque"
+# 🧪 [FIM: TESTE - CATEGORIA DE SISTEMA GUARDA A CHAVE ESTAVEL]
+
+
 # 🧪 [INÍCIO: TESTE - DASHBOARD SUMMARY]
 def test_dashboard_summary(client: TestClient) -> None:
     """Paridade com `src/lib/totals.ts`: receita PAGA; despesa PAGA ou compra de CARTAO (§D7)."""
@@ -784,4 +812,54 @@ def test_replace_em_massa_e_405_para_recursos_de_dominio(client: TestClient) -> 
 # 🧪 [FIM: TESTE - REPLACE EM MASSA E 405 PARA RECURSOS DE]
 
 
+# 🧪 [INÍCIO: TESTE - FATURA SO E PAGA DE CONTA CORRENTE]
+def test_fatura_nao_e_paga_de_conta_fora_da_corrente(client: TestClient) -> None:
+    """§59/§D2: a fatura e a UNICA saida de caixa de uma compra de cartao — a conta tem de ser corrente.
+
+    Sem isso, uma compra de cartao paga de uma conta que nao entra no Saldo sumiria do Saldo para
+    sempre (a compra nao debita conta; quem debita e a fatura).
+    """
+    _account(client, "acc1", 1000)  # conta corrente (o modelo nasce `checking`)
+    _account(client, "accPoupanca", 1000)
+    assert client.put("/api/accounts/accPoupanca", json={"type": "savings"}).status_code == 200
+    _card(client)
+
+    compra = client.post(
+        "/api/transactions",
+        json={
+            "type": "expense",
+            "description": "Compra",
+            "amount": 100,
+            "date": "2025-01-10",
+            "workspaceId": "w1",
+            "cardId": "card1",
+            "accountId": "acc1",
+            "status": "pending",
+            "tags": [],
+        },
+    )
+    assert compra.status_code == 201, compra.text
+
+    recusada = client.post(
+        "/api/statements/pay",
+        json={
+            "cardId": "card1",
+            "referenceMonth": "2025-01",
+            "accountId": "accPoupanca",
+            "workspaceId": "w1",
+        },
+    )
+    assert recusada.status_code == 422, recusada.text
+    assert "CONTA CORRENTE" in recusada.json()["detail"]
+    assert client.get("/api/accounts/accPoupanca").json()["balance"] == 1000
+
+    # Pagando da CORRENTE o ciclo fecha e debita 100 — o 201 prova que a tentativa recusada nao
+    # registrou pagamento nenhum (senao o §D4 responderia 409).
+    pago = client.post(
+        "/api/statements/pay",
+        json={"cardId": "card1", "referenceMonth": "2025-01", "accountId": "acc1", "workspaceId": "w1"},
+    )
+    assert pago.status_code == 201, pago.text
+    assert client.get("/api/accounts/acc1").json()["balance"] == 900
+# 🧪 [FIM: TESTE - FATURA SO E PAGA DE CONTA CORRENTE]
 # 🧪 [FIM: TESTE - API_DOMAIN]

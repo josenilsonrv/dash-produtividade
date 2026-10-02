@@ -16,6 +16,7 @@ import { Icon } from '../lib/icons.tsx';
 import { downloadText, toCsv } from '../lib/download.ts';
 import { formatMonthLabel, getCurrentMonth, monthsFromDates } from '../lib/format.ts';
 import { categoryBreakdownWithColor, statusBreakdown } from '../lib/reportSections.ts';
+import { creditosSemContrapartidaTotal, monthTotals } from '../lib/totals.ts';
 import { emptyTransactionForm, formToTransaction, validateTransactionForm } from '../lib/transactionForm.ts';
 import { contaPadrao } from '../services/settings.ts';
 import type { TransactionFormState } from '../lib/transactionForm.ts';
@@ -49,10 +50,29 @@ export const RevenuesPage: React.FC = () => {
   const months = useMemo(() => monthsFromDates(income.map((t) => t.date)), [income]);
   const month = months.includes(selectedMonth) ? selectedMonth : months[0] ?? getCurrentMonth();
   const monthIncome = useMemo(() => income.filter((t) => t.date.startsWith(month)), [income, month]);
+  /** TODOS os lançamentos do mês: base do CONTRATO (§3), que também enxerga o crédito sem contrapartida. */
+  const monthTransactions = useMemo(
+    () => transactions.filter((t) => t.date.startsWith(month)),
+    [transactions, month],
+  );
 
-  // Situação do mês pela FONTE ÚNICA de Relatórios (§3) — mesma regra do painel de Receitas.
+  /*
+   * "Recebido" = o MESMO número do Dashboard e da DRE: `monthTotals` (contrato §3) soma a receita
+   * PAGA **e** o CRÉDITO SEM CONTRAPARTIDA (§47 — transferência para a MESMA conta, dinheiro que
+   * entrou de fora do app). Antes o card usava só `type === 'income'` e divergia do Dashboard sem
+   * explicação: o valor existia no resultado e não na lista.
+   */
+  const receitasDoMes = useMemo(() => monthTotals(monthTransactions).receitas, [monthTransactions]);
+  /** Quanto do "Recebido" veio de crédito sem contrapartida — o que a LISTA (por tipo) não mostra. */
+  const creditos = useMemo(
+    () => creditosSemContrapartidaTotal(monthTransactions),
+    [monthTransactions],
+  );
+
+  // Situação do mês pela FONTE ÚNICA de Relatórios (§3). "A receber"/"Atrasado" são a SITUAÇÃO do
+  // tipo `income`; o crédito sem contrapartida é sempre pago e já está dentro de `receitasDoMes`.
   const status = useMemo(() => statusBreakdown(monthIncome, 'income'), [monthIncome]);
-  const received = status.paid;
+  const received = receitasDoMes;
   const open = status.pending;
   const overdue = status.overdue;
 
@@ -64,8 +84,8 @@ export const RevenuesPage: React.FC = () => {
    * cor em Configurações vale aqui e nas roscas; "Sem categoria" fica no cinza neutro.
    */
   const byCategory = useMemo(
-    () => categoryBreakdownWithColor(monthIncome, 'income', categories),
-    [monthIncome, categories],
+    () => categoryBreakdownWithColor(monthTransactions, 'income', categories),
+    [monthTransactions, categories],
   );
 
   const visible = useMemo(() => {
@@ -78,7 +98,7 @@ export const RevenuesPage: React.FC = () => {
   }
 
   const handleSubmit = () => {
-    const next = validateTransactionForm(form);
+    const next = validateTransactionForm(form, accounts);
     setErrors(next);
     if (Object.keys(next).length > 0) return;
     addTransaction(formToTransaction({ ...form, type: 'income' }));
@@ -136,17 +156,27 @@ export const RevenuesPage: React.FC = () => {
     >
       <DataListPanel
         metrics={
-          <PageMetrics
-            items={[
-              { label: labels.metrics.received, value: formatCurrency(received), tone: 'positive' },
-              { label: labels.metrics.open, value: formatCurrency(open) },
-              {
-                label: labels.metrics.overdue,
-                value: formatCurrency(overdue),
-                tone: overdue > 0 ? 'negative' : 'default',
-              },
-            ]}
-          />
+          <div className="space-y-2">
+            <PageMetrics
+              items={[
+                { label: labels.metrics.received, value: formatCurrency(received), tone: 'positive' },
+                { label: labels.metrics.open, value: formatCurrency(open) },
+                {
+                  label: labels.metrics.overdue,
+                  value: formatCurrency(overdue),
+                  tone: overdue > 0 ? 'negative' : 'default',
+                },
+              ]}
+            />
+            {/* A linha que a LISTA não mostra (§47): sem ela o card e o Dashboard divergem. */}
+            {creditos > 0 && (
+              <p className="text-xs text-amber-700 dark:text-amber-300">
+                Inclui {formatCurrency(creditos)} de <strong>crédito sem contrapartida</strong> (§47 —
+                transferência para a mesma conta: o dinheiro entrou e conta como receita). São
+                transferências, por isso não aparecem na lista abaixo.
+              </p>
+            )}
+          </div>
         }
         filters={
           <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">

@@ -179,6 +179,30 @@ def _compativel(regra: dict[str, Any], tipo: str, source: str) -> bool:
 # ⚙️ [FIM: DOMÍNIO - CATEGORIZATION - COMPATIVEL]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - CATEGORIZATION - ORIENTAR PAR ENSINADO]
+def orientar_par_ensinado(
+    origem: str | None, destino: str | None, direcao: str
+) -> tuple[str | None, str | None]:
+    """O PAR ensinado e' SIMETRICO: a DIRECAO do lancamento decide quem e' ORIGEM e quem e' DESTINO.
+
+    O provedor le a direcao SOBRE A CONTA DELE (a do import): `income` = o dinheiro ENTROU nela
+    (ela e' o DESTINO); `expense` = o dinheiro SAIU dela (ela e' a ORIGEM). Ensinar o par
+    ("Economias" / "Mercado Pago") passa a valer nos DOIS sentidos: uma carga do cofrinho para a
+    carteira e um resgate da carteira para o cofrinho caem cada um no seu lado — e o valor aparece
+    na conta em que ele REALMENTE entrou —, sem reensinar a regra.
+
+    Com UMA ponta so' nada muda (a ponta ensinada continua literal), e origem = destino segue o
+    credito sem contrapartida (§47: uma ponta so', creditada). `transfer` (ja' convertido) tambem
+    devolve o par literal: e' o caso de REaplicar a regra ao historico.
+    """
+    if not origem or not destino or origem == destino:
+        return origem, destino
+    if str(direcao or "") == "expense":
+        return destino, origem
+    return origem, destino
+# ⚙️ [FIM: DOMÍNIO - CATEGORIZATION - ORIENTAR PAR ENSINADO]
+
+
 # ⚙️ [INÍCIO: DOMÍNIO - CATEGORIZATION - APLICAR REGRA DE TRANSFERENCIA]
 def aplicar_regra_de_transferencia(candidate: dict[str, Any], regra: dict[str, Any]) -> None:
     """Regra de transferencia (§47): alem da categoria, entrega o TIPO, a ORIGEM e o DESTINO.
@@ -194,11 +218,17 @@ def aplicar_regra_de_transferencia(candidate: dict[str, Any], regra: dict[str, A
     """
     if str(regra.get("type") or "") != "transfer":
         return
+    # A direcao ORIGINAL do candidato (a leitura do provedor sobre a conta DELE) decide qual ponta
+    # do par e' a origem — por isso ela e' lida ANTES de o candidato virar `transfer`.
+    direcao = str(candidate.get("type") or "")
     candidate["type"] = "transfer"
-    origem = str(regra.get("accountId") or "").strip()
+    origem, destino = orientar_par_ensinado(
+        str(regra.get("accountId") or "").strip() or None,
+        str(regra.get("toAccountId") or "").strip() or None,
+        direcao,
+    )
     if origem:
         candidate["accountId"] = origem
-    destino = str(regra.get("toAccountId") or "").strip()
     if destino:
         candidate["toAccountId"] = destino
 # ⚙️ [FIM: DOMÍNIO - CATEGORIZATION - APLICAR REGRA DE TRANSFERENCIA]

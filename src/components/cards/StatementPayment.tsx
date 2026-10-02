@@ -6,6 +6,7 @@ import { ConfirmDialog } from '../ui/ConfirmDialog.tsx';
 import { Icon } from '../../lib/icons.tsx';
 import type { CreditCard } from '../../types/index.ts';
 import type { CardStatement } from '../../lib/creditCardStatements.ts';
+import { contasCorrentes } from '../../lib/saldo.ts';
 
 // 🎨 [INÍCIO: COMPONENTE - STATEMENTPAYMENT - STATEMENT PAYMENT PROPS]
 export interface StatementPaymentProps {
@@ -27,7 +28,14 @@ export const StatementPayment: React.FC<StatementPaymentProps> = ({ card, statem
     accounts, cardStatementPayments, payCardStatement, undoCardStatementPayment, formatCurrency,
     formatDate,
   } = useApp();
-  const [accountId, setAccountId] = useState(card.accountId || accounts[0]?.id || '');
+  /* §59: só contas CORRENTES pagam a fatura — é a conta que entra no Saldo. */
+  const contasDePagamento = contasCorrentes(accounts);
+  const [accountId, setAccountId] = useState(
+    () =>
+      // §59: a fatura só é paga de uma CONTA CORRENTE (é ela que entra no Saldo). A conta do cartão
+      // só é pré-selecionada quando é corrente; senão, a primeira corrente da lista.
+      contasDePagamento.find((a) => a.id === card.accountId)?.id ?? contasDePagamento[0]?.id ?? '',
+  );
   const [confirming, setConfirming] = useState(false);
   const [confirmandoDesfazer, setConfirmandoDesfazer] = useState(false);
 
@@ -118,7 +126,7 @@ export const StatementPayment: React.FC<StatementPaymentProps> = ({ card, statem
               className="px-3 py-2 rounded-xl border border-gray-200 dark:border-gray-600 bg-white dark:bg-gray-700 text-gray-900 dark:text-white text-sm outline-none focus:ring-2 focus:ring-indigo-500"
             >
               <option value="">Sem debitar conta</option>
-              {accounts.map((a) => (
+              {contasDePagamento.map((a) => (
                 <option key={a.id} value={a.id}>{a.name} - {a.institution}</option>
               ))}
             </select>
@@ -129,6 +137,7 @@ export const StatementPayment: React.FC<StatementPaymentProps> = ({ card, statem
         </div>
         <p className="text-xs text-gray-400 dark:text-gray-500 mt-2">
           Marca as compras desta fatura como quitadas e debita a conta escolhida. Nenhuma despesa nova é criada.
+          Só contas correntes aparecem aqui: é a conta que entra no Saldo (§59).
         </p>
       </div>
 

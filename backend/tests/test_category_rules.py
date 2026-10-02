@@ -380,10 +380,16 @@ def test_regra_de_categoria_normal_tem_destino_nulo(db_session: Session) -> None
 
 # 🧪 [INÍCIO: TESTE - REGRA DE TRANSFERENCIA GUARDA O DESTINO]
 def _seed_contas(db: Session) -> None:
-    for cid, nome in (
-        ("acc-origem", "Conta corrente"),
-        ("acc-destino", "Carteira MP"),
-        ("acc-outra", "Poupanca"),
+    """As contas do cenario — cada uma com o SEU tipo (§59: so a corrente entra no Saldo).
+
+    `acc-origem` e' `checking` de proposito: os lancamentos PAGOS que estes testes criam pela API so
+    podem existir numa CONTA CORRENTE (§59). `acc-destino` e' a carteira (digital) e `acc-outra` e' a
+    poupanca; quando o cenario precisa do destino corrente, o teste troca o tipo na mao.
+    """
+    for cid, nome, tipo in (
+        ("acc-origem", "Conta corrente", "checking"),
+        ("acc-destino", "Carteira MP", "digital"),
+        ("acc-outra", "Poupanca", "savings"),
     ):
         db.add(
             Account(
@@ -391,7 +397,7 @@ def _seed_contas(db: Session) -> None:
                 workspaceId="w1",
                 name=nome,
                 institution="MP",
-                type="digital",
+                type=tipo,
                 balance=0,
                 color="#0ea5e9",
                 icon="wallet",
@@ -915,6 +921,46 @@ def test_editar_regra_reaplica_ao_historico(client: TestClient, db_session: Sess
     assert linha["toAccountId"] == "acc-destino"
     assert _saldo(db_session, "acc-destino") == 100
 # 🧪 [FIM: TESTE - EDITAR REGRA REAPLICA AO HISTORICO]
+
+
+# 🧪 [INÍCIO: TESTE - REGRA DE TRANSFERENCIA AVISA ORIGEM IGUAL AO DESTINO]
+def test_regra_de_transferencia_avisa_origem_igual_ao_destino(
+    client: TestClient, db_session: Session
+) -> None:
+    """§47: origem = destino NAO neutraliza — o servidor AVISA (nunca bloqueia).
+
+    A transferencia com a MESMA conta nas duas pontas e um CREDITO SEM CONTRAPARTIDA: o valor ENTRA
+    na conta e conta como RECEITA, somando no Saldo. E o formato legitimo do dinheiro que entrou de
+    FORA do app (resgate do cofrinho, carga da carteira) — por isso a rota aceita e AVISA; quem quer
+    neutralidade escolhe OUTRA conta de destino, e o aviso desaparece.
+    """
+    _seed(db_session)
+    _seed_contas(db_session)
+
+    mesma = client.post(
+        "/api/categoryRules",
+        json={
+            "kind": "institution",
+            "pattern": "Saldo Mercado Pago",
+            "type": "transfer",
+            "accountId": "acc-origem",
+            "toAccountId": "acc-origem",  # a MESMA conta nas duas pontas
+            "applyNow": False,
+        },
+    )
+    assert mesma.status_code == 201, mesma.text
+    aviso = mesma.json()["warning"]
+    assert aviso and "RECEITA" in aviso
+
+    # Destino em OUTRA conta: a transferencia e' neutra de verdade e o aviso sai do payload.
+    sem_aviso = client.put(
+        f"/api/categoryRules/{mesma.json()['rule']['id']}",
+        json={"toAccountId": "acc-outra"},
+    )
+    assert sem_aviso.status_code == 200, sem_aviso.text
+    assert sem_aviso.json()["warning"] is None
+# 🧪 [FIM: TESTE - REGRA DE TRANSFERENCIA AVISA ORIGEM IGUAL AO DESTINO]
+
 
 
 # 🧪 [FIM: TESTE - CATEGORY_RULES]

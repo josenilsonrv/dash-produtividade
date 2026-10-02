@@ -42,12 +42,14 @@ export interface TransactionFormModalProps {
 
 /**
  * Mensagem do resultado da regra (§50): informa os RECLASSIFICADOS e os IGNORADOS por o usuário
- * já ter editado o lançamento — assim o efeito da regra fica auditável na hora.
+ * já ter editado o lançamento — assim o efeito da regra fica auditável na hora. O `warning` que o
+ * SERVIDOR devolve (§47 — origem = destino) é anexado: o aviso vale também para quem não passou
+ * pela tela.
  */
 // 🎨 [FIM: COMPONENTE - TRANSACTIONFORMMODAL - TRANSACTION FORM MODAL PROPS]
 // 🎨 [INÍCIO: COMPONENTE - TRANSACTIONFORMMODAL - MENSAGEM DA REGRA]
 function mensagemDaRegra(
-  resultado: { applied: number; ignored?: number },
+  resultado: { applied: number; ignored?: number; warning?: string | null },
   { prefixo, nada }: { prefixo: string; nada: string },
 ): string {
   const detalhes: string[] = [];
@@ -55,7 +57,8 @@ function mensagemDaRegra(
   if ((resultado.ignored ?? 0) > 0) {
     detalhes.push(`${resultado.ignored} ignorado(s) porque você já editou`);
   }
-  return detalhes.length > 0 ? `${prefixo}${detalhes.join(' · ')}.` : nada;
+  const resumo = detalhes.length > 0 ? `${prefixo}${detalhes.join(' · ')}.` : nada;
+  return resultado.warning ? `${resumo} ${resultado.warning}` : resumo;
 }
 // 🎨 [FIM: COMPONENTE - TRANSACTIONFORMMODAL - MENSAGEM DA REGRA]
 
@@ -117,6 +120,14 @@ export const TransactionFormModal: React.FC<TransactionFormModalProps> = ({ isOp
   const tipoDaRegra: CategoryRule['type'] = tipoManual ?? (ehTransferencia ? 'transfer' : form.type);
   /** A palavra escolhida é um rótulo de instrumento ("Pix", "Saldo Mercado Pago")? Aviso, não trava. */
   const rotuloEstrutural = ehRotuloEstrutural(chaveDaRegra);
+  /**
+   * ORIGEM = DESTINO (§47): a transferência com a MESMA conta nas duas pontas é um CRÉDITO SEM
+   * CONTRAPARTIDA — conta como RECEITA e soma no Saldo, NÃO é neutra. Aviso, nunca bloqueio: é o
+   * formato legítimo do dinheiro que ENTROU de fora do app (resgate do cofrinho, carga da
+   * carteira). Para o dinheiro só mudar de lugar, o destino tem de ser OUTRA conta.
+   */
+  const mesmaContaDaTransferencia =
+    ehTransferencia && Boolean(form.accountId) && form.accountId === form.toAccountId;
   /**
    * ALCANCE: quantos lançamentos já existentes a regra pegaria (mesmo motor do casamento).
    * É a informação que substitui o antigo bloqueio de "nome genérico" — o usuário decide com o
@@ -182,7 +193,7 @@ export const TransactionFormModal: React.FC<TransactionFormModalProps> = ({ isOp
   };
 
   const handleSubmit = () => {
-    const next = validateTransactionForm(form);
+    const next = validateTransactionForm(form, accounts);
     setErrors(next);
     if (Object.keys(next).length > 0) return;
     const base = formToTransaction(form, editing);
@@ -289,8 +300,9 @@ export const TransactionFormModal: React.FC<TransactionFormModalProps> = ({ isOp
       />
 
       {/* §45/§47: regra permanente. Numa transferência ela converte as importações futuras do
-          mesmo nome (tipo + conta de destino) e, com "aplicar aos anteriores", também os
-          lançamentos já gravados — reacertando o efeito no saldo; nos demais tipos, categoriza. */}
+          mesmo nome (tipo + o PAR de contas ensinado: o sentido de cada lançamento é reconhecido
+          pela direção do próprio import) e, com "aplicar aos anteriores", também os lançamentos já
+          gravados — reacertando o efeito no saldo; nos demais tipos, categoriza. */}
       <div className="mt-4 p-3 rounded-xl border border-indigo-200/70 dark:border-indigo-900/40 bg-indigo-50/60 dark:bg-indigo-950/20 space-y-2">
         <label className="flex items-start gap-2 text-sm text-gray-700 dark:text-gray-200">
           <input
@@ -305,8 +317,19 @@ export const TransactionFormModal: React.FC<TransactionFormModalProps> = ({ isOp
               <>
                 <strong>Regra permanente</strong> — os lançamentos que casarem com a palavra
                 abaixo entram como <strong>transferência</strong>
-                {form.accountId ? ' saindo desta conta de origem' : ''}
-                {form.toAccountId ? ' para esta conta de destino' : ''}
+                {form.accountId && form.toAccountId ? (
+                  <>
+                    {' '}entre estas duas contas: <strong>{nomeDaConta(form.accountId)}</strong> e{' '}
+                    <strong>{nomeDaConta(form.toAccountId)}</strong> — o sentido de cada lançamento
+                    sincronizado é reconhecido sozinho (o valor entra na conta em que ele realmente
+                    entrou)
+                  </>
+                ) : (
+                  <>
+                    {form.accountId ? ' saindo desta conta de origem' : ''}
+                    {form.toAccountId ? ' para esta conta de destino' : ''}
+                  </>
+                )}
                 {aplicarAnteriores
                   ? ' — os que já existem também são convertidos, e o saldo, atualizado.'
                   : '.'}
@@ -393,6 +416,19 @@ export const TransactionFormModal: React.FC<TransactionFormModalProps> = ({ isOp
                   “{chaveDaRegra || 'sem nome'}” é o nome de um <strong>meio de pagamento</strong>{' '}
                   (não de uma contraparte): a regra tende a alcançar lançamentos de origens
                   diferentes. Confira o alcance abaixo — se for o que você quer, siga.
+                </span>
+              </p>
+            )}
+
+            {/* Aviso (§47): origem = destino NÃO neutraliza — o lançamento vira RECEITA. */}
+            {mesmaContaDaTransferencia && (
+              <p className="flex items-start gap-1.5 text-xs text-amber-700 dark:text-amber-300">
+                <Icon name="info" size={14} className="mt-0.5 shrink-0" />
+                <span>
+                  A conta de <strong>destino é a MESMA de origem</strong>: cada lançamento vira um{' '}
+                  <strong>crédito sem contrapartida</strong> — conta como <strong>receita</strong> e soma
+                  no Saldo (não é neutro). Para o dinheiro apenas mudar de lugar, escolha uma conta de
+                  destino <strong>diferente</strong>.
                 </span>
               </p>
             )}

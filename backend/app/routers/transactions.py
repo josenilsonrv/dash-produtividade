@@ -15,6 +15,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..db import get_db
+from ..domain.balances import assert_pagamento_em_conta_corrente
 from ..domain.dates import today_iso
 from ..domain.defaults import conta_padrao
 from ..domain.inventory import (
@@ -59,6 +60,20 @@ def _scoped(db: Session, user_id: str | None):
         statement = statement.where(Transaction.workspaceId.in_(owned_workspace_ids(db, user_id)))
     return statement
 # 🔄 [FIM: ROTA - TRANSACTIONS - SCOPED]
+
+
+# 🔄 [INÍCIO: ROTA - TRANSACTIONS - PAGO SO EM CONTA CORRENTE]
+def _assert_pagamento(db: Session, dados: dict[str, Any]) -> None:
+    """§59: PAGO so em CONTA CORRENTE — recusa (422) ANTES de mexer no saldo da conta.
+
+    A regra e do dominio (`balances.assert_pagamento_em_conta_corrente`); aqui ela vira resposta
+    HTTP, no MESMO lugar em que os fatos de um lancamento importado sao conferidos (§50).
+    """
+    try:
+        assert_pagamento_em_conta_corrente(db, dados)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+# 🔄 [FIM: ROTA - TRANSACTIONS - PAGO SO EM CONTA CORRENTE]
 
 
 # 🔄 [INÍCIO: ROTA - TRANSACTIONS - CATEGORIA CHAVE]
@@ -139,6 +154,10 @@ def create_transaction(
     if db.get(Transaction, data["id"]) is not None:
         raise HTTPException(409, "Ja existe uma transacao com esse id.")
 
+    # §59: um lancamento PAGO so pode estar numa CONTA CORRENTE — e o que garante que "pago"
+    # sempre mexa no Saldo. A recusa vem ANTES de criar: nada e gravado e nenhum saldo se move.
+    _assert_pagamento(db, data)
+
     # FLUXO ÚNICO (§M3): defaults + categorização (M9) + efeito no saldo + proveniência.
     row = criar_lancamento(
         db,
@@ -178,6 +197,10 @@ def update_transaction(
         assert_editable(row, data)
     except ValueError as exc:
         raise HTTPException(409, str(exc)) from exc
+
+    # §59: quem edita pode mover a CONTA ou a SITUACAO — a conferencia usa o resultado final
+    # (`row` + o que o payload muda), nunca so o payload. Vem antes de reverter o efeito antigo.
+    _assert_pagamento(db, {**row.to_dict(), **data})
 
     # FLUXO ÚNICO (§M3): reverte o efeito anterior, aplica o novo e cuida da proveniência
     # (`manual` na categoria + `userEdited` — §45/§50).
@@ -346,6 +369,13 @@ def antecipar_parcelas(
         raise HTTPException(403, "Workspace nao pertence ao usuario autenticado.")
 
     ids = [str(item) for item in (payload.get("transactionIds") or [])]
+    # §59: quando a antecipacao DEBITA uma conta (o ciclo do cartao e quitado nela), ela tem de ser
+    # corrente. Sem conta escolhida nada sai de lugar nenhum — segue como sempre foi.
+    if payload.get("accountId"):
+        _assert_pagamento(
+            db,
+            {"status": "paid", "type": "transfer", "accountId": payload.get("accountId")},
+        )
     try:
         resultado = antecipar_parcelas_dominio(
             db,

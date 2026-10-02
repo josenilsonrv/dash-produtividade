@@ -1,6 +1,7 @@
 // ⚙️ [INÍCIO: LIB - TRANSACTIONFORM]
 import { describe, expect, it } from 'vitest';
 import { emptyTransactionForm, validateTransactionForm } from './transactionForm.ts';
+import type { Account } from '../types/index.ts';
 
 describe('validação do lançamento', () => {
   it('exige conta e categoria fora da transferência', () => {
@@ -55,4 +56,97 @@ describe('validação do lançamento', () => {
     expect(erros).toEqual({});
   });
 });
+// 🧪 [INÍCIO: TESTE - PAGO SO EM CONTA CORRENTE]
+/**
+ * §59 — PAGO só em conta corrente (o espelho de `domain/balances.py`).
+ *
+ * A lista de contas entra na validação porque o TIPO da conta não está no formulário: é ela que
+ * permite avisar antes de enviar. O servidor recusa com 422 de qualquer forma.
+ */
+describe('§59 — pago só em conta corrente', () => {
+  const contaTeste = (id: string, type: Account['type']): Account => ({
+    id,
+    name: id,
+    institution: 'Banco',
+    type,
+    balance: 0,
+    color: '#000000',
+    icon: 'wallet',
+    currency: 'BRL',
+  });
+  const contas = [
+    contaTeste('corrente', 'checking'),
+    contaTeste('poupanca', 'savings'),
+    contaTeste('cofrinho', 'investment'),
+  ];
+  const despesa = (accountId: string, status: 'paid' | 'pending' = 'paid') =>
+    emptyTransactionForm({
+      amount: '10',
+      description: 'Compra',
+      categoryId: 'cat1',
+      accountId,
+      status,
+    });
+
+  it('recusa despesa paga em conta que não entra no Saldo', () => {
+    expect(validateTransactionForm(despesa('poupanca'), contas).accountId).toContain('conta corrente');
+  });
+
+  it('aceita a mesma despesa na conta corrente', () => {
+    expect(validateTransactionForm(despesa('corrente'), contas)).toEqual({});
+  });
+
+  it('não bloqueia o que ainda não foi pago', () => {
+    expect(validateTransactionForm(despesa('poupanca', 'pending'), contas)).toEqual({});
+  });
+
+  it('na transferência paga o erro sai na ponta que o usuário preencheu (§47)', () => {
+    // Só o destino preenchido: é a única ponta — e precisa ser corrente.
+    const erros = validateTransactionForm(
+      emptyTransactionForm({
+        type: 'transfer',
+        amount: '5',
+        description: 'Pix',
+        accountId: '',
+        toAccountId: 'poupanca',
+      }),
+      contas,
+    );
+    expect(erros.toAccountId).toContain('conta corrente');
+
+    // Com a origem corrente (aporte) a mesma transferência passa.
+    expect(
+      validateTransactionForm(
+        emptyTransactionForm({
+          type: 'transfer',
+          amount: '5',
+          description: 'Aporte',
+          accountId: 'corrente',
+          toAccountId: 'cofrinho',
+        }),
+        contas,
+      ),
+    ).toEqual({});
+  });
+
+  it('a RECEITA segue o mesmo critério da despesa (§59)', () => {
+    // Sem isso uma receita fora da conta corrente entraria no Resultado sem estar no Saldo — e a
+    // equivalência (Saldo = receitas − despesas) não fecharia.
+    const receita = (accountId: string, status: 'paid' | 'pending' = 'paid') =>
+      emptyTransactionForm({
+        type: 'income',
+        amount: '10',
+        description: 'Pix recebido',
+        categoryId: 'cat1',
+        accountId,
+        status,
+      });
+
+    expect(validateTransactionForm(receita('poupanca'), contas).accountId).toContain('conta corrente');
+    expect(validateTransactionForm(receita('corrente'), contas)).toEqual({});
+    // O que ainda não foi recebido não mexe no Saldo: qualquer conta serve.
+    expect(validateTransactionForm(receita('poupanca', 'pending'), contas)).toEqual({});
+  });
+});
+// 🧪 [FIM: TESTE - PAGO SO EM CONTA CORRENTE]
 // ⚙️ [FIM: LIB - TRANSACTIONFORM]

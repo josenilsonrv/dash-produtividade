@@ -28,7 +28,7 @@ from sqlalchemy.orm import Session
 from ..config import settings
 from ..db import SessionLocal, get_db
 from ..domain.accounts import atualizar_do_provedor
-from ..domain.balances import creditar_destino_das_transferencias
+from ..domain.balances import acertar_contas_das_transferencias
 from ..domain.categorization import (
     FONTE_OPENFINANCE,
     aplicar_regra_de_transferencia,
@@ -565,15 +565,15 @@ def _sincronizar(
         aplicar_saldo=False,
         conciliacao_cruzada_depois=True,
     )
-    # SALDO DO DESTINO (§47): o lancamento que a REGRA converteu em transferencia credita a conta
-    # de destino (conta do usuario, seguindo a logica de fluxo). A ORIGEM nao e mexida: o saldo da
-    # conta sincronizada vem da instituicao (`conciliar`). BLINDADO: falha aqui nao descarta o lote.
+    # SALDO DAS DUAS PONTAS (§47): DEBITA a ORIGEM e CREDITA o DESTINO (as duas podem ser contas do
+    # usuario). A conta SINCRONIZADA nao e mexida quando e a origem: o saldo dela vem da instituicao
+    # (`conciliar`, §48) e `adjust_account` ja a ignora. BLINDADO: falha aqui nao descarta o lote.
     try:
-        creditar_destino_das_transferencias(db, resultado.criados)
+        acertar_contas_das_transferencias(db, resultado.criados)
         db.flush()
     except Exception:  # noqa: BLE001
         logger.exception(
-            "Open Finance: falha ao creditar a conta de destino das transferencias por regra."
+            "Open Finance: falha ao acertar as contas das transferencias por regra."
         )
     resumo["transactionsCreated"] = len(resultado.criados)
     resumo["transactionsSkipped"] = resultado.pulados

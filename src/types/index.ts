@@ -994,11 +994,18 @@ export interface AppContextType {
   /**
    * Cria a regra; com `applyNow`, reclassifica os lançamentos existentes que casam. A resposta
    * diz quantos foram reclassificados e quantos foram **respeitados** por já terem sido editados
-   * pelo usuário (`ignored`, §50) — o efeito fica auditável na hora.
+   * pelo usuário (`ignored`, §50) — o efeito fica auditável na hora. `warning` chega quando o par
+   * ensinado é origem = destino (§47): isso é crédito sem contrapartida (receita), não neutralidade.
    */
   addCategoryRule: (
     input: CategoryRuleInput,
-  ) => Promise<{ rule: CategoryRule; created: boolean; applied: number; ignored?: number }>;
+  ) => Promise<{
+    rule: CategoryRule;
+    created: boolean;
+    applied: number;
+    ignored?: number;
+    warning?: string | null;
+  }>;
   updateCategoryRule: (rule: CategoryRule) => void;
   deleteCategoryRule: (id: string) => void;
 

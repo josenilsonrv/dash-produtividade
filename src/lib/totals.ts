@@ -7,7 +7,13 @@
  * como despesa" para divergir da primeira.
  */
 import type { Transaction } from '../types/index.ts';
-import { contaComoDespesa, contaComoReceita, estaNaFatura } from './financeRules.ts';
+import {
+  contaComoDespesa,
+  contaComoReceita,
+  creditoSemContrapartida,
+  estaNaFatura,
+  isPaid,
+} from './financeRules.ts';
 
 // Reexportados para as telas que já consumiam daqui (não quebra os importadores).
 export { contaComoDespesa, isPaid } from './financeRules.ts';
@@ -38,6 +44,24 @@ export function monthTotals(transactions: Transaction[]): Totals {
 
 /** Total de UM tipo (receita/despesa) — para telas que separam por tipo. */
 // ⚙️ [FIM: LIB - TOTALS - MONTH TOTALS]
+/**
+ * Total do CRÉDITO SEM CONTRAPARTIDA (§47): transferência PAGA com a MESMA conta nas duas pontas.
+ *
+ * É a ÚNICA diferença possível entre `monthTotals(...).receitas` (contrato §3) e a soma dos
+ * lançamentos `type === 'income'` que as LISTAS mostram — a lista exibe a transferência como
+ * transferência, mas o card do resultado conta a receita (§47: o dinheiro entrou de fora). Sem esta
+ * linha as duas telas divergiam sem explicação: foi assim que "Saldo Mercado Pago" virou
+ * R$ 6.143,72 de receita invisível no Dashboard e ausente em Recebimentos.
+ */
+// ⚙️ [INÍCIO: LIB - TOTALS - CREDITOS SEM CONTRAPARTIDA]
+export function creditosSemContrapartidaTotal(transactions: Transaction[]): number {
+  return transactions
+    .filter((t) => isPaid(t) && creditoSemContrapartida(t))
+    .reduce((sum, t) => sum + t.amount, 0);
+}
+// ⚙️ [FIM: LIB - TOTALS - CREDITOS SEM CONTRAPARTIDA]
+
+/** Total de UM tipo (receita/despesa) — para telas que separam por tipo. */
 // ⚙️ [INÍCIO: LIB - TOTALS - TOTAL BY TYPE]
 export function totalByType(transactions: Transaction[], type: 'income' | 'expense'): number {
   if (type === 'expense') {

@@ -1133,12 +1133,19 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
      * reclassificar lançamentos existentes (`applyNow`) e a resposta diz quantos foram.
      */
     categoryRules: categoryRules.items,
+    // 🔄 [INÍCIO: APPCONTEXT - CATEGORY RULE]
     addCategoryRule: async (input) => {
       const resultado = await createCategoryRule(input);
-      await categoryRules.refresh();
-      await transactions.refresh();
+      // §F1: a regra pode CONVERTER lançamentos em transferência e, com `applyNow`, reacertar o
+      // EFEITO NO SALDO das contas (origem/destino) no SERVIDOR. Recarregar as CONTAS aqui é
+      // obrigatório: sem isso a tela segue exibindo o saldo ANTIGO e o usuário conclui que "a regra
+      // não pegou" — quando o dinheiro já mudou de conta no banco. Mesma regra dos demais caminhos
+      // de escrita (importação, edição/exclusão de lançamento): quem escreve, recarrega e mostra o
+      // número que o servidor devolveu.
+      await Promise.all([categoryRules.refresh(), transactions.refresh(), accounts.refresh()]);
       return resultado;
     },
+    // 🔄 [FIM: APPCONTEXT - CATEGORY RULE]
     updateCategoryRule: (rule) => { updateCategoryRule(rule); },
     deleteCategoryRule: (id) => { removeCategoryRule(id); },
 

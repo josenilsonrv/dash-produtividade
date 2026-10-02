@@ -1,7 +1,8 @@
 // ⚙️ [INÍCIO: LIB - TRANSACTIONFORM]
 import { generateId } from './id.ts';
 import { todayISO } from './format.ts';
-import type { Transaction } from '../types/index.ts';
+import { motivoPagamentoForaDaContaCorrente } from './saldo.ts';
+import type { Account, Transaction } from '../types/index.ts';
 
 /**
  * Estado do formulário de lançamento (transação).
@@ -68,10 +69,19 @@ export const transactionToForm = (t: Transaction): TransactionFormState => ({
   isRecurring: t.isRecurring ?? false,
 });
 
-/** Validação compartilhada: devolve os erros por campo. */
+/**
+ * Validação compartilhada: devolve os erros por campo.
+ *
+ * `accounts` é a lista de contas da tela. Ela é o que permite conferir o TIPO da conta escolhida — a
+ * regra do §59 (pago só em conta corrente). Sem a lista, o tipo não está no formulário e a regra não
+ * roda (o servidor recusa de qualquer forma, com 422).
+ */
 // ⚙️ [FIM: LIB - TRANSACTIONFORM - TRANSACTION FORM STATE]
 // ⚙️ [INÍCIO: LIB - TRANSACTIONFORM - VALIDATE TRANSACTION FORM]
-export function validateTransactionForm(form: TransactionFormState): Record<string, string> {
+export function validateTransactionForm(
+  form: TransactionFormState,
+  accounts: Account[] = [],
+): Record<string, string> {
   const next: Record<string, string> = {};
   if (!form.description.trim()) next.description = 'Informe a descrição.';
   const amount = Number(form.amount.replace(',', '.'));
@@ -88,6 +98,16 @@ export function validateTransactionForm(form: TransactionFormState): Record<stri
   } else {
     if (!form.accountId) next.accountId = 'Selecione a conta.';
     if (!form.categoryId) next.categoryId = 'Selecione a categoria.';
+  }
+  /*
+   * §59: PAGO só em CONTA CORRENTE — o espelho do servidor (`domain/balances.py`), para a tela
+   * avisar antes de enviar. O erro sai no campo da conta que o usuário preencheu (na transferência
+   * pode ser a de destino: uma das pontas tem de ser corrente).
+   */
+  const campoDaConta = form.type === 'transfer' && !form.accountId ? 'toAccountId' : 'accountId';
+  if (accounts.length > 0 && !next[campoDaConta]) {
+    const motivo = motivoPagamentoForaDaContaCorrente(form, accounts);
+    if (motivo) next[campoDaConta] = motivo;
   }
   return next;
 }

@@ -8,6 +8,7 @@ import { Icon } from '../lib/icons.tsx';
 import { downloadText, toCsv } from '../lib/download.ts';
 import { formatMonthLabel, getCurrentMonth, monthsFromDates } from '../lib/format.ts';
 import { saldoEmContasCorrentes } from '../lib/saldo.ts';
+import { monthTotals } from '../lib/totals.ts';
 import { pertenceAConta } from '../lib/transactionAccount.ts';
 import type { Transaction } from '../types/index.ts';
 
@@ -64,6 +65,15 @@ export const StatementPage: React.FC = () => {
   // SALDO = só as contas correntes, acumulado (dono do cálculo: `src/lib/saldo.ts`) — o MESMO
   // número do Dashboard e de Contas. A página é do mês, mas o Saldo é acumulado.
   const consolidated = saldoEmContasCorrentes(accounts);
+  /*
+   * O extrato reproduz o BANCO (§M4): "Resultado do extrato" é o movimento de CAIXA do mês
+   * filtrado (entradas − saídas), NÃO o resultado do contrato (§3). Quando os dois divergirem — há
+   * crédito sem contrapartida no recorte (§47) —, a tela mostra o número do contrato, que é o
+   * MESMO do Dashboard, para ninguém comparar duas definições diferentes sem saber.
+   */
+  const totaisDoContrato = monthTotals(filtered);
+  const resultadoDoContrato = totaisDoContrato.receitas - totaisDoContrato.despesas;
+  const divergenciaDoResultado = Math.round((resultadoDoContrato - result) * 100) / 100 !== 0;
   // 🎨 [FIM: PÁGINA - STATEMENT - TOTAIS DO MES E SALDO]
 
   const handleExport = () => {
@@ -100,9 +110,19 @@ export const StatementPage: React.FC = () => {
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <MetricCard title="Entradas" value={formatCurrency(inflow)} icon="trendingUp" color="#22c55e" />
         <MetricCard title="Saídas" value={formatCurrency(outflow)} icon="trendingDown" color="#ef4444" />
-        <MetricCard title="Resultado do mês" value={formatCurrency(result)} icon="chartLine" color={result >= 0 ? '#22c55e' : '#ef4444'} />
+        <MetricCard title="Resultado do extrato" value={formatCurrency(result)} icon="chartLine" color={result >= 0 ? '#22c55e' : '#ef4444'} />
         <MetricCard title="Saldo em conta corrente" value={formatCurrency(consolidated)} icon="wallet" color="#3b82f6" />
       </div>
+
+      {divergenciaDoResultado && (
+        <p className="text-xs text-amber-700 dark:text-amber-300">
+          O extrato é o <strong>movimento de caixa</strong> do mês (entradas − saídas). Pelo contrato
+          (§3 — o mesmo critério do Dashboard) o resultado é{' '}
+          <strong>{formatCurrency(resultadoDoContrato)}</strong>: a diferença de{' '}
+          {formatCurrency(resultadoDoContrato - result)} vem de transferência para a mesma conta
+          (crédito sem contrapartida, §47), que muda a conta sem sair do tipo “transferência”.
+        </p>
+      )}
 
       <Card className="p-4">
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 mb-4">

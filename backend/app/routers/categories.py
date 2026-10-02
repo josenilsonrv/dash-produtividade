@@ -57,6 +57,12 @@ def create_category(
         icon=str(payload.get("icon") or "folder"),
         color=str(payload.get("color") or "#6366f1"),
         type=str(payload.get("type") or "expense"),
+        # A CHAVE ESTAVEL identifica uma categoria de SISTEMA ("Saldo inicial", "Estoque",
+        # "Folha", "Transferencias"). Quem a informa e o proprio app (o lancamento canonico
+        # nasce no front, `src/lib/systemCategories.ts`, e chega aqui pelo POST). Sem gravar
+        # a chave, a categoria ficava anonima no banco: `categoriaDeSistema` nao a achava no
+        # recarregamento e o app criava uma DUPLICADA a cada uso ("Saldo inicial" repetido).
+        categoryKey=str(payload.get("categoryKey") or ""),
         subcategories=list(payload.get("subcategories") or []),
     )
     db.add(categoria)
@@ -91,6 +97,9 @@ def update_category(
         categoria.type = str(payload["type"])
     if payload.get("subcategories") is not None:
         categoria.subcategories = list(payload["subcategories"])
+    # Mesma razao do create: a chave de SISTEMA e do app, e e ela que o reconhecimento usa.
+    if payload.get("categoryKey") is not None:
+        categoria.categoryKey = str(payload["categoryKey"])
 
     db.commit()
     db.refresh(categoria)

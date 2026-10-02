@@ -12,6 +12,10 @@ Regras:
 - Status diferente de `paid` nao altera saldo.
 - Compra de CARTAO (`cardId`): NAO altera saldo — o dinheiro sai no pagamento da fatura (§D2).
 - Conta cujo saldo vem da INSTITUICAO (`balanceSource == "institution"`): nao e ajustada (§48).
+- PAGO so em CONTA CORRENTE (§59): DESPESA, RECEITA e TRANSFERENCIA fora das correntes sao
+  RECUSADAS na escrita. E o que mantem a EQUIVALENCIA do produto (Saldo = receitas - despesas): as
+  duas pontas do resultado passam por conta corrente, e o credito sem contrapartida (§47) conta como
+  RECEITA — dinheiro nenhum entra ou sai do Saldo por fora do resultado.
 """
 from __future__ import annotations
 
@@ -84,22 +88,27 @@ def clear_effect(db: Session, transaction: Mapping[str, Any]) -> None:
 # ⚙️ [FIM: DOMÍNIO - BALANCES - CLEAR EFFECT]
 
 
-# ⚙️ [INÍCIO: DOMÍNIO - BALANCES - CREDITAR DESTINO DAS TRANSFERENCIAS]
-def creditar_destino_das_transferencias(db: Session, transaction_ids: Iterable[str]) -> int:
-    """Credita a conta de DESTINO dos lancamentos que a REGRA converteu em transferencia (§47).
+# ⚙️ [INÍCIO: DOMÍNIO - BALANCES - ACERTAR CONTAS DAS TRANSFERENCIAS]
+def acertar_contas_das_transferencias(db: Session, transaction_ids: Iterable[str]) -> int:
+    """Acerta as DUAS pontas dos lancamentos que a REGRA converteu em transferencia (§47).
 
-    O provedor importa SEM aplicar saldo na origem: a conta do Mercado Pago e recalculada por
-    `saldo_das_movimentacoes` e a do Open Finance vem da instituicao. O DESTINO, porem, e uma conta
-    do usuario (conta corrente) e recebe o valor — e a logica de fluxo (o dinheiro entrou nele).
+    O valor SAI da ORIGEM e ENTRA no DESTINO — a MESMA regra de `apply_effect` (inclusive o caso
+    origem = destino, que credita so a ponta de destino: credito sem contrapartida). As duas pontas
+    podem ser contas do usuario (o cofrinho e a carteira, por exemplo).
+
+    O provedor importa SEM aplicar saldo (`aplicar_saldo=False`), mas isso nao pode deixar a ORIGEM
+    de fora: sem debita-la, uma conta `app` (o cofrinho) acumulava credito a cada sincronizacao e o
+    extrato dela mentia. `adjust_account` ignora a conta cujo saldo vem da INSTITUICAO (§48) e a
+    conta recalculada pelo provedor apenas recebe o efeito aqui e e' sobrescrita pelo recalculo
+    logo depois (`saldo_das_movimentacoes`) — sem dupla contagem.
 
     Passam SO os lancamentos que a REGRA de transferencia criou (`categorySource == "rule"`, com
     `toAccountId` e sem `transferGroupId`): o par fundido pelo pareamento (§52) se acerta sozinho e
-    nao e tocado aqui. `adjust_account` respeita a conta cujo saldo vem da instituicao (§48) e a
-    origem nao e mexida, entao sincronizar de novo nao duplica nada.
+    nao e tocado aqui.
     """
     from ..models import Transaction
 
-    creditados = 0
+    acertados = 0
     for identificador in transaction_ids:
         linha = db.get(Transaction, identificador)
         if linha is None:
@@ -110,10 +119,10 @@ def creditar_destino_das_transferencias(db: Session, transaction_ids: Iterable[s
             continue
         if linha.status != "paid" or linha.cardId:
             continue
-        adjust_account(db, linha.toAccountId, float(linha.amount or 0))
-        creditados += 1
-    return creditados
-# ⚙️ [FIM: DOMÍNIO - BALANCES - CREDITAR DESTINO DAS TRANSFERENCIAS]
+        apply_effect(db, linha.to_dict(), 1)
+        acertados += 1
+    return acertados
+# ⚙️ [FIM: DOMÍNIO - BALANCES - ACERTAR CONTAS DAS TRANSFERENCIAS]
 
 
 # ⚙️ [INÍCIO: DOMÍNIO - BALANCES - TEM SALDO INICIAL]
@@ -263,4 +272,93 @@ def saldo_das_contas_correntes(accounts: Iterable[Mapping[str, Any] | Account]) 
         total += float(_campo(account, "balance") or 0)
     return round(total, 2)
 # ⚙️ [FIM: DOMÍNIO - BALANCES - SALDO DAS CONTAS CORRENTES]
+
+
+# ⚙️ [INÍCIO: DOMÍNIO - BALANCES - PAGO SO EM CONTA CORRENTE]
+# §59 — PAGO/RECEBIDO so em CONTA CORRENTE. "Pago" e o que mexe no Saldo (§Saldo/§F1), e o Saldo e a
+# soma das contas CORRENTES. Um lancamento pago numa conta que NAO entra no Saldo (poupanca, carteira
+# digital, dinheiro, investimento) — ou sem conta nenhuma — movimenta dinheiro que o Saldo nunca ve:
+# a despesa aparece no Resultado e o dinheiro parece ter saido do nada. Cobre:
+# - DESPESA: a conta que pagou tem de ser corrente;
+# - RECEITA: a conta que recebeu tem de ser corrente — MESMO criterio da despesa, e e o que faz o
+#   Saldo (as correntes) fechar com receitas - despesas, independente das movimentacoes;
+# - TRANSFERENCIA: pelo menos UMA das pontas (origem ou destino) — sem ponta corrente o dinheiro anda
+#   sem o Saldo sentir (e o caso do pagamento da fatura, §D2).
+# Fica DE FORA a COMPRA NO CARTAO (`cardId`), que e fato do extrato e nao sai de conta nenhuma (§D2).
+#
+# Conta DESCONHECIDA (id que nao existe no banco) nao bloqueia: nao ha tipo para conferir e, sozinha,
+# a linha nao move saldo nenhum — a checagem de referencia e outra historia.
+def eh_conta_corrente(conta: Mapping[str, Any] | Account | None) -> bool:
+    """Esta conta e CONTA CORRENTE (a que entra no Saldo, §Saldo)?"""
+    return conta is not None and _campo(conta, "type") == TIPO_CONTA_CORRENTE
+
+
+def contas_do_lancamento(db: Session, transaction: Mapping[str, Any]) -> dict[str, Account]:
+    """As contas CITADAS pelo lancamento (`accountId`/`toAccountId`), por id."""
+    ids = [
+        str(transaction.get(chave))
+        for chave in ("accountId", "toAccountId")
+        if transaction.get(chave)
+    ]
+    if not ids:
+        return {}
+    return {str(conta.id): conta for conta in db.query(Account).filter(Account.id.in_(ids)).all()}
+
+
+def motivo_de_pagamento_invalido(
+    transaction: Mapping[str, Any],
+    contas: Mapping[str, Mapping[str, Any] | Account],
+) -> str | None:
+    """Por que este lancamento NAO pode estar PAGO — `None` quando esta tudo certo (§59)."""
+    if str(transaction.get("status") or "") != "paid":
+        return None
+    # Compra de CARTAO (§D2): fato do extrato, nao sai de conta nenhuma — a unica excecao que sobra.
+    # A RECEITA entrou na regra (rendimento/proventos PASSAM por conta corrente, do mesmo modo que a
+    # despesa): sem isso o Saldo nao fecharia com receitas - despesas.
+    if transaction.get("cardId"):
+        return None
+    rotulo = "RECEBIDO" if transaction.get("type") == "income" else "PAGO"
+
+    origem = str(transaction.get("accountId") or "")
+    if transaction.get("type") == "transfer":
+        destino = str(transaction.get("toAccountId") or "")
+        pontas = [
+            conta for conta in (contas.get(origem), contas.get(destino)) if conta is not None
+        ]
+        if any(eh_conta_corrente(conta) for conta in pontas):
+            return None
+        if not pontas and (origem or destino):
+            return None  # contas desconhecidas: nao ha tipo para conferir
+        return (
+            "Transferencia PAGA precisa de uma CONTA CORRENTE em uma das pontas (origem ou "
+            "destino): sem ela o dinheiro anda sem o Saldo sentir (§59)."
+        )
+
+    if not origem:
+        return (
+            f"Lancamento {rotulo} precisa de uma CONTA CORRENTE (§59): escolha a conta de onde o "
+            "dinheiro saiu/entrou ou marque o lancamento como Pendente."
+        )
+    conta = contas.get(origem)
+    if conta is None or eh_conta_corrente(conta):
+        return None
+    nome = str(_campo(conta, "name") or origem)
+    return (
+        f'{rotulo} so em CONTA CORRENTE (§59): "{nome}" nao entra no Saldo — escolha a conta corrente '
+        "ou marque o lancamento como Pendente."
+    )
+
+
+def assert_pagamento_em_conta_corrente(db: Session, transaction: Mapping[str, Any]) -> None:
+    """Levanta `ValueError` quando um lancamento PAGO esta fora das contas correntes (§59).
+
+    Chamado pelos caminhos de ESCRITA do HTTP, sempre ANTES de mexer no saldo (quem traduz o erro em
+    **422** e a rota): `routers/transactions.py` (criar/editar/antecipar) e `routers/statements.py`
+    (pagamento de fatura). O formulario espelha a regra (`src/lib/saldo.ts`) so para avisar antes de
+    enviar — quem decide continua sendo o servidor.
+    """
+    motivo = motivo_de_pagamento_invalido(transaction, contas_do_lancamento(db, transaction))
+    if motivo:
+        raise ValueError(motivo)
+# ⚙️ [FIM: DOMÍNIO - BALANCES - PAGO SO EM CONTA CORRENTE]
 # ⚙️ [FIM: DOMÍNIO - BALANCES]

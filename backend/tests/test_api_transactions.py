@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from fastapi.testclient import TestClient
 
+from backend.app.domain import finance_rules as fr
+from backend.app.domain.balances import saldo_das_contas_correntes
 from backend.tests.conftest import semear_saldo
 
 
@@ -226,6 +228,48 @@ def test_transferencia_paga_mexe_nas_duas_contas(client: TestClient) -> None:
 # 🧪 [FIM: TESTE - TRANSFERENCIA PAGA MEXE NAS DUAS CONTAS]
 
 
+# 🧪 [INÍCIO: TESTE - APAGAR TRANSFERENCIA ESTORNA AS DUAS CONTAS]
+def test_apagar_transferencia_estorna_as_duas_contas(client: TestClient) -> None:
+    """Mover um valor entre contas e' SEMPRE simetrico — e DESFAZER desfaz os DOIS lados.
+
+    A origem perde X e o destino ganha X na criacao; ao apagar, a origem volta a ter o que tinha e
+    o destino devolve o credito. Sem o estorno das DUAS pontas o valor fica PRESO numa conta sem
+    lancamento que o explique — e o residuo orfao que o `reconciliar_saldos` depois re-baseia.
+    """
+    _create_account(client, "acc1", 1000)  # origem
+    _create_account(client, "acc2", 0)  # destino
+
+    criada = client.post(
+        "/api/transactions",
+        json={
+            "id": "t-transf-apagar",
+            "workspaceId": "w1",
+            "type": "transfer",
+            "description": "Para a poupanca",
+            "amount": 400,
+            "date": "2026-07-11",
+            "categoryId": "cat1",
+            "accountId": "acc1",
+            "toAccountId": "acc2",
+            "status": "paid",
+            "tags": [],
+            "isFixed": False,
+        },
+    )
+    assert criada.status_code == 201, criada.text
+    # A origem SUBTRAI e o destino SOMA.
+    assert client.get("/api/accounts/acc1").json()["balance"] == 600
+    assert client.get("/api/accounts/acc2").json()["balance"] == 400
+
+    assert client.delete("/api/transactions/t-transf-apagar").json() == {"ok": True}
+
+    # As DUAS contas voltam ao que eram — nenhum valor preso em lugar nenhum.
+    assert client.get("/api/accounts/acc1").json()["balance"] == 1000
+    assert client.get("/api/accounts/acc2").json()["balance"] == 0
+    assert client.get("/api/transactions").json() == []
+# 🧪 [FIM: TESTE - APAGAR TRANSFERENCIA ESTORNA AS DUAS CONTAS]
+
+
 # 🧪 [INÍCIO: TESTE - TRANSFERENCIA PARA A MESMA CONTA SOMA NO SALDO]
 def test_transferencia_para_a_mesma_conta_soma_no_saldo(client: TestClient) -> None:
     """Origem = destino (§47): vale a ponta de DESTINO — o valor ENTRA na conta corrente.
@@ -309,12 +353,15 @@ def test_editar_o_destino_da_transferencia_move_o_saldo(client: TestClient) -> N
     """Trocar o DESTINO de uma transferencia estorna a conta antiga e credita a nova.
 
     E' o ponto onde um erro classico mora: reverter o efeito usando o destino NOVO (em vez do
-    ANTIGO) deixaria a conta antiga creditada para sempre. Aqui o destino passa a ser a conta
-    corrente — e o Saldo (§Saldo) acompanha.
+    ANTIGO) deixaria a conta antiga creditada para sempre. A ORIGEM segue debitada — so o destino
+    mudou de lugar.
+
+    §59: a transferencia PAGA parte de uma CONTA CORRENTE. Antes este teste saia de uma conta
+    `digital` para a poupanca; a regra passou a exigir a ponta corrente na origem.
     """
-    _criar_conta(client, "accCarteira", "digital", 500)
-    _criar_conta(client, "accPoupanca", "savings", 100)
     _create_account(client, "accCorrente", 1000)
+    _criar_conta(client, "accPoupanca", "savings", 100)
+    _criar_conta(client, "accCarteira", "digital", 500)
 
     criada = client.post(
         "/api/transactions",
@@ -326,7 +373,7 @@ def test_editar_o_destino_da_transferencia_move_o_saldo(client: TestClient) -> N
             "amount": 200,
             "date": "2026-07-10",
             "categoryId": "cat1",
-            "accountId": "accCarteira",
+            "accountId": "accCorrente",
             "toAccountId": "accPoupanca",
             "status": "paid",
             "tags": [],
@@ -334,20 +381,68 @@ def test_editar_o_destino_da_transferencia_move_o_saldo(client: TestClient) -> N
         },
     )
     assert criada.status_code == 201, criada.text
-    assert client.get("/api/accounts/accCarteira").json()["balance"] == 300
+    assert client.get("/api/accounts/accCorrente").json()["balance"] == 800
     assert client.get("/api/accounts/accPoupanca").json()["balance"] == 300
 
-    # O destino passa a ser a CONTA CORRENTE.
+    # O destino passa a ser a CARTEIRA (conta digital).
     editada = client.put(
-        "/api/transactions/t-transf", json={"toAccountId": "accCorrente"}
+        "/api/transactions/t-transf", json={"toAccountId": "accCarteira"}
     )
     assert editada.status_code == 200, editada.text
 
-    # A poupanca devolve os 200 (estorno do destino ANTIGO) e a corrente recebe o credito.
+    # A poupanca devolve os 200 (estorno do destino ANTIGO), a carteira recebe o credito e a ORIGEM
+    # continua debitada — o efeito antigo da origem nao se desfaz.
     assert client.get("/api/accounts/accPoupanca").json()["balance"] == 100
-    assert client.get("/api/accounts/accCarteira").json()["balance"] == 300
-    assert client.get("/api/accounts/accCorrente").json()["balance"] == 1200
+    assert client.get("/api/accounts/accCarteira").json()["balance"] == 700
+    assert client.get("/api/accounts/accCorrente").json()["balance"] == 800
 # 🧪 [FIM: TESTE - EDITAR O DESTINO DA TRANSFERENCIA MOVE O SALDO]
+
+
+# 🧪 [INÍCIO: TESTE - MOVER A CONTA DE ORIGEM MOVE O SALDO]
+def test_mover_a_conta_de_origem_move_o_saldo(client: TestClient) -> None:
+    """Trocar a CONTA DE ORIGEM tira o debito de uma conta e poe na outra (a origem SUBTRAI).
+
+    E' o "movi este valor de uma conta para outra" da tela: a conta de origem ANTIGA deixa de ser
+    debitada e a NOVA passa a ser — o destino nao se mexe (fica com o credito). A reversao usa o
+    estado ANTERIOR, nunca o payload: reverter com o valor NOVO deixaria a conta antiga debitada
+    para sempre.
+    """
+    _create_account(client, "acc1", 1000)
+    _create_account(client, "acc2", 0)
+    _create_account(client, "acc3", 1000)
+
+    criada = client.post(
+        "/api/transactions",
+        json={
+            "id": "t-transf-origem",
+            "workspaceId": "w1",
+            "type": "transfer",
+            "description": "Guardar",
+            "amount": 400,
+            "date": "2026-07-11",
+            "categoryId": "cat1",
+            "accountId": "acc1",
+            "toAccountId": "acc2",
+            "status": "paid",
+            "tags": [],
+            "isFixed": False,
+        },
+    )
+    assert criada.status_code == 201, criada.text
+    assert client.get("/api/accounts/acc1").json()["balance"] == 600
+    assert client.get("/api/accounts/acc2").json()["balance"] == 400
+
+    # O usuario descobre que quem enviou foi a acc3 (nao a acc1).
+    movida = client.put("/api/transactions/t-transf-origem", json={"accountId": "acc3"})
+    assert movida.status_code == 200, movida.text
+    assert movida.json()["accountId"] == "acc3"
+
+    # A acc1 volta a 1000 (deixou de enviar), a acc3 passa a 600 (e' ela que envia agora) e o
+    # DESTINO segue com o credito dos 400 — o valor mudou de conta de origem, nao sumiu.
+    assert client.get("/api/accounts/acc1").json()["balance"] == 1000
+    assert client.get("/api/accounts/acc3").json()["balance"] == 600
+    assert client.get("/api/accounts/acc2").json()["balance"] == 400
+# 🧪 [FIM: TESTE - MOVER A CONTA DE ORIGEM MOVE O SALDO]
 
 
 # 🧪 [INÍCIO: TESTE - DESTINO DO BANCO NAO E AJUSTADO PELA TRANSFERENCIA]
@@ -457,4 +552,256 @@ def test_conciliacao_de_transacao(client: TestClient) -> None:
 
     assert client.post("/api/transactions/reconcile/pending").json()["reconciled"] == 0
 # 🧪 [FIM: TESTE - CONCILIACAO DE TRANSACAO]
+# 🧪 [INÍCIO: TESTE - PAGO SO EM CONTA CORRENTE]
+"""
+§59: PAGO so em CONTA CORRENTE.
+
+"Pago" e o que mexe no Saldo (§Saldo/§F1), e o Saldo e a soma das contas CORRENTES. Um lancamento
+pago numa conta que nao entra no Saldo (poupanca, carteira digital, dinheiro, investimento) — ou sem
+conta nenhuma — gasta dinheiro invisivel: a despesa aparece no Resultado e o dinheiro parece ter
+saido do nada. A regra e do SERVIDOR (422, `domain/balances.py`); o formulario espelha em
+`src/lib/saldo.ts` so para avisar antes de enviar.
+"""
+
+
+# 🧪 [INÍCIO: TESTE - LANCAMENTO DE TESTE]
+def _lancamento(**campos):
+    """Payload minimo de um lancamento (o teste completa tipo/conta/situacao)."""
+    base = {
+        "workspaceId": "w1",
+        "description": "Compra",
+        "amount": 100,
+        "date": "2026-07-01",
+        "categoryId": "cat1",
+        "tags": [],
+        "isFixed": False,
+    }
+    base.update(campos)
+    return base
+# 🧪 [FIM: TESTE - LANCAMENTO DE TESTE]
+
+
+# 🧪 [INÍCIO: TESTE - DESPESA PAGA FORA DA CORRENTE]
+def test_despesa_paga_fora_da_conta_corrente_e_recusada(client: TestClient) -> None:
+    _criar_conta(client, "accCorrente", "checking", 1000)
+    _criar_conta(client, "accPoupanca", "savings", 1000)
+
+    recusada = client.post(
+        "/api/transactions",
+        json=_lancamento(id="t1", type="expense", accountId="accPoupanca", status="paid"),
+    )
+    assert recusada.status_code == 422, recusada.text
+    assert "CONTA CORRENTE" in recusada.json()["detail"]
+    # Nada foi gravado e NENHUM saldo se moveu: a recusa vem antes do efeito.
+    assert client.get("/api/transactions").json() == []
+    saldos = {item["id"]: item["balance"] for item in client.get("/api/accounts").json()}
+    assert saldos == {"accCorrente": 1000.0, "accPoupanca": 1000.0}
+
+    # O MESMO lancamento na conta corrente passa — e debita.
+    aceita = client.post(
+        "/api/transactions",
+        json=_lancamento(id="t1", type="expense", accountId="accCorrente", status="paid"),
+    )
+    assert aceita.status_code == 201, aceita.text
+    assert client.get("/api/accounts/accCorrente").json()["balance"] == 900
+# 🧪 [FIM: TESTE - DESPESA PAGA FORA DA CORRENTE]
+
+
+# 🧪 [INÍCIO: TESTE - PENDENTE E SEM CONTA]
+def test_despesa_pendente_fora_da_conta_corrente_e_aceita(client: TestClient) -> None:
+    """Pendente ainda NAO pagou nada: pode estar em qualquer conta (nao mexe no Saldo)."""
+    _criar_conta(client, "accPoupanca", "savings", 1000)
+    pendente = client.post(
+        "/api/transactions",
+        json=_lancamento(id="t1", type="expense", accountId="accPoupanca", status="pending"),
+    )
+    assert pendente.status_code == 201, pendente.text
+    assert client.get("/api/accounts/accPoupanca").json()["balance"] == 1000
+
+
+def test_despesa_paga_sem_conta_e_recusada(client: TestClient) -> None:
+    """Sem conta o dinheiro sai sem o Saldo sentir — e exatamente o que a regra proibe."""
+    _criar_conta(client, "accCorrente", "checking", 1000)
+    recusada = client.post(
+        "/api/transactions",
+        json=_lancamento(id="t1", type="expense", accountId="", status="paid"),
+    )
+    assert recusada.status_code == 422, recusada.text
+    assert "CONTA CORRENTE" in recusada.json()["detail"]
+# 🧪 [FIM: TESTE - PENDENTE E SEM CONTA]
+# 🧪 [INÍCIO: TESTE - EDICAO NAO DEIXA O SALDO PELA METADE]
+def test_editar_despesa_paga_para_conta_fora_da_corrente_e_recusado(client: TestClient) -> None:
+    """A regra vale na EDICAO e a recusa NAO reverte o efeito antigo (o saldo nao fica pela metade)."""
+    _criar_conta(client, "accCorrente", "checking", 1000)
+    _criar_conta(client, "accPoupanca", "savings", 1000)
+    criada = client.post(
+        "/api/transactions",
+        json=_lancamento(id="t1", type="expense", accountId="accCorrente", status="paid"),
+    )
+    assert criada.status_code == 201, criada.text
+
+    recusada = client.put("/api/transactions/t1", json={"accountId": "accPoupanca"})
+    assert recusada.status_code == 422, recusada.text
+    assert "CONTA CORRENTE" in recusada.json()["detail"]
+    saldos = {item["id"]: item["balance"] for item in client.get("/api/accounts").json()}
+    assert saldos == {"accCorrente": 900.0, "accPoupanca": 1000.0}
+    assert client.get("/api/transactions/t1").json()["accountId"] == "accCorrente"
+
+    # Mover para a poupanca e voltar a PENDENTE libera o caminho (e devolve o valor a corrente).
+    pendente = client.put(
+        "/api/transactions/t1", json={"accountId": "accPoupanca", "status": "pending"}
+    )
+    assert pendente.status_code == 200, pendente.text
+    assert client.get("/api/accounts/accCorrente").json()["balance"] == 1000
+# 🧪 [FIM: TESTE - EDICAO NAO DEIXA O SALDO PELA METADE]
+
+
+# 🧪 [INÍCIO: TESTE - TRANSFERENCIA CORRENTE]
+def test_transferencia_paga_precisa_de_uma_ponta_corrente(client: TestClient) -> None:
+    _criar_conta(client, "accCorrente", "checking", 1000)
+    _criar_conta(client, "accInvestimento", "investment", 0)
+    _criar_conta(client, "accCarteira", "cash", 0)
+
+    # APORTE: a origem e corrente — vale (o Saldo cai e o patrimonio sobe, §22).
+    aporte = client.post(
+        "/api/transactions",
+        json=_lancamento(
+            id="t1",
+            type="transfer",
+            accountId="accCorrente",
+            toAccountId="accInvestimento",
+            status="paid",
+        ),
+    )
+    assert aporte.status_code == 201, aporte.text
+    assert client.get("/api/accounts/accCorrente").json()["balance"] == 900
+    assert client.get("/api/accounts/accInvestimento").json()["balance"] == 100
+
+    # RESGATE: agora a ponta corrente e o DESTINO — tambem vale.
+    resgate = client.post(
+        "/api/transactions",
+        json=_lancamento(
+            id="t2",
+            type="transfer",
+            accountId="accInvestimento",
+            toAccountId="accCorrente",
+            status="paid",
+        ),
+    )
+    assert resgate.status_code == 201, resgate.text
+    assert client.get("/api/accounts/accCorrente").json()["balance"] == 1000
+
+    # NENHUMA ponta corrente: o dinheiro andaria sem o Saldo sentir.
+    recusada = client.post(
+        "/api/transactions",
+        json=_lancamento(
+            id="t3",
+            type="transfer",
+            accountId="accInvestimento",
+            toAccountId="accCarteira",
+            status="paid",
+        ),
+    )
+    assert recusada.status_code == 422, recusada.text
+    assert "CONTA CORRENTE" in recusada.json()["detail"]
+# 🧪 [FIM: TESTE - TRANSFERENCIA CORRENTE]
+
+
+# 🧪 [INÍCIO: TESTE - RECEITA PAGA FORA DA CORRENTE]
+def test_receita_paga_fora_da_conta_corrente_e_recusada(client: TestClient) -> None:
+    """A receita segue o MESMO criterio da despesa — nao ha mais excecao de rendimento.
+
+    Os dois lados do resultado passam por conta corrente: e' o que faz o Saldo (as correntes) fechar
+    com receitas - despesas, independente das movimentacoes.
+    """
+    _criar_conta(client, "accCorrente", "checking", 0)
+    _criar_conta(client, "accInvestimento", "investment", 0)
+
+    recusada = client.post(
+        "/api/transactions",
+        json=_lancamento(id="t1", type="income", accountId="accInvestimento", status="paid"),
+    )
+    assert recusada.status_code == 422, recusada.text
+    assert "CONTA CORRENTE" in recusada.json()["detail"]
+    # Nada foi gravado e nenhum saldo se moveu: a recusa vem antes do efeito.
+    assert client.get("/api/transactions").json() == []
+    assert client.get("/api/accounts/accInvestimento").json()["balance"] == 0
+
+    # O MESMO lancamento na conta corrente passa — e soma.
+    aceita = client.post(
+        "/api/transactions",
+        json=_lancamento(id="t1", type="income", accountId="accCorrente", status="paid"),
+    )
+    assert aceita.status_code == 201, aceita.text
+    assert client.get("/api/accounts/accCorrente").json()["balance"] == 100
+# 🧪 [FIM: TESTE - RECEITA PAGA FORA DA CORRENTE]
+
+
+# 🧪 [INÍCIO: TESTE - COMPRA NO CARTAO FORA DA REGRA]
+def test_compra_no_cartao_continua_fora_da_regra(client: TestClient) -> None:
+    """Compra de cartao (§D2) e' fato do extrato: nao sai de conta nenhuma — segue aceita."""
+    _criar_conta(client, "accInvestimento", "investment", 0)
+
+    cartao = client.post(
+        "/api/transactions",
+        json=_lancamento(
+            id="t2", type="expense", accountId="accInvestimento", cardId="card1", status="paid"
+        ),
+    )
+    assert cartao.status_code == 201, cartao.text
+    assert client.get("/api/accounts/accInvestimento").json()["balance"] == 0
+# 🧪 [FIM: TESTE - COMPRA NO CARTAO FORA DA REGRA]
+
+
+# 🧪 [INÍCIO: TESTE - SALDO EQUIVALE A RECEITAS MENOS DESPESAS]
+def test_saldo_equivale_a_receitas_menos_despesas(client: TestClient) -> None:
+    """A EQUIVALENCIA do produto: Saldo (contas correntes) = receitas - despesas (§59/§47/§Saldo).
+
+    Vale INDEPENDENTE DAS MOVIMENTACOES: o credito sem contrapartida (transferencia com a MESMA conta
+    nas duas pontas — dinheiro que entrou de fora, §47) conta como RECEITA, e o que entra/sai por
+    receita/despesa esta numa conta corrente por §59. E' o numero que o usuario confere na tela.
+    """
+    _criar_conta(client, "accCorrente", "checking", 0)
+    _criar_conta(client, "accInvestimento", "investment", 0)
+
+    for payload in (
+        _lancamento(id="r1", type="income", accountId="accCorrente", status="paid", amount=1000),
+        _lancamento(id="d1", type="expense", accountId="accCorrente", status="paid", amount=250),
+        # Credito sem contrapartida (§47): resgate do cofrinho — ENTRA na conta e e' receita.
+        _lancamento(
+            id="m1",
+            type="transfer",
+            accountId="accCorrente",
+            toAccountId="accCorrente",
+            status="paid",
+            amount=400,
+        ),
+    ):
+        criada = client.post("/api/transactions", json=payload)
+        assert criada.status_code == 201, criada.text
+
+    contas = client.get("/api/accounts").json()
+    saldo = saldo_das_contas_correntes(contas)
+    totais = fr.totais(client.get("/api/transactions").json())
+    assert totais["receitas"] == 1400  # 1000 + 400 (credito sem contrapartida)
+    assert totais["despesas"] == 250
+    assert saldo == totais["receitas"] - totais["despesas"] == 1150
+    # `transfer` com duas contas DIFERENTES continua neutra no resultado (o dinheiro mudou de lugar),
+    # e por isso tambem nao entra na equivalencia acima.
+    aporte = client.post(
+        "/api/transactions",
+        json=_lancamento(
+            id="a1",
+            type="transfer",
+            accountId="accCorrente",
+            toAccountId="accInvestimento",
+            status="paid",
+            amount=150,
+        ),
+    )
+    assert aporte.status_code == 201, aporte.text
+    totais_depois = fr.totais(client.get("/api/transactions").json())
+    assert totais_depois == totais
+# 🧪 [FIM: TESTE - SALDO EQUIVALE A RECEITAS MENOS DESPESAS]
+# 🧪 [FIM: TESTE - PAGO SO EM CONTA CORRENTE]
 # 🧪 [FIM: TESTE - API_TRANSACTIONS]

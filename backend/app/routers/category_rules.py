@@ -81,6 +81,30 @@ def _do_usuario(regra: CategoryRule, user_id: str | None) -> None:
 # 🔄 [FIM: ROTA - CATEGORY RULES - DO USUARIO]
 
 
+# 🔄 [INÍCIO: ROTA - CATEGORY RULES - AVISO DO PAR]
+def _aviso_do_par(regra: dict[str, Any]) -> str | None:
+    """ORIGEM = DESTINO numa regra de TRANSFERENCIA (§47): aviso, NUNCA bloqueio.
+
+    A transferencia com a MESMA conta nas duas pontas e um CREDITO SEM CONTRAPARTIDA: o valor
+    ENTRA na conta e conta como RECEITA (somando no Saldo) — nao e neutra. E o formato legitimo do
+    dinheiro que veio de FORA do app (resgate do cofrinho, carga da carteira); para NEUTRALIZAR, o
+    destino tem de ser OUTRA conta. A tela mostra o mesmo aviso ANTES de salvar
+    (`TransactionFormModal`); aqui ele volta no payload para quem nao passou pela tela — e fica no
+    rastro do que foi ensinado.
+    """
+    if str(regra.get("type") or "") != "transfer":
+        return None
+    origem = str(regra.get("accountId") or "").strip()
+    destino = str(regra.get("toAccountId") or "").strip()
+    if not origem or origem != destino:
+        return None
+    return (
+        "A conta de destino e a MESMA de origem: cada lancamento vira credito sem contrapartida "
+        "(§47) — conta como RECEITA e soma no Saldo. Para neutralizar, escolha outra conta de destino."
+    )
+# 🔄 [FIM: ROTA - CATEGORY RULES - AVISO DO PAR]
+
+
 # 🔄 [INÍCIO: ROTA - CATEGORY RULES - REAPLICAR]
 def _converter_para_transferencia(
     db: Session,
@@ -264,6 +288,8 @@ def create_rule(
             "created": False,
             "applied": aplicados,
             "ignored": ignorados,
+            # §47: origem = destino NAO neutraliza — o cliente mostra isto ao usuario.
+            "warning": _aviso_do_par(existente.to_dict()),
         }
 
     regra = CategoryRule(
@@ -301,6 +327,8 @@ def create_rule(
         "created": True,
         "applied": aplicados,
         "ignored": ignorados,
+        # §47: origem = destino NAO neutraliza — o cliente mostra isto ao usuario.
+        "warning": _aviso_do_par(regra.to_dict()),
     }
 
 
@@ -361,7 +389,13 @@ def update_rule(
     )
     db.commit()
     db.refresh(regra)
-    return {**regra.to_dict(), "applied": aplicados, "ignored": ignorados}
+    return {
+        **regra.to_dict(),
+        "applied": aplicados,
+        "ignored": ignorados,
+        # §47: origem = destino NAO neutraliza — o cliente mostra isto ao usuario.
+        "warning": _aviso_do_par(regra.to_dict()),
+    }
 
 
 @router.delete("/{rule_id}")

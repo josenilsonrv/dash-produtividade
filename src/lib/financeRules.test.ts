@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   contaComoDespesa,
   contaComoReceita,
+  creditoSemContrapartida,
   efeitoNoCaixa,
   ePrevisto,
   estaNaFatura,
@@ -148,6 +149,24 @@ describe('financeRules — transferência para a MESMA conta (§47)', () => {
     // Entre contas DIFERENTES (ou sem destino) o caixa segue neutro.
     expect(efeitoNoCaixa(tx({ type: 'transfer', accountId: 'acc1', toAccountId: 'acc2' }))).toBe(0);
     expect(efeitoNoCaixa(tx({ type: 'transfer', accountId: 'acc1' }))).toBe(0);
+  });
+
+  it('o crédito sem contrapartida CONTA COMO RECEITA (§59/§47)', () => {
+    // Dinheiro que entrou na conta vindo de fora (resgate do cofrinho): é RECEITA — é o que faz o
+    // Saldo (as contas correntes) fechar com receitas − despesas, independente das movimentações.
+    const mesma = tx({ type: 'transfer', accountId: 'acc1', toAccountId: 'acc1', amount: 200 });
+    expect(creditoSemContrapartida(mesma)).toBe(true);
+    expect(contaComoReceita(mesma)).toBe(true);
+
+    // Transferência entre contas DIFERENTES segue neutra no resultado: o dinheiro só mudou de lugar.
+    const aporte = tx({ type: 'transfer', accountId: 'acc1', toAccountId: 'acc2', amount: 200 });
+    expect(creditoSemContrapartida(aporte)).toBe(false);
+    expect(contaComoReceita(aporte)).toBe(false);
+
+    // Pendente ainda não aconteceu: não é receita.
+    expect(
+      contaComoReceita(tx({ type: 'transfer', accountId: 'acc1', toAccountId: 'acc1', status: 'pending' })),
+    ).toBe(false);
   });
 });
 // 🧪 [FIM: TESTE - FINANCE RULES TRANSFERENCIA PARA A MESMA CONTA]

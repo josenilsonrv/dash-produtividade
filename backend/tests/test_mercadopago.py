@@ -530,7 +530,27 @@ def _pagamento_transferencia() -> dict[str, Any]:
     }
 
 
-def _regra_de_transferencia(client: TestClient, destino: str) -> dict[str, Any]:
+def _pagamento_transferencia_recebida() -> dict[str, Any]:
+    """Pix RECEBIDO (entrada na carteira) com a MESMA legenda: só a DIREÇÃO muda.
+
+    É o espelho do `_pagamento_transferencia`: o provedor diz que o dinheiro ENTROU na conta dele,
+    então ela é o DESTINO do par ensinado (e o cofrinho, a origem).
+    """
+    return {
+        "id": 701,
+        "description": "Pix enviado",
+        "transaction_amount": 300,
+        "date_created": "2026-07-11T00:00:00.000-03:00",
+        "status": "approved",
+        "payer_id": 999,
+        "collector": {"id": 12345},
+        "additional_info": {"items": [{"title": "Pix enviado"}]},
+    }
+
+
+def _regra_de_transferencia(
+    client: TestClient, destino: str, origem: str | None = None
+) -> dict[str, Any]:
     resposta = client.post(
         "/api/categoryRules",
         json={
@@ -538,6 +558,8 @@ def _regra_de_transferencia(client: TestClient, destino: str) -> dict[str, Any]:
             "pattern": "Pix enviado",
             "type": "transfer",
             "toAccountId": destino,
+            # §47: a regra pode ENSINAR a origem (o sync aplica o par nas DUAS pontas).
+            "accountId": origem,
             "applyNow": False,
         },
     )
@@ -930,6 +952,90 @@ def test_transferencia_para_a_mesma_conta_soma_no_saldo(
     assert client.get("/api/transactions").json() == []
     assert _conta_por_id(client, conta["id"])["balance"] == 0.0
 # 🧪 [FIM: TESTE - TRANSFERENCIA PARA A MESMA CONTA SOMA NO SALDO]
+
+
+# 🧪 [INÍCIO: TESTE - REGRA DE TRANSFERENCIA ACERTA AS DUAS PONTAS NO SYNC]
+def test_regra_de_transferencia_acerta_as_duas_pontas_no_sync(
+    client: TestClient,
+    mercadopago_ligado: None,
+    mercadopago_falsa: MercadoPagoFalsa,
+) -> None:
+    """§47: o par ensinado e' SIMETRICO — a DIRECAO do lancamento decide onde o valor ENTRA.
+
+    Caso do usuario: um Pix ENVIADO (o dinheiro SAIU da carteira do Mercado Pago) numa regra que
+    ensina o par "Economias"/"Mercado Pago" chega ao COFRINHO — Economias recebe +200 e a carteira
+    paga -200. E' o reconhecimento AUTOMATICO do sentido: o valor entra na conta em que ele
+    realmente entrou, sem reensinar a regra (e a origem e' debitada de verdade — era o furo do
+    sync, que so' creditava o destino).
+    """
+    _base(client)
+    client.post(
+        "/api/accounts",
+        json={
+            "id": "accEco",
+            "workspaceId": "wMP",
+            "name": "Economias",
+            "type": "investment",
+            "balance": 0,
+        },
+    )
+    mercadopago_falsa.pagamentos = []
+    client.post("/api/mercadopago/sync", json={"workspaceId": "wMP"})  # cria a conta sincronizada
+    conta = _conta_mp(client)
+    _regra_de_transferencia(client, conta["id"], origem="accEco")
+    mercadopago_falsa.pagamentos = [_pagamento_transferencia()]
+
+    assert client.post("/api/mercadopago/sync", json={"workspaceId": "wMP"}).status_code == 200
+
+    linha = _por_external_id(client, "mp-700")
+    assert linha["type"] == "transfer"
+    # O dinheiro saiu da CARTEIRA (origem) e entrou no COFRINHO (destino): o par virou pelo sentido.
+    assert linha["accountId"] == conta["id"]
+    assert linha["toAccountId"] == "accEco"
+    assert _conta_por_id(client, "accEco")["balance"] == 200.0
+    assert _conta_por_id(client, conta["id"])["balance"] == -200.0
+# 🧪 [FIM: TESTE - REGRA DE TRANSFERENCIA ACERTA AS DUAS PONTAS NO SYNC]
+
+
+# 🧪 [INÍCIO: TESTE - MESMO PAR, DIRECAO INVERSA, ORIENTA PELA DIRECAO DO IMPORT]
+def test_regra_de_transferencia_orienta_pela_direcao_do_import(
+    client: TestClient,
+    mercadopago_ligado: None,
+    mercadopago_falsa: MercadoPagoFalsa,
+) -> None:
+    """§47: o MESMO par ensinado, com um Pix RECEBIDO, faz o caminho inverso (o cofrinho paga).
+
+    E' o caso dos 157 "Saldo Mercado Pago" (dinheiro que saiu do cofrinho para a carteira): a
+    leitura do provedor diz que o dinheiro ENTROU na carteira — ela e' o DESTINO e o cofrinho, a
+    ORIGEM. Nada muda na regra: so' o sentido de cada lancamento sincronizado.
+    """
+    _base(client)
+    client.post(
+        "/api/accounts",
+        json={
+            "id": "accEco",
+            "workspaceId": "wMP",
+            "name": "Economias",
+            "type": "investment",
+            "balance": 0,
+        },
+    )
+    mercadopago_falsa.pagamentos = []
+    client.post("/api/mercadopago/sync", json={"workspaceId": "wMP"})
+    conta = _conta_mp(client)
+    _regra_de_transferencia(client, conta["id"], origem="accEco")
+    mercadopago_falsa.pagamentos = [_pagamento_transferencia_recebida()]
+
+    assert client.post("/api/mercadopago/sync", json={"workspaceId": "wMP"}).status_code == 200
+
+    linha = _por_external_id(client, "mp-701")
+    assert linha["type"] == "transfer"
+    # O dinheiro entrou na CARTEIRA (destino) e saiu do COFRINHO (origem): a leitura foi literal.
+    assert linha["accountId"] == "accEco"
+    assert linha["toAccountId"] == conta["id"]
+    assert _conta_por_id(client, "accEco")["balance"] == -300.0
+    assert _conta_por_id(client, conta["id"])["balance"] == 300.0
+# 🧪 [FIM: TESTE - MESMO PAR, DIRECAO INVERSA, ORIENTA PELA DIRECAO DO IMPORT]
 
 
 # 🧪 [INÍCIO: TESTE - DESFAZER RECALCULA O SALDO DA CONTA DO PROVEDOR]

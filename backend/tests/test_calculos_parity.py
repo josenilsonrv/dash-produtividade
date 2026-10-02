@@ -86,4 +86,45 @@ def test_totais_espelham_o_totals_ts() -> None:
     ]
     assert fr.totais(lancamentos) == {"receitas": 1000, "despesas": 300, "saldo": 700}
 # 🧪 [FIM: TESTE - TOTAIS ESPELHAM O TOTALS TS]
+
+
+# 🧪 [INÍCIO: TESTE - CREDITO SEM CONTRAPARTIDA E RECEITA]
+def test_credito_sem_contrapartida_conta_como_receita() -> None:
+    """§47/§59: transferencia com a MESMA conta nas duas pontas = dinheiro que ENTROU de fora.
+
+    O credito entra na conta e conta como RECEITA — e' o que faz o Saldo (as correntes) fechar com
+    receitas - despesas, independente das movimentacoes. A transferencia entre contas DIFERENTES
+    segue neutra (o dinheiro so mudou de lugar), e a pendente nao e' receita nem caixa.
+    """
+    credito = {
+        "type": "transfer",
+        "status": "paid",
+        "amount": 400,
+        "accountId": "cc",
+        "toAccountId": "cc",
+    }
+    assert fr.credito_sem_contrapartida(credito) is True
+    assert fr.conta_como_receita(credito) is True
+    assert fr.efeito_no_caixa(credito) == 400
+
+    aporte = {
+        "type": "transfer",
+        "status": "paid",
+        "amount": 400,
+        "accountId": "cc",
+        "toAccountId": "inv",
+    }
+    assert fr.credito_sem_contrapartida(aporte) is False
+    assert fr.conta_como_receita(aporte) is False
+    assert fr.efeito_no_caixa(aporte) == 0
+
+    rendimento = {"type": "income", "status": "paid", "amount": 100, "accountId": "cc"}
+    assert fr.credito_sem_contrapartida(rendimento) is False
+    assert fr.conta_como_receita(rendimento) is True
+
+    pendente = {**credito, "status": "pending"}
+    assert fr.credito_sem_contrapartida(pendente) is True  # e' o formato...
+    assert fr.conta_como_receita(pendente) is False  # ...mas ainda nao aconteceu
+    assert fr.efeito_no_caixa(pendente) == 0
+# 🧪 [FIM: TESTE - CREDITO SEM CONTRAPARTIDA E RECEITA]
 # 🧪 [FIM: TESTE - CALCULOS_PARITY]

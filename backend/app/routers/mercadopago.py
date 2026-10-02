@@ -31,7 +31,7 @@ from ..config import settings
 from ..db import get_db
 from ..domain.accounts import atualizar_do_provedor
 from ..domain.balances import (
-    creditar_destino_das_transferencias,
+    acertar_contas_das_transferencias,
     saldo_das_movimentacoes,
     tem_saldo_inicial,
 )
@@ -789,16 +789,17 @@ def importar_do_provedor(
         ) from erro
     criados = resultado.criados
 
-    # SALDO DO DESTINO (§47): o lancamento que a REGRA converteu em transferencia credita a conta
-    # de destino (conta do usuario, seguindo a logica de fluxo). A ORIGEM continua sob a regra
-    # dela: a conta do Mercado Pago e recalculada logo abaixo e a do Open Finance vem da
-    # instituicao. BLINDADO: falha aqui nao pode descartar o lote ja gravado.
+    # SALDO DAS DUAS PONTAS (§47): o lancamento que a REGRA converteu em transferencia DEBITA a
+    # conta de ORIGEM e CREDITA a de DESTINO — as duas podem ser contas do usuario (o cofrinho e a
+    # carteira). A conta do PROVEDOR e recalculada logo abaixo (`saldo_das_movimentacoes`, que
+    # sobrescreve o valor) e a do Open Finance vem da instituicao. Sem o debito da origem, uma conta
+    # `app` acumulava credito a cada sync. BLINDADO: falha aqui nao pode descartar o lote ja gravado.
     try:
-        creditar_destino_das_transferencias(db, criados)
+        acertar_contas_das_transferencias(db, criados)
         db.flush()
     except Exception:  # noqa: BLE001
         logger.exception(
-            "Mercado Pago: falha ao creditar a conta de destino das transferencias por regra."
+            "Mercado Pago: falha ao acertar as contas das transferencias por regra."
         )
 
     # ETAPAS ACESSORIAS (hora e status): blindadas — uma falha aqui nao desfaz o lote ja gravado.
@@ -992,16 +993,16 @@ def webhook(
     )
     criados = resultado.criados
 
-    # SALDO DO DESTINO (§47): a chegada em TEMPO REAL segue a mesma regra da importacao — o
-    # lancamento que a REGRA converteu em transferencia credita a conta de destino (a origem,
-    # recalculada logo abaixo, continua sob a regra dela). BLINDADO: um aviso de terceiro nao
-    # pode virar 500 por causa disto.
+    # SALDO DAS DUAS PONTAS (§47): a chegada em TEMPO REAL segue a mesma regra da importacao — o
+    # lancamento que a REGRA converteu em transferencia DEBITA a origem e CREDITA o destino (a conta
+    # recalculada logo abaixo tem o efeito sobrescrito). BLINDADO: um aviso de terceiro nao pode
+    # virar 500 por causa disto.
     try:
-        creditar_destino_das_transferencias(db, criados)
+        acertar_contas_das_transferencias(db, criados)
         db.flush()
     except Exception:  # noqa: BLE001
         logger.exception(
-            "Mercado Pago (tempo real): falha ao creditar a conta de destino das transferencias."
+            "Mercado Pago (tempo real): falha ao acertar as contas das transferencias."
         )
 
     # A notificacao pode ser justamente a MUDANCA de status (captura do debito/estorno) de um

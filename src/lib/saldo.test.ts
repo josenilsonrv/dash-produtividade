@@ -1,6 +1,6 @@
 // ⚙️ [INÍCIO: LIB - SALDO]
 import { describe, expect, it } from 'vitest';
-import { contasCorrentes, ehContaCorrente, saldoEmContasCorrentes } from './saldo.ts';
+import { contasCorrentes, ehContaCorrente, motivoPagamentoForaDaContaCorrente, saldoEmContasCorrentes } from './saldo.ts';
 import { buildPatrimony } from './patrimony.ts';
 import type { Account } from '../types/index.ts';
 
@@ -237,4 +237,97 @@ describe('Saldo × Patrimônio — a fronteira', () => {
   });
 });
 // 🧪 [FIM: TESTE - SALDO X PATRIMONIO]
+// 🧪 [INÍCIO: TESTE - PAGO SO EM CONTA CORRENTE]
+/**
+ * §59 — PAGO/RECEBIDO só em conta corrente.
+ *
+ * É a consequência da definição acima: se o Saldo é a soma das contas correntes, um lançamento
+ * **pago** fora delas (ou sem conta) movimenta dinheiro que o Saldo nunca vê. Vale para os DOIS lados
+ * do resultado — DESPESA e RECEITA, com o mesmo critério: é o que faz o Saldo fechar com
+ * receitas − despesas, independente das movimentações. O critério é o MESMO do servidor
+ * (`domain/balances.py::motivo_de_pagamento_invalido`) — aqui para a tela avisar antes.
+ */
+describe('§59 — pago/recebido só em conta corrente', () => {
+  const corrente = conta({ id: 'corrente', type: 'checking' });
+  const poupanca = conta({ id: 'poupanca', type: 'savings' });
+  const cofrinho = conta({ id: 'cofrinho', type: 'investment' });
+  const contas = [corrente, poupanca, cofrinho];
+
+  it('recusa despesa PAGA em conta que não entra no Saldo', () => {
+    const motivo = motivoPagamentoForaDaContaCorrente(
+      { type: 'expense', status: 'paid', accountId: 'poupanca' },
+      contas,
+    );
+    expect(motivo).toContain('conta corrente');
+  });
+
+  it('aceita despesa PAGA na conta corrente', () => {
+    expect(
+      motivoPagamentoForaDaContaCorrente(
+        { type: 'expense', status: 'paid', accountId: 'corrente' },
+        contas,
+      ),
+    ).toBeNull();
+  });
+
+  it('não mexe com o que ainda NÃO foi pago', () => {
+    expect(
+      motivoPagamentoForaDaContaCorrente(
+        { type: 'expense', status: 'pending', accountId: 'poupanca' },
+        contas,
+      ),
+    ).toBeNull();
+  });
+
+  it('transferência paga precisa de UMA ponta corrente (aporte e resgate valem)', () => {
+    // Aporte: sai da corrente e entra no investimento — o Saldo sente (cai).
+    expect(
+      motivoPagamentoForaDaContaCorrente(
+        { type: 'transfer', status: 'paid', accountId: 'corrente', toAccountId: 'cofrinho' },
+        contas,
+      ),
+    ).toBeNull();
+    // Nenhuma ponta corrente: o dinheiro andaria sem o Saldo sentir.
+    expect(
+      motivoPagamentoForaDaContaCorrente(
+        { type: 'transfer', status: 'paid', accountId: 'poupanca', toAccountId: 'cofrinho' },
+        contas,
+      ),
+    ).toContain('conta corrente');
+  });
+
+  it('recusa RECEITA PAGA fora da conta corrente e mantém o cartão de fora (§D2)', () => {
+    // A receita segue o MESMO critério da despesa: os dois lados do resultado passam pela conta
+    // corrente — é o que faz o Saldo fechar com receitas − despesas.
+    expect(
+      motivoPagamentoForaDaContaCorrente(
+        { type: 'income', status: 'paid', accountId: 'cofrinho' },
+        contas,
+      ),
+    ).toContain('conta corrente');
+    expect(
+      motivoPagamentoForaDaContaCorrente(
+        { type: 'income', status: 'paid', accountId: 'corrente' },
+        contas,
+      ),
+    ).toBeNull();
+    // Compra no cartão é fato do extrato: não sai de conta nenhuma.
+    expect(
+      motivoPagamentoForaDaContaCorrente(
+        { type: 'expense', status: 'paid', accountId: 'poupanca', cardId: 'card1' },
+        contas,
+      ),
+    ).toBeNull();
+  });
+
+  it('conta desconhecida não bloqueia: quem decide é o servidor', () => {
+    expect(
+      motivoPagamentoForaDaContaCorrente(
+        { type: 'expense', status: 'paid', accountId: 'accX' },
+        contas,
+      ),
+    ).toBeNull();
+  });
+});
+// 🧪 [FIM: TESTE - PAGO SO EM CONTA CORRENTE]
 // ⚙️ [FIM: LIB - SALDO]

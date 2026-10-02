@@ -578,9 +578,30 @@ origem/destino fica rastreado sem reensinar. Dois cuidados:
   Finance não são tocadas (§48 — quem manda no saldo delas é o banco).
 
 No modal, a **conta de origem** de um lançamento importado é fato (travada); a **conta de
-destino** é sua organização e continua editável — inclusive **igual à origem**: guardar e depois
-resgatar na mesma conta corrente é uma transferência válida (o efeito no saldo é neutro, porque
-débito e crédito caem na mesma conta).
+destino** é sua organização e continua editável.
+
+**Destino IGUAL à origem NÃO é neutralidade.** O app trata a transferência com a mesma conta nas
+duas pontas como **crédito sem contrapartida** (§47): o valor **ENTRA** na conta e conta como
+**RECEITA** (somando no Saldo), porque a outra ponta não é uma conta do app. É o formato legítimo
+do dinheiro que veio de **fora** (resgate do cofrinho, carga da carteira) — mas, se o dinheiro apenas
+mudou de lugar, o destino tem de ser **outra** conta (o aporte ao cofrinho, por exemplo). A tela
+avisa antes de salvar (`TransactionFormModal`) e o servidor devolve o mesmo aviso na resposta da
+regra (`warning`) — aviso, nunca bloqueio.
+
+**As duas contas ensinadas formam um PAR, e o PAR é SIMÉTRICO.** Quando a regra ensina origem **e**
+destino, o app reconhece o sentido em **cada** lançamento sincronizado: dinheiro que **saiu** da
+conta do provedor **entra** na outra conta do par (e o inverso também vale). Assim a mesma regra
+serve para a carga do cofrinho na carteira e para o resgate da carteira no cofrinho — cada um cai no
+seu lado, sem reensinar. Com **uma** conta ensinada, nada muda: a ponta informada continua valendo
+literalmente; e "Aplicar aos lançamentos anteriores" grava o par como você o ensinou (é uma
+declaração sua).
+
+> **Caso real (set/2026):** 157 lançamentos "Saldo Mercado Pago" (R$ 6.143,72, cofrinho → carteira)
+> foram ensinados apontando para a **mesma** conta: o Dashboard passou a somar R$ 8.763,18 de
+> receitas no mês em que a tela de Recebimentos mostrava R$ 2.619,46 (e o Resultado, R$ 7.739,74).
+> A correção foi ensinar a **origem** (o cofrinho) e o **destino** (a carteira) e registrar o
+> **ponto de partida** do cofrinho (receita de sistema "Saldo inicial" numa conta corrente + aporte
+> para a conta de investimento) — o mês fechou com **R$ 2.619,46 · R$ 1.023,44 · R$ 1.596,02**.
 
 > Se o nome variar entre importações, ajuste a **palavra da regra** (ou confie nos aliases
 > aprendidos/regex de normalização) — como em qualquer regra de categorização.

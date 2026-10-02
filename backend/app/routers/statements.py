@@ -10,6 +10,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..db import get_db
+from ..domain.balances import assert_pagamento_em_conta_corrente
 from ..domain.dates import today_iso
 from ..domain.lancamentos import categoria_de_transferencia
 from ..domain.lancamentos import criar as criar_lancamento
@@ -19,6 +20,23 @@ from ..models import CardStatementPayment, CreditCard, Transaction
 from ..security import get_current_user_id, owned_workspace_ids
 
 router = APIRouter(prefix="/api/statements", tags=["faturas"])
+
+
+# 🔄 [INÍCIO: ROTA - STATEMENTS - PAGO SO EM CONTA CORRENTE]
+def _assert_conta_do_pagamento(db: Session, account_id: str) -> None:
+    """§59: o pagamento da fatura debita uma CONTA CORRENTE — 422 quando nao for.
+
+    A fatura e a UNICA saida de caixa de uma compra de cartao (§D2): paga de uma conta que nao entra
+    no Saldo, a compra sumiria do Saldo para sempre. A regra vive no dominio
+    (`balances.assert_pagamento_em_conta_corrente`).
+    """
+    try:
+        assert_pagamento_em_conta_corrente(
+            db, {"status": "paid", "type": "transfer", "accountId": account_id}
+        )
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+# 🔄 [FIM: ROTA - STATEMENTS - PAGO SO EM CONTA CORRENTE]
 
 
 @router.post("/pay", status_code=201)
@@ -58,6 +76,11 @@ def pay_statement(
 
     if user_id is not None and card.workspaceId not in owned_workspace_ids(db, user_id):
         raise HTTPException(403, "Acesso negado.")
+
+    # §59: a conta que PAGA a fatura tem de ser CORRENTE. Sem conta escolhida nao ha lancamento (o
+    # pagamento fica so no historico da fatura, §D2) — aí nao ha caixa para conferir.
+    if account_id:
+        _assert_conta_do_pagamento(db, str(account_id))
 
     # §D4: idempotencia por CODIGO (sem indice unico novo). Se o ciclo ja tem pagamento, nao
     # debitamos de novo — o valor em aberto ja e zero.

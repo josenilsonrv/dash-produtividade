@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session
 from backend.app.domain.balances import (
     TIPO_CONTA_CORRENTE,
     apply_effect,
+    motivo_de_pagamento_invalido,
     saldo_das_contas_correntes,
     saldo_das_movimentacoes,
 )
@@ -112,4 +113,51 @@ def test_transferencia_para_a_mesma_conta_entra_no_saldo(db_session: Session) ->
     apply_effect(db_session, linha, -1)
     assert db_session.get(Account, "acc1").balance == 0.0
 # 🧪 [FIM: TESTE - TRANSFERENCIA PARA A MESMA CONTA]
+
+
+# 🧪 [INÍCIO: TESTE - PAGO RECEBIDO SO EM CONTA CORRENTE]
+def test_receita_paga_fora_da_conta_corrente_e_recusada() -> None:
+    """§59 vale para os DOIS lados do resultado: a receita segue o criterio da despesa.
+
+    Sem isso, uma receita numa conta que nao entra no Saldo (poupanca, investimento) ficaria no
+    Resultado sem estar no Saldo — e a equivalencia (Saldo = receitas - despesas) nao fecharia.
+    """
+    contas = {
+        "poup": {"id": "poup", "type": "savings", "name": "Poupanca"},
+        "cc": {"id": "cc", "type": TIPO_CONTA_CORRENTE, "name": "Conta Corrente"},
+    }
+    motivo = motivo_de_pagamento_invalido(
+        {"type": "income", "status": "paid", "accountId": "poup"}, contas
+    )
+    assert motivo is not None
+    assert motivo.startswith("RECEBIDO")
+    assert "CONTA CORRENTE" in motivo
+
+    assert (
+        motivo_de_pagamento_invalido(
+            {"type": "income", "status": "paid", "accountId": "cc"}, contas
+        )
+        is None
+    )
+    # Sem conta nenhuma tambem recusa, e com o mesmo vocabulario do PAGO.
+    sem_conta = motivo_de_pagamento_invalido(
+        {"type": "income", "status": "paid", "accountId": ""}, contas
+    )
+    assert sem_conta is not None and sem_conta.startswith("Lancamento RECEBIDO")
+
+    # Pendente nao mexe no Saldo: qualquer conta serve.
+    assert (
+        motivo_de_pagamento_invalido(
+            {"type": "income", "status": "pending", "accountId": "poup"}, contas
+        )
+        is None
+    )
+    # Compra de cartao segue fora da regra (§D2).
+    assert (
+        motivo_de_pagamento_invalido(
+            {"type": "expense", "status": "paid", "accountId": "poup", "cardId": "card1"}, contas
+        )
+        is None
+    )
+# 🧪 [FIM: TESTE - PAGO RECEBIDO SO EM CONTA CORRENTE]
 # 🧪 [FIM: TESTE - BALANCES]

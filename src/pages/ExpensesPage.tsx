@@ -75,7 +75,7 @@ export const ExpensesPage: React.FC<{ initialTab?: ExpenseTab }> = ({ initialTab
   }
 
   const handleSubmit = () => {
-    const next = validateTransactionForm(form);
+    const next = validateTransactionForm(form, accounts);
     setErrors(next);
     if (Object.keys(next).length > 0) return;
 

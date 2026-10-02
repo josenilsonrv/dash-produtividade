@@ -23,6 +23,11 @@ export interface CategoryRuleResult {
    * pelo usuário (`userEdited`, §50) — o efeito fica auditável na mensagem.
    */
   ignored?: number;
+  /**
+   * Aviso do SERVIDOR (§47): origem = destino na transferência vira **crédito sem contrapartida**
+   * (conta como RECEITA e soma no Saldo). Vem `null` quando não há o que avisar.
+   */
+  warning?: string | null;
 }
 
 /** Cria a regra aprendida uma vez e recarrega o cache local. */

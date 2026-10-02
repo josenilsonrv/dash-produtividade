@@ -12,6 +12,7 @@ import { FinancialTimeSeriesChart } from '../charts/FinancialTimeSeriesChart.tsx
 import { FinancialDonutChart } from '../charts/FinancialDonutChart.tsx';
 import { useFinancialChartModel } from '../../hooks/useFinancialChartModel.ts';
 import { buildPatrimony } from '../../lib/patrimony.ts';
+import { saldoEmContasCorrentes } from '../../lib/saldo.ts';
 import {
   buildInstallmentGroups,
   installmentsMonthlyCommitted,
@@ -262,11 +263,19 @@ const CategoriesPanel: React.FC<PanelProps> = ({ section, onCollapse }) => {
   );
 };
 
+// 🎨 [INÍCIO: COMPONENTE - REPORTEXPANDEDPANEL - CASHFLOW PANEL]
 /** Fluxo de Caixa: liquidez e projeção — dono único do gráfico na seção de Relatórios. */
 const CashFlowPanel: React.FC<PanelProps> = ({ section, onCollapse }) => {
   const { accounts, currentWorkspace } = useApp();
   const days = 30;
-  const currentBalance = accounts.reduce((sum, account) => sum + account.balance, 0);
+  /*
+   * SALDO de abertura = só as CONTAS CORRENTES (§Saldo), pela fonte única `src/lib/saldo.ts`.
+   * Antes somava TODAS as contas aqui — incluindo a conta de Investimento — e o painel mostrava um
+   * "Saldo de abertura" (ex.: Mercado Pago 1.444,02 + Economias 6.143,72 = 7.587,74) que NÃO batia
+   * com o gráfico logo abaixo: a projeção (`financialSeries` → `walkCashSeries`) ancora no Saldo
+   * (1.444,02), a mesma base do `CashFlowPage` e do card do Dashboard. Uma definição, um número.
+   */
+  const currentBalance = saldoEmContasCorrentes(accounts);
   const projection = useFinancialChartModel(currentWorkspace.type, 'projection', { days });
   const projectedDays = projection.points.filter((p) => p.realizado === null || p.realizado === undefined);
   const plannedIncome = projectedDays.reduce((sum, p) => sum + Number(p.inflow ?? 0), 0);
@@ -295,6 +304,8 @@ const CashFlowPanel: React.FC<PanelProps> = ({ section, onCollapse }) => {
     </div>
   );
 };
+// 🎨 [FIM: COMPONENTE - REPORTEXPANDEDPANEL - CASHFLOW PANEL]
+
 
 
 /** Cartões: exposição de crédito por cartão (limite, uso, fatura atual). */

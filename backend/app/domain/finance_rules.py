@@ -4,7 +4,8 @@
 A regra é a MESMA dos dois lados: mudar aqui exige mudar lá na MESMA fase (paridade provada em
 `tests/test_calculos_parity.py`). As decisões do contrato §3:
 
-- `conta_como_receita`: `income` pago;
+- `conta_como_receita`: `income` pago **ou** crédito sem contrapartida (§47: origem = destino — o
+  valor ENTROU na conta vindo de fora do app);
 - `conta_como_despesa`: `expense` pago **ou** compra de cartão (competência), nunca cancelada;
 - `efeito_no_caixa`: só PAGO e SEM cartão move a conta (transferência é neutra no total);
 - `e_previsto`: pendente/atrasado SEM cartão e que não seja transferência;
@@ -32,9 +33,33 @@ def is_expected(transaction: Mapping[str, Any]) -> bool:
 # ⚙️ [FIM: DOMÍNIO - FINANCE RULES - IS EXPECTED]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - FINANCE RULES - CREDITO SEM CONTRAPARTIDA]
+def credito_sem_contrapartida(transaction: Mapping[str, Any]) -> bool:
+    """CRÉDITO SEM CONTRAPARTIDA (§47): a transferência com a MESMA conta nas duas pontas.
+
+    A outra ponta não é uma conta do app (resgate do cofrinho, dinheiro que veio de fora): o valor
+    ENTRA na conta e não existe despesa do outro lado para cancelar — é um INFLUXO real, e é por isso
+    que ele conta como RECEITA (fonte única com `src/lib/financeRules.ts::creditoSemContrapartida`).
+    """
+    if transaction.get("type") != "transfer":
+        return False
+    origem = str(transaction.get("accountId") or "")
+    return bool(origem) and origem == str(transaction.get("toAccountId") or "")
+# ⚙️ [FIM: DOMÍNIO - FINANCE RULES - CREDITO SEM CONTRAPARTIDA]
+
+
 # ⚙️ [INÍCIO: DOMÍNIO - FINANCE RULES - CONTA COMO RECEITA]
 def conta_como_receita(transaction: Mapping[str, Any]) -> bool:
-    return transaction.get("type") == "income" and is_paid(transaction)
+    """RECEITA do resultado: `income` pago ou CRÉDITO SEM CONTRAPARTIDA (§47).
+
+    Contar o crédito sem contrapartida como receita é o que faz a EQUIVALÊNCIA do produto fechar: o
+    Saldo (§Saldo — soma das contas correntes) = receitas - despesas, independente das movimentações,
+    porque o §59 garante que as duas pontas do resultado estão numa conta corrente e todo o dinheiro
+    que entra numa delas é receita.
+    """
+    if not is_paid(transaction):
+        return False
+    return transaction.get("type") == "income" or credito_sem_contrapartida(transaction)
 # ⚙️ [FIM: DOMÍNIO - FINANCE RULES - CONTA COMO RECEITA]
 
 
@@ -55,13 +80,8 @@ def efeito_no_caixa(transaction: Mapping[str, Any]) -> float:
         return amount
     if transaction.get("type") == "expense":
         return -amount
-    if transaction.get("type") == "transfer":
-        origem = transaction.get("accountId")
-        destino = transaction.get("toAccountId")
-        # Origem e DESTINO na MESMA conta (§47): vale a ponta de DESTINO — o valor entra na conta.
-        # Mesma regra de `balances.apply_effect`.
-        if origem and origem == destino:
-            return amount
+    if credito_sem_contrapartida(transaction):
+        return amount
     return 0.0
 # ⚙️ [FIM: DOMÍNIO - FINANCE RULES - EFEITO NO CAIXA]
 
@@ -113,6 +133,7 @@ __all__ = [
     "is_expected",
     "conta_como_receita",
     "conta_como_despesa",
+    "credito_sem_contrapartida",
     "efeito_no_caixa",
     "e_previsto",
     "esta_na_fatura",

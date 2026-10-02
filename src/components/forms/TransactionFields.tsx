@@ -180,7 +180,9 @@ export const TransactionFields: React.FC<TransactionFieldsProps> = ({
           hint={
             lockFacts
               ? 'A conta de origem é a sua organização: pode ser ajustada — os dados originais do import ficam abaixo.'
-              : undefined
+              : form.status === 'paid' && !form.cardId
+                ? 'Pago/Recebido sai de CONTA CORRENTE: é ela que entra no Saldo (§59).'
+                : undefined
           }
         >
           <Select
@@ -200,7 +202,7 @@ export const TransactionFields: React.FC<TransactionFieldsProps> = ({
           <Field
             label="Conta de destino"
             error={errors.toAccountId}
-            hint="O outro lado da transferência — pode ser a MESMA conta (guardar e resgatar nela). Mesmo em lançamento importado o destino é a sua organização; o vínculo com a importação continua registrado."
+            hint="O outro lado da transferência — pode ser a MESMA conta: é assim que se registra um crédito vindo de fora (resgate do cofrinho), que ENTRA na conta e conta como RECEITA. Mesmo em lançamento importado o destino é a sua organização; o vínculo com a importação continua registrado."
           >
             <Select
               value={form.toAccountId}

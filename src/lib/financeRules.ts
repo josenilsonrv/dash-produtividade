@@ -20,6 +20,9 @@
  *   `status` — o `status` é a situação no provedor (§D1=A / D7).
  * - `cancelled` não entra em nada.
  * - Despesa/receita pendente **sem** cartão é **previsto** (contas a pagar/receber), nunca realizado.
+ * - **EQUIVALÊNCIA** (§59/§47): o Saldo (§Saldo — contas correntes) = receitas − despesas. É por isso
+ *   que a receita só entra em conta corrente (como a despesa) e o crédito sem contrapartida (§47)
+ *   conta como receita.
  * - Antecipação redefine a competência/ciclo da parcela para o ciclo em que a quitação aconteceu
  *   (Modelo 1 do plano): por isso a competência segue sempre `t.date`.
  */
@@ -40,10 +43,34 @@ export function isExpected(transaction: Transaction): boolean {
 
 /** Entra como RECEITA no resultado: `income` pago (cancelado nunca). */
 // ⚙️ [FIM: LIB - FINANCERULES - IS EXPECTED]
-// ⚙️ [INÍCIO: LIB - FINANCERULES - CONTA COMO RECEITA]
-export function contaComoReceita(transaction: Transaction): boolean {
-  return transaction.type === 'income' && isPaid(transaction);
+// ⚙️ [INÍCIO: LIB - FINANCERULES - CREDITO SEM CONTRAPARTIDA]
+/**
+ * CRÉDITO SEM CONTRAPARTIDA (§47): a transferência com a MESMA conta nas duas pontas.
+ *
+ * A outra ponta não é uma conta do app (resgate do cofrinho, dinheiro que veio de fora): o valor
+ * ENTRA na conta e não existe despesa do outro lado para cancelar — é um INFLUXO real, e é por isso
+ * que ele conta como RECEITA (fonte única com `domain/finance_rules.py::credito_sem_contrapartida`).
+ */
+export function creditoSemContrapartida(transaction: Transaction): boolean {
+  if (transaction.type !== 'transfer') return false;
+  return Boolean(transaction.accountId) && transaction.accountId === transaction.toAccountId;
 }
+// ⚙️ [FIM: LIB - FINANCERULES - CREDITO SEM CONTRAPARTIDA]
+
+// ⚙️ [INÍCIO: LIB - FINANCERULES - CONTA COMO RECEITA]
+/**
+ * Entra como RECEITA no resultado: `income` pago ou CRÉDITO SEM CONTRAPARTIDA (§47).
+ *
+ * Contar o crédito sem contrapartida como receita é o que faz a EQUIVALÊNCIA do produto fechar: o
+ * Saldo (§Saldo — soma das contas correntes) = receitas − despesas, independente das movimentações,
+ * porque o §59 garante que as duas pontas do resultado estão numa conta corrente e todo o dinheiro
+ * que entra numa delas é receita.
+ */
+export function contaComoReceita(transaction: Transaction): boolean {
+  if (!isPaid(transaction)) return false;
+  return transaction.type === 'income' || creditoSemContrapartida(transaction);
+}
+// ⚙️ [FIM: LIB - FINANCERULES - CONTA COMO RECEITA]
 
 /**
  * Entra como DESPESA no resultado: `expense` pago **ou** compra no cartão (competência, §D7).
@@ -73,11 +100,10 @@ export function efeitoNoCaixa(transaction: Transaction): number {
   /*
    * Origem e DESTINO na MESMA conta (§47): vale a ponta de DESTINO — o valor entra na conta e
    * nada é debitado dela (a outra ponta não é uma conta do app). Mesma regra de
-   * `domain/balances.py::apply_effect`.
+   * `domain/balances.py::apply_effect`; é o MESMO crédito que `creditoSemContrapartida`, que conta
+   * como RECEITA (é o que faz o Saldo fechar com receitas − despesas).
    */
-  if (transaction.type === 'transfer' && transaction.accountId && transaction.accountId === transaction.toAccountId) {
-    return transaction.amount;
-  }
+  if (creditoSemContrapartida(transaction)) return transaction.amount;
   return 0;
 }
 

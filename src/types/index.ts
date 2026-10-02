@@ -354,6 +354,12 @@ export interface GoalMovement {
   amount: number;
   date: string;
   accountId?: string;
+  /**
+   * LANCAMENTO VINCULADO (§22): id do lançamento criado em Transações na MESMA operação do
+   * servidor (depósito/retirada mexe na meta E no saldo da conta juntas). É o caminho de volta
+   * para desfazer a movimentação pelo próprio lançamento. Ausente em movimentações antigas.
+   */
+  transactionId?: string;
 }
 // ⚙️ [FIM: TIPOS - INDEX - GOAL MOVEMENT]
 

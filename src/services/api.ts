@@ -34,18 +34,14 @@ const TIMEOUT_MS = 60_000;
 /**
  * Teto das operações em LOTE (ex.: `POST /api/imports` com o extrato inteiro).
  *
- * A deduplicação do lote compara cada linha do arquivo com o histórico do workspace, então o
- * tempo cresce junto com o tamanho da base (medido: ~3 s com 500 lançamentos, ~10 s com 2.000 e
- * ~27 s com 5.000, **em SQLite local** — num Postgres remoto cada consulta custa mais). Com o
- * teto de 60 s, uma base grande abortava a importação no meio: o servidor seguia trabalhando e o
- * usuário via só "não foi possível importar o lote". O teto continua existindo, apenas maior para
- * estas chamadas — nunca infinito.
+ * É a REDE de segurança (nunca infinito): uma conexão que trava não prende o app para sempre.
  *
- * POR QUE CONTINUA 300 s (P3/F2): este teto serve SÓ ao caminho SÍNCRONO. Acima do orçamento de
- * ingestão (`ORCAMENTO_DE_INGESTAO` = 6 milhões, em `src/lib/importWindow.ts`) o lote vai para a
- * FILA (`POST /api/imports/upload`) e não passa por aqui. E o orçamento de 6 milhões é,
- * justamente, o que corresponde aos 300 s medidos: baixar o teto SEM baixar o limiar criaria uma
- * faixa de lotes que ainda decide síncrono e estouraria o tempo. Os dois só mudam juntos.
+ * POR QUE CONTINUA 300 s (P3/F2 + Fase 4): este teto serve SÓ ao caminho SÍNCRONO. Quem decide o
+ * caminho é a ESTIMATIVA de tempo (`estimarSegundosDaImportacao`, em `src/lib/importWindow.ts`):
+ * acima de `LIMITE_SINCRONO_SEGUNDOS` (= 60 s estimados) o lote vai para a FILA
+ * (`POST /api/imports/upload`) e não passa por aqui. Depois do T1/T2 o custo da ingestão é ~linear
+ * no histórico (dedup/pareamento indexados — `docs/plano-escala-importacao.md` §10), então os 300 s
+ * ficam com folga. Mudar o teto e o limite exige mudar os DOIS juntos.
  */
 const TIMEOUT_LOTE_MS = 300_000;
 // 🔄 [FIM: SERVIÇO - API - API BASE URL]

@@ -33,50 +33,66 @@ export function rotuloDoBotaoDaImportacao(estado: EstadoDoBotaoDaImportacao): st
 }
 
 /**
- * Orçamento de trabalho da gravação do lote: `linhas × lançamentos do histórico`.
+ * Modelo do TEMPO da ingestão (Fase 4) — estimativa em segundos, a partir do
+ * `scripts/benchmark-fatiamento.py` (SQLite local; ver `docs/plano-escala-importacao.md` §10).
  *
- * A ingestão compara cada linha do arquivo com o histórico do workspace (deduplicação + pareamento),
- * então o tempo cresce com esse PRODUTO. Medido em SQLite local, com um extrato de 166 linhas:
- * base 5.000 → 27 s; 10.000 → 69 s; 20.000 → 150 s. Os 300 s de `api.postLote` ficam entre 6 e 9
- * milhões desse produto — usamos o **menor** valor medido (conservador) como orçamento.
- * Num Postgres remoto cada consulta custa mais, então na prática é menor ainda.
+ * Depois do T1/T2 o custo NÃO é mais `linhas × histórico` puro: a comparação (dedup/pareamento
+ * indexados) é ~linear nas linhas, e o que sobra do histórico é a BASE relida a CADA PÁGINA
+ * (`FATIA_DE_INGESTAO` linhas). Daí a conta: `páginas × histórico × base + linhas × comparação`.
  *
- * Detalhes e o plano de escala: `docs/plano-escala-importacao.md`.
+ * `FATIA_DE_INGESTAO` espelha `backend/app/domain/ingest.py::FATIA_DE_INGESTAO` (se um mudar, o
+ * outro muda junto).
  */
-export const ORCAMENTO_DE_INGESTAO = 6_000_000;
+export const FATIA_DE_INGESTAO = 1000;
+/** Comparação/criação por linha (medido ~2,4-2,6 ms; arredondado para 2,5 ms). */
+const SEGUNDOS_POR_LINHA = 0.0025;
+/** Base relida por PÁGINA, por linha do histórico (medido ~1,0-1,1 ms). */
+const SEGUNDOS_POR_LINHA_HISTORICA_POR_PAGINA = 0.001;
+/** Abaixo disto, o caminho síncrono é tranquilo (nada a avisar). */
+export const AVISO_DE_VOLUME_SEGUNDOS = 15;
+/**
+ * Teto do caminho SÍNCRONO. Acima disto o lote vai para a FILA (F2). O valor tem margem para o
+ * Postgres REMOTO (mais lento que o SQLite das medições) ficar bem abaixo dos 300 s do `postLote`.
+ */
+export const LIMITE_SINCRONO_SEGUNDOS = 60;
+
+/** Estimativa (s) da gravação do lote: `páginas × histórico × base + linhas × comparação`. */
+export function estimarSegundosDaImportacao(linhas: number, historico: number): number {
+  if (linhas <= 0) return 0;
+  const paginas = Math.ceil(linhas / FATIA_DE_INGESTAO);
+  return (
+    paginas * Math.max(0, historico) * SEGUNDOS_POR_LINHA_HISTORICA_POR_PAGINA +
+    linhas * SEGUNDOS_POR_LINHA
+  );
+}
 
 /**
  * O lote deve ir pela FILA (assíncrono) em vez do `POST` síncrono? (decisão 10A do P3)
  *
- * Mesma conta do aviso de volume — `linhas do arquivo × lançamentos do histórico` —, porque é ela
- * que manda no tempo da gravação. ABAIXO do orçamento o caminho síncrono continua sendo o melhor
- * (o resultado aparece na hora, sem tela de acompanhamento); ACIMA, o lote vai para
- * `POST /api/imports/upload` e a tela passa a mostrar o estado (`src/lib/importStatus.ts`).
+ * Acima do teto do caminho síncrono (`LIMITE_SINCRONO_SEGUNDOS`) a tela usa
+ * `POST /api/imports/upload` e passa a mostrar o estado (`src/lib/importStatus.ts`).
  */
 // ⚙️ [FIM: LIB - IMPORTWINDOW - ROTULO DO BOTAO DA IMPORTACAO]
 // ⚙️ [INÍCIO: LIB - IMPORTWINDOW - DEVE USAR FILA ASSINCRONA]
 export function deveUsarFilaAssincrona(linhas: number, historico: number): boolean {
-  if (linhas <= 0 || historico <= 0) return false;
-  return linhas * historico > ORCAMENTO_DE_INGESTAO;
+  return estimarSegundosDaImportacao(linhas, historico) > LIMITE_SINCRONO_SEGUNDOS;
 }
 
 /**
- * Aviso de volume: quando o lote é grande demais para o histórico, avisar ANTES de tentar.
- *
- * Melhor do que deixar o usuário esperar os 300 s e receber um "tempo esgotado" no fim: o aviso
- * explica o motivo e o que fazer (importar em partes). Não bloqueia — é um aviso, porque a conta
- * é uma ESTIMATIVA a partir de medição local.
+ * Aviso de VOLUME: quando a estimativa passa do `AVISO_DE_VOLUME_SEGUNDOS` (mas ainda cabe no
+ * caminho síncrono), avisar quanto pode demorar. Não bloqueia — é para o usuário decidir importar
+ * em partes.
  */
 // ⚙️ [FIM: LIB - IMPORTWINDOW - DEVE USAR FILA ASSINCRONA]
 // ⚙️ [INÍCIO: LIB - IMPORTWINDOW - AVISO DE VOLUME]
 export function avisoDeVolume(linhas: number, historico: number): string | null {
-  if (linhas <= 0 || historico <= 0) return null;
-  if (linhas * historico <= ORCAMENTO_DE_INGESTAO) return null;
+  const segundos = estimarSegundosDaImportacao(linhas, historico);
+  if (segundos <= AVISO_DE_VOLUME_SEGUNDOS) return null;
   const quantos = (valor: number): string => valor.toLocaleString('pt-BR');
   return (
     `Este lote tem ${quantos(linhas)} linha(s) e o histórico tem ${quantos(historico)} ` +
-    'lançamento(s): a importação pode passar do tempo máximo e não concluir. Se acontecer, ' +
-    'importe em partes (por período).'
+    `lançamento(s): a importação pode levar cerca de ${Math.round(segundos)} s. ` +
+    'Se ficar lento, importe em partes (por período).'
   );
 }
 

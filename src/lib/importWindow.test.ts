@@ -1,10 +1,10 @@
 // ⚙️ [INÍCIO: LIB - IMPORTWINDOW]
 import { describe, expect, it } from 'vitest';
 import {
-  ORCAMENTO_DE_INGESTAO,
   ajudaDoBotaoDaImportacao,
   avisoDeVolume,
   deveUsarFilaAssincrona,
+  estimarSegundosDaImportacao,
   mostrarEditorDeColunas,
   rotuloDoBotaoDaImportacao,
 } from './importWindow.ts';
@@ -84,48 +84,63 @@ describe('mostrarEditorDeColunas', () => {
  */
 // 🧪 [FIM: TESTE - MOSTRAR EDITOR DE COLUNAS]
 // 🧪 [INÍCIO: TESTE - AVISO DE VOLUME]
+// 🧪 [INÍCIO: TESTE - ESTIMAR SEGUNDOS]
+describe('estimarSegundosDaImportacao (Fase 4)', () => {
+  it('sem linhas não há trabalho', () => {
+    expect(estimarSegundosDaImportacao(0, 0)).toBe(0);
+  });
+
+  it('sem histórico, é ~linear nas linhas', () => {
+    expect(estimarSegundosDaImportacao(1_000, 0)).toBeCloseTo(2.5, 1);
+  });
+
+  it('o histórico pesa por PÁGINA (a base é relida a cada fatia)', () => {
+    // 1 página: 20 × 0,001 + 1.000 × 0,0025 = 2,52
+    expect(estimarSegundosDaImportacao(1_000, 20)).toBeCloseTo(2.52, 2);
+    // 2 páginas: a base é relida DUAS vezes → 0,04 + 5,0 = 5,04
+    expect(estimarSegundosDaImportacao(2_000, 20)).toBeCloseTo(5.04, 2);
+  });
+});
+// 🧪 [FIM: TESTE - ESTIMAR SEGUNDOS]
 describe('avisoDeVolume', () => {
-  it('não avisa dentro do orçamento', () => {
+  it('não avisa quando a estimativa é curta', () => {
     expect(avisoDeVolume(166, 5_000)).toBeNull();
     expect(avisoDeVolume(0, 5_000)).toBeNull();
   });
 
-  it('avisa quando o produto passa do orçamento medido', () => {
-    const aviso = avisoDeVolume(2_000, 20_000);
+  it('avisa quando a estimativa passa do limite de aviso (sem bloquear)', () => {
+    const aviso = avisoDeVolume(2_000, 20_000); // ~45 s
 
     expect(aviso).toContain('2.000 linha(s)');
     expect(aviso).toContain('20.000 lançamento(s)');
+    expect(aviso).toContain('45 s');
     expect(aviso).toContain('importe em partes');
-  });
-
-  it('o orçamento é o MENOR valor medido para os 300 s de gravação (conservador)', () => {
-    expect(ORCAMENTO_DE_INGESTAO).toBe(6_000_000);
-    expect(avisoDeVolume(1_000, 6_000)).toBeNull();
-    expect(avisoDeVolume(1_000, 6_001)).not.toBeNull();
   });
 });
 /**
- * Decisão 10A (P3): lote pequeno continua no `POST` síncrono; lote grande vai para a fila. O
- * limite é o MESMO orçamento do aviso de volume — assim as duas regras nunca discordam.
+ * Decisão 10A (P3) + Fase 4: lote pequeno continua no `POST` síncrono; lote grande vai para a
+ * fila. A fila começa no TETO síncrono (60 s) — acima do aviso (15 s), então os dois nunca
+ * discordam.
  */
 // 🧪 [FIM: TESTE - AVISO DE VOLUME]
 // 🧪 [INÍCIO: TESTE - DEVE USAR FILA ASSINCRONA F2]
 describe('deveUsarFilaAssincrona (F2)', () => {
-  it('mantém o lote pequeno no caminho síncrono', () => {
-    expect(deveUsarFilaAssincrona(166, 5_000)).toBe(false); // 830 mil
-    expect(deveUsarFilaAssincrona(1_000, 6_000)).toBe(false); // exatamente o orçamento
+  it('mantém no caminho síncrono o que cabe no teto', () => {
+    expect(deveUsarFilaAssincrona(166, 5_000)).toBe(false); // ~5 s
+    expect(deveUsarFilaAssincrona(2_000, 20_000)).toBe(false); // ~45 s (avisa, mas segue síncrono)
+    expect(deveUsarFilaAssincrona(10_000, 0)).toBe(false); // sem histórico: ~25 s
   });
 
-  it('manda para a fila quando o produto passa do orçamento', () => {
-    expect(deveUsarFilaAssincrona(1_000, 6_001)).toBe(true);
-    expect(deveUsarFilaAssincrona(2_000, 20_000)).toBe(true);
+  it('manda para a fila quando passa do teto síncrono', () => {
+    expect(deveUsarFilaAssincrona(10_000, 20_000)).toBe(true); // ~225 s
   });
 
-  it('sem histórico (ou sem linhas) não há trabalho pesado: segue síncrono', () => {
-    expect(deveUsarFilaAssincrona(10_000, 0)).toBe(false);
+  it('sem linhas não há trabalho: segue síncrono', () => {
     expect(deveUsarFilaAssincrona(0, 20_000)).toBe(false);
   });
 });
+// 🧪 [FIM: TESTE - DEVE USAR FILA ASSINCRONA F2]
+// 🧪 [FIM: TESTE - IMPORTWINDOW]
 
 
 

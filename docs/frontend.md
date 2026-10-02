@@ -211,7 +211,7 @@ produto, e reativar não exige nenhuma outra alteração.
 | **Extrator configurável (PDF Extrato)** | **Implementado**: depois de escolher o arquivo, a tela **analisa a estrutura** e pergunta *"Configurar estrutura do extrato?"* — **configurar é opcional**. `Continuar automaticamente` usa o extrator semântico (rótulos, colunas, continuidade de saldo); `Configurar estrutura` abre o `EstruturadorExtrato`, que mostra **a tabela lida do PDF**: as **legendas ficam nas colunas** (cada uma com o seletor de função e uma dica do tipo lido — data/dinheiro/saldo/texto) e **cada linha é uma movimentação** (as células na coluna certa). O usuário marca **DATA / DESCRIÇÃO / VALOR DA MOVIMENTAÇÃO / IGNORAR**; a leitura vertical (blocos) aparece como lista de elementos. A ordem das colunas não define o significado e **saldo nunca vira `amount`** (§14). O modelo pode ser salvo (§18) e é reconhecido por **assinatura do documento** (§19); modelo incompatível **não** é aplicado. Com baixa confiança, a prévia sugere `Configurar estrutura` sem bloquear nada | `src/components/import/EstruturadorExtrato.tsx` + `backend/app/domain/pdf_config.py` + `pdf_estrutura.py` |
 | **Parsing de extrato** | OFX/CSV/Excel rodam no **navegador** (`read-excel-file`, `src/lib/csv.ts`, `src/lib/ofx.ts`); o **PDF** roda no servidor (texto simples **e** modo layout). O backend tem o pipeline equivalente em `POST /api/imports`. **O MODELO não é o MOLDE**: a configuração do usuário é *coleta* (de onde ler); o molde (`domain/ingest.py::normalizar`) segue intocado e recebe `{date, description, amount, type}` já identificados | `src/components/import/ImportFileModal.tsx` |
 | **Dedup de importação** | Roda no **servidor** (`backend/app/domain/ingest.py` chama `dedup.py`): o cliente só faz a prévia. O portador é a **conta OU o cartão** (`accountId \|\| cardId`) — dois cartões diferentes com a mesma compra **não** são duplicata. `src/lib/importDedup.ts` espelha a regra (paridade testada) e faz só a **estimativa** de duplicadas na tela | `POST /api/imports` |
-| **Import assíncrono (fila)** | Lote **acima do orçamento de ingestão** (`linhas × histórico > 6 milhões`) não usa o `POST /api/imports`: vai por `POST /api/imports/upload` (arquivo ORIGINAL + itens já coletados) e o servidor **enfileira** — o cliente só acompanha `GET /api/imports/{jobId}/status` (2 s, com folga crescente até 15 s) e mostra o estado. Lote pequeno continua **síncrono**. No Histórico, o selo de estado aparece só quando o lote **não** está concluído; em `failed`, o `error` do recibo vira o `title` do selo. O caminho assíncrono **não** depende de dependência nova no frontend | `src/lib/importWindow.ts` (decisão), `src/lib/importStatus.ts` (rótulos), `src/services/imports.ts` (upload/status) + `backend/app/services/import_worker.py` |
+| **Import assíncrono (fila)** | Lote **acima do teto síncrono** (estimativa > `LIMITE_SINCRONO_SEGUNDOS` = 60 s, em `src/lib/importWindow.ts`) não usa o `POST /api/imports`: vai por `POST /api/imports/upload` (arquivo ORIGINAL + itens já coletados) e o servidor **enfileira** — o cliente só acompanha `GET /api/imports/{jobId}/status` (2 s, com folga crescente até 15 s) e mostra o estado. Lote pequeno continua **síncrono**. No Histórico, o selo de estado aparece só quando o lote **não** está concluído; em `failed`, o `error` do recibo vira o `title` do selo. O caminho assíncrono **não** depende de dependência nova no frontend | `src/lib/importWindow.ts` (decisão), `src/lib/importStatus.ts` (rótulos), `src/services/imports.ts` (upload/status) + `backend/app/services/import_worker.py` |
 
 | **Login** | Não existe. `setAuthToken()` está pronto em `api.ts`, mas ninguém o chama | — |
 
@@ -698,13 +698,14 @@ de estrutura (ver `docs/prompt-extrator-fatura-cartao.md`).
 | Leitura do extrato (servidor) | **linear** nas linhas | 5.000 → 0,6 s · 50.000 → 5,3 s · 200.000 → 22 s |
 | Lista da prévia | limite de *renderização* | 200 por vez + "Mostrar mais" (total sempre visível) |
 | Estimativa de duplicadas (navegador) | **linear** (índice) | 100k×100k → 0,4 s + 0,6 s · 1M×1M → 3,7 s + 5,9 s (**~570 MB**) |
-| Gravação do lote (servidor) | **produto** linhas × histórico | extrato de 166 linhas: base 5.000 → 27 s · 10.000 → 69 s · 20.000 → 150 s |
-| Pareamento (`parear_workspace`) | **1 consulta por lançamento do workspace**, a cada importação | — |
+| Gravação do lote (servidor) | **~linear** nas linhas (dedup/pareamento INDEXADOS) + base por página | ver `docs/plano-escala-importacao.md` §10 |
+| Pareamento (`parear_workspace`) | **O(H)** (índice por centavo, não mais O(H²)) | — |
 
-Daí o **aviso de volume** na prévia (`avisoDeVolume`, `src/lib/importWindow.ts`): quando
-`linhas × histórico` passa de **6 milhões** (o menor valor medido para os 300 s), a janela avisa que a
-importação pode não concluir e sugere importar em partes — melhor do que esperar os 300 s e receber
-"tempo esgotado".
+Daí o **modelo de tempo** na prévia (`estimarSegundosDaImportacao` + `avisoDeVolume`, em
+`src/lib/importWindow.ts`): a estimativa é `páginas × histórico × base + linhas × comparação`
+(`FATIA_DE_INGESTAO` = 1.000). Quando passa de **15 s**, a janela avisa QUANTO pode demorar; quando
+passa de **60 s** (`LIMITE_SINCRONO_SEGUNDOS`), o lote vai para a FILA — melhor do que esperar e
+receber "tempo esgotado" sem explicação.
 
 O plano completo de escala (bloqueios, etapas, guardas e como medir) está em
 **`docs/plano-escala-importacao.md`**.

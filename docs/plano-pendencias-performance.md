@@ -87,11 +87,12 @@ inteira; o `garantirRecursos` do `MainLayout` já entrega o resto sob demanda.
 
 ## §3 — Fase 4: limite duro + mensagem clara
 
-> **AVALIADA — não necessária no momento.** Com **T1/T2**, a ingestão ficou ~linear no histórico
-> (dezenas de partes por segundo) e, acima do orçamento (`ORCAMENTO_DE_INGESTAO`), o lote já vai
-> para a FILA com progresso. O "aviso de volume" + a fila cobrem o objetivo (nenhum lote estoura o
-> tempo sem explicação). Se o volume crescer a ponto de o caminho síncrono ainda incomodar, revisar
-> o par `ORCAMENTO_DE_INGESTAO` × `TIMEOUT_LOTE_MS` e, se preciso, adicionar o teto duro aqui.
+> **CONCLUÍDO.** O orçamento por PRODUTO (`linhas × histórico`) foi substituído por um **modelo de
+> tempo** calibrado pelas medições (`src/lib/importWindow.ts::estimarSegundosDaImportacao` =
+> `páginas × histórico × base + linhas × comparação`) com `FATIA_DE_INGESTAO` espelhando o backend.
+> `LIMITE_SINCRONO_SEGUNDOS = 60` decide a FILA (hard), `AVISO_DE_VOLUME_SEGUNDOS = 15` dispara o
+> aviso com a estimativa em segundos. `api.ts::TIMEOUT_LOTE_MS` (300 s) vira só a REDE de segurança.
+> Trava: `src/lib/importWindow.test.ts` (18 testes).
 
 Objetivo: nenhum lote grande sai pelo caminho **síncrono** sem aviso, e o teto do `postLote` e o
 limiar da fila mudam **juntos** (hoje `ORCAMENTO_DE_INGESTAO` em `src/lib/importWindow.ts` e

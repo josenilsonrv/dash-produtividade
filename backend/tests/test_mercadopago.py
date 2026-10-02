@@ -577,6 +577,288 @@ def test_regra_de_transferencia_vira_transferencia_com_destino(
     assert _conta_por_id(client, "accDest")["balance"] == 200.0
 
 
+# 🧪 [INÍCIO: TESTE - CENARIO COFRINHO INVESTIMENTO REFLETE A REALIDADE]
+def test_cenario_cofrinho_investimento_saldo_reflete_a_realidade(
+    client: TestClient,
+    mercadopago_ligado: None,
+    mercadopago_falsa: MercadoPagoFalsa,
+) -> None:
+    """Cenario do usuario: recebe 2.000 em setembro e aplica 3.000 no cofrinho (uma CONTA do tipo
+    investimento chamada "Economias"); o dinheiro que JA existia (3.000 de agosto) entra como
+    LANCAMENTO "Saldo inicial" (nunca como campo da conta).
+
+    A realidade que o sistema tem de refletir:
+    - saldo da conta do MP = 2.000 (3.000 de agosto + 2.000 - 3.000 do aporte);
+    - "Economias" (investimento) = 3.000, entrando no Patrimonio;
+    - o aporte NAO conta como despesa (ele virou `transfer`).
+
+    Este teste e' o DIAGNOSTICO do motor: se ele falhar, o recalcado do saldo
+    (`balances.saldo_das_movimentacoes`) esta descartando o ponto de partida.
+    """
+    _base(client)
+    # O "cofrinho" e' uma CONTA do tipo investimento (entra no Patrimonio, §22).
+    client.post(
+        "/api/accounts",
+        json={
+            "id": "accEco",
+            "workspaceId": "wMP",
+            "name": "Economias",
+            "institution": "Corretora",
+            "type": "investment",
+        },
+    )
+    # Categoria de sistema "Saldo inicial" (receita) — espelho de `src/lib/openingBalance.ts`.
+    client.post(
+        "/api/categories",
+        json={
+            "id": "cSaldo",
+            "name": "Saldo inicial",
+            "type": "income",
+            "categoryKey": "saldo-inicial",
+        },
+    )
+    # Regra permanente (§47): o Pix do cofrinho vira transferencia PARA a conta "Economias".
+    client.post(
+        "/api/categoryRules",
+        json={
+            "kind": "merchant",
+            "pattern": "Pix Cofrinho",
+            "type": "transfer",
+            "toAccountId": "accEco",
+            "applyNow": False,
+        },
+    )
+    # Setembro: recebe 2.000 (collector = nos) e aplica 3.000 (payer = nos -> saida).
+    mercadopago_falsa.pagamentos = [
+        {
+            "id": 900,
+            "description": "Salário",
+            "transaction_amount": 2000,
+            "date_created": "2026-09-05T00:00:00.000-03:00",
+            "status": "approved",
+            "payer_id": 999,
+            "collector": {"id": 12345},
+        },
+        {
+            "id": 901,
+            "description": "Pix Cofrinho",
+            "transaction_amount": 3000,
+            "date_created": "2026-09-10T00:00:00.000-03:00",
+            "status": "approved",
+            "payer_id": 12345,
+            "collector": {"id": 999},
+            "additional_info": {"items": [{"title": "Pix Cofrinho"}]},
+        },
+    ]
+
+    resposta = client.post("/api/mercadopago/sync", json={"workspaceId": "wMP"})
+    assert resposta.status_code == 200, resposta.text
+
+    # A pix do cofrinho virou transferencia para "Economias" (NAO e' despesa).
+    linha = _por_external_id(client, "mp-901")
+    assert linha["type"] == "transfer"
+    assert linha["toAccountId"] == "accEco"
+
+    conta_mp = _conta_mp(client)
+
+    # Os 3.000 que JA existiam (agosto) entram como LANCAMENTO "Saldo inicial" na conta do MP.
+    saldo_inicial = client.post(
+        "/api/transactions",
+        json={
+            "id": "tSaldo",
+            "workspaceId": "wMP",
+            "type": "income",
+            "description": "Saldo inicial",
+            "amount": 3000,
+            "date": "2026-08-01",
+            "accountId": conta_mp["id"],
+            "categoryId": "cSaldo",
+            "categorySource": "system",
+            "status": "paid",
+            "tags": [],
+        },
+    )
+    assert saldo_inicial.status_code in (200, 201), saldo_inicial.text
+
+    # O saldo do MP reflete a realidade: 3.000 (agosto) + 2.000 - 3.000 = 2.000.
+    assert _conta_mp(client)["balance"] == 2000.0
+    # "Economias" recebeu o aporte: 3.000.
+    assert _conta_por_id(client, "accEco")["balance"] == 3000.0
+
+    # Sincronizar de novo NAO muda nada (idempotente: o destino nao credita de novo).
+    client.post("/api/mercadopago/sync", json={"workspaceId": "wMP"})
+    assert _conta_mp(client)["balance"] == 2000.0
+    assert _conta_por_id(client, "accEco")["balance"] == 3000.0
+# 🧪 [FIM: TESTE - CENARIO COFRINHO INVESTIMENTO REFLETE A REALIDADE]
+
+
+# 🧪 [INÍCIO: TESTE - REGRA PERMANENTE APLICADA AO HISTORICO REFLETE A REALIDADE]
+def test_regra_permanente_aplicada_ao_historico_reflete_a_realidade(
+    client: TestClient,
+    mercadopago_ligado: None,
+    mercadopago_falsa: MercadoPagoFalsa,
+) -> None:
+    """Caminho do usuario: sincroniza, DEPOIS cria a regra permanente com `applyNow`.
+
+    O lancamento do cofrinho ja' entrou como despesa; ao criar a regra (§47) o motor o converte em
+    transferencia para "Economias", reacerta o saldo e credita o destino. O numero final tem de ser
+    o mesmo do cenario "regra antes do sync": MP = 2.000 e Economias = 3.000.
+    """
+    _base(client)
+    client.post(
+        "/api/accounts",
+        json={
+            "id": "accEco",
+            "workspaceId": "wMP",
+            "name": "Economias",
+            "institution": "Corretora",
+            "type": "investment",
+        },
+    )
+    client.post(
+        "/api/categories",
+        json={
+            "id": "cSaldo",
+            "name": "Saldo inicial",
+            "type": "income",
+            "categoryKey": "saldo-inicial",
+        },
+    )
+    mercadopago_falsa.pagamentos = [
+        {
+            "id": 900,
+            "description": "Salário",
+            "transaction_amount": 2000,
+            "date_created": "2026-09-05T00:00:00.000-03:00",
+            "status": "approved",
+            "payer_id": 999,
+            "collector": {"id": 12345},
+        },
+        {
+            "id": 901,
+            "description": "Pix Cofrinho",
+            "transaction_amount": 3000,
+            "date_created": "2026-09-10T00:00:00.000-03:00",
+            "status": "approved",
+            "payer_id": 12345,
+            "collector": {"id": 999},
+            "additional_info": {"items": [{"title": "Pix Cofrinho"}]},
+        },
+    ]
+
+    # 1) Sincroniza SEM regra: o Pix entra como despesa.
+    resposta = client.post("/api/mercadopago/sync", json={"workspaceId": "wMP"})
+    assert resposta.status_code == 200, resposta.text
+    assert _por_external_id(client, "mp-901")["type"] == "expense"
+
+    # 2) Registra o ponto de partida (o dinheiro que JA existia) como LANCAMENTO.
+    conta_mp = _conta_mp(client)
+    client.post(
+        "/api/transactions",
+        json={
+            "id": "tSaldo",
+            "workspaceId": "wMP",
+            "type": "income",
+            "description": "Saldo inicial",
+            "amount": 3000,
+            "date": "2026-08-01",
+            "accountId": conta_mp["id"],
+            "categoryId": "cSaldo",
+            "categorySource": "system",
+            "status": "paid",
+            "tags": [],
+        },
+    )
+
+    # 3) Cria a regra permanente por nome, aplicando aos lancamentos anteriores.
+    criada = client.post(
+        "/api/categoryRules",
+        json={
+            "kind": "merchant",
+            "pattern": "Pix Cofrinho",
+            "type": "transfer",
+            "toAccountId": "accEco",
+            "applyNow": True,
+        },
+    )
+    assert criada.status_code == 201, criada.text
+    assert criada.json()["applied"] >= 1
+
+    # O Pix virou transferencia e o saldo reflete a realidade.
+    linha = _por_external_id(client, "mp-901")
+    assert linha["type"] == "transfer"
+    assert linha["toAccountId"] == "accEco"
+    assert _conta_mp(client)["balance"] == 2000.0
+    assert _conta_por_id(client, "accEco")["balance"] == 3000.0
+# 🧪 [FIM: TESTE - REGRA PERMANENTE APLICADA AO HISTORICO REFLETE A REALIDADE]
+
+
+# 🧪 [INÍCIO: TESTE - SYNC SINALIZA SALDO SEM PONTO DE PARTIDA]
+def test_sync_sinaliza_saldo_sem_ponto_de_partida(
+    client: TestClient,
+    mercadopago_ligado: None,
+    mercadopago_falsa: MercadoPagoFalsa,
+) -> None:
+    """Sem o lancamento "Saldo inicial", o sync SINALIZA quando o saldo fica negativo.
+
+    O saldo de uma conta `app` e' o resultado das movimentacoes; se a janela importada nao cobre o
+    dinheiro que JA existia, o numero fica negativo sem justificativa. O resumo sinaliza
+    (`saldoSemPontoDePartida`) para a tela orientar a registrar o ponto de partida (um LANCAMENTO).
+    Com o lancamento registrado, a sinalizacao some.
+    """
+    _base(client)
+    mercadopago_falsa.pagamentos = [
+        {
+            "id": 901,
+            "description": "Pix Cofrinho",
+            "transaction_amount": 3000,
+            "date_created": "2026-09-10T00:00:00.000-03:00",
+            "status": "approved",
+            "payer_id": 12345,
+            "collector": {"id": 999},
+        },
+    ]
+
+    # So' a saida foi importada: saldo -3.000 e sem "Saldo inicial" -> sinaliza.
+    primeira = client.post("/api/mercadopago/sync", json={"workspaceId": "wMP"}).json()
+    assert primeira["saldoSemPontoDePartida"] is True
+    assert _conta_mp(client)["balance"] == -3000.0
+
+    # Registra o ponto de partida como LANCAMENTO (nunca um campo da conta).
+    client.post(
+        "/api/categories",
+        json={
+            "id": "cSaldo",
+            "name": "Saldo inicial",
+            "type": "income",
+            "categoryKey": "saldo-inicial",
+        },
+    )
+    conta_mp = _conta_mp(client)
+    client.post(
+        "/api/transactions",
+        json={
+            "id": "tSaldo",
+            "workspaceId": "wMP",
+            "type": "income",
+            "description": "Saldo inicial",
+            "amount": 3000,
+            "date": "2026-08-01",
+            "accountId": conta_mp["id"],
+            "categoryId": "cSaldo",
+            "categorySource": "system",
+            "status": "paid",
+            "tags": [],
+        },
+    )
+
+    # Com o ponto de partida, o saldo zera e a sinalizacao some.
+    segunda = client.post("/api/mercadopago/sync", json={"workspaceId": "wMP"}).json()
+    assert segunda["saldoSemPontoDePartida"] is False
+    assert _conta_mp(client)["balance"] == 0.0
+# 🧪 [FIM: TESTE - SYNC SINALIZA SALDO SEM PONTO DE PARTIDA]
+
+
 def test_trazer_de_volta_recria_como_transferencia(
     client: TestClient,
     mercadopago_ligado: None,

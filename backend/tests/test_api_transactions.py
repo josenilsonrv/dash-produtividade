@@ -123,7 +123,11 @@ def test_crud_generico_de_contas(client: TestClient) -> None:
     assert updated.json()["balance"] == 1000
     assert client.get("/api/accounts/acc1").json()["balance"] == 1000
 
-    assert client.delete("/api/accounts/acc1").json() == {"ok": True}
+    # A exclusao ganhou LIMPEZA das referencias (§47): a resposta traz o que saiu junto.
+    # Aqui a conta nao e' destino de nada, entao a limpeza e' zero.
+    excluida = client.delete("/api/accounts/acc1").json()
+    assert excluida["ok"] is True
+    assert excluida["limpeza"] == {"categoryRules": 0, "transfers": 0}
     assert client.get("/api/accounts/acc1").status_code == 404
 # 🧪 [FIM: TESTE - CRUD GENERICO DE CONTAS]
 

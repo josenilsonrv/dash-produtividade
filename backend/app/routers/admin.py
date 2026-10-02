@@ -1050,7 +1050,12 @@ def dashboard_summary(
     card_open = faturas_abertas(cards, todos, payments)
     patrimonio = patrimonio_liquido(accounts, investimentos, itens_de_patrimonio, card_open)
     # MOVIMENTACAO DE PATRIMONIO do mes (ou all-time, sem `month`) — neutra no resultado (§22).
-    movement = movimentacao_do_mes(todos, month or "")
+    # As CONTAS de investimento entram por TIPO (§22): qualquer conta `investment` que o usuario
+    # criar rende aporte/resgate — sem depender de vinculo com meta/item.
+    contas_de_investimento = frozenset(
+        str(conta.get("id")) for conta in accounts if conta.get("type") == "investment"
+    )
+    movement = movimentacao_do_mes(todos, month or "", contas_de_investimento)
 
     # "Pendente" pelo CONTRATO (§M5/§3): previsto de CAIXA = pendente/atrasado SEM cartao e SEM
     # transferencia. Antes contava qualquer `status == "pending"` (incluia cartao e ignorava

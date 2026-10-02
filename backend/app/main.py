@@ -32,6 +32,7 @@ from .logs import (
 )
 from .domain.seed import seed_database
 from .routers import (
+    accounts,
     admin,
     analytics,
     audit as audit_router,
@@ -326,6 +327,7 @@ for _module in (
     goals,
     patrimony,
     workspaces,
+    accounts,
     categories,
     category_rules,
     openfinance,

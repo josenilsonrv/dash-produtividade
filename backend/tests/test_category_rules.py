@@ -715,11 +715,17 @@ def test_transferencia_para_a_conta_corrente_sobe_o_saldo(
 # 🧪 [FIM: TESTE - TRANSFERENCIA PARA A CONTA CORRENTE SOBE O SALDO]
 
 
-# 🧪 [INÍCIO: TESTE - CONVERSAO RESPEITA O LANCAMENTO ASSUMIDO]
-def test_conversao_de_transferencia_respeita_o_lancamento_assumido(
+# 🧪 [INÍCIO: TESTE - CONVERSAO DE TRANSFERENCIA CRAVA O DESTINO]
+def test_conversao_de_transferencia_crava_o_destino_ate_no_assumido(
     client: TestClient, db_session: Session
 ) -> None:
-    """§50: o que o usuario AJUSTOU a mao (`userEdited`) nao e' convertido pela regra."""
+    """§47 x §50: cravar o DESTINO e' uma DECLARACAO — vence o `userEdited` e pega TODAS.
+
+    Diferente da CATEGORIA (que respeita o que o usuario assumiu), a regra de TRANSFERENCIA
+    declara "estas linhas sao movimentacoes para esta conta": tipo e destino passam a ser os
+    ensinados — inclusive no lancamento ja' editado. O que o usuario escreveu a mao (titulo,
+    anotacoes) continua intacto: a conversao so' troca tipo/destino/categoria.
+    """
     _seed(db_session)
     _seed_contas(db_session)
     _lancamento(client, tipo="expense")
@@ -729,13 +735,14 @@ def test_conversao_de_transferencia_respeita_o_lancamento_assumido(
 
     dados = _regra_de_transferencia(client)
 
-    assert dados["applied"] == 0
-    assert dados["ignored"] == 1
+    assert dados["applied"] == 1
+    assert dados["ignored"] == 0
     linha = client.get("/api/transactions/t-pix").json()
-    assert linha["type"] == "expense"
-    assert linha["toAccountId"] is None
-    assert _saldo(db_session, "acc-destino") == 0
-# 🧪 [FIM: TESTE - CONVERSAO RESPEITA O LANCAMENTO ASSUMIDO]
+    assert linha["type"] == "transfer"
+    assert linha["toAccountId"] == "acc-destino"
+    assert linha["notes"] == "conferido"
+    assert _saldo(db_session, "acc-destino") == 100
+# 🧪 [FIM: TESTE - CONVERSAO DE TRANSFERENCIA CRAVA O DESTINO]
 
 
 # 🧪 [INÍCIO: TESTE - REGRA JA EXISTENTE TAMBEM APLICA AOS ANTERIORES]
@@ -764,6 +771,34 @@ def test_regra_ja_existente_tambem_aplica_aos_anteriores(
     assert client.get("/api/transactions/t-pix").json()["type"] == "transfer"
     assert _saldo(db_session, "acc-destino") == 100
 # 🧪 [FIM: TESTE - REGRA JA EXISTENTE TAMBEM APLICA AOS ANTERIORES]
+
+
+# 🧪 [INÍCIO: TESTE - EDITAR REGRA REAPLICA AO HISTORICO]
+def test_editar_regra_reaplica_ao_historico(client: TestClient, db_session: Session) -> None:
+    """§47: editar o DESTINO de uma regra existente reaplica (`applyNow`) — antes nada acontecia.
+
+    O lancamento do nome ja' existe; trocar a conta de destino da regra e pedir `applyNow` tem de
+    cravar o novo destino nos anteriores. Antes o PUT so' atualizava a regra.
+    """
+    _seed(db_session)
+    _seed_contas(db_session)
+    _lancamento(client, tipo="expense")
+
+    criada = _regra_de_transferencia(client, apply_now=False)
+    assert criada["applied"] == 0
+    assert client.get("/api/transactions/t-pix").json()["type"] == "expense"
+
+    editada = client.put(
+        f"/api/categoryRules/{criada['rule']['id']}",
+        json={"toAccountId": "acc-destino", "applyNow": True},
+    )
+    assert editada.status_code == 200, editada.text
+    assert editada.json()["applied"] == 1
+    linha = client.get("/api/transactions/t-pix").json()
+    assert linha["type"] == "transfer"
+    assert linha["toAccountId"] == "acc-destino"
+    assert _saldo(db_session, "acc-destino") == 100
+# 🧪 [FIM: TESTE - EDITAR REGRA REAPLICA AO HISTORICO]
 
 
 # 🧪 [FIM: TESTE - CATEGORY_RULES]

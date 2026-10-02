@@ -30,7 +30,11 @@ from sqlalchemy.orm import Session
 from ..config import settings
 from ..db import get_db
 from ..domain.accounts import atualizar_do_provedor
-from ..domain.balances import creditar_destino_das_transferencias, saldo_das_movimentacoes
+from ..domain.balances import (
+    creditar_destino_das_transferencias,
+    saldo_das_movimentacoes,
+    tem_saldo_inicial,
+)
 from ..domain.categorization import (
     FONTE_MERCADOPAGO,
     aplicar_regra_de_transferencia,
@@ -824,6 +828,19 @@ def importar_do_provedor(
     except Exception:  # noqa: BLE001
         logger.exception("Mercado Pago: falha ao recalcular o saldo; mantido o valor anterior.")
 
+    # SALVAGUARDA (§Saldo): o saldo de uma conta `app` e' so' o resultado das movimentacoes que o
+    # app tem. Como o provedor busca apenas a JANELA pedida, o dinheiro que JA estava na conta antes
+    # dela nao aparece — e o numero pode ficar NEGATIVO sem nenhum lancamento que justifique. Sem o
+    # ponto de partida (o lancamento "Saldo inicial"), o sync SINALIZA em vez de gravar negativo
+    # calado: a tela orienta a registrar o Saldo inicial (um LANCAMENTO, nunca um campo da conta).
+    saldo_sem_ponto_de_partida = False
+    try:
+        saldo_sem_ponto_de_partida = float(conta.balance or 0) < 0 and not tem_saldo_inicial(
+            db, conta.id
+        )
+    except Exception:  # noqa: BLE001 - acessorio ao sync
+        logger.exception("Mercado Pago: falha ao checar o saldo inicial; seguindo.")
+
     db.commit()
     return {
         "accountId": conta.id,
@@ -844,6 +861,9 @@ def importar_do_provedor(
         # Quantos lancamentos JA importados tiveram o `status` reconciliado com o provedor
         # (0 = nada mudou; nao e lote novo).
         "statusUpdated": status_atualizados,
+        # §Saldo: o saldo ficou NEGATIVO e NAO ha "Saldo inicial" registrado? A tela orienta a
+        # registrar o ponto de partida (a janela importada nao cobre o dinheiro que ja' existia).
+        "saldoSemPontoDePartida": saldo_sem_ponto_de_partida,
         # Janela usada nesta busca (o usuario ve o que foi pedido ao provedor). `hours` vem
         # preenchido quando a busca foi CURTA ("ultima hora"); nesse caso `days` e 0.
         "days": janela,

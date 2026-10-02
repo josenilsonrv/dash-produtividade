@@ -135,9 +135,18 @@ export const Dashboard: React.FC = () => {
    *
    * O RENDIMENTO não entra aqui: é ganho real e já aparece em "Receitas do mês".
    */
+  /*
+   * Contas de INVESTIMENTO (§22): a "Movimentação de patrimônio do mês" vale por TIPO de conta —
+   * qualquer conta que o usuário criar como "Investimento" entra como aporte/resgate (não depende
+   * de uma conta específica nem de vínculo com meta/item).
+   */
+  const contasDeInvestimento = useMemo(
+    () => new Set(accounts.filter((conta) => conta.type === 'investment').map((conta) => conta.id)),
+    [accounts],
+  );
   const movimentacaoDoMes = useMemo(
-    () => movimentacaoPatrimonioDoMes(transactions, currentMonth),
-    [transactions, currentMonth],
+    () => movimentacaoPatrimonioDoMes(transactions, currentMonth, contasDeInvestimento),
+    [transactions, currentMonth, contasDeInvestimento],
   );
   // C3: a linha de movimentação vem do payload (mesma regra no servidor); local como fallback.
   const movimentacaoLiquida = resumo?.movement.liquido ?? movimentacaoDoMes.liquido;

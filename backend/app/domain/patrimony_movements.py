@@ -177,34 +177,73 @@ def registrar(
 
 
 # ⚙️ [INÍCIO: DOMÍNIO - PATRIMONY MOVEMENTS - TIPO DA MOVIMENTACAO]
-def eh_movimentacao(transaction: Mapping[str, Any]) -> bool:
-    """O lancamento tem vinculo com uma SUBcategoria (meta, investimento ou item)? (§22)"""
-    return bool(
+def eh_movimentacao(
+    transaction: Mapping[str, Any],
+    contas_de_investimento: frozenset[str] | None = None,
+) -> bool:
+    """Movimentacao de patrimonio: tem vinculo com uma SUBcategoria OU toca uma CONTA `investment`.
+
+    O lado por CONTA (§22) e' o que faz a regra valer para QUALQUER conta que o usuario criar como
+    "Investimento" — sem depender de uma conta especifica nem de vinculo com meta/item.
+    """
+    if (
+        transaction.get("goalId")
+        or transaction.get("investmentId")
+        or transaction.get("patrimonyItemId")
+    ):
+        return True
+    if not contas_de_investimento or transaction.get("type") != "transfer":
+        return False
+    origem = str(transaction.get("accountId") or "")
+    destino = str(transaction.get("toAccountId") or "")
+    return origem in contas_de_investimento or (bool(destino) and destino in contas_de_investimento)
+
+
+def tipo_da_movimentacao(
+    transaction: Mapping[str, Any],
+    contas_de_investimento: frozenset[str] | None = None,
+) -> str:
+    """Tipo derivado do PROPRIO lancamento (espelho de `tipoDaMovimentacao` do front).
+
+    - Vincular (meta/investimento/item): `transfer` com conta de ORIGEM = **aporte** (o dinheiro
+      saiu da conta); sem origem = **resgate** (entrou). `income` = **rendimento**.
+    - CONTA `investment`: quem e' o investimento define a direcao — se a conta de investimento e' a
+      ORIGEM, o dinheiro SAIU dela (**resgate**); se e' o DESTINO, ENTROU (**aporte**).
+
+    Qualquer outro lancamento devolve `""`.
+    """
+    vinculada = bool(
         transaction.get("goalId")
         or transaction.get("investmentId")
         or transaction.get("patrimonyItemId")
     )
-
-
-def tipo_da_movimentacao(transaction: Mapping[str, Any]) -> str:
-    """Tipo derivado do PROPRIO lancamento (espelho de `tipoDaMovimentacao` do front).
-
-    `transfer` com conta de ORIGEM = **aporte** (o dinheiro saiu da conta); com DESTINO =
-    **resgate** (entrou). `income` = **rendimento**. Qualquer outro lancamento devolve `""`.
-    """
-    if not eh_movimentacao(transaction):
+    origem = str(transaction.get("accountId") or "")
+    destino = str(transaction.get("toAccountId") or "")
+    toca_investimento = bool(
+        contas_de_investimento
+        and transaction.get("type") == "transfer"
+        and (
+            origem in contas_de_investimento
+            or (bool(destino) and destino in contas_de_investimento)
+        )
+    )
+    if not vinculada and not toca_investimento:
         return ""
     if transaction.get("type") == "income":
-        return RENDIMENTO
+        return RENDIMENTO if vinculada else ""
     if transaction.get("type") != "transfer":
         return ""
+    if toca_investimento and contas_de_investimento:
+        return RESGATE if origem in contas_de_investimento else APORTE
     return APORTE if transaction.get("accountId") else RESGATE
 # ⚙️ [FIM: DOMÍNIO - PATRIMONY MOVEMENTS - TIPO DA MOVIMENTACAO]
 
 
 # ⚙️ [INÍCIO: DOMÍNIO - PATRIMONY MOVEMENTS - MOVIMENTACAO DO MES]
 def movimentacao_do_mes(
-    transactions: Iterable[Mapping[str, Any]], mes: str
+    transactions: Iterable[Mapping[str, Any]],
+    mes: str,
+    contas_de_investimento: frozenset[str] | None = None,
 ) -> dict[str, float]:
     """Resumo do mes: quanto se moveu entre a CONTA e o PATRIMONIO (+ rendimentos).
 
@@ -219,7 +258,7 @@ def movimentacao_do_mes(
         if not str(transacao.get("date") or "").startswith(mes):
             continue
         valor = float(transacao.get("amount") or 0)
-        tipo = tipo_da_movimentacao(transacao)
+        tipo = tipo_da_movimentacao(transacao, contas_de_investimento)
         if tipo == APORTE:
             aportes += valor
         elif tipo == RESGATE:

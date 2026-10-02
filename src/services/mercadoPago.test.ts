@@ -1,6 +1,6 @@
 // 🧪 [INÍCIO: TESTE - MERCADOPAGO]
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { atualizarHistorico, importarDoMercadoPago, syncMudouAlgo } from './mercadoPago.ts';
+import { atualizarHistorico, importarDoMercadoPago, precisaRegistrarSaldoInicial, syncMudouAlgo } from './mercadoPago.ts';
 import type { MercadoPagoSyncSummary } from './mercadoPago.ts';
 
 /**
@@ -42,6 +42,20 @@ describe('syncMudouAlgo', () => {
   });
 });
 // 🧪 [FIM: TESTE - SYNC MUDOU ALGO]
+
+
+// 🧪 [INÍCIO: TESTE - PRECISA REGISTRAR SALDO INICIAL]
+describe('precisaRegistrarSaldoInicial', () => {
+  it('sinaliza quando o sync marca saldoSemPontoDePartida', () => {
+    expect(precisaRegistrarSaldoInicial(resumo({ saldoSemPontoDePartida: true }))).toBe(true);
+  });
+
+  it('não sinaliza sem a marca (campo ausente = false)', () => {
+    expect(precisaRegistrarSaldoInicial(resumo({}))).toBe(false);
+    expect(precisaRegistrarSaldoInicial(resumo({ saldoSemPontoDePartida: false }))).toBe(false);
+  });
+});
+// 🧪 [FIM: TESTE - PRECISA REGISTRAR SALDO INICIAL]
 
 // 🧪 [INÍCIO: TESTE - RECARREGAMENTO DAS TELAS]
 describe('recarregamento das telas', () => {

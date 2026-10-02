@@ -83,7 +83,7 @@
 | --- | --- | --- |
 | `__init__.py` | 2 | `` |
 | `accounts.py` | 53 | `DOMÍNIO - ACCOUNTS` |
-| `balances.py` | 193 | `DOMÍNIO - BALANCES` |
+| `balances.py` | 232 | `DOMÍNIO - BALANCES` |
 | `categorization.py` | 454 | `DOMÍNIO - CATEGORIZATION` |
 | `dates.py` | 92 | `DOMÍNIO - DATES` |
 | `dedup.py` | 333 | `DOMÍNIO - DEDUP` |
@@ -124,7 +124,7 @@
 
 > **§D2 — fatura de cartão**: a compra no cartão (`cardId`) **não move a conta** (o caixa sai no pagamento da fatura). Pagar a fatura (`POST /api/statements/pay`) faz duas coisas na **mesma transação**: grava o `CardStatementPayment` do ciclo (o histórico, com a **conta escolhida**) e cria o **lançamento `transfer` vinculado** (`cardStatementPaymentId`) — neutro no resultado (as compras já eram as despesas), mas com **rastro em Transações**. `DELETE /api/statements/payments/{id}` desfaz (estorna a conta e reabre o ciclo). A categoria neutra de todo lançamento gerado pelo app vem de `lancamentos.categoria_de_transferencia`, que **garante** a categoria de sistema "Transferências" (`system_categories.CHAVE_TRANSFERENCIA`).
 
-> **§F1 — o SALDO tem um escritor: o SERVIDOR** (fonte única do número mais importante do app): `domain/balances.py` calcula o efeito dos lançamentos (`apply_effect`) **e** o Saldo do produto (`saldo_das_contas_correntes`: soma só as contas `checking`, acumulado — §Saldo). O **frontend não calcula saldo**: ao escrever, ele recarrega as contas (`accounts.refresh()`) e exibe o número devolvido; `AppContext` não tem mais `applyEffect`/`adjustAccount` (trava em `src/lib/saldo.test.ts`). O CRUD genérico **descarta** os campos do servidor em `accounts` (`DOMAIN_FIELDS` em `routers/generic.py`: `balance`, `balanceAnchor`, `balanceAnchorDate`, `balanceCheckedAt`, `balanceDivergence`) — o formulário de conta continua editando nome/instituição/tipo/cor. `GET /api/dashboard/summary` usa o dono no domínio (antes somava **todas** as contas). Nos testes, o saldo inicial é semeado **dentro do servidor** (`conftest.semear_saldo`), não pelo cliente.
+> **§F1 — o SALDO tem um escritor: o SERVIDOR** (fonte única do número mais importante do app): `domain/balances.py` calcula o efeito dos lançamentos (`apply_effect`) **e** o Saldo do produto (`saldo_das_contas_correntes`: soma só as contas `checking`, acumulado — §Saldo). O **frontend não calcula saldo**: ao escrever, ele recarrega as contas (`accounts.refresh()`) e exibe o número devolvido; `AppContext` não tem mais `applyEffect`/`adjustAccount` (trava em `src/lib/saldo.test.ts`). O CRUD genérico **descarta** os campos do servidor em `accounts` (`DOMAIN_FIELDS` em `routers/generic.py`: `balance`, `balanceAnchor`, `balanceAnchorDate`, `balanceCheckedAt`, `balanceDivergence`) — o formulário de conta continua editando nome/instituição/tipo/cor. `GET /api/dashboard/summary` usa o dono no domínio (antes somava **todas** as contas). Nos testes, o saldo inicial é semeado **dentro do servidor** (`conftest.semear_saldo`), não pelo cliente. **Salvaguarda (§Saldo):** quando o sync do Mercado Pago recalcula o saldo de uma conta `app` e ele fica **negativo sem** o lançamento "Saldo inicial" (`balances.tem_saldo_inicial`), o resumo marca `saldoSemPontoDePartida` e a tela orienta a registrar o ponto de partida — o dinheiro que já existia antes da janela importada precisa de um LANÇAMENTO (nunca um campo da conta). Cobertura: `test_mercadopago.py::test_sync_sinaliza_saldo_sem_ponto_de_partida` + `test_cenario_cofrinho_investimento_saldo_reflete_a_realidade` + `test_regra_permanente_aplicada_ao_historico_reflete_a_realidade` e `src/services/mercadoPago.test.ts`.
 
 > **§F3 — a ORGANIZAÇÃO da conta é do USUÁRIO (o §50 espelhado nas contas):** o provedor (Mercado Pago, Open Finance) **cria** a conta com os campos dele, mas **não reescreve** o que o usuário ajustou no formulário de conta — **nome, instituição, tipo, cor, ícone e moeda**. A regra (e o porquê) vive em `domain/accounts.py` (`CAMPOS_DA_ORGANIZACAO` + `atualizar_do_provedor`), consumida por `routers/mercadopago.py` (bloco 667-681) e `routers/openfinance.py` (bloco 472-483); o `balance` também fica fora daí (quem escreve é o domínio: `balances` no app, `conciliar` no Open Finance, §51). Antes, o `setattr` de **todo** o mapeamento apagava um nome renomeado — a conta voltava a se chamar "Mercado Pago" a cada sincronização. `accountsUpdated` **não** mudou de sentido (segue "1 = a conta já existia/confirmou", e é assim que o front o descreve). Cobertura: `backend/tests/test_accounts.py` (unitário) + o teste de sync em `test_mercadopago.py` e `test_openfinance.py`.
 
@@ -148,7 +148,7 @@
 | `imports.py` | 727 | `ROTA - IMPORTS` |
 | `inventory.py` | 257 | `ROTA - INVENTORY` |
 | `maintenance.py` | 144 | `ROTA - MAINTENANCE` |
-| `mercadopago.py` | 1092 | `ROTA - MERCADOPAGO` |
+| `mercadopago.py` | 1112 | `ROTA - MERCADOPAGO` |
 | `openfinance.py` | 763 | `ROTA - OPENFINANCE` |
 | `patrimony.py` | 142 | `ROTA - PATRIMONY` |
 | `payroll.py` | 183 | `ROTA - PAYROLL` |
@@ -205,9 +205,9 @@
 | `ReportsPage.tsx` | 139 | `PÁGINA - REPORTS` |
 | `RevenuesPage.tsx` | 264 | `PÁGINA - REVENUES` |
 | `SettingsPage.tsx` | 547 | `PÁGINA - SETTINGS` |
-| `StatementPage.tsx` | 177 | `PÁGINA - STATEMENT` |
+| `StatementPage.tsx` | 178 | `PÁGINA - STATEMENT` |
 | `TaxPlanningPage.tsx` | 507 | `PÁGINA - TAXPLANNING` |
-| `TransactionsPage.tsx` | 405 | `PÁGINA - TRANSACTIONS` |
+| `TransactionsPage.tsx` | 406 | `PÁGINA - TRANSACTIONS` |
 
 ## Implementação: 🔄 Serviços do front — `src/services/` (28 arquivos, ~3,1 mil linhas)
 > Cliente `/api`, acesso a dados e integrações. Par `// 🔄 [INÍCIO: SERVIÇO - <NOME>]` (testes: `🧪 TESTE - <NOME>`).
@@ -229,8 +229,8 @@
 | `imports.ts` | 153 | `SERVIÇO - IMPORTS` |
 | `installments.ts` | 103 | `SERVIÇO - INSTALLMENTS` |
 | `maintenance.ts` | 15 | `SERVIÇO - MAINTENANCE` |
-| `mercadoPago.test.ts` | 125 | `TESTE - MERCADOPAGO` |
-| `mercadoPago.ts` | 193 | `SERVIÇO - MERCADOPAGO` |
+| `mercadoPago.test.ts` | 139 | `TESTE - MERCADOPAGO` |
+| `mercadoPago.ts` | 210 | `SERVIÇO - MERCADOPAGO` |
 | `openFinance.ts` | 125 | `SERVIÇO - OPENFINANCE` |
 | `patrimonyMovements.ts` | 26 | `SERVIÇO - PATRIMONYMOVEMENTS` |
 | `pdfExtractModels.test.ts` | 123 | `TESTE - PDFEXTRACTMODELS` |
@@ -256,7 +256,7 @@
 | `useDashboardSummary.ts` | 44 | `HOOK - USEDASHBOARDSUMMARY` |
 | `useWorkspaceConfig.ts` | 15 | `HOOK - USEWORKSPACECONFIG` |
 
-## Implementação: ⚙️ Regras puras do front — `src/lib/` (92 arquivos, ~10,3 mil linhas)
+## Implementação: ⚙️ Regras puras do front — `src/lib/` (93 arquivos, ~10,3 mil linhas)
 > Cálculos e regras **puras** usados pelas telas (dedup, recorrência, faturas, DRE, impostos, formatação). Cada arquivo tem o par `// ⚙️ [INÍCIO: LIB - <NOME>]` na linha 1 — localize pelo nome do arquivo (`Ctrl+Shift+F` por `[INÍCIO: LIB -`).
 > **É aqui que os testes de `src/**/*.test.ts` batem:** ao mudar uma regra em `lib/`, rode `npm run test:frontend`.
 

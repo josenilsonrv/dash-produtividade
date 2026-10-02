@@ -5,7 +5,7 @@ import { Modal } from '../ui/Modal.tsx';
 import { Button } from '../ui/Button.tsx';
 import { Icon } from '../../lib/icons.tsx';
 import { useApp } from '../../context/AppContext.tsx';
-import { describeMercadoPagoError, importarDoMercadoPago, syncMudouAlgo } from '../../services/mercadoPago.ts';
+import { describeMercadoPagoError, importarDoMercadoPago, precisaRegistrarSaldoInicial, syncMudouAlgo } from '../../services/mercadoPago.ts';
 import type { MercadoPagoStatus, MercadoPagoSyncSummary, MercadoPagoWindow } from '../../services/mercadoPago.ts';
 
 // 🎨 [INÍCIO: COMPONENTE - MERCADOPAGOMODAL - MERCADO PAGO MODAL PROPS]
@@ -221,6 +221,14 @@ export const MercadoPagoModal: React.FC<MercadoPagoModalProps> = ({ isOpen, onCl
                 Você pediu para trazer de volta o que foi desfeito, mas nenhum lançamento desfeito
                 foi encontrado no período escolhido. Se o que você desfez é mais antigo, selecione
                 um período maior e tente de novo.
+              </p>
+            )}
+            {precisaRegistrarSaldoInicial(resumo) && (
+              <p className="mt-2 pt-2 border-t border-emerald-200/60 dark:border-emerald-700/40 text-xs">
+                Atenção: o saldo desta conta ficou <strong>negativo</strong> porque a janela
+                importada não cobre o dinheiro que já estava nela. Registre o{' '}
+                <strong>Saldo inicial</strong> em Contas (é um lançamento) para o saldo refletir a
+                realidade.
               </p>
             )}
           </div>

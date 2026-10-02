@@ -19,25 +19,57 @@ import type { Transaction } from '../types/index.ts';
 export type VinculoDePatrimonio = 'goalId' | 'investmentId' | 'patrimonyItemId';
 // ⚙️ [FIM: LIB - PATRIMONYMOVEMENTS - VINCULO]
 
-/** O lançamento é uma movimentação de patrimônio (tem vínculo com uma subcategoria)? */
+/** O lançamento é uma movimentação de patrimônio (tem vínculo OU toca uma conta de investimento)? */
 // ⚙️ [INÍCIO: LIB - PATRIMONYMOVEMENTS - EH MOVIMENTACAO]
-export const ehMovimentacaoDePatrimonio = (transaction: Transaction): boolean =>
-  Boolean(transaction.goalId || transaction.investmentId || transaction.patrimonyItemId);
+export const ehMovimentacaoDePatrimonio = (
+  transaction: Transaction,
+  contasDeInvestimento?: ReadonlySet<string>,
+): boolean => {
+  if (transaction.goalId || transaction.investmentId || transaction.patrimonyItemId) return true;
+  /*
+   * CONTA de investimento (§22): o transfer cuja PONTA (origem ou destino) e' uma conta
+   * `investment` TAMBEM e' movimentacao de patrimonio. E' o que faz a regra valer para QUALQUER
+   * conta que o usuario criar como "Investimento" — sem depender de uma conta especifica.
+   */
+  if (contasDeInvestimento === undefined || transaction.type !== 'transfer') return false;
+  return (
+    contasDeInvestimento.has(transaction.accountId)
+    || (transaction.toAccountId ? contasDeInvestimento.has(transaction.toAccountId) : false)
+  );
+};
 // ⚙️ [FIM: LIB - PATRIMONYMOVEMENTS - EH MOVIMENTACAO]
 
 /**
  * Tipo da movimentação derivado do PRÓPRIO lançamento — ele é o registro do que aconteceu.
  *
- * `transfer` com conta de ORIGEM = o dinheiro saiu da conta (aporte); com DESTINO = entrou
- * (resgate). `income` = rendimento.
+ * - Vínculo (meta/investimento/item): `transfer` com conta de ORIGEM = o dinheiro saiu da conta
+ *   (aporte); sem origem (só destino) = entrou (resgate). `income` = rendimento.
+ * - CONTA de investimento: quem é o investimento define a direção — se a conta de investimento é a
+ *   ORIGEM, o dinheiro SAIU dela (resgate); se é o DESTINO, ENTROU (aporte).
  */
 // ⚙️ [INÍCIO: LIB - PATRIMONYMOVEMENTS - TIPO DA MOVIMENTACAO]
 export type TipoDeMovimentacao = 'aporte' | 'resgate' | 'rendimento' | '';
 
-export function tipoDaMovimentacao(transaction: Transaction): TipoDeMovimentacao {
-  if (!ehMovimentacaoDePatrimonio(transaction)) return '';
-  if (transaction.type === 'income') return 'rendimento';
+export function tipoDaMovimentacao(
+  transaction: Transaction,
+  contasDeInvestimento?: ReadonlySet<string>,
+): TipoDeMovimentacao {
+  const vinculada = Boolean(
+    transaction.goalId || transaction.investmentId || transaction.patrimonyItemId,
+  );
+  const tocaInvestimento =
+    contasDeInvestimento !== undefined
+    && transaction.type === 'transfer'
+    && (contasDeInvestimento.has(transaction.accountId)
+      || (transaction.toAccountId ? contasDeInvestimento.has(transaction.toAccountId) : false));
+
+  if (!vinculada && !tocaInvestimento) return '';
+  if (transaction.type === 'income') return vinculada ? 'rendimento' : '';
   if (transaction.type !== 'transfer') return '';
+
+  if (tocaInvestimento && contasDeInvestimento !== undefined) {
+    return contasDeInvestimento.has(transaction.accountId) ? 'resgate' : 'aporte';
+  }
   return transaction.accountId ? 'aporte' : 'resgate';
 }
 // ⚙️ [FIM: LIB - PATRIMONYMOVEMENTS - TIPO DA MOVIMENTACAO]
@@ -72,13 +104,14 @@ export interface MovimentacaoDoMes {
 export function movimentacaoPatrimonioDoMes(
   transactions: Transaction[],
   mes: string,
+  contasDeInvestimento?: ReadonlySet<string>,
 ): MovimentacaoDoMes {
   let aportes = 0;
   let resgates = 0;
   let rendimentos = 0;
   for (const transaction of transactions) {
     if (!transaction.date.startsWith(mes)) continue;
-    switch (tipoDaMovimentacao(transaction)) {
+    switch (tipoDaMovimentacao(transaction, contasDeInvestimento)) {
       case 'aporte':
         aportes += transaction.amount;
         break;

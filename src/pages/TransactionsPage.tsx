@@ -10,6 +10,7 @@ import { TransactionFormModal } from '../components/forms/TransactionFormModal.t
 import { Icon, resolveIcon } from '../lib/icons.tsx';
 import { alcanceDaRegra, ehRotuloEstrutural, fatorPreferencial, ROTULO_DO_FATOR, textoDaChave, validarChaveDaRegra } from '../lib/categorizer.ts';
 import { isImported, mudancaEmLote, sourceLabel } from '../lib/transactionSource.ts';
+import { pertenceAConta } from '../lib/transactionAccount.ts';
 import { useWorkspaceConfig } from '../hooks/useWorkspaceConfig.ts';
 import type { Transaction } from '../types/index.ts';
 
@@ -44,7 +45,7 @@ export const TransactionsPage: React.FC = () => {
       .filter((t) => {
         if (filter.type && t.type !== filter.type) return false;
         if (filter.category && t.categoryId !== filter.category) return false;
-        if (filter.account && t.accountId !== filter.account) return false;
+        if (filter.account && !pertenceAConta(t, filter.account)) return false;
         if (filter.status && t.status !== filter.status) return false;
         if (filter.search && !t.description.toLowerCase().includes(filter.search.toLowerCase())) return false;
         if (filter.origin === 'imported' && !isImported(t)) return false;

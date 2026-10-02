@@ -70,6 +70,12 @@ export interface MercadoPagoSyncSummary {
   days: number;
   /** Horas usadas na busca CURTA ("última hora"/"último dia"); `null` nas demais. */
   hours?: number | null;
+  /**
+   * §Saldo: o saldo da conta ficou **negativo** e não há um "Saldo inicial" registrado. Sinaliza
+   * que a janela importada não cobre o dinheiro que já existia — a tela orienta a registrar o
+   * ponto de partida (um **lançamento**, nunca um campo da conta).
+   */
+  saldoSemPontoDePartida?: boolean;
 }
 
 /**
@@ -117,6 +123,17 @@ export function syncMudouAlgo(resumo: MercadoPagoSyncSummary): boolean {
     (resumo.transactionsRestored ?? 0) > 0 ||
     (resumo.statusUpdated ?? 0) > 0
   );
+}
+
+/**
+ * §Saldo: o sync sinalizou que falta o PONTO DE PARTIDA (o lançamento "Saldo inicial") da conta?
+ *
+ * O saldo de uma conta `app` é o resultado das movimentações — e a janela importada pode não
+ * cobrir o dinheiro que já existia. Nesse caso o saldo fica negativo e a tela orienta a registrar
+ * o Saldo inicial, em vez de aceitar o número negativo em silêncio.
+ */
+export function precisaRegistrarSaldoInicial(resumo: MercadoPagoSyncSummary): boolean {
+  return resumo.saldoSemPontoDePartida === true;
 }
 
 /** Estado da integração para o usuário atual (decide se o card aparece). */

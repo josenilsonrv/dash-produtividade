@@ -132,5 +132,32 @@ def test_mes_sem_movimentacao_e_zero() -> None:
         "liquido": 0,
         "rendimentos": 0,
     }
+# 🧪 [INÍCIO: TESTE - MOVIMENTACAO POR CONTA DE INVESTIMENTO]
+def test_movimentacao_por_conta_de_investimento() -> None:
+    """§22: QUALQUER conta `investment` rende aporte/resgate — sem vinculo com meta/item.
+
+    E' o que faz a regra valer por TIPO de conta: o usuario cria a conta como "Investimento" e o
+    transfer de/para ela ja' conta como movimentacao de patrimonio.
+    """
+    contas = frozenset({"cofrinho"})
+    aporte = {
+        "type": "transfer", "accountId": "corrente", "toAccountId": "cofrinho",
+        "amount": 100, "date": "2026-09-10",
+    }
+    resgate = {
+        "type": "transfer", "accountId": "cofrinho", "toAccountId": "corrente",
+        "amount": 40, "date": "2026-09-20",
+    }
+    assert tipo_da_movimentacao(aporte, contas) == "aporte"
+    assert tipo_da_movimentacao(resgate, contas) == "resgate"
+    # Sem o conjunto de contas, o comportamento antigo (so vinculo) e' mantido — paridade travada.
+    assert tipo_da_movimentacao(aporte) == ""
+    assert movimentacao_do_mes([aporte, resgate], "2026-09", contas) == {
+        "aportes": 100,
+        "resgates": 40,
+        "liquido": 60,
+        "rendimentos": 0,
+    }
+# 🧪 [FIM: TESTE - MOVIMENTACAO POR CONTA DE INVESTIMENTO]
 # 🧪 [FIM: TESTE - MOVIMENTACAO DE PATRIMONIO]
 # 🧪 [FIM: TESTE - PATRIMONY_PARITY]

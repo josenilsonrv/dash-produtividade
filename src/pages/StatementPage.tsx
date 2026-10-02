@@ -8,6 +8,7 @@ import { Icon } from '../lib/icons.tsx';
 import { downloadText, toCsv } from '../lib/download.ts';
 import { formatMonthLabel, getCurrentMonth, monthsFromDates } from '../lib/format.ts';
 import { saldoEmContasCorrentes } from '../lib/saldo.ts';
+import { pertenceAConta } from '../lib/transactionAccount.ts';
 import type { Transaction } from '../types/index.ts';
 
 /** Extrato: visão cronológica com saldo acumulado, filtros por mês/conta/tipo. */
@@ -24,7 +25,7 @@ export const StatementPage: React.FC = () => {
   const filtered = useMemo(() => {
     return transactions
       .filter((t) => t.date.startsWith(month))
-      .filter((t) => (accountId ? t.accountId === accountId || t.toAccountId === accountId : true))
+      .filter((t) => pertenceAConta(t, accountId))
       .filter((t) => (type ? t.type === type : true))
       .filter((t) => t.description.toLowerCase().includes(search.trim().toLowerCase()));
   }, [transactions, month, accountId, type, search]);

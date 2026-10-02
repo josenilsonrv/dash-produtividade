@@ -90,4 +90,42 @@ describe('histórico da subcategoria e a linha do mês', () => {
   });
 });
 // 🧪 [FIM: TESTE - HISTORICO E MES]
+// 🧪 [INÍCIO: TESTE - MOVIMENTACAO POR CONTA DE INVESTIMENTO]
+describe('movimentação por CONTA de investimento (por TIPO, §22)', () => {
+  const cofrinho = new Set(['cofrinho']);
+  const semVinculo = { investmentId: undefined, goalId: undefined, patrimonyItemId: undefined };
+
+  it('transfer corrente → conta investimento é APORTE', () => {
+    const t = tx({ ...semVinculo, accountId: 'corrente', toAccountId: 'cofrinho' });
+    expect(ehMovimentacaoDePatrimonio(t, cofrinho)).toBe(true);
+    expect(tipoDaMovimentacao(t, cofrinho)).toBe('aporte');
+  });
+
+  it('transfer conta investimento → corrente é RESGATE', () => {
+    const t = tx({ ...semVinculo, accountId: 'cofrinho', toAccountId: 'corrente' });
+    expect(tipoDaMovimentacao(t, cofrinho)).toBe('resgate');
+  });
+
+  it('vale para QUALQUER conta investment — e não para outra conta', () => {
+    const t = tx({ ...semVinculo, accountId: 'corrente', toAccountId: 'cofrinho' });
+    expect(tipoDaMovimentacao(t, new Set(['outra']))).toBe('');
+  });
+
+  it('sem o conjunto de contas, mantém o comportamento antigo (só vínculo)', () => {
+    const t = tx({ ...semVinculo, accountId: 'corrente', toAccountId: 'cofrinho' });
+    expect(ehMovimentacaoDePatrimonio(t)).toBe(false);
+    expect(tipoDaMovimentacao(t)).toBe('');
+  });
+
+  it('a linha do mês soma o resgate vindo da conta de investimento', () => {
+    const mes = movimentacaoPatrimonioDoMes(
+      [tx({ ...semVinculo, accountId: 'cofrinho', toAccountId: 'corrente', amount: 250 })],
+      '2026-09',
+      cofrinho,
+    );
+    expect(mes.resgates).toBe(250);
+    expect(mes.liquido).toBe(-250);
+  });
+});
+// 🧪 [FIM: TESTE - MOVIMENTACAO POR CONTA DE INVESTIMENTO]
 // ⚙️ [FIM: LIB - PATRIMONYMOVEMENTS]

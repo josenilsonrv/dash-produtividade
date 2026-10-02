@@ -116,6 +116,45 @@ def creditar_destino_das_transferencias(db: Session, transaction_ids: Iterable[s
 # ⚙️ [FIM: DOMÍNIO - BALANCES - CREDITAR DESTINO DAS TRANSFERENCIAS]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - BALANCES - TEM SALDO INICIAL]
+def tem_saldo_inicial(db: Session, account_id: str) -> bool:
+    """A conta JA tem o PONTO DE PARTIDA registrado como LANCAMENTO?
+
+    O "Saldo inicial" nao e' campo da conta: e' um LANCAMENTO de receita na categoria de sistema
+    `saldo-inicial` (`src/lib/openingBalance.ts`, espelho em `domain/system_categories.py`).
+    Enquanto ele nao existir, o saldo de uma conta cujo valor o app calcula (Mercado Pago) e' so' o
+    resultado das movimentacoes que o app tem. Como o provedor busca apenas a JANELA pedida, o
+    dinheiro que JA estava na conta antes dela nao aparece — e o numero pode ficar NEGATIVO sem
+    nenhum lancamento que justifique.
+
+    E' o gatilho da salvaguarda do sync: com o saldo negativo e SEM este lancamento, o resumo
+    sinaliza (`saldoSemPontoDePartida`) para a tela orientar o usuario a registrar o ponto de
+    partida — em vez de gravar o negativo calado.
+    """
+    from sqlalchemy import select
+
+    from ..models import Category, Transaction
+    from .system_categories import CHAVE_SALDO_INICIAL
+
+    categoria_ids = (
+        db.execute(select(Category.id).where(Category.categoryKey == CHAVE_SALDO_INICIAL))
+        .scalars()
+        .all()
+    )
+    if not categoria_ids:
+        return False
+    achou = db.execute(
+        select(Transaction.id)
+        .where(
+            Transaction.accountId == account_id,
+            Transaction.categoryId.in_(list(categoria_ids)),
+        )
+        .limit(1)
+    ).first()
+    return achou is not None
+# ⚙️ [FIM: DOMÍNIO - BALANCES - TEM SALDO INICIAL]
+
+
 # ⚙️ [INÍCIO: DOMÍNIO - BALANCES - SALDO DAS MOVIMENTACOES]
 def saldo_das_movimentacoes(db: Session, account_id: str) -> float:
     """Saldo da conta somando as movimentacoes JA REALIZADAS (receitas menos despesas).

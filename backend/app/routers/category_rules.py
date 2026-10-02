@@ -105,7 +105,8 @@ def _converter_para_transferencia(
 def _reaplicar(db: Session, regra: CategoryRule, user_id: str | None) -> tuple[int, int]:
     """Aplica a regra aos lancamentos que JA existem. Devolve `(alterados, ignorados)`.
 
-    E o que faz "ensinar uma vez" valer tambem para o historico. NUNCA sobrescreve:
+    E o que faz "ensinar uma vez" valer tambem para o historico. Para regra de CATEGORIA, NUNCA
+    sobrescreve:
 
     - `manual` (escolha do usuario) e `system` (acao de sistema) — §M9/D4;
     - `userEdited` (§50): o que o usuario ASSUMIU (titulo/categoria/tipo/destino...) vence a regra,
@@ -116,6 +117,12 @@ def _reaplicar(db: Session, regra: CategoryRule, user_id: str | None) -> tuple[i
     dinheiro deixa de ser receita/despesa e passa a ser movimentacao entre contas — as contas
     precisam refletir isso, senao o Saldo seguiria contando a leitura antiga. Por isso a conversao
     e' deliberada e so' acontece quando o usuario pede (`applyNow`).
+
+    DIFERENCA no `userEdited` (§47 x §50): cravar o DESTINO e' uma DECLARACAO ("estas linhas sao
+    movimentacoes para esta conta"), entao na TRANSFERENCIA a intencao explicita vence o
+    `userEdited` — todas as linhas de mesma nomenclatura passam a ter o destino. A conversao so'
+    troca tipo/destino/categoria: titulo, anotacoes e o vinculo com a importacao continuam
+    intactos.
 
     `ignorados` conta apenas os que CASARAM com a regra e seriam alterados de fato — ruido de
     linhas sem relacao com a regra nao entra na conta.
@@ -150,7 +157,10 @@ def _reaplicar(db: Session, regra: CategoryRule, user_id: str | None) -> tuple[i
         )
         if not casou:
             continue
-        if linha.userEdited:
+        # §47 x §50: CATEGORIA respeita o que o usuario assumiu; TRANSFERENCIA nao — cravar o
+        # destino e' uma DECLARACAO, e a intencao explicita vence o `userEdited` (titulo, anotacoes
+        # e vinculo com a importacao seguem intactos; a conversao so' troca tipo/destino/categoria).
+        if linha.userEdited and not transferencia:
             ignorados += 1
             continue
         if transferencia:
@@ -315,9 +325,15 @@ def update_rule(
         regra.active = bool(payload["active"])
 
     regra.updatedAt = _agora()
+    # §47: editar a regra TAMBEM reaplica ao historico quando o cliente pede (`applyNow`). Antes
+    # so' o POST reaplicava: quem editava o DESTINO numa regra ja' existente via a regra mudar e
+    # NADA acontecer com os lancamentos anteriores.
+    aplicados, ignorados = (
+        _reaplicar(db, regra, user_id) if payload.get("applyNow") else (0, 0)
+    )
     db.commit()
     db.refresh(regra)
-    return regra.to_dict()
+    return {**regra.to_dict(), "applied": aplicados, "ignored": ignorados}
 
 
 @router.delete("/{rule_id}")

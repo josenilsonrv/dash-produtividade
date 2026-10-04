@@ -17,10 +17,106 @@ from sqlalchemy import and_, or_, select
 from sqlalchemy.orm import Session
 
 from ..models import Account, Transaction
+from .provenance import INTERNAL_SOURCES
 
 
 MOTIVO_SEM_DESTINO = 'SEM_DESTINO'
 MOTIVO_ORIGEM_INEXISTENTE = 'ORIGEM_INEXISTENTE'
+
+
+# ETAPAS da cascata (§44). `triagem` e o valor de APRESENTACAO da coluna NULA (`NULL` no banco):
+# o importado/sincronizado nasce sem etapa e o primeiro passo e CLASSIFICAR o tipo.
+ETAPA_TRIAGEM = 'triagem'
+ETAPA_RECEITA = 'receita'
+ETAPA_TRANSFERENCIA = 'transferencia'
+ETAPA_CATEGORIA = 'categoria'
+ETAPA_CONCLUIDO = 'concluido'
+
+# Ordem da cascata (triagem primeiro; concluidos por ultimo).
+ETAPAS = (ETAPA_TRIAGEM, ETAPA_RECEITA, ETAPA_TRANSFERENCIA, ETAPA_CATEGORIA, ETAPA_CONCLUIDO)
+
+
+# ⚙️ [INÍCIO: DOMÍNIO - CONCILIATION - ETAPA PARA TIPO]
+def etapa_para_tipo(tipo: str) -> str:
+    '''A ETAPA em que um lancamento entra depois da TRIAGEM, pelo tipo decidido (§44).
+
+    - receita  -> falta a CONTA (onde o dinheiro entrou);
+    - transferencia -> faltam as PONTAS (origem/destino);
+    - despesa (e qualquer outro) -> falta a CATEGORIA.
+    '''
+    if tipo == 'transfer':
+        return ETAPA_TRANSFERENCIA
+    if tipo == 'income':
+        return ETAPA_RECEITA
+    return ETAPA_CATEGORIA
+# ⚙️ [FIM: DOMÍNIO - CONCILIATION - ETAPA PARA TIPO]
+
+
+# ⚙️ [INÍCIO: DOMÍNIO - CONCILIATION - ETAPA DA LINHA]
+def etapa_da_linha(linha: Transaction) -> str:
+    '''A etapa de UM lancamento: a coluna gravada, com `NULL` apresentado como `triagem`.'''
+    return str(linha.conciliationStage or '') or ETAPA_TRIAGEM
+# ⚙️ [FIM: DOMÍNIO - CONCILIATION - ETAPA DA LINHA]
+
+
+# ⚙️ [INÍCIO: DOMÍNIO - CONCILIATION - ITEM DA FILA]
+def item_da_conciliacao(linha: Transaction) -> dict[str, Any]:
+    '''O item que a tela de Conciliacao recebe: o lancamento INTEIRO + a `etapa`.
+
+    O `motivo` (quando e transferencia) e decidido por quem tem as CONTAS em maos
+    (`fila_da_conciliacao`), porque so ela sabe se a ponta citada ainda existe.
+    '''
+    item = linha.to_dict()
+    item['etapa'] = etapa_da_linha(linha)
+    return item
+# ⚙️ [FIM: DOMÍNIO - CONCILIATION - ITEM DA FILA]
+
+
+# ⚙️ [INÍCIO: DOMÍNIO - CONCILIATION - FILA]
+def fila_da_conciliacao(db: Session, workspace_id: str, limite: int = 200) -> dict[str, Any]:
+    '''A CASCATA inteira de um workspace (§44): os itens agrupados por ETAPA + os contadores.
+
+    Le UMA vez os lancamentos de FORA (importado/sincronizado) e os agrupa pela coluna
+    `conciliationStage` (`NULL` = triagem). A lista de cada grupo e LIMITADA (`limite`) — a tela
+    nao precisa do historico inteiro — mas o CONTADOR e do conjunto completo.
+    '''
+    contas_existem = {
+        str(identificador)
+        for identificador in db.execute(
+            select(Account.id).where(Account.workspaceId == workspace_id)
+        ).scalars().all()
+    }
+    linhas = (
+        db.execute(
+            select(Transaction)
+            .where(
+                Transaction.workspaceId == workspace_id,
+                Transaction.source.notin_(INTERNAL_SOURCES),
+            )
+            .order_by(Transaction.date.desc(), Transaction.id)
+        )
+        .scalars()
+        .all()
+    )
+
+    grupos: dict[str, list[dict[str, Any]]] = {etapa: [] for etapa in ETAPAS}
+    counts: dict[str, int] = {etapa: 0 for etapa in ETAPAS}
+
+    for linha in linhas:
+        etapa = etapa_da_linha(linha)
+        if etapa not in grupos:
+            etapa = ETAPA_TRIAGEM
+        counts[etapa] += 1
+        if len(grupos[etapa]) < limite:
+            item = item_da_conciliacao(linha)
+            if etapa == ETAPA_TRANSFERENCIA:
+                origem = str(linha.accountId or '')
+                if origem and origem not in contas_existem:
+                    item['motivo'] = MOTIVO_ORIGEM_INEXISTENTE
+            grupos[etapa].append(item)
+
+    return {'grupos': grupos, 'counts': counts}
+# ⚙️ [FIM: DOMÍNIO - CONCILIATION - FILA]
 
 
 # ⚙️ [INÍCIO: DOMÍNIO - CONCILIATION - CONDICAO]

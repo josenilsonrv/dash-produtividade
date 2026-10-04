@@ -60,7 +60,7 @@
 - **[registry.py · Linhas 1-69 ~]** `# 🚀 [INÍCIO: BACKEND - REGISTRY]` -> inventário de recursos + `def resource_for(name: str)`
 - **[schemas.py · Linhas 18-37 ~]** `# 🚀 [INÍCIO: BACKEND - SCHEMAS - PYTHON TYPE]` -> `def _python_type(column: Any) -> Any:`
 - **[schemas.py · Linhas 38-74 ~]** `# 🚀 [INÍCIO: BACKEND - SCHEMAS - SCHEMA FOR]` -> `def schema_for(model) -> type[BaseModel]:`
-- **[models.py · Linhas 1-800 ~]** `# 💾 [INÍCIO: BANCO DE DADOS - MODELS]` -> tabelas (contas, lançamentos, faturas, DRE, folha, patrimônio, importações, auditoria, workspace)
+- **[models.py · Linhas 1-807 ~]** `# 💾 [INÍCIO: BANCO DE DADOS - MODELS]` -> tabelas (contas, lançamentos, faturas, DRE, folha, patrimônio, importações, auditoria, workspace)
 - **[migrations/env.py · Linhas 1-N ~]** `# 💾 [INÍCIO: MIGRAÇÃO - ENV]` -> Alembic (⚠️ `versions/` é gerado — não marcar)
 
 ## Implementação: 🚨 Segurança e 🔍 Logs
@@ -85,7 +85,7 @@
 | `accounts.py` | 53 | `DOMÍNIO - ACCOUNTS` |
 | `balances.py` | 364 | `DOMÍNIO - BALANCES` |
 | `categorization.py` | 601 | `DOMÍNIO - CATEGORIZATION` |
-| `conciliation.py` | 93 | `DOMÍNIO - CONCILIATION` |
+| `conciliation.py` | 189 | `DOMÍNIO - CONCILIATION` |
 | `dates.py` | 99 | `DOMÍNIO - DATES` |
 | `dedup.py` | 439 | `DOMÍNIO - DEDUP` |
 | `defaults.py` | 25 | `DOMÍNIO - DEFAULTS` |
@@ -232,7 +232,7 @@
 | `audit.py` | 62 | `ROTA - AUDIT` |
 | `categories.py` | 169 | `ROTA - CATEGORIES` |
 | `category_rules.py` | 443 | `ROTA - CATEGORY RULES` |
-| `conciliation.py` | 127 | `ROTA - CONCILIATION` |
+| `conciliation.py` | 304 | `ROTA - CONCILIATION` |
 | `generic.py` | 286 | `ROTA - GENERIC` |
 | `goals.py` | 130 | `ROTA - GOALS` |
 | `imports.py` | 784 | `ROTA - IMPORTS` |
@@ -249,7 +249,7 @@
 | `transactions.py` | 783 | `ROTA - TRANSACTIONS` |
 | `workspaces.py` | 109 | `ROTA - WORKSPACES` |
 
-> **§44 — TRANSFERÊNCIAS SEM CONTRAPARTE entram na Conciliação (`conciliation.py`):** uma transferência IMPORTADA pode chegar sem a outra ponta (o Pote do Mercado Pago que o app não tem, ou a conta de destino APAGADA). O domínio `domain/conciliation.py::transferencias_sem_contraparte` DETECTA (`type=transfer` com destino vazio ou conta citada inexistente) e a rota expõe `GET /api/conciliation/transfers` (lista, leitura pura) + `POST /api/conciliation/transfers/{id}/resolve` — COMPLETA a ponta (categoria NEUTRA de transferência) ou CONVERTE em `income`/`expense`, sempre pelo FLUXO ÚNICO (`domain.lancamentos.atualizar`, §50), com a trava §59 e re-base do saldo (`saldo_das_movimentacoes`). O front (`src/services/conciliation.ts` + o card `ReconciliationPage`) leva o caso à tela. Reparo do histórico: `scripts/conciliar-transferencias-mp.py --pote <id> --carteira <id> [--apply]`. Cobertura: `backend/tests/test_transferencias_a_conciliar.py`.
+> **§44 — TRANSFERÊNCIAS SEM CONTRAPARTE entram na Conciliação (`conciliation.py`):** uma transferência IMPORTADA pode chegar sem a outra ponta (o Pote do Mercado Pago que o app não tem, ou a conta de destino APAGADA). O domínio `domain/conciliation.py::transferencias_sem_contraparte` DETECTA (`type=transfer` com destino vazio ou conta citada inexistente) e a rota expõe `GET /api/conciliation/transfers` (lista, leitura pura) + `POST /api/conciliation/transfers/{id}/resolve` — COMPLETA a ponta (categoria NEUTRA de transferência) ou CONVERTE em `income`/`expense`, sempre pelo FLUXO ÚNICO (`domain.lancamentos.atualizar`, §50), com a trava §59 e re-base do saldo (`saldo_das_movimentacoes`). O front (`src/services/conciliation.ts` + o card `ReconciliationPage`) leva o caso à tela. Reparo do histórico: `scripts/conciliar-transferencias-mp.py --pote <id> --carteira <id> [--apply]`. **Na CASCATA (§44 acima)** essa detecção vira a etapa **TRANSFERÊNCIA** do `GET /api/conciliation/queue` (bloco `... - BLOCO TRANSFERENCIA]`). Cobertura: `backend/tests/test_transferencias_a_conciliar.py` e `test_conciliacao_cascata.py`.
 
 ## Implementação: 🔄 Serviços de apoio — `backend/app/services/` (9 arquivos, ~1,7 mil linhas)
 > Efeitos colaterais e integrações: auditoria, fila de importação, provedores (Pluggy/Mercado Pago), rate limit, tempo real e storage.
@@ -293,7 +293,7 @@
 | `ProfitDistributionPage.tsx` | 285 | `PÁGINA - PROFITDISTRIBUTION` |
 | `ProLaborePage.tsx` | 315 | `PÁGINA - PROLABORE` |
 | `ReceivablesPage.tsx` | 291 | `PÁGINA - RECEIVABLES` |
-| `ReconciliationPage.tsx` | 270 | `PÁGINA - RECONCILIATION` |
+| `ReconciliationPage.tsx` | 931 | `PÁGINA - RECONCILIATION` |
 | `RecurringPage.tsx` | 345 | `PÁGINA - RECURRING` |
 | `ReportsPage.tsx` | 156 | `PÁGINA - REPORTS` |
 | `RevenuesPage.tsx` | 297 | `PÁGINA - REVENUES` |
@@ -308,7 +308,7 @@
 
 > **§UX — o cadastro LATERAL fecha ao salvar (a janela do celular):** toda tela com `aside` (`OperationalPageLayout` + `QuickEntryPanel`) é DONA da própria janela do celular: passa `mobileEntryOpen` + `onMobileEntryOpenChange` e a FECHA no caminho de SUCESSO (`setEntradaAberta(false)`), depois da validação — em erro de validação a janela continua aberta com os avisos à vista. Antes o layout usava estado INTERNO e a janela continuava aberta depois de salvar (o usuário cadastrava e ficava preso na modal; o botão parecia "não fazer nada"). Blocos `// 🎨 [INÍCIO: PÁGINA - <NOME> - JANELA DO CELULAR]` / `... FECHAMENTO DA JANELA]`. Trava: `src/tests/layoutMobile.test.ts` (`a janela de cadastro do celular FECHA ao salvar`).
 
-> **§44 — a CONCILIAÇÃO lê FATIA (T3/§2 do plano fase 3):** `ReconciliationPage.tsx` **não** lê mais a coleção inteira de `transactions`. Ela pede ao servidor só os IMPORTADOS de um dos lados — `GET /api/transactions?imported=true&reconciled=<bool>` (+ `/count` para os contadores) — e as "Possíveis correspondências" saem de `importJobs` (pequeno) + o **PAR** guardado em cada `possibleItems` (`matchedTransactionId` + `matchedLevel`), buscando o original por id (`GET /api/transactions/{id}`). Antes a tela recomparava cada item contra a BASE INTEIRA (`findDuplicateEntreContas`). O backend monta o PAR em `domain/ingest.py::itens_conciliacao`; o filtro `reconciled` vive em `routers/transactions.py` (lista e `/count`). `RECURSOS_DA_PAGINA.reconciliation` perdeu `transactions`. `AppContext.setTransactionReconciliation`/`confirmPossibleItem` invalidam a fatia (`queries.invalidarFatia('transactions')`). Travas: `test_dedup_cruzada.py::test_item_de_conciliacao_guarda_o_par` e `::test_filtro_reconciled_separa_os_importados`. **§64/§45 — seção "Não categorizadas":** a tela ganhou um card que lista os IMPORTADOS **sem categoria** pela MESMA régua do servidor (`?imported=true&semCategoria=true`, + `/count`) e permite categorizar **por linha** (`<select>`) e **em LOTE** (checkbox + "Aplicar categoria"), sempre pelo FLUXO ÚNICO (`mudancaEmLote` + `updateTransaction` → `categorySource="manual"`, §50). Os DOIS caminhos oferecem **"Tornar permanente"** (§45) → `addCategoryRule` (`fatorPreferencial`/`textoDaChave`/`validarChaveDaRegra`, com prévia de alcance por `fetchRulePreview`). A linha sai da fatia na hora (`invalidarFatia('transactions')`, `useCollection fatiado`). Blocos `// 🎨 [INÍCIO: PÁGINA - RECONCILIATION - NAO CATEGORIZADAS]` (lógica) e `... - CARTAO NAO CATEGORIZADAS]` (card). Trava: `src/tests/conciliacaoNaoCategorizadas.test.ts`.
+> **§44 — a CONCILIAÇÃO é uma CASCATA (Triagem → Receita → Transferência → Categorias → Concluídos).** A tela `ReconciliationPage.tsx` deixou de ser uma lista de conferência: sobre **importados + sincronizados** (os manuais já nascem prontos no formulário) ela monta uma fila que o usuário percorre, e o que ele resolve sai da etapa e se **empilha em "Concluídos"** (animação `AnimatePresence`/`motion`, já usada em Budget/Goals/CreditCards). As etapas: **(1) TRIAGEM** — o usuário diz se cada item é *receita*, *transferência* ou *despesa* (ou **"sem categoria"**, que já conclui, §64, ou **descarta** o que não deveria existir); **(2) RECEITA** — define a **CONTA** onde o dinheiro entrou (a conta sugerida já vem pré-selecionada, um clique confirma); **(3) TRANSFERÊNCIA** — define a **ORIGEM** (o que sai) e o **DESTINO** (o que entra) — é a antiga resolução das transferências sem contraparte; **(4) CATEGORIA** — dá categoria às **despesas** (e às receitas já com conta), com **"Tornar permanente"** (§45). Tudo é **lote + item a item** (triagem, conta, transferência e categoria). **As duplicatas entraram na TRIAGEM:** o par que a dedup achou (`possibleItems`: `matchedTransactionId`/`matchedLevel`) aparece na MESMA fila ("já existe: … ×") e o usuário decide *é duplicata (descarta)* ou *não é (segue na cascata)*. **Estado:** `transactions` ganhou `conciliationStage` (migração `e9c1d3b5a7f2`; `NULL` = a triar; `receita`/`transferencia`/`categoria`/`concluido`) e `reconciled` virou o **espelho booleano de "concluído"** — por isso o ✓ **manual** sumiu e o backfill marcou o que já estava conciliado. **Backend:** `GET /api/conciliation/queue` devolve os itens **agrupados por etapa + contadores** (`domain/conciliation.py::fila_da_conciliacao`; itens `source notin INTERNAL_SOURCES`, `NULL` = triagem) e as ações são `POST /api/conciliation/{id}/classify|account|category|discard` + o `POST /api/conciliation/transfers/{id}/resolve` de sempre — todas pelo FLUXO ÚNICO (`domain.lancamentos.atualizar`, §50) com a trava §59 e re-base do saldo das contas `app`. O **descartar** registra o `externalId` como ignorado (`ignored`, §R4) para o provedor não recriar. **Front:** `services/conciliation.ts` (queue + ações) e a lib pura `lib/conciliacao.ts` (etapas, rótulos e `contaSugerida`). `RECURSOS_DA_PAGINA.reconciliation` segue `['accounts','importJobs']`. Travas: `backend/tests/test_conciliacao_cascata.py`, `test_transferencias_a_conciliar.py`, `src/tests/conciliacaoNaoCategorizadas.test.ts` e `src/lib/conciliacao.test.ts`.
 
 > **§3 — telas de LISTA leem FATIA (T3/`docs/plano-fase3-fatias-e-agregados.md`):** as telas de volume deixaram de ler a coleção inteira de `transactions` via `useApp()` e passaram a usar `useConsultaFatiada` (`services/queries.ts`): **RevenuesPage** (mês + `transactions/months?type=income`), **ReceivablesPage** (fatia do DIA, só para a idempotência `recv:<id>`), **ProfitDistributionPage** (DRE do servidor `GET /api/analytics/dre` + fatia do dia da retirada) e **CreditCardsPage**/**CreditCardExpandedPanel** (fatia por `cardId`, um tile por cartão). O backend ganhou **um único apoio** em `routers/transactions.py::list_months` (parâmetro `type` opcional — sem ele, comportamento atual). `RECURSOS_DA_PAGINA` perdeu `transactions` nessas telas; a trava é `src/lib/paginaRecursos.test.ts` ("telas migradas para FATIA não hidratam a coleção de transactions inteira"). Teste do apoio: `test_api_transactions.py::test_meses_filtra_por_tipo`. As telas de volume que dependem de agregação (Expenses/média, Installments, Patrimony/Cards agregados, Dashboard) entram na Etapa 2 (endpoints de servidor).
 
@@ -323,6 +323,7 @@
 | `categoryRules.ts` | 80 | `SERVIÇO - CATEGORYRULES` |
 | `collection.test.ts` | 136 | `TESTE - COLLECTION` |
 | `collection.ts` | 519 | `SERVIÇO - COLLECTION` |
+| `conciliation.ts` | 120 | `SERVIÇO - CONCILIATION` |
 | `db.ts` | 368 | `SERVIÇO - DB` |
 | `goalMovements.test.ts` | 62 | `TESTE - GOALMOVEMENTS` |
 | `goalMovements.ts` | 42 | `SERVIÇO - GOALMOVEMENTS` |
@@ -381,6 +382,8 @@
 
 > **`listaPaginada.ts`** — ESTADO DA PAGINAÇÃO de uma lista que cresce por ROLAGEM: `estadoDaPaginacao({ total, quantidade, limite, contando, erro })` devolve `{ podeCarregarMais, texto, aviso, resumo }`. Existe por um defeito real: a `TransactionsPage` decidia "tem mais" com `visiveis.length < total` e, quando o `/count` falhava (backend desatualizado respondendo 404), o `total` caía para o que já estava na tela — a lista travava nos **20** do primeiro lote, sem botão e sem rolagem, com o histórico inalcançável **em silêncio**. Sem contagem, o fim da lista só se prova por um **lote INCOMPLETO** (veio menos que o `limite` pedido); até lá a rolagem segue pedindo e a tela avisa que o total não pôde ser contado. Trava: `src/lib/listaPaginada.test.ts`.
 
+> **`conciliacao.ts`** — regras PURAS da Conciliação em CASCATA (§44): `ORDEM_DA_CASCATA`, `TITULO_DA_ETAPA`/`DESCRICAO_DA_ETAPA`, `estaConcluido` e `contaSugerida` (a CONTA que já vem pré-selecionada na etapa Receita: a do próprio lançamento; senão a primeira CONTA CORRENTE, §59). Consumido por `ReconciliationPage`. Trava: `src/lib/conciliacao.test.ts`.
+
 ## Implementação: 🎨 Componentes — `src/components/` (61 arquivos, ~9,6 mil linhas)
 
 > **`ui/FormPanel.tsx`** — CADASTRO AO LADO (o par NÃO-modal do `FormModal`): o MESMO formulário (campos + validação + submit + excluir/cancelar + rodapé), sem overlay, dentro de um `Card` — vive na coluna esquerda (`OperationalPageLayout.aside`). O `FormModal` ganhou a prop **`variant`** (`'modal' | 'panel'`): `'modal'` (padrão) mantém a janela (o "+" global do menu inferior, o Orçamento no PC, os gerenciadores) e `'panel'` renderiza o `FormPanel`. Os formulários das seções (`AccountFormModal`, `CardFormModal`, `GoalFormModal`, `InvestmentFormModal`, `ReceivableFormModal`, `ClientFormModal`, `TransactionFormModal`) aceitam `variant`/`footer` — o container é escolhido pela página e a regra continua escrita UMA vez. Pares `// 🎨 [INÍCIO: COMPONENTE - FORMPANEL]` e `// 🎨 [INÍCIO: COMPONENTE - FORMMODAL]`.
@@ -392,9 +395,9 @@
 ## Implementação: 🧪 Testes
 | Grupo | Arquivos | Linhas | Marcador (âncora) |
 | --- | --- | --- | --- |
-| `backend/tests/` (pytest) | 58 | ~14,2 mil | `# 🧪 [INÍCIO: TESTE - <NOME>]` |
+| `backend/tests/` (pytest) | 59 | ~14,3 mil | `# 🧪 [INÍCIO: TESTE - <NOME>]` |
 | `src/tests/` (auditorias) | 11 | ~1,0 mil | `// 🧪 [INÍCIO: TESTE - <NOME>]` |
-| `src/**/*.test.ts(x)` (vitest) | 60 | ~6 mil | `// 🧪 [INÍCIO: TESTE - <NOME>]` |
+| `src/**/*.test.ts(x)` (vitest) | 61 | ~6,1 mil | `// 🧪 [INÍCIO: TESTE - <NOME>]` |
 
 > Destaques do backend: `test_inspecao_sistema.py` (saúde/avisos/tempo real/webhooks), `*_parity.py` (paridade de cálculo — agora também `test_dre_parity.py`, a DRE), `test_security.py`, `test_rate_limit.py`, `test_rls_integration.py` (exige Supabase).
 

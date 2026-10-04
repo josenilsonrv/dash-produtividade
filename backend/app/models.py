@@ -425,6 +425,13 @@ class Transaction(Base):
     externalId: Mapped[str | None] = mapped_column("externalId", String(128), nullable=True, index=True)
     fitid: Mapped[str | None] = mapped_column("fitid", String(128), nullable=True, index=True)
     reconciled: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    # ETAPA da CONCILIACAO em CASCATA (§44). Um lancamento IMPORTADO/sincronizado percorre:
+    # `NULL` (triagem, ainda nao classificado) -> `receita` (falta a CONTA) | `transferencia`
+    # (faltam as PONTAS) | `categoria` (falta a CATEGORIA) -> `concluido` (terminou).
+    # `reconciled` continua sendo o espelho booleano de "concluido" (compatibilidade do filtro).
+    conciliationStage: Mapped[str | None] = mapped_column(
+        "conciliationStage", String(16), nullable=True
+    )
     # Fatores de contraparte que a sincronizacao detectou (§45): lista ordenada de
     # `{kind, name, id, source, confidence}`, com `kind` em merchant/person/institution.
     # E o que permite categorizar por estabelecimento/pessoa/instituicao sem depender da

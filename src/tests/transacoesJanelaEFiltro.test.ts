@@ -122,4 +122,20 @@ describe('Transações — filtro "Não categorizadas" (§64)', () => {
   });
 });
 // 🧪 [FIM: TESTE - TRANSACOES FILTRO SEM CATEGORIA]
+// 🧪 [INÍCIO: TESTE - TRANSACOES BUSCA MOBILE E TOTAL]
+describe('Transações — busca (§65)', () => {
+  const pagina = (): string => fonte('../pages/TransactionsPage.tsx');
+
+  it('o campo de busca fica ACIMA do filtro de mês no mobile (ordem visual)', () => {
+    const texto = pagina();
+    // `order-first` no mobile; `sm:order-none` devolve a posição original no desktop.
+    expect(texto).toContain('order-first sm:order-none');
+  });
+
+  it('a busca continua indo para o servidor (lista e contagem)', () => {
+    const texto = pagina();
+    expect(texto.match(/search: filter\.search\.trim\(\) \|\| undefined,/g)?.length).toBe(2);
+  });
+});
+// 🧪 [FIM: TESTE - TRANSACOES BUSCA MOBILE E TOTAL]
 // 🧪 [FIM: TESTE - TRANSACOESJANELAEFILTRO]

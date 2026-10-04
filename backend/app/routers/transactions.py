@@ -11,7 +11,7 @@ from typing import Any
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Query
 from pydantic import ValidationError
-from sqlalchemy import func, or_, select
+from sqlalchemy import String, func, or_, select
 from sqlalchemy.orm import Session
 
 from ..db import get_db
@@ -37,7 +37,7 @@ from ..domain.lancamentos import (
 )
 from ..domain.provenance import INTERNAL_SOURCES, assert_editable
 from ..domain.system_categories import garantir_categoria_estoque
-from ..models import InventoryMovement, InventoryProduct, Transaction
+from ..models import Account, Category, InventoryMovement, InventoryProduct, Transaction
 from ..schemas import SCHEMAS_BY_TABLE
 from ..security import get_current_user_id, owned_workspace_ids
 
@@ -78,6 +78,44 @@ def _sem_categoria() -> Any:
         Transaction.categorySource == "fallback",
     )
 # 🔄 [FIM: ROTA - TRANSACTIONS - SEM CATEGORIA]
+
+
+# 🔄 [INÍCIO: ROTA - TRANSACTIONS - BUSCA EM TODAS AS COLUNAS]
+def _busca(termo: str):
+    """§65: a BUSCA cobre TODAS as colunas da tela (texto, nomes resolvidos, data e valor).
+
+    Antes casava so a `description`. Agora: descricao + nome ORIGINAL (§53), anotacoes (`notes`), id
+    externo, CONTRA-PARTES (JSON — traz o estabelecimento/pessoa), a DATA (`YYYY-MM-DD`), o NOME da
+    categoria e o NOME da conta (origem OU destino) — exatamente os valores que a tabela mostra.
+    Quando o termo e um NUMERO, casa tambem o VALOR (a coluna e numerica; um `ilike` nela dependeria
+    do formato de cada banco). A regua e a MESMA na lista e no `/count`.
+    """
+    like = f"%{termo}%"
+    condicoes = [
+        Transaction.description.ilike(like),
+        Transaction.originalDescription.ilike(like),
+        Transaction.notes.ilike(like),
+        Transaction.externalId.ilike(like),
+        Transaction.type.ilike(like),
+        Transaction.status.ilike(like),
+        Transaction.source.ilike(like),
+        Transaction.date.ilike(like),
+        # Nomes RESOLVIDOS (a tabela mostra o nome, nao o id): categoria e conta (origem/destino).
+        Transaction.categoryId.in_(select(Category.id).where(Category.name.ilike(like))),
+        Transaction.accountId.in_(select(Account.id).where(Account.name.ilike(like))),
+        Transaction.toAccountId.in_(select(Account.id).where(Account.name.ilike(like))),
+        # Contra-partes (JSON): o NOME do estabelecimento/pessoa tambem e conteudo da linha.
+        func.cast(Transaction.counterparties, String).ilike(like),
+    ]
+    # A coluna VALOR e numerica: casa por igualdade quando o termo e um numero (aceita virgula).
+    for candidato in (termo, termo.replace(",", ".")):
+        try:
+            condicoes.append(Transaction.amount == float(candidato))
+            break
+        except ValueError:
+            continue
+    return or_(*condicoes)
+# 🔄 [FIM: ROTA - TRANSACTIONS - BUSCA EM TODAS AS COLUNAS]
 
 
 # 🔄 [INÍCIO: ROTA - TRANSACTIONS - PAGO SO EM CONTA CORRENTE]
@@ -179,9 +217,10 @@ def list_transactions(
     if to_date:
         statement = statement.where(Transaction.date <= to_date)
     if search:
-        # Busca no SERVIDOR. Antes ela rodava DEPOIS do `limit` (so sobre a fatia ja cortada);
-        # trazer para o SQL e o que torna a busca correta com paginacao.
-        statement = statement.where(Transaction.description.ilike(f"%{search}%"))
+        # Busca no SERVIDOR, em TODAS as colunas (§65). Antes casava so a descricao e rodava DEPOIS
+        # do `limit` (so sobre a fatia ja cortada); `_busca` traz a regua para o SQL e cobre os
+        # valores que a tabela mostra (nomes de categoria/conta, data, valor, contrapartes...).
+        statement = statement.where(_busca(search))
     if imported is not None:
         # Origem: IMPORTADO (veio de fora) x interno. Mesma definicao de `domain/provenance.py`.
         statement = statement.where(
@@ -283,7 +322,8 @@ def count_transactions(
     if to_date:
         statement = statement.where(Transaction.date <= to_date)
     if search:
-        statement = statement.where(Transaction.description.ilike(f"%{search}%"))
+        # Mesma regua da LISTA: a contagem fala do MESMO conjunto (§65).
+        statement = statement.where(_busca(search))
     if imported is not None:
         statement = statement.where(
             Transaction.source.notin_(INTERNAL_SOURCES)

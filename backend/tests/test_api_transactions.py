@@ -996,6 +996,53 @@ def test_filtro_sem_categoria_traz_o_vazio_e_o_chute_antigo(client: TestClient, 
     # Sem o filtro, tudo aparece.
     assert client.get("/api/transactions/count?workspaceId=w1").json()["total"] == 4
 # 🧪 [FIM: TESTE - FILTRO SEM CATEGORIA]
+# 🧪 [INÍCIO: TESTE - BUSCA EM TODAS AS COLUNAS]
+def test_busca_cobre_todas_as_colunas(client: TestClient, db_session: Session) -> None:
+    """§65: a busca casa o NOME da categoria/conta, a ANOTAÇÃO, a DATA e o VALOR — não só a descrição."""
+    _create_account(client)  # acc1 = "Conta Corrente"
+    for cid, nome in (("catMercado", "Mercado"), ("catLazer", "Lazer")):
+        resposta = client.post(
+            "/api/categories",
+            json={"id": cid, "workspaceId": "w1", "name": nome, "type": "expense"},
+        )
+        assert resposta.status_code in (200, 201), resposta.text
+
+    db_session.add_all(
+        [
+            # Casa por CATEGORIA ("Mercado") e por CONTA ("Corrente").
+            Transaction(
+                id="tCat", workspaceId="w1", type="expense", description="Compra generica",
+                amount=10, date="2026-10-02", accountId="acc1", categoryId="catMercado",
+                status="paid", tags=[],
+            ),
+            # Casa por ANOTAÇÃO, DATA e VALOR.
+            Transaction(
+                id="tNota", workspaceId="w1", type="expense", description="Outra",
+                amount=777, date="2026-09-15", accountId="acc1", notes="reembolso ferias",
+                status="paid", tags=[],
+            ),
+            Transaction(
+                id="tFora", workspaceId="w1", type="expense", description="Alheio",
+                amount=99, date="2026-08-01", accountId="acc1", categoryId="catLazer",
+                status="paid", tags=[],
+            ),
+        ]
+    )
+    db_session.commit()
+
+    def _ids(termo: str) -> set[str]:
+        linhas = client.get(f"/api/transactions?workspaceId=w1&search={termo}").json()
+        return {linha["id"] for linha in linhas}
+
+    assert _ids("Mercado") == {"tCat"}        # NOME da categoria
+    assert _ids("09-15") == {"tNota"}         # DATA (YYYY-MM-DD)
+    assert _ids("reembolso") == {"tNota"}     # ANOTAÇÃO
+    assert _ids("777") == {"tNota"}           # VALOR (numérico)
+    assert _ids("Alheio") == {"tFora"}        # descrição
+    assert "tCat" in _ids("Corrente")          # NOME da conta (todas usam acc1)
+    # A contagem segue a MESMA régua da lista.
+    assert client.get("/api/transactions/count?workspaceId=w1&search=Mercado").json()["total"] == 1
+# 🧪 [FIM: TESTE - BUSCA EM TODAS AS COLUNAS]
 # 🧪 [INÍCIO: TESTE - LIMIT E COUNT]
 def test_lista_respeita_limit_e_count_conta_tudo(client: TestClient) -> None:
     """A LISTA respeita `limit`; o `/count` conta TODO o filtro (é o que mantém o "Mostrar mais")."""

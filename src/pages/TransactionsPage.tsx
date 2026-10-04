@@ -325,7 +325,7 @@ export const TransactionsPage: React.FC = () => {
               <option key={m} value={m}>{formatMonthLabel(m)}</option>
             ))}
           </select>
-          <input type="text" placeholder="Buscar..." value={filter.search} onChange={(e) => setFilter({ ...filter, search: e.target.value })} className={inputClass} />
+          <input type="text" placeholder="Buscar..." value={filter.search} onChange={(e) => setFilter({ ...filter, search: e.target.value })} className={`${inputClass} order-first sm:order-none`} aria-label="Buscar em todas as colunas" />
           <select value={filter.type} onChange={(e) => setFilter({ ...filter, type: e.target.value })} className={inputClass}>
             <option value="">Todos os tipos</option>
             <option value="income">Receitas</option>

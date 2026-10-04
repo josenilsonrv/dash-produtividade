@@ -16,7 +16,7 @@ import { estadoDaPaginacao } from '../lib/listaPaginada.ts';
 import { formatMonthLabel } from '../lib/format.ts';
 import { fetchRulePreview } from '../services/categoryRules.ts';
 import type { AlcanceDaRegra } from '../lib/categorizer.ts';
-import { isImported, mudancaEmLote, sourceLabel } from '../lib/transactionSource.ts';
+import { estaSemCategoria, isImported, mudancaEmLote, sourceLabel } from '../lib/transactionSource.ts';
 import { classificacaoNoCiclo } from '../lib/installments.ts';
 import { STATUS_LABEL } from '../lib/financeRules.ts';
 import { useWorkspaceConfig } from '../hooks/useWorkspaceConfig.ts';
@@ -481,7 +481,7 @@ export const TransactionsPage: React.FC = () => {
                         </div>
                       </div>
                     </td>
-                    <td className="px-4 py-3 text-sm text-gray-600 dark:text-gray-300 hidden sm:table-cell">{cat?.name || 'Não categorizada'}</td>
+                    <td className="px-4 py-3 text-sm text-gray-600 dark:text-gray-300 hidden sm:table-cell">{estaSemCategoria(t) ? 'Não categorizada' : cat?.name ?? '-'}</td>
                     <td className="px-4 py-3 text-sm text-gray-600 dark:text-gray-300 hidden md:table-cell">{acc?.name || '-'}</td>
                     <td className="px-4 py-3 hidden lg:table-cell">
                       <StatusBadge status={classificacaoNoCiclo(t, contextoCartao)} />

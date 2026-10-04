@@ -60,6 +60,16 @@ export const categorySourceLabel = (source?: string): string =>
   (source && CATEGORY_SOURCE_LABEL[source]) || 'Automática';
 
 /**
+ * §64 — "SEM CATEGORIA" aos olhos do produto: vazio OU o chute final antigo ("primeira do tipo",
+ * `categorySource === 'fallback'`). É a MESMA régua do filtro `?semCategoria=true` do servidor — a
+ * linha entra na fatia "Não categorizadas" e deve ser EXIBIDA como tal. Antes a coluna mostrava o
+ * nome da categoria do CHUTE (o `categoryId` que o fallback gravou), contradizendo o filtro.
+ */
+export const estaSemCategoria = (
+  transaction: Pick<Transaction, 'categoryId' | 'categorySource'>,
+): boolean => !transaction.categoryId || transaction.categorySource === 'fallback';
+
+/**
  * A decisão de categoria é do USUÁRIO (`manual`) ou de uma AÇÃO DE SISTEMA (`system`)?
  *
  * Nenhuma das duas é sobrescrita por regra/palavra-chave/reprocessamento (§M9/D4).

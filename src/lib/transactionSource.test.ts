@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   categoriaDeSistema,
   categoriaNaoSobrescrivivel,
+  estaSemCategoria,
   isImported,
   keepFacts,
   mudancaEmLote,
@@ -74,6 +75,17 @@ describe('origem do lançamento (§46)', () => {
     expect(categorySourceLabel('detected')).toBe('Identificada pelo app');
     expect(categorySourceLabel('')).toBe('Automática');
     expect(categorySourceLabel(undefined)).toBe('Automática');
+  });
+
+  it('reconhece o que está SEM CATEGORIA para o filtro/exibição (§64)', () => {
+    // Vazio: o comportamento novo da §64 (o importado sem regra/palavra-chave).
+    expect(estaSemCategoria({ categoryId: '', categorySource: '' })).toBe(true);
+    // Chute final antigo ("primeira do tipo"): mesmo tendo `categoryId`, conta como sem categoria.
+    expect(estaSemCategoria({ categoryId: 'cat1', categorySource: 'fallback' })).toBe(true);
+    // Decisão real: fora do filtro.
+    expect(estaSemCategoria({ categoryId: 'cat1', categorySource: 'rule' })).toBe(false);
+    expect(estaSemCategoria({ categoryId: 'cat1', categorySource: 'manual' })).toBe(false);
+    expect(estaSemCategoria({ categoryId: 'cat1', categorySource: 'keyword' })).toBe(false);
   });
 
   it('reconhece a decisão NÃO sobrescrevível (manual e sistema) — §M9/D4', () => {

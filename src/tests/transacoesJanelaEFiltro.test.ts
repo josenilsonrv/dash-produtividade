@@ -115,8 +115,10 @@ describe('Transações — filtro "Não categorizadas" (§64)', () => {
     expect(texto).not.toContain('categoryId: filter.category || undefined');
   });
 
-  it('a coluna mostra "Não categorizada" quando vazio', () => {
-    expect(pagina()).toContain("cat?.name || 'Não categorizada'");
+  it('a coluna mostra "Não categorizada" quando vazio OU chute final (§64)', () => {
+    const texto = pagina();
+    expect(texto).toContain('estaSemCategoria');
+    expect(texto).toContain("estaSemCategoria(t) ? 'Não categorizada'");
   });
 });
 // 🧪 [FIM: TESTE - TRANSACOES FILTRO SEM CATEGORIA]

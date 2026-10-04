@@ -236,7 +236,7 @@ def _categoria_de_teste(
 
 # 🧪 [INÍCIO: TESTE - RASTRO KEYWORD E FALLBACK]
 def test_rastro_keyword_e_fallback(client: TestClient) -> None:
-    """Ordem D6: casou palavra-chave -> `keyword`; nada casou -> primeira do tipo -> `fallback`."""
+    """Ordem D6/§64: casou palavra-chave -> `keyword`; nada casou -> SEM CATEGORIA (nao ha mais `fallback`)."""
     _categoria_de_teste(client, "c_ali", "Alimentação", "alimentacao")
     _categoria_de_teste(client, "c_trans", "Transporte", "transporte")
     _account(client, "acc1")
@@ -255,8 +255,10 @@ def test_rastro_keyword_e_fallback(client: TestClient) -> None:
     }
     assert lancamentos["Supermercado Extra"]["categoryId"] == "c_ali"
     assert lancamentos["Supermercado Extra"]["categorySource"] == "keyword"
-    assert lancamentos["Zzzz nada casa 123"]["categorySource"] == "fallback"
-    assert lancamentos["Zzzz nada casa 123"]["categoryId"] == "c_ali"  # primeira do tipo
+    # §64: nada casou -> SEM CATEGORIA (o "primeira do tipo" deixou de existir); e' o que o filtro
+    # "Nao categorizadas" mostra para o usuario ensinar uma REGRA PERMANENTE.
+    assert lancamentos["Zzzz nada casa 123"]["categorySource"] == ""
+    assert lancamentos["Zzzz nada casa 123"]["categoryId"] == ""
     assert job["imported"] == 2
 # 🧪 [FIM: TESTE - RASTRO KEYWORD E FALLBACK]
 

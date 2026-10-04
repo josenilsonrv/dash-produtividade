@@ -1,6 +1,6 @@
 // ⚙️ [INÍCIO: LIB - SALDO]
 import { describe, expect, it } from 'vitest';
-import { contasCorrentes, ehContaCorrente, motivoPagamentoForaDaContaCorrente, saldoEmContasCorrentes } from './saldo.ts';
+import { avisoSaldoSemPontoDePartida, contasCorrentes, ehContaCorrente, motivoPagamentoForaDaContaCorrente, saldoEmContasCorrentes } from './saldo.ts';
 import { buildPatrimony } from './patrimony.ts';
 import type { Account } from '../types/index.ts';
 
@@ -330,4 +330,44 @@ describe('§59 — pago/recebido só em conta corrente', () => {
   });
 });
 // 🧪 [FIM: TESTE - PAGO SO EM CONTA CORRENTE]
+
+// 🧪 [INÍCIO: TESTE - AVISO SALDO SEM PONTO DE PARTIDA]
+/**
+ * §61 — o aviso do saldo NEGATIVO sem ponto de partida (o dinheiro que já existia antes da janela
+ * importada). O Dashboard usa isto para montar o insight; a DETECÇÃO é do servidor.
+ */
+describe('§61 — aviso de saldo negativo sem ponto de partida', () => {
+  const moeda = (valor: number): string => `R$ ${valor.toFixed(2)}`;
+
+  it('não avisa quando não há conta negativa', () => {
+    expect(avisoSaldoSemPontoDePartida(undefined, moeda)).toBeNull();
+    expect(avisoSaldoSemPontoDePartida([], moeda)).toBeNull();
+    expect(avisoSaldoSemPontoDePartida([{ id: 'a', name: 'Conta', balance: 10 }], moeda)).toBeNull();
+  });
+
+  it('avisa UMA conta negativa com o nome e o valor', () => {
+    const aviso = avisoSaldoSemPontoDePartida(
+      [{ id: 'a', name: 'Mercado Pago', balance: -300 }],
+      moeda,
+    );
+    expect(aviso?.title).toBe('Saldo negativo sem ponto de partida');
+    expect(aviso?.text).toContain('"Mercado Pago"');
+    expect(aviso?.text).toContain('R$ -300.00');
+    expect(aviso?.text).toContain('Saldo inicial');
+  });
+
+  it('avisa VÁRIAS contas pela quantidade e pela soma (ignora as positivas)', () => {
+    const aviso = avisoSaldoSemPontoDePartida(
+      [
+        { id: 'a', name: 'A', balance: -300 },
+        { id: 'b', name: 'B', balance: -100 },
+        { id: 'c', name: 'C', balance: 500 },
+      ],
+      moeda,
+    );
+    expect(aviso?.text).toContain('2 contas');
+    expect(aviso?.text).toContain('R$ -400.00');
+  });
+});
+// 🧪 [FIM: TESTE - AVISO SALDO SEM PONTO DE PARTIDA]
 // ⚙️ [FIM: LIB - SALDO]

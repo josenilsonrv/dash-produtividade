@@ -959,6 +959,43 @@ def test_filtro_vinculo_le_so_a_subcategoria(client: TestClient, db_session: Ses
     assert client.get("/api/transactions?workspaceId=w1&patrimonyItemId=p1").json()[0]["id"] == "tItem"
     assert client.get("/api/transactions/count?workspaceId=w1&goalId=g1").json()["total"] == 1
 # 🧪 [FIM: TESTE - FILTRO VINCULO]
+# 🧪 [INÍCIO: TESTE - FILTRO SEM CATEGORIA]
+def test_filtro_sem_categoria_traz_o_vazio_e_o_chute_antigo(client: TestClient, db_session: Session) -> None:
+    """§64: `?semCategoria=true` traz o VAZIO e o chute final antigo (`fallback`) — a fatia a verificar.
+
+    É a MESMA régua na lista e no `/count`. Decisão do usuário/sistema (`manual`/`rule`) fica de fora.
+    """
+    _create_account(client)
+    for tid, categoria, origem in (
+        ("tVazia", "", ""),               # já sem categoria (comportamento novo da §64)
+        ("tChute", "cat2", "fallback"),   # histórico: entrou na "primeira do tipo"
+        ("tRegra", "cat1", "rule"),       # categorizada por REGRA -> fora
+        ("tManual", "cat2", "manual"),    # decisão do usuário -> fora
+    ):
+        db_session.add(
+            Transaction(
+                id=tid,
+                workspaceId="w1",
+                type="expense",
+                description="x",
+                amount=1,
+                date="2026-10-02",
+                accountId="acc1",
+                status="paid",
+                tags=[],
+                categoryId=categoria,
+                categorySource=origem,
+                externalId=tid,
+            )
+        )
+    db_session.commit()
+
+    ids = {linha["id"] for linha in client.get("/api/transactions?workspaceId=w1&semCategoria=true").json()}
+    assert ids == {"tVazia", "tChute"}
+    assert client.get("/api/transactions/count?workspaceId=w1&semCategoria=true").json()["total"] == 2
+    # Sem o filtro, tudo aparece.
+    assert client.get("/api/transactions/count?workspaceId=w1").json()["total"] == 4
+# 🧪 [FIM: TESTE - FILTRO SEM CATEGORIA]
 # 🧪 [INÍCIO: TESTE - LIMIT E COUNT]
 def test_lista_respeita_limit_e_count_conta_tudo(client: TestClient) -> None:
     """A LISTA respeita `limit`; o `/count` conta TODO o filtro (é o que mantém o "Mostrar mais")."""

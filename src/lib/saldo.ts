@@ -107,4 +107,50 @@ export function saldoEmContasCorrentes(accounts: Account[]): number {
   return Math.round(total * 100) / 100;
 }
 // ⚙️ [FIM: LIB - SALDO - SALDO EM CONTAS CORRENTES]
+
+/**
+ * §61 — AVISO de saldo NEGATIVO sem ponto de partida.
+ *
+ * Conta cujo saldo o APP calcula (`balanceSource !== 'institution'`) que ficou negativa e SEM
+ * "Ajuste"/"Saldo inicial": quase sempre e' dinheiro que JA existia antes da janela importada (o
+ * extrato de um so' mes), que o app nao ve'. Quem DETECTA e' o servidor (dono do numero) e o manda
+ * em `dashboard/summary.contasSemLastro`; aqui so' MONTAMOS o texto do insight — a tela NAO cria
+ * lancamento nenhum (quem cria o "Ajuste" e' o `POST /api/lastro/ajustar`).
+ */
+// ⚙️ [INÍCIO: LIB - SALDO - AVISO SALDO SEM PONTO DE PARTIDA]
+/** Uma conta cujo saldo o app calcula e ficou negativo — vem de `dashboard/summary.contasSemLastro`. */
+export interface ContaSemLastro {
+  id: string;
+  name: string;
+  balance: number;
+}
+
+/** O texto do insight de saldo negativo sem ponto de partida. */
+export interface AvisoSaldoSemPontoDePartida {
+  title: string;
+  text: string;
+}
+
+/**
+ * Monta o aviso a partir das contas negativas sem lastro. Devolve `null` quando nao ha nada a
+ * avisar (lista vazia ou nenhuma negativa) — o Dashboard so' mostra a secao com dado real.
+ */
+export function avisoSaldoSemPontoDePartida(
+  contas: ContaSemLastro[] | undefined | null,
+  formatCurrency: (valor: number) => string,
+): AvisoSaldoSemPontoDePartida | null {
+  const negativas = (contas ?? []).filter((conta) => conta.balance < 0);
+  if (negativas.length === 0) return null;
+
+  const total = negativas.reduce((soma, conta) => soma + conta.balance, 0);
+  const alvo = negativas.length === 1 ? `"${negativas[0].name}"` : `${negativas.length} contas`;
+  return {
+    title: 'Saldo negativo sem ponto de partida',
+    text:
+      `O saldo de ${alvo} está negativo (${formatCurrency(total)}): o dinheiro que já existia antes ` +
+      'do período importado não aparece no app. Registre o "Saldo inicial" da conta ou importe o ' +
+      'período anterior.',
+  };
+}
+// ⚙️ [FIM: LIB - SALDO - AVISO SALDO SEM PONTO DE PARTIDA]
 // ⚙️ [FIM: LIB - SALDO]

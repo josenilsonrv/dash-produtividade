@@ -2791,7 +2791,7 @@ def test_rastro_distingue_palavra_chave_de_fallback(
             "additional_info": {"items": [{"title": "Uber do Brasil"}]},
         },
         {
-            # Nao casa palavra nenhuma: a categoria vem da PRIMEIRA do tipo.
+            # Nao casa palavra nenhuma: fica SEM CATEGORIA (§64) — o "primeira do tipo" deixou de existir.
             "id": 91,
             "transaction_amount": 15,
             "date_created": "2026-07-11T00:00:00.000-03:00",
@@ -2808,7 +2808,9 @@ def test_rastro_distingue_palavra_chave_de_fallback(
     por_id = {t["externalId"]: t for t in client.get("/api/transactions").json()}
     assert por_id["mp-90"]["categorySource"] == "keyword"
     assert por_id["mp-90"]["categoryId"] == "cTra"
-    assert por_id["mp-91"]["categorySource"] == "fallback"
+    # §64: nada casou -> SEM CATEGORIA (nao ha mais "primeira do tipo").
+    assert por_id["mp-91"]["categorySource"] == ""
+    assert por_id["mp-91"]["categoryId"] == ""
 # 🧪 [FIM: TESTE - RASTRO DISTINGUE PALAVRA CHAVE DE FALLB]
 
 

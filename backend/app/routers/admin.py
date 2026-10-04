@@ -21,6 +21,7 @@ from ..domain.finance_rules import (
     mes_de_competencia,
     totais as totais_do_contrato,
 )
+from ..domain.lastro import contas_sem_lastro
 from ..domain.patrimony import patrimonio_liquido
 from ..domain.patrimony_movements import movimentacao_do_mes
 from ..domain.statements import faturas_abertas
@@ -1044,6 +1045,16 @@ def dashboard_summary(
     investimentos = _linhas(Investment)
     itens_de_patrimonio = _linhas(PatrimonyItem)
 
+    # §61: contas `app` com saldo NEGATIVO e SEM ponto de partida ("Ajuste"/"Saldo inicial"). O
+    # Dashboard usa isto para AVISAR nos INSIGHTS — o dinheiro que ja' existia antes da janela
+    # importada. SOMENTE-LEITURA: NAO cria lancamento (isso e' o `POST /api/lastro/ajustar`).
+    alvos = (
+        [workspaceId]
+        if workspaceId
+        else (owned_workspace_ids(db, user_id) if user_id is not None else None)
+    )
+    contas_sem_ponto_de_partida = contas_sem_lastro(db, workspace_ids=alvos)
+
     resumo = totais_do_contrato(transactions)
     income = resumo["receitas"]
     expense = resumo["despesas"]
@@ -1106,6 +1117,8 @@ def dashboard_summary(
         "patrimonyNet": patrimonio["net"],
         "cardOpen": card_open,
         "movement": movement,
+        # §61: contas `app` negativas sem ponto de partida — o Dashboard vira um INSIGHT (§Saldo).
+        "contasSemLastro": contas_sem_ponto_de_partida,
         "accounts": len(accounts),
         "transactions": len(transactions),
         "pending": pending,

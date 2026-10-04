@@ -718,6 +718,52 @@ def test_dashboard_summary_traz_patrimonio_faturas_e_movimentacao(client: TestCl
 # 🧪 [FIM: TESTE - DASHBOARD SUMMARY COM PATRIMONIO E FATURAS]
 
 
+# 🧪 [INÍCIO: TESTE - DASHBOARD SUMMARY SINALIZA CONTAS SEM LASTRO]
+def test_dashboard_summary_sinaliza_contas_sem_lastro(client: TestClient) -> None:
+    """§61: conta `app` negativa SEM ponto de partida aparece em `contasSemLastro`.
+
+    E' o dinheiro que ja' existia antes da janela importada (o extrato de um so' mes): o resumo
+    SINALIZA (o Dashboard vira um insight). Conta positiva NAO entra; e, com o "Saldo inicial"
+    lancado (lastro), a conta sai da lista.
+    """
+    _account(client, "acc1", 1000)  # positiva -> fora
+    _account(client, "accNeg", -300)  # negativa e sem lastro -> dentro
+
+    resumo = client.get("/api/dashboard/summary?workspaceId=w1").json()
+    assert [conta["id"] for conta in resumo["contasSemLastro"]] == ["accNeg"]
+    assert resumo["contasSemLastro"][0]["balance"] == -300
+
+    # O "Saldo inicial" e' o ponto de partida: a conta deixa de ser sinalizada.
+    client.post(
+        "/api/categories",
+        json={
+            "id": "cat-saldo-inicial",
+            "workspaceId": "w1",
+            "name": "Saldo inicial",
+            "type": "income",
+            "categoryKey": "saldo-inicial",
+        },
+    )
+    client.post(
+        "/api/transactions",
+        json={
+            "type": "income",
+            "description": "Saldo inicial",
+            "amount": 300,
+            "date": "2025-01-01",
+            "workspaceId": "w1",
+            "accountId": "accNeg",
+            "categoryId": "cat-saldo-inicial",
+            "categorySource": "system",
+            "status": "paid",
+            "tags": [],
+        },
+    )
+    depois = client.get("/api/dashboard/summary?workspaceId=w1").json()
+    assert depois["contasSemLastro"] == []
+# 🧪 [FIM: TESTE - DASHBOARD SUMMARY SINALIZA CONTAS SEM LASTRO]
+
+
 # 🧪 [INÍCIO: TESTE - RECURSOS GLOBAIS AGORA SAO POR USUARIO]
 def test_recursos_globais_agora_sao_por_usuario(client: TestClient) -> None:
     """Categorias/notificacoes/modelos passaram a ter dono (userId)."""

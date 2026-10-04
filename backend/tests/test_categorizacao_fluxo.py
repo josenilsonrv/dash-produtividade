@@ -7,7 +7,8 @@ Cobre as duas quebras da auditoria de ponta a ponta:
 2. `system` é não sobrescritível na regra retroativa (e no reprocessamento).
 
 E prova o que NÃO pode quebrar: o importado (sem decisão) **continua** sendo categorizado pela
-cadeia, e a MESMA regra casa o nome do digitado e o do importado (fator `unknown`).
+cadeia quando casa uma REGRA; sem regra nem palavra-chave, ele entra SEM CATEGORIA (§64) — o chute
+final ("primeira do tipo") deixou de existir, para o lançamento aparecer no filtro "Não categorizadas".
 """
 from __future__ import annotations
 
@@ -130,6 +131,25 @@ def test_importado_sem_decisao_continua_sendo_categorizado(client: TestClient) -
     assert do_arquivo["categoryId"] == "cat1"
     assert do_arquivo["categorySource"] == "rule"
 # 🧪 [FIM: TESTE - IMPORTADO SEM DECISAO CONTINUA SENDO CA]
+
+
+# 🧪 [INÍCIO: TESTE - IMPORTADO SEM REGRA FICA SEM CATEGORIA]
+def test_importado_sem_regra_nem_palavra_fica_sem_categoria(client: TestClient) -> None:
+    """§64: o chute final ("primeira do tipo") deixou de categorizar — sem regra/palavra, fica VAZIO.
+
+    E' o que deixa o lançamento de fora visível no filtro "Não categorizadas" da tela de Transações
+    para o usuário ensinar uma REGRA PERMANENTE (§45). Origem INTERNA (manual) não muda: lá a
+    categoria é escolhida pelo usuário.
+    """
+    _preparar(client)
+    criado = _lancamento(
+        client,
+        source="ofx",
+        description="Estabelecimento XPTO sem palavra-chave 12345",
+    )
+    assert criado["categoryId"] == ""
+    assert criado["categorySource"] == ""
+# 🧪 [FIM: TESTE - IMPORTADO SEM REGRA FICA SEM CATEGORIA]
 
 
 # 🧪 [INÍCIO: TESTE - REGRA RETROATIVA NAO SOBRESCREVE MANUAL]

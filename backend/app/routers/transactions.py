@@ -63,6 +63,23 @@ def _scoped(db: Session, user_id: str | None):
 # 🔄 [FIM: ROTA - TRANSACTIONS - SCOPED]
 
 
+# 🔄 [INÍCIO: ROTA - TRANSACTIONS - SEM CATEGORIA]
+def _sem_categoria() -> Any:
+    """§64: condicao de "sem categoria" — vazio OU o chute final antigo ("primeira do tipo").
+
+    O `categorySource == "fallback"` e' rede de SEGURANCA para o historico que ainda nao passou pelo
+    rebaixamento (`domain/categorization.py::rebaixar_fallback_importado`): com ele, o filtro pega
+    tanto a linha NOVA (sem categoria) quanto a ANTIGA (o chute que escondia o lancamento). E' a
+    MESMA regua na lista e no `/count`.
+    """
+    return or_(
+        Transaction.categoryId == "",
+        Transaction.categoryId.is_(None),
+        Transaction.categorySource == "fallback",
+    )
+# 🔄 [FIM: ROTA - TRANSACTIONS - SEM CATEGORIA]
+
+
 # 🔄 [INÍCIO: ROTA - TRANSACTIONS - PAGO SO EM CONTA CORRENTE]
 def _assert_pagamento(db: Session, dados: dict[str, Any]) -> None:
     """§59: PAGO so em CONTA CORRENTE — recusa (422) ANTES de mexer no saldo da conta.
@@ -134,6 +151,7 @@ def list_transactions(
     patrimonyItemId: str | None = None,
     from_date: str | None = Query(None, alias="from"),
     to_date: str | None = Query(None, alias="to"),
+    semCategoria: bool = False,
     limit: int | None = Query(None, ge=1, le=1000),
     offset: int = Query(0, ge=0),
     db: Session = Depends(get_db),
@@ -200,6 +218,12 @@ def list_transactions(
         # a colecao inteira so para separar na memoria (`ReconciliationPage`).
         statement = statement.where(Transaction.reconciled == reconciled)
     # 🔄 [FIM: ROTA - TRANSACTIONS - FILTRO CONCILIADO - LIST]
+    # 🔄 [INÍCIO: ROTA - TRANSACTIONS - FILTRO SEM CATEGORIA - LIST]
+    if semCategoria:
+        # §64: "Nao categorizadas" — a fatia que o usuario abre para VERIFICAR e ensinar uma REGRA
+        # PERMANENTE (§45). Mesma regua do `/count`.
+        statement = statement.where(_sem_categoria())
+    # 🔄 [FIM: ROTA - TRANSACTIONS - FILTRO SEM CATEGORIA - LIST]
 
     # Ordem ESTAVEL para a fatia paginada: data (mais nova primeiro) e, no empate, o id.
     statement = statement.order_by(Transaction.date.desc(), Transaction.id)
@@ -230,6 +254,7 @@ def count_transactions(
     patrimonyItemId: str | None = None,
     from_date: str | None = Query(None, alias="from"),
     to_date: str | None = Query(None, alias="to"),
+    semCategoria: bool = False,
     db: Session = Depends(get_db),
     user_id: str | None = Depends(get_current_user_id),
 ) -> dict[str, int]:
@@ -288,6 +313,11 @@ def count_transactions(
         # Mesma regua da LISTA: o total da Conciliacao (pendentes x conciliadas) sai por aqui.
         statement = statement.where(Transaction.reconciled == reconciled)
     # 🔄 [FIM: ROTA - TRANSACTIONS - FILTRO CONCILIADO - COUNT]
+    # 🔄 [INÍCIO: ROTA - TRANSACTIONS - FILTRO SEM CATEGORIA - COUNT]
+    if semCategoria:
+        # Mesma regua da LISTA: o total de "Nao categorizadas" sai da MESMA condicao (§64).
+        statement = statement.where(_sem_categoria())
+    # 🔄 [FIM: ROTA - TRANSACTIONS - FILTRO SEM CATEGORIA - COUNT]
 
     total = db.scalar(select(func.count()).select_from(statement.subquery()))
     return {"total": int(total or 0)}

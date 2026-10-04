@@ -200,6 +200,51 @@ def ajustar_contas_sem_lastro(
             resultados.append(resultado)
     return resultados
 # ⚙️ [FIM: DOMÍNIO - LASTRO - AJUSTAR CONTAS SEM LASTRO]
+
+
+# ⚙️ [INÍCIO: DOMÍNIO - LASTRO - CONTAS SEM LASTRO]
+def contas_sem_lastro(
+    db: Session, *, workspace_ids: list[str] | None = None
+) -> list[dict[str, Any]]:
+    """Contas `app` com saldo NEGATIVO e SEM lastro — o que explica o negativo do §Saldo/§61.
+
+    O saldo de uma conta `app` e' a soma dos lancamentos. Quando ele fica negativo SEM "Ajuste"
+    (o proprio app) nem "Saldo inicial" (o usuario), quase sempre e' dinheiro que JA existia antes
+    da janela importada: o app so' ve' as movimentacoes que recebeu — o extrato de um so' mes, por
+    exemplo, deixa o saldo negativo sem nada que o justifique.
+
+    E' a versao SOMENTE-LEITURA do gatilho de `ajustar_lastro_da_conta`: o `GET /api/dashboard/
+    summary` usa isto para AVISAR nos Insights, sem criar lancamento nenhum (quem cria e' o
+    `POST /api/lastro/ajustar`). Conta cujo saldo vem da INSTITUICAO (§48) fica de fora — quem
+    manda no numero e' o banco. Sem `workspace_ids`, considera todas as contas.
+    """
+    consulta = select(Account)
+    if workspace_ids is not None:
+        ids = [str(identificador) for identificador in workspace_ids if identificador]
+        if not ids:
+            return []
+        consulta = consulta.where(Account.workspaceId.in_(ids))
+
+    resultado: list[dict[str, Any]] = []
+    for conta in db.execute(consulta).scalars().all():
+        if getattr(conta, "balanceSource", "app") != "app":
+            continue
+        if round(float(conta.balance or 0), 2) >= 0:
+            continue
+        if conta_ja_tem_lastro(db, str(conta.id)):
+            continue
+        resultado.append(
+            {
+                "id": str(conta.id),
+                "name": str(conta.name or ""),
+                "balance": round(float(conta.balance or 0), 2),
+                "workspaceId": str(conta.workspaceId),
+            }
+        )
+    return resultado
+# ⚙️ [FIM: DOMÍNIO - LASTRO - CONTAS SEM LASTRO]
+
+
 # ⚙️ [INÍCIO: DOMÍNIO - LASTRO - REMOVER ORFAOS]
 def remover_lastro_orfaos(
     db: Session, *, workspace_ids: list[str] | None = None

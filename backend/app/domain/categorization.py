@@ -31,6 +31,7 @@ from .naming import (
     similaridade,
     texto_limpo,
 )
+from .provenance import INTERNAL_SOURCES, is_imported
 
 FONTE_MERCADOPAGO = "mercadopago"
 FONTE_OPENFINANCE = "openfinance"
@@ -441,6 +442,8 @@ def categorizar(db: Session, candidate: dict[str, Any], *, contexto: CategoriaCo
     contrapartes = candidate.get("counterparties") or []
     tipo = str(candidate.get("type") or "")
     source = str(candidate.get("source") or "")
+    # §64: origem de FORA (importado/sincronizado). Para ela o CHUTE FINAL nao cria categoria.
+    de_fora = bool(source) and source not in INTERNAL_SOURCES
 
     # 1) Regra persistida por contraparte (vale para toda origem).
     regra_id, regra = categoria_por_regra(contexto.regras, contrapartes, tipo, source)
@@ -480,11 +483,51 @@ def categorizar(db: Session, candidate: dict[str, Any], *, contexto: CategoriaCo
     if palavra:
         candidate["categoryId"] = palavra
         candidate["categorySource"] = "keyword"
+    elif de_fora:
+        # §64: o CHUTE FINAL ("primeira do tipo") NAO categoriza lancamento de FORA. Sem
+        # regra/palavra-chave, a linha entra SEM CATEGORIA — e' o que a deixa visivel no filtro
+        # "Nao categorizadas" da tela de Transacoes para o usuario ensinar uma REGRA PERMANENTE (§45).
+        candidate["categoryId"] = ""
+        candidate["categorySource"] = ""
     else:
         candidate["categoryId"] = primeira_do_tipo(tipo, contexto.categorias)
         candidate["categorySource"] = "fallback"
     _lembrar(contexto.historico, candidate)
 # ⚙️ [FIM: DOMÍNIO - CATEGORIZATION - CATEGORIZAR]
+
+
+# ⚙️ [INÍCIO: DOMÍNIO - CATEGORIZATION - REBAIXAR FALLBACK IMPORTADO]
+def rebaixar_fallback_importado(
+    db: Session, *, workspace_ids: list[str] | None = None
+) -> int:
+    """§64: devolve para SEM CATEGORIA os lancamentos de FORA que entraram no chute final.
+
+    Historico de antes da §64: o "primeira do tipo" (`categorySource == "fallback"`) marcava como
+    categorizado o que o app apenas CHUTOU — e o chute escondia o lancamento da vista. Aqui os
+    IMPORTADOS/SINCRONIZADOS voltam a ficar sem categoria (`categoryId=""`, `categorySource=""`),
+    visiveis no filtro "Nao categorizadas" da tela de Transacoes para o usuario ensinar uma REGRA
+    PERMANENTE (§45).
+
+    NUNCA toca decisao do usuario/sistema (`manual`/`system`) nem o que ele editou (`userEdited`) —
+    a escolha dele vence. Nao mexe em saldo (categoria nao entra em saldo nem em resultado).
+    Devolve quantos foram rebaixados. Sem `workspace_ids`, considera todos.
+    """
+    consulta = select(Transaction).where(Transaction.categorySource == "fallback")
+    if workspace_ids is not None:
+        ids = [str(identificador) for identificador in workspace_ids if identificador]
+        if not ids:
+            return 0
+        consulta = consulta.where(Transaction.workspaceId.in_(ids))
+
+    rebaixados = 0
+    for linha in db.execute(consulta).scalars().all():
+        if not is_imported(linha) or linha.userEdited:
+            continue
+        linha.categoryId = ""
+        linha.categorySource = ""
+        rebaixados += 1
+    return rebaixados
+# ⚙️ [FIM: DOMÍNIO - CATEGORIZATION - REBAIXAR FALLBACK IMPORTADO]
 
 
 # ⚙️ [INÍCIO: DOMÍNIO - CATEGORIZATION - ALCANCE DA REGRA]

@@ -39,7 +39,7 @@ from ..domain.categorization import (
 from ..domain.divergence import conciliar
 from ..domain.ignored import external_ids_ignorados
 from ..domain.ingest import ids_existentes, ingerir_candidatos
-from ..domain.naming import categoria_de_fallback, palavras_chave
+from ..domain.naming import categoria_por_palavra_chave, palavras_chave
 from ..domain.openfinance import (
     STATUS_DA_TRANSACAO,
     categoria_do_banco,
@@ -349,18 +349,19 @@ def _preparar_lancamentos(
             registrar_aliases(db, regra_usada, contrapartes)
 
         if not category_id:
-            # 2) Categoria que o BANCO mandou; 3) palavras-chave compartilhadas com o MP.
+            # 2) Categoria que o BANCO mandou; 3) palavra-chave compartilhada com o MP; sem casar,
+            # o lancamento entra SEM CATEGORIA (§64: o "primeira do tipo" deixou de existir).
             do_banco = categoria_do_banco(lancamento.get("category"), tipo, categorias)
             if do_banco:
                 category_id, category_source = do_banco, "provider"
             else:
-                category_id = categoria_de_fallback(
+                palavra = categoria_por_palavra_chave(
                     palavras,
                     descricao_da_transacao(lancamento, instituicao),
                     tipo,
                     categorias,
                 )
-                category_source = "keyword"
+                category_id, category_source = (palavra, "keyword") if palavra else ("", "")
 
         linha = mapear_transacao(
             lancamento,

@@ -17,7 +17,7 @@ import { useConsultaFatiada } from '../services/queries.ts';
 import { formatDateShort, formatMonthLabel, formatPercent, getCurrentMonth, lastMonths, percentual, todayISO } from '../lib/format.ts';
 import { navegarPara } from '../lib/navigation.ts';
 import { fixedExpensesTotal, monthTotals } from '../lib/totals.ts';
-import { saldoEmContasCorrentes } from '../lib/saldo.ts';
+import { avisoSaldoSemPontoDePartida, saldoEmContasCorrentes } from '../lib/saldo.ts';
 import { categoryBreakdownWithColor } from '../lib/reportSections.ts';
 import { Icon, resolveIcon } from '../lib/icons.tsx';
 import type { IconName } from '../lib/icons.tsx';
@@ -407,9 +407,25 @@ export const Dashboard: React.FC = () => {
       });
     }
 
+    /*
+     * ALERTA (§61): saldo NEGATIVO sem ponto de partida — o dinheiro que já existia antes da janela
+     * importada (o app só vê as movimentações que recebeu). Vem PRIMEIRO e NÃO é cortado pelo limite:
+     * é um aviso que pede ação do usuário (registrar o "Saldo inicial" ou importar o período anterior).
+     */
+    const aviso = avisoSaldoSemPontoDePartida(resumo?.contasSemLastro, formatCurrency);
+    if (aviso) {
+      lista.unshift({
+        icon: 'circleAlert',
+        tone: 'amber',
+        title: aviso.title,
+        text: aviso.text,
+      });
+      return lista;
+    }
+
     return lista.slice(0, 3);
   }, [
-    expenseByCategory, despesaLabel, expenseTrend, incomeTrend, previousMonth,
+    expenseByCategory, despesaLabel, expenseTrend, incomeTrend, previousMonth, resumo,
     goals, isBusinessWorkspace, receivableStats.overdue, totalIncome, savingsRate, formatCurrency,
   ]);
 

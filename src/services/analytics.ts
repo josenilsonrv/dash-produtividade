@@ -110,6 +110,8 @@ export interface DashboardSummary {
   pendingCount: number;
   /** MÉDIA mensal de despesa (all-time, §4 da fase 3) — "Média" da tela de Despesas. */
   expenseAverage: number;
+  /** Contas `app` com saldo NEGATIVO e SEM ponto de partida (§61) — vira insight no Dashboard. */
+  contasSemLastro: { id: string; name: string; balance: number }[];
   month: string;
 }
 

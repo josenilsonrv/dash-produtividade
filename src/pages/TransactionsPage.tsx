@@ -32,6 +32,13 @@ import type { Transaction } from '../types/index.ts';
  */
 const LIMITE_VISIVEL = 20;
 
+/**
+ * Valor SENTINELA do filtro de categoria para "Não categorizadas" (§64): lançamentos de fora sem
+ * categoria (ou que entraram no chute final "primeira do tipo") — a fatia que o usuário abre para
+ * VERIFICAR e ensinar uma REGRA PERMANENTE (§45). Não é um id de categoria real.
+ */
+const SEM_CATEGORIA = '__sem_categoria__';
+
 export const TransactionsPage: React.FC = () => {
   const { categories, accounts, cards, cardStatementPayments, currentWorkspace, formatCurrency, formatDate, deleteTransaction, updateTransaction, addCategoryRule, pushToast } = useApp();
   const [filter, setFilter] = useState({ type: '', category: '', account: '', status: '', search: '', origin: '', month: '' });
@@ -95,7 +102,8 @@ export const TransactionsPage: React.FC = () => {
   const filtrosDaConsulta = useMemo(
     () => ({
       type: filter.type || undefined,
-      categoryId: filter.category || undefined,
+      categoryId: filter.category && filter.category !== SEM_CATEGORIA ? filter.category : undefined,
+      semCategoria: filter.category === SEM_CATEGORIA ? true : undefined,
       accountId: filter.account || undefined,
       status: filter.status || undefined,
       search: filter.search.trim() || undefined,
@@ -110,7 +118,8 @@ export const TransactionsPage: React.FC = () => {
 
   const { dados: contagem, carregando: contandoTotal, erro: erroDaContagem } = useConsultaFatiada<{ total: number }>('transactions/count', {
     type: filter.type || undefined,
-    categoryId: filter.category || undefined,
+    categoryId: filter.category && filter.category !== SEM_CATEGORIA ? filter.category : undefined,
+    semCategoria: filter.category === SEM_CATEGORIA ? true : undefined,
     accountId: filter.account || undefined,
     status: filter.status || undefined,
     search: filter.search.trim() || undefined,
@@ -325,6 +334,8 @@ export const TransactionsPage: React.FC = () => {
           </select>
           <select value={filter.category} onChange={(e) => setFilter({ ...filter, category: e.target.value })} className={inputClass}>
             <option value="">Todas categorias</option>
+            {/* §64: fatia para VERIFICAR e ensinar uma REGRA — vem antes da lista de categorias. */}
+            <option value={SEM_CATEGORIA}>Não categorizadas (a verificar)</option>
             {categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
           </select>
           <select value={filter.account} onChange={(e) => setFilter({ ...filter, account: e.target.value })} className={inputClass}>
@@ -470,7 +481,7 @@ export const TransactionsPage: React.FC = () => {
                         </div>
                       </div>
                     </td>
-                    <td className="px-4 py-3 text-sm text-gray-600 dark:text-gray-300 hidden sm:table-cell">{cat?.name || '-'}</td>
+                    <td className="px-4 py-3 text-sm text-gray-600 dark:text-gray-300 hidden sm:table-cell">{cat?.name || 'Não categorizada'}</td>
                     <td className="px-4 py-3 text-sm text-gray-600 dark:text-gray-300 hidden md:table-cell">{acc?.name || '-'}</td>
                     <td className="px-4 py-3 hidden lg:table-cell">
                       <StatusBadge status={classificacaoNoCiclo(t, contextoCartao)} />

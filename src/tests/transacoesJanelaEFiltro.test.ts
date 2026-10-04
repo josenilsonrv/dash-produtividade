@@ -94,4 +94,30 @@ describe('Transações — filtro de mês/ano', () => {
   });
 });
 // 🧪 [FIM: TESTE - TRANSACOES FILTRO DE MES]
+// 🧪 [INÍCIO: TESTE - TRANSACOES FILTRO SEM CATEGORIA]
+describe('Transações — filtro "Não categorizadas" (§64)', () => {
+  const pagina = (): string => fonte('../pages/TransactionsPage.tsx');
+
+  it('tem a opção "Não categorizadas" com valor sentinela', () => {
+    const texto = pagina();
+    expect(texto).toContain("const SEM_CATEGORIA = '__sem_categoria__'");
+    expect(texto).toContain('Não categorizadas (a verificar)');
+    expect(texto).toContain('<option value={SEM_CATEGORIA}>');
+  });
+
+  it('o sentinela vira `semCategoria` na LISTA e na CONTAGEM (mesma régua)', () => {
+    const texto = pagina();
+    // Duas aplicações (fatia da lista + `/count`) — lista e total falam do mesmo conjunto.
+    expect(
+      texto.match(/semCategoria: filter\.category === SEM_CATEGORIA \? true : undefined,/g)?.length,
+    ).toBe(2);
+    // O sentinela NUNCA vai como id de categoria.
+    expect(texto).not.toContain('categoryId: filter.category || undefined');
+  });
+
+  it('a coluna mostra "Não categorizada" quando vazio', () => {
+    expect(pagina()).toContain("cat?.name || 'Não categorizada'");
+  });
+});
+// 🧪 [FIM: TESTE - TRANSACOES FILTRO SEM CATEGORIA]
 // 🧪 [FIM: TESTE - TRANSACOESJANELAEFILTRO]

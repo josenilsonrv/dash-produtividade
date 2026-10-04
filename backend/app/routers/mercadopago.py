@@ -44,7 +44,6 @@ from ..domain.categorization import (
 )
 from ..domain.mercadopago import (
     CATEGORIA_TRANSFERENCIA,
-    categoria_por_nome,
     contrapartes_do_pagamento,
     data_iso_para_date,
     data_iso_para_ocorrencia,
@@ -371,22 +370,19 @@ def _preparar_pagamentos(
                 # transferencia entre contas proprias. O rastro diz exatamente isso.
                 category_source = "detected"
             else:
-                category_id = categoria_por_nome(
-                    palavras,
-                    texto_da_categoria,
-                    tipo,
-                    categorias,
+                # §64: so a PALAVRA-CHAVE categoriza. Sem casar, o lancamento entra SEM CATEGORIA —
+                # o "primeira do tipo" (chute final) deixou de existir. E' o que o deixa visivel no
+                # filtro "Nao categorizadas" da tela de Transacoes para o usuario ensinar a REGRA
+                # (§45). A transferencia interna (acima) continua sendo identificada pelo app.
+                palavra = categoria_por_palavra_chave(
+                    palavras, texto_da_categoria, tipo, categorias
                 )
-                # §46: o rastro diz DE ONDE a categoria veio. Palavra-chave do dicionario e
-                # "primeira do tipo" (fallback) sao coisas diferentes: antes tudo saia como
-                # `keyword`, e o Historico mostrava "Palavras-chave" sem palavra nenhuma.
-                category_source = (
-                    "keyword"
-                    if categoria_por_palavra_chave(
-                        palavras, texto_da_categoria, tipo, categorias
-                    )
-                    else "fallback"
-                )
+                if palavra:
+                    category_id = palavra
+                    category_source = "keyword"
+                else:
+                    category_id = ""
+                    category_source = ""
 
         transacoes = transacoes_do_pagamento(
             pagamento,

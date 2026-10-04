@@ -1107,10 +1107,29 @@ def dashboard_summary(
         for t in pendentes
     ]
 
+    # §C3/§66: breakdown por CATEGORIA (despesa) e FIXAS x VARIAVEIS do MESMO conjunto `transactions`.
+    # `month` ausente = all-time — e o que permite o Dashboard alternar Tudo x Mes SEM o cliente baixar
+    # o historico inteiro (a rosca e as fixas/variaveis seguem o recorte).
+    by_category: dict[str, float] = {}
+    fixed_expense = 0.0
+    for _t in transactions:
+        if not conta_como_despesa(_t):
+            continue
+        _valor = float(_t.get('amount') or 0)
+        _chave = str(_t.get('categoryId') or '')
+        by_category[_chave] = round(by_category.get(_chave, 0.0) + _valor, 2)
+        if _t.get('isFixed'):
+            fixed_expense += _valor
+    fixed_expense = round(fixed_expense, 2)
+    variable_expense = round(expense - fixed_expense, 2)
+
     return {
         "income": income,
         "expense": expense,
         "result": income - expense,
+        "byCategory": by_category,
+        "fixedExpense": fixed_expense,
+        "variableExpense": variable_expense,
         "balance": balance,
         # Numeros dos CARDS, com dono no dominio (C3): patrimonio liquido, faturas abertas e a
         # movimentacao de patrimonio do mes.

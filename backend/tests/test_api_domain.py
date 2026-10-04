@@ -616,17 +616,28 @@ def test_dashboard_summary(client: TestClient) -> None:
     # MEDIA mensal de DESPESA (§4 da fase 3): (200 pago + 300 do cartao) / 1 mes com despesa = 500.
     assert summary["expenseAverage"] == 500
 
+    # §C3: breakdown por CATEGORIA (despesa) e FIXAS x VARIAVEIS do MESMO conjunto — a tela
+    # (Tudo x Mes) usa isso para a rosca e as barras SEM baixar o historico inteiro.
+    assert round(sum(summary["byCategory"].values()), 2) == 500  # 200 pago + 300 do cartao
+    assert summary["fixedExpense"] == 0
+    assert summary["variableExpense"] == 500
+
     # Paridade de PERÍODO (§5): com `month` o resumo é do mês informado — mesma janela do frontend.
     do_mes = client.get("/api/dashboard/summary?workspaceId=w1&month=2025-01").json()
     assert do_mes["income"] == 500
     assert do_mes["expense"] == 500
     assert do_mes["month"] == "2025-01"
+    assert round(sum(do_mes["byCategory"].values()), 2) == 500
+    assert do_mes["variableExpense"] == 500
     # A média é ALL-TIME (§4): independe do mês pedido.
     assert do_mes["expenseAverage"] == 500
 
     vazio = client.get("/api/dashboard/summary?workspaceId=w1&month=2024-12").json()
     assert vazio["income"] == 0
     assert vazio["expense"] == 0
+    assert vazio["byCategory"] == {}
+    assert vazio["fixedExpense"] == 0
+    assert vazio["variableExpense"] == 0
 # 🧪 [FIM: TESTE - DASHBOARD SUMMARY]
 
 

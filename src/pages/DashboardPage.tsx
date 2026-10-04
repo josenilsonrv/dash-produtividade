@@ -3,6 +3,8 @@ import { useEffect, useMemo, useState } from 'react';
 import { useApp } from '../context/AppContext.tsx';
 import { Card, MetricCard } from '../components/ui/Card.tsx';
 import { PageMetrics } from '../components/layout/PageMetrics.tsx';
+import { SegmentedControl } from '../components/ui/SegmentedControl.tsx';
+import type { SegmentedOption } from '../components/ui/SegmentedControl.tsx';
 import { FinancialTimeSeriesChart } from '../components/charts/FinancialTimeSeriesChart.tsx';
 import { FinancialDonutChart } from '../components/charts/FinancialDonutChart.tsx';
 import { useFinancialChartModel } from '../hooks/useFinancialChartModel.ts';
@@ -116,6 +118,10 @@ export const Dashboard: React.FC = () => {
   const latestMonth = (mesesServidor ?? [])[0] ?? getCurrentMonth();
   const [selectedMonth, setSelectedMonth] = useState('');
   const currentMonth = selectedMonth || latestMonth;
+  // 🎨 [INÍCIO: PÁGINA - DASHBOARD - ESCOPO TUDO X MES]
+  /** Escopo dos cálculos: `month` = só o mês selecionado; `all` = todos os lançamentos. */
+  const [scope, setScope] = useState<'month' | 'all'>('month');
+  // 🎨 [FIM: PÁGINA - DASHBOARD - ESCOPO TUDO X MES]
   // 🎨 [FIM: PÁGINA - DASHBOARD - FATIA E MESES]
 
   /*
@@ -130,16 +136,17 @@ export const Dashboard: React.FC = () => {
     return Array.from(new Set([...doDados, ...lastMonths(12).reverse()])).sort().reverse();
   }, [mesesServidor]);
 
-  const { dados: doMesServidor } = useConsultaFatiada<Transaction[]>('transactions', {
-    from: `${currentMonth}-01`,
-    to: `${currentMonth}-31`,
-  });
+  /*
+   * ESCOPO (§C3): em "Tudo" a fatia NÃO tem `from`/`to` (histórico inteiro); em "Mês", o recorte.
+   */
+  const intervaloDoEscopo = scope === 'month'
+    ? { from: `${currentMonth}-01`, to: `${currentMonth}-31` }
+    : {};
+  const { dados: doMesServidor } = useConsultaFatiada<Transaction[]>('transactions', intervaloDoEscopo);
   const monthTransactions = doMesServidor ?? [];
 
   // Totais do mês pela FONTE ÚNICA (§3.1): só o pago; `transfer` é neutra.
   const totals = useMemo(() => monthTotals(monthTransactions), [monthTransactions]);
-  const totalIncome = totals.receitas;
-  const totalExpenses = totals.despesas;
 
   // Saldo = só as contas correntes: o dono do cálculo é src/lib/saldo.ts.
   const totalBalanceLocal = useMemo(
@@ -152,8 +159,12 @@ export const Dashboard: React.FC = () => {
    * hook): saldo, patrimônio líquido e movimentação de patrimônio. O cálculo local continua como
    * FALLBACK (primeira carga offline) e para as SÉRIES do gráfico, que seguem derivadas aqui.
    */
-  const resumo = useDashboardSummary(currentMonth);
+  // O SERVIDOR é o dono dos números do ESCOPO (Tudo x Mês): receitas, despesas, resultado,
+  // movimentação de patrimônio, saldo e o breakdown por categoria. `resumo` sem `month` = all-time.
+  const resumo = useDashboardSummary(scope === 'month' ? currentMonth : '');
   const totalBalance = resumo?.balance ?? totalBalanceLocal;
+  const totalIncome = resumo?.income ?? totals.receitas;
+  const totalExpenses = resumo?.expense ?? totals.despesas;
 
   const totalInvestments = useMemo(() =>
     investments.reduce((sum, i) => sum + i.currentValue, 0),
@@ -187,10 +198,24 @@ export const Dashboard: React.FC = () => {
   // Configuracoes vale aqui, nos Relatorios e nas listas. Agrupa por id e rotula "Sem categoria":
   // antes o calculo inline agrupava por NOME e descartava a categoria nao encontrada (a soma das
   // fatias ficava menor que o card de despesas).
-  const expenseByCategory = useMemo(
-    () => categoryBreakdownWithColor(monthTransactions, 'expense', categories),
-    [monthTransactions, categories],
-  );
+  const expenseByCategory = useMemo(() => {
+    // §C3: a rosca usa o breakdown do SERVIDOR (escopo Tudo x Mês); a fatia local é o fallback offline.
+    const mapa = resumo?.byCategory;
+    if (!mapa) return categoryBreakdownWithColor(monthTransactions, 'expense', categories);
+    const total = Object.values(mapa).reduce((s, v) => s + v, 0);
+    return Object.entries(mapa)
+      .map(([id, value]) => {
+        const cat = categories.find((c) => c.id === id);
+        return {
+          id,
+          name: cat?.name ?? 'Sem categoria',
+          value,
+          color: cat?.color ?? '#9ca3af',
+          share: total > 0 ? (value / total) * 100 : 0,
+        };
+      })
+      .sort((a, b) => b.value - a.value);
+  }, [resumo, monthTransactions, categories]);
 
 
   /*
@@ -225,11 +250,8 @@ export const Dashboard: React.FC = () => {
   // 🎨 [FIM: PÁGINA - DASHBOARD - SERIE MENSAL DO SERVIDOR]
 
   // Fixed vs Variable — pelo CONTRATO (§3), na fonte única.
-  const fixedExpenses = useMemo(
-    () => fixedExpensesTotal(monthTransactions),
-    [monthTransactions]
-  );
-  const variableExpenses = totalExpenses - fixedExpenses;
+  const fixedExpenses = resumo?.fixedExpense ?? fixedExpensesTotal(monthTransactions);
+  const variableExpenses = resumo?.variableExpense ?? (totalExpenses - fixedExpenses);
 
   // Card spending
   // Recent transactions
@@ -257,11 +279,11 @@ export const Dashboard: React.FC = () => {
   const [planned, setPlanned] = useState<Previsto>({ income: 0, expense: 0, net: 0 });
   useEffect(() => {
     let ativo = true;
-    fetchPrevisto(currentWorkspace.id, currentMonth)
+    fetchPrevisto(currentWorkspace.id, scope === 'month' ? currentMonth : '')
       .then((p) => { if (ativo) setPlanned(p); })
       .catch(() => {});
     return () => { ativo = false; };
-  }, [currentWorkspace.id, currentMonth]);
+  }, [currentWorkspace.id, currentMonth, scope]);
 
   const [payableTotal, setPayableTotal] = useState(0);
   useEffect(() => {
@@ -304,8 +326,9 @@ export const Dashboard: React.FC = () => {
   const previousIncome = resumoAnterior?.income ?? 0;
   const previousExpenses = resumoAnterior?.expense ?? 0;
 
-  const incomeTrend = trendOf(totalIncome, previousIncome);
-  const expenseTrend = trendOf(totalExpenses, previousExpenses, false);
+  // Tendência só faz sentido no escopo "Mês" (em "Tudo" não existe "mês anterior").
+  const incomeTrend = scope === 'month' ? trendOf(totalIncome, previousIncome) : undefined;
+  const expenseTrend = scope === 'month' ? trendOf(totalExpenses, previousExpenses, false) : undefined;
 
   // Rentabilidade da carteira: valor atual x total aportado.
   const totalInvested = useMemo(() => investments.reduce((s, i) => s + i.amount, 0), [investments]);
@@ -435,17 +458,31 @@ export const Dashboard: React.FC = () => {
       <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4">
         <div>
           <h1 className="text-2xl sm:text-3xl lg:text-4xl font-bold tracking-tight text-gray-900 dark:text-white">Dashboard</h1>
-          <p className="text-sm sm:text-base lg:text-lg text-gray-500 dark:text-gray-400 mt-1">{formatMonthLabel(currentMonth)}</p>
+          <p className="text-sm sm:text-base lg:text-lg text-gray-500 dark:text-gray-400 mt-1">
+          {scope === 'month' ? formatMonthLabel(currentMonth) : 'Todos os lançamentos'}
+        </p>
         </div>
-        <div className="flex items-center gap-2">
-          <select
-            value={currentMonth}
-            onChange={(e) => setSelectedMonth(e.target.value)}
-            aria-label="Mês de referência"
-            className="w-full sm:w-auto px-3 sm:px-4 py-2 rounded-lg border border-gray-200 dark:border-gray-600 bg-white dark:bg-gray-800 text-gray-700 dark:text-gray-200 text-sm"
-          >
-            {monthOptions.map((m) => <option key={m} value={m}>{formatMonthLabel(m)}</option>)}
-          </select>
+        <div className="flex flex-wrap items-center gap-2">
+          <SegmentedControl
+            ariaLabel="Escopo dos cálculos"
+            options={[
+              { value: 'month', label: 'Mês' },
+              { value: 'all', label: 'Tudo' },
+            ] as SegmentedOption<'month' | 'all'>[]}
+            value={scope}
+            onChange={setScope}
+            size="sm"
+          />
+          {scope === 'month' && (
+            <select
+              value={currentMonth}
+              onChange={(e) => setSelectedMonth(e.target.value)}
+              aria-label="Mês de referência"
+              className="w-full sm:w-auto px-3 sm:px-4 py-2 rounded-lg border border-gray-200 dark:border-gray-600 bg-white dark:bg-gray-800 text-gray-700 dark:text-gray-200 text-sm"
+            >
+              {monthOptions.map((m) => <option key={m} value={m}>{formatMonthLabel(m)}</option>)}
+            </select>
+          )}
         </div>
       </div>
 

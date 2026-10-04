@@ -106,6 +106,11 @@ export interface DashboardSummary {
   cardOpen: number;
   /** Movimentação de patrimônio do mês (§22) — NEUTRA no resultado. */
   movement: { aportes: number; resgates: number; liquido: number; rendimentos: number };
+  /** Despesa por CATEGORIA (mapa `categoryId -> total`; "" = sem categoria) do escopo pedido (Tudo x Mes). */
+  byCategory: Record<string, number>;
+  /** Despesas FIXAS e VARIAVEIS do escopo (§3). */
+  fixedExpense: number;
+  variableExpense: number;
   pending: number;
   pendingCount: number;
   /** MÉDIA mensal de despesa (all-time, §4 da fase 3) — "Média" da tela de Despesas. */

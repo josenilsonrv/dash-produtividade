@@ -10,6 +10,7 @@ Da rodada de otimização já estão prontos e validados:
 - **Carregamento** — rotas `lazy` (bundle 1,55 MB → ~504 kB) + hidratação **sob demanda** (`services/db.ts`: núcleo no boot, resto por tela/ocioso).
 - **Fatia por período** — ligada no **Extrato** (`StatementPage`) + endpoint `GET /api/transactions/months`.
 - **Sincronização** — avisos do canal agrupados (`services/realtime.ts`).
+- **speed/T2 (importação, FEITO)** — as leituras O(histórico) passaram a ser feitas **UMA vez por lote** (base + índice de dedup + `CategoriaContexto`) e o **pareamento** roda **uma vez no fim** (`ingest.ingerir_lote_fatiado`); o recibo publica a **etapa** (`importJobs.stage`, migração `d8e0f2a4b6c8`) e o `StatusDoLote` mostra **etapa + barra `X de Y (%)`**. Medido: lote 2.000 × histórico 2.000 → **7,15 s**; × 5.000 → **10,81 s** (antes o custo crescia com `páginas × histórico`). Travas: `backend/tests/test_ingest_fatiado_parity.py`, `backend/tests/test_import_stage.py`, `src/lib/importStatus.test.ts`, `src/lib/importWindow.test.ts` + smoke.
 
 Este documento cobre o que **falta**.
 

@@ -74,6 +74,8 @@ Isso aplica, **em ordem**, as revisões abaixo (as já aplicadas são puladas):
 | 16 | `f3e2d1c0b9a8` | **Movimentação de patrimônio**: `transactions` ganha o vínculo com a subcategoria (meta/investimento/item) — aporte/resgate/rendimento viram lançamento vinculado |
 | 17 | `a9b8c7d6e5f4` | **Pagamento de fatura com lançamento**: `transactions.pagamentoDeFatura` — o débito da fatura paga ganha rastro `transfer` em Transações |
 | 18 | `b1c2d3e4f5a6` | `categoryRules."toAccountId"` — conta de destino das regras de transferência (§47): as próximas importações do mesmo nome entram como `transfer` apontando para ela e, com *"aplicar aos anteriores"*, os lançamentos já gravados do mesmo nome também são convertidos (o efeito no saldo é reacertado) |
+| 19 | `a5c7e9b1d3f5` | **Conta de origem e dado original**: `transactions.originalAccountId` — a conta de origem ORIGINAL fica guardada (§50); a conta ATUAL (organização) pode ser ajustada pelo usuário sem perder o dado de origem |
+| 20 | `d8e0f2a4b6c8` | **Etapa do lote de importação** (speed/T2): `importJobs.stage` (`queued`\|`writing`\|`matching`\|`done`) — o recibo publica em que ponto o processamento está, para a tela mostrar a etapa e o progresso |
 
 
 
@@ -84,8 +86,8 @@ Isso aplica, **em ordem**, as revisões abaixo (as já aplicadas são puladas):
 ## 3. Conferir
 
 ```powershell
-.venv\Scripts\python.exe -m alembic current   # deve mostrar b1c2d3e4f5a6 (head)
-.venv\Scripts\python.exe -m alembic heads     # deve mostrar UMA linha: b1c2d3e4f5a6 (head)
+.venv\Scripts\python.exe -m alembic current   # deve mostrar d8e0f2a4b6c8 (head)
+.venv\Scripts\python.exe -m alembic heads     # deve mostrar UMA linha: d8e0f2a4b6c8 (head)
 .venv\Scripts\python.exe -m alembic check     # deve dizer "No new upgrade operations detected."
 ```
 

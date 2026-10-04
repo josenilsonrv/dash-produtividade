@@ -152,6 +152,7 @@ def _registrar_falha(
             job = ImportJob(id=item.jobId, workspaceId=item.workspaceId, file=nome, format=formato)
             db.add(job)
         job.status = STATUS_FALHOU
+        job.stage = "done"
         job.error = _mensagem_do_erro(erro)
         job.attempts = int(item.attempts or 0)
         job.finishedAt = _iso()
@@ -200,6 +201,7 @@ def processar_item(db: Session, item: ImportQueue) -> None:
     if caminho_original:
         job.storagePath = str(caminho_original)
     job.status = STATUS_PARCIAL if resultado.erros else STATUS_CONCLUIDO
+    job.stage = "done"
     job.error = None
     job.finishedAt = _iso()
     job.attempts = int(item.attempts or 0)

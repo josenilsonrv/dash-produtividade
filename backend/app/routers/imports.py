@@ -557,9 +557,22 @@ def import_status(
     if job is not None:
         if user_id is not None and job.workspaceId not in owned_workspace_ids(db, user_id):
             raise HTTPException(403, "Acesso negado.")
+        # PROGRESSO (speed/T2): `total` = linhas do lote (`found`) e `processed` = o que ja' saiu do
+        # caminho (importados + duplicados + ignorados + possiveis + erros). A tela calcula o %.
+        total = int(job.found or 0)
+        processed = (
+            int(job.imported or 0)
+            + int(job.duplicates or 0)
+            + int(job.ignored or 0)
+            + int(job.possible or 0)
+            + int(job.errors or 0)
+        )
         return {
             "jobId": job.id,
             "status": job.status or "completed",
+            "stage": job.stage or "done",
+            "total": total,
+            "processed": processed,
             "found": job.found,
             "imported": job.imported,
             "duplicates": job.duplicates,
@@ -577,6 +590,10 @@ def import_status(
     return {
         "jobId": job_id,
         "status": item.status,
+        # Recibo ainda nao existe (so a linha da fila): a ETAPA e' "queued" ate' o worker comecar.
+        "stage": "queued",
+        "total": 0,
+        "processed": 0,
         "found": 0,
         "imported": 0,
         "duplicates": 0,

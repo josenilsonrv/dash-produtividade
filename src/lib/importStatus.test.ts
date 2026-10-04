@@ -7,9 +7,11 @@
  */
 import { describe, expect, it } from 'vitest';
 import {
+  etapaDoStatus,
   loteEmAndamento,
   loteFalhou,
   precisaMostrarStatus,
+  progressoDoLote,
   rotuloDoStatus,
 } from './importStatus.ts';
 
@@ -75,4 +77,38 @@ describe('precisaMostrarStatus', () => {
   });
 });
 // 🧪 [FIM: TESTE - PRECISA MOSTRAR STATUS]
+
+// 🧪 [INÍCIO: TESTE - ETAPA DO STATUS]
+describe('etapaDoStatus (speed/T2)', () => {
+  it('traduz cada etapa do processamento', () => {
+    expect(etapaDoStatus('queued')).toBe('Na fila');
+    expect(etapaDoStatus('writing')).toBe('Gravando os lançamentos');
+    expect(etapaDoStatus('matching')).toBe('Conciliando as transferências');
+    expect(etapaDoStatus('done')).toBe('Concluída');
+  });
+
+  it('sem etapa cai em "Na fila"', () => {
+    expect(etapaDoStatus(undefined)).toBe('Na fila');
+    expect(etapaDoStatus(null)).toBe('Na fila');
+  });
+});
+// 🧪 [FIM: TESTE - ETAPA DO STATUS]
+
+// 🧪 [INÍCIO: TESTE - PROGRESSO DO LOTE]
+describe('progressoDoLote (speed/T2)', () => {
+  it('calcula a porcentagem processada', () => {
+    expect(progressoDoLote({ total: 10, processed: 7 })).toBe(70);
+    expect(progressoDoLote({ total: 4, processed: 4 })).toBe(100);
+  });
+
+  it('sem total (na fila) fica em 0', () => {
+    expect(progressoDoLote({ total: 0, processed: 0 })).toBe(0);
+    expect(progressoDoLote({})).toBe(0);
+  });
+
+  it('nunca passa de 100', () => {
+    expect(progressoDoLote({ total: 3, processed: 10 })).toBe(100);
+  });
+});
+// 🧪 [FIM: TESTE - PROGRESSO DO LOTE]
 // ⚙️ [FIM: LIB - IMPORTSTATUS]

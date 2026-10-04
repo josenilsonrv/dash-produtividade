@@ -471,6 +471,7 @@ O schema é versionado por **Alembic** e as migrações são a fonte da verdade.
 | `a2c4e6b8d0f1` | **Dicionário como dado**: cria `categoryKeywords` (RLS de leitura para `authenticated` + backfill da semente) — o de/para palavra → categoria sai do código (§P12) |
 | `c4e6f8a0b2d3` | **Fila de importação**: campos executáveis em `importJobs` (`status`/`storagePath`/`error`/`startedAt`/`finishedAt`/`attempts`) + a tabela `importQueue` (com RLS por workspace) — o lote grande sai da requisição (F1) |
 | `d5f7a9b1c3e5` | **Log de auditoria**: cria `auditLog` (com RLS por workspace) — quem alterou o quê, com que ação e resultado (só metadados, F3) |
+| `d8e0f2a4b6c8` | **Etapa do lote de importação** (speed/T2): `importJobs.stage` (`queued`\|`writing`\|`matching`\|`done`) — o recibo publica em que ponto o processamento está (etapa + progresso na tela) |
 
 
 

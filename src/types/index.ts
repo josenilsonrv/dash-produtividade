@@ -817,12 +817,25 @@ export interface UserProfile {
 // ⚙️ [INÍCIO: TIPOS - INDEX - IMPORT JOB STATUS]
 export type ImportJobStatus = 'pending' | 'processing' | 'completed' | 'failed' | 'partial';
 
+/**
+ * Etapa VISÍVEL do lote (speed/T2): em que ponto do processamento ele está.
+ * `queued` = na fila (recibo ainda não existe); `writing` = gravando/deduplicando as páginas;
+ * `matching` = pareando as duas pontas; `done` = terminou (com sucesso ou falha).
+ */
+export type ImportJobStage = 'queued' | 'writing' | 'matching' | 'done';
+
 /** Resposta de `GET /api/imports/{jobId}/status` (F1/F2). */
 // ⚙️ [FIM: TIPOS - INDEX - IMPORT JOB STATUS]
 // ⚙️ [INÍCIO: TIPOS - INDEX - IMPORT JOB STATUS RESPOSTA]
 export interface ImportJobStatusResposta {
   jobId: string;
   status: ImportJobStatus;
+  /** Etapa atual do processamento (speed/T2). */
+  stage: ImportJobStage;
+  /** Total de linhas do lote — denominador do progresso. */
+  total: number;
+  /** Linhas já processadas (importadas + duplicadas + ignoradas + possíveis + erros). */
+  processed: number;
   found: number;
   imported: number;
   duplicates: number;
@@ -867,6 +880,8 @@ export interface ImportJob {
    * ou histórico anterior a esta entrega.
    */
   status?: ImportJobStatus;
+  /** Etapa do lote (speed/T2). Ausente em recibos anteriores a esta entrega. */
+  stage?: ImportJobStage;
   /** Motivo da falha do lote assíncrono (só metadados — nunca dado financeiro). */
   error?: string | null;
   /** Caminho do arquivo original no Storage (permite reprocessar o lote). */

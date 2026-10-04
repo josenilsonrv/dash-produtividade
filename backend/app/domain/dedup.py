@@ -112,6 +112,30 @@ def _chave(workspace: str, valor: str) -> str:
 
 
 # ⚙️ [INÍCIO: DOMÍNIO - DEDUP - INDEXAR EXISTENTES]
+def _indexar_em(indice: dict[str, Any], itens: Sequence[Mapping[str, Any]], inicio: int) -> None:
+    """Anexa `itens` ao indice a partir da posicao `inicio` (preserva a ORDEM da base).
+
+    A `posicao` e' o DESEMPATE do dedup cruzado (`find_duplicate_entre_contas`: empate -> quem
+    aparece ANTES na base). Anexar com posicoes CONTINUAS equivale a reindexar a base inteira numa
+    passada — e' o que permite REUSAR o MESMO indice entre as paginas de um lote (speed/T2): a
+    proxima pagina deduplica sem reler o banco e o resultado nao muda (`test_ingest_fatiado`).
+    """
+    for deslocamento, item in enumerate(itens):
+        posicao = inicio + deslocamento
+        workspace = str(item.get("workspaceId") or "")
+        external_id = item.get("externalId")
+        if external_id:
+            indice["by_external_id"].setdefault(_chave(workspace, str(external_id)), []).append(item)
+        fitid = item.get("fitid")
+        if fitid:
+            indice["by_fitid"].setdefault(_chave(workspace, str(fitid)), []).append(item)
+        indice["by_hash"].setdefault(transaction_hash(item), []).append(item)
+        indice["by_portador"].setdefault(_chave(workspace, _portador(item)), []).append(item)
+        cent = round(float(item.get("amount") or 0) * 100)
+        indice["by_cent"].setdefault(_chave(workspace, str(cent)), []).append((posicao, item))
+    indice["total"] = inicio + len(itens)
+
+
 def indexar_existentes(existing: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
     """Indice dos lancamentos existentes para a deduplicacao (T1 — §3.2 do plano de escala).
 
@@ -120,32 +144,33 @@ def indexar_existentes(existing: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
     CADA candidato varria a base inteira (`find_duplicate` -> O(candidatos x base)); com o indice a
     busca vira O(candidatos + base). As listas preservam a ORDEM da base, entao o "primeiro
     casamento" continua o mesmo — o RESULTADO da deduplicacao NAO muda (`test_dedup_parity`).
+
+    O campo `total` guarda quantos itens ja entraram, para `acrescentar_ao_indice` continuar as
+    posicoes (usado pelo driver do lote fatiado, que mantem UM indice por lote).
     """
-    by_external_id: dict[str, list[Mapping[str, Any]]] = {}
-    by_fitid: dict[str, list[Mapping[str, Any]]] = {}
-    by_hash: dict[str, list[Mapping[str, Any]]] = {}
-    by_portador: dict[str, list[Mapping[str, Any]]] = {}
-    by_cent: dict[str, list[tuple[int, Mapping[str, Any]]]] = {}
-    for posicao, item in enumerate(existing):
-        workspace = str(item.get("workspaceId") or "")
-        external_id = item.get("externalId")
-        if external_id:
-            by_external_id.setdefault(_chave(workspace, str(external_id)), []).append(item)
-        fitid = item.get("fitid")
-        if fitid:
-            by_fitid.setdefault(_chave(workspace, str(fitid)), []).append(item)
-        by_hash.setdefault(transaction_hash(item), []).append(item)
-        by_portador.setdefault(_chave(workspace, _portador(item)), []).append(item)
-        cent = round(float(item.get("amount") or 0) * 100)
-        by_cent.setdefault(_chave(workspace, str(cent)), []).append((posicao, item))
-    return {
-        "by_external_id": by_external_id,
-        "by_fitid": by_fitid,
-        "by_hash": by_hash,
-        "by_portador": by_portador,
-        "by_cent": by_cent,
+    indice: dict[str, Any] = {
+        "by_external_id": {},
+        "by_fitid": {},
+        "by_hash": {},
+        "by_portador": {},
+        "by_cent": {},
+        "total": 0,
     }
+    _indexar_em(indice, existing, 0)
+    return indice
 # ⚙️ [FIM: DOMÍNIO - DEDUP - INDEXAR EXISTENTES]
+
+
+# ⚙️ [INÍCIO: DOMÍNIO - DEDUP - ACRESCENTAR AO INDICE]
+def acrescentar_ao_indice(indice: dict[str, Any], novos: Sequence[Mapping[str, Any]]) -> None:
+    """Anexa `novos` a um indice JA montado, em posicoes CONTINUAS (speed/T2).
+
+    Usado pelo driver do lote fatiado (`ingest.ingerir_lote_fatiado`): depois de cada pagina, as
+    linhas gravadas entram no MESMO indice, para a pagina seguinte enxergar o que ja' foi importado
+    SEM reler a base do banco. Muta o `indice` no lugar (e' o objeto compartilhado do lote).
+    """
+    _indexar_em(indice, novos, int(indice.get("total") or 0))
+# ⚙️ [FIM: DOMÍNIO - DEDUP - ACRESCENTAR AO INDICE]
 
 
 # ⚙️ [INÍCIO: DOMÍNIO - DEDUP - FIND DUPLICATE]
@@ -351,14 +376,19 @@ def classificar_candidatos(
     existing: Sequence[Mapping[str, Any]],
     *,
     ignorados: frozenset[str] = frozenset(),
+    indice: dict[str, Any] | None = None,
 ) -> tuple[list[Mapping[str, Any]], list[tuple[Mapping[str, Any], dict[str, str]]]]:
     """`classify_candidates` + a duplicata ENTRE CONTAS (§R4).
 
     Primeiro roda o dedup normal (externalId/fitid/hash/similaridade na mesma conta); o que
     sobra e comparado com as outras contas. As decisoes de "nao e duplicata" (`ignorados`)
     entram apenas na etapa cruzada — o dedup normal continua valendo para o que e fato.
+
+    `indice` (speed/T2) permite ao driver do lote fatiado reusar o MESMO indice entre as paginas:
+    quando ausente, ele e' montado de `existing` (comportamento anterior).
     """
-    indice = indexar_existentes(existing)
+    if indice is None:
+        indice = indexar_existentes(existing)
     unique, duplicates = classify_candidates(candidates, existing, indice)
     novos: list[Mapping[str, Any]] = []
     for candidate in unique:

@@ -621,6 +621,11 @@ class ImportJob(Base):
     # (`ingerir_lote`) nasce `completed`: ele ja terminou quando a resposta sai. O assincrono
     # (upload + fila) nasce `pending` e o worker fecha com o resultado real.
     status: Mapped[str] = mapped_column(String(16), nullable=False, default="completed")
+    # ETAPA visivel do lote (speed/T2): `queued`|`writing`|`matching`|`done`. O writer (worker ou o
+    # caminho sincrono) avanca e o `GET /{jobId}/status` devolve — a tela mostra em que ponto esta.
+    # `queued` e DERIVADO quando o recibo ainda nem existe (so a linha da fila). Recibos antigos
+    # nascem `done` (estao concluidos).
+    stage: Mapped[str] = mapped_column(String(16), nullable=False, default="done")
     # Caminho do arquivo ORIGINAL no bucket privado (`services/storage.py`) — permite reprocessar.
     storagePath: Mapped[str | None] = mapped_column("storagePath", String(500), nullable=True)
     # Motivo da falha (mensagem para a tela). NUNCA leva dado financeiro nem credencial.

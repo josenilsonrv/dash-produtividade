@@ -11,7 +11,7 @@
  *
  * Módulo PURO (sem React) de propósito: é assim que a regra pode ser testada sem DOM.
  */
-import type { ImportJobStatus } from '../types/index.ts';
+import type { ImportJobStage, ImportJobStatus } from '../types/index.ts';
 
 const ROTULOS: Record<ImportJobStatus, string> = {
   pending: 'Na fila',
@@ -52,4 +52,35 @@ export function precisaMostrarStatus(status: string | null | undefined): boolean
   return Boolean(status) && status !== 'completed';
 }
 // ⚙️ [FIM: LIB - IMPORTSTATUS - PRECISA MOSTRAR STATUS]
+
+
+// ⚙️ [INÍCIO: LIB - IMPORTSTATUS - ETAPA DO STATUS]
+const ETAPAS: Record<ImportJobStage, string> = {
+  queued: 'Na fila',
+  writing: 'Gravando os lançamentos',
+  matching: 'Conciliando as transferências',
+  done: 'Concluída',
+};
+
+/** Texto da ETAPA atual do lote (`queued`|`writing`|`matching`|`done`) — speed/T2. */
+export function etapaDoStatus(stage: ImportJobStage | string | null | undefined): string {
+  if (!stage) return ETAPAS.queued;
+  return ETAPAS[stage as ImportJobStage] ?? String(stage);
+}
+// ⚙️ [FIM: LIB - IMPORTSTATUS - ETAPA DO STATUS]
+
+
+// ⚙️ [INÍCIO: LIB - IMPORTSTATUS - PROGRESSO DO LOTE]
+/**
+ * Progresso do lote em % (0-100) — speed/T2.
+ *
+ * `processed / total`; `total` 0 (na fila, ainda sem recibo) fica em 0 — não dá para medir.
+ */
+export function progressoDoLote(estado: { total?: number; processed?: number }): number {
+  const total = Math.max(0, Number(estado.total ?? 0));
+  const processados = Math.max(0, Number(estado.processed ?? 0));
+  if (total <= 0) return 0;
+  return Math.min(100, Math.round((processados / total) * 100));
+}
+// ⚙️ [FIM: LIB - IMPORTSTATUS - PROGRESSO DO LOTE]
 // ⚙️ [FIM: LIB - IMPORTSTATUS]

@@ -94,11 +94,11 @@ describe('estimarSegundosDaImportacao (Fase 4)', () => {
     expect(estimarSegundosDaImportacao(1_000, 0)).toBeCloseTo(2.5, 1);
   });
 
-  it('o histórico pesa por PÁGINA (a base é relida a cada fatia)', () => {
-    // 1 página: 20 × 0,001 + 1.000 × 0,0025 = 2,52
+  it('o histórico pesa UMA vez por lote (a base não é relida por página)', () => {
+    // 20 × 0,001 + 1.000 × 0,0025 = 2,52
     expect(estimarSegundosDaImportacao(1_000, 20)).toBeCloseTo(2.52, 2);
-    // 2 páginas: a base é relida DUAS vezes → 0,04 + 5,0 = 5,04
-    expect(estimarSegundosDaImportacao(2_000, 20)).toBeCloseTo(5.04, 2);
+    // O MESMO histórico com 2.000 linhas soma só o termo das linhas: 0,02 + 5,0 = 5,02
+    expect(estimarSegundosDaImportacao(2_000, 20)).toBeCloseTo(5.02, 2);
   });
 });
 // 🧪 [FIM: TESTE - ESTIMAR SEGUNDOS]
@@ -109,11 +109,11 @@ describe('avisoDeVolume', () => {
   });
 
   it('avisa quando a estimativa passa do limite de aviso (sem bloquear)', () => {
-    const aviso = avisoDeVolume(2_000, 20_000); // ~45 s
+    const aviso = avisoDeVolume(2_000, 20_000); // ~25 s
 
     expect(aviso).toContain('2.000 linha(s)');
     expect(aviso).toContain('20.000 lançamento(s)');
-    expect(aviso).toContain('45 s');
+    expect(aviso).toContain('25 s');
     expect(aviso).toContain('importe em partes');
   });
 });
@@ -127,12 +127,12 @@ describe('avisoDeVolume', () => {
 describe('deveUsarFilaAssincrona (F2)', () => {
   it('mantém no caminho síncrono o que cabe no teto', () => {
     expect(deveUsarFilaAssincrona(166, 5_000)).toBe(false); // ~5 s
-    expect(deveUsarFilaAssincrona(2_000, 20_000)).toBe(false); // ~45 s (avisa, mas segue síncrono)
+    expect(deveUsarFilaAssincrona(2_000, 20_000)).toBe(false); // ~25 s (avisa, mas segue síncrono)
     expect(deveUsarFilaAssincrona(10_000, 0)).toBe(false); // sem histórico: ~25 s
   });
 
   it('manda para a fila quando passa do teto síncrono', () => {
-    expect(deveUsarFilaAssincrona(10_000, 20_000)).toBe(true); // ~225 s
+    expect(deveUsarFilaAssincrona(20_000, 20_000)).toBe(true); // ~70 s
   });
 
   it('sem linhas não há trabalho: segue síncrono', () => {
@@ -140,7 +140,6 @@ describe('deveUsarFilaAssincrona (F2)', () => {
   });
 });
 // 🧪 [FIM: TESTE - DEVE USAR FILA ASSINCRONA F2]
-// 🧪 [FIM: TESTE - IMPORTWINDOW]
 
 
 
@@ -149,7 +148,6 @@ describe('deveUsarFilaAssincrona (F2)', () => {
  * começa em "Aplicar" (relê o arquivo com as colunas) e, depois de aplicado, vira "Importar"
  * (grava o lote). Antes havia uma janela separada com o botão "Salvar", que confundia.
  */
-// 🧪 [FIM: TESTE - DEVE USAR FILA ASSINCRONA F2]
 // 🧪 [INÍCIO: TESTE - ROTULO DO BOTAO DA IMPORTACAO U X]
 describe('rotuloDoBotaoDaImportacao (§UX)', () => {
   it('começa em "Aplicar" quando a estrutura ainda não foi aplicada', () => {

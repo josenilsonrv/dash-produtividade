@@ -22,10 +22,12 @@ from sqlalchemy.orm import Session
 
 from ..models import ImportJob, Transaction
 from .balances import apply_effect
-from .categorization import carregar_contexto
+from .categorization import CategoriaContexto, carregar_contexto, chave_de_aprendizado
 from .dates import today_iso
 from .dedup import (
+    acrescentar_ao_indice,
     classificar_candidatos,
+    indexar_existentes,
     possiveis_entre_contas,
     resumo_por_nivel,
     summarize_levels,
@@ -245,6 +247,14 @@ def ingerir_candidatos(
     exigir_criados: bool = False,
     registrar_recibo: bool = True,
     job_existente: ImportJob | None = None,
+    # speed/T2: o DRIVER do lote fatiado monta base/indice/contexto UMA vez e reusa em todas as
+    # paginas (sem reler o banco). `None` = comportamento anterior (le do banco nesta chamada).
+    base: list[dict[str, Any]] | None = None,
+    indice: dict[str, Any] | None = None,
+    nao_duplicatas: frozenset[str] | None = None,
+    contexto: CategoriaContexto | None = None,
+    # speed/T2: `False` deixa o pareamento para o DRIVER rodar UMA vez no fim do lote.
+    parear: bool = True,
 ) -> ResultadoIngestao:
     """TRATAMENTO unico (§1): candidatos ja formalizados -> lancamentos + `ImportJob`.
 
@@ -279,15 +289,26 @@ def ingerir_candidatos(
     unicos: list[dict[str, Any]]
 
     if deduplicar:
-        consulta = select(Transaction)
-        if workspace_id:
-            consulta = consulta.where(Transaction.workspaceId == workspace_id)
-        base = [row.to_dict() for row in db.execute(consulta).scalars().all()]
+        # speed/T2: base/indice podem vir do DRIVER (montados UMA vez por lote). Sem eles, releem
+        # do banco nesta chamada (comportamento anterior, usado por quem chama `ingerir_candidatos`
+        # direto — provedor, tempo real, testes).
+        if base is None:
+            consulta = select(Transaction)
+            if workspace_id:
+                consulta = consulta.where(Transaction.workspaceId == workspace_id)
+            base = [row.to_dict() for row in db.execute(consulta).scalars().all()]
+        if indice is None:
+            indice = indexar_existentes(base)
         # ARQUIVO: NAO passa `external_ids_ignorados` (o `undone`). So' as decisoes
         # "nao e duplicata" entram — a trava de reimportacao e' exclusiva da sincronizacao
         # do provedor. Assim, desfazer um lote e reimportar o MESMO extrato sempre funciona.
+        ignoradas = (
+            nao_duplicatas
+            if nao_duplicatas is not None
+            else frozenset(chaves_nao_duplicata(db, workspace_id))
+        )
         unicos, duplicados = classificar_candidatos(
-            lista, base, ignorados=frozenset(chaves_nao_duplicata(db, workspace_id))
+            lista, base, ignorados=ignoradas, indice=indice
         )
         exactos = [par for par in duplicados if par[1]["level"] != "similar"]
         possiveis = [par for par in duplicados if par[1]["level"] == "similar"]
@@ -301,10 +322,13 @@ def ingerir_candidatos(
             considerados = len(lista) + pulados + ignorados
 
     # Categoria/regras/dicionário/histórico: UMA leitura por lote (o fluxo recebe o contexto já
-    # montado, sem reler o banco por linha).
-    contexto = carregar_contexto(db, user_id=user_id, workspace_id=workspace_id)
+    # montado, sem reler o banco por linha). speed/T2: o DRIVER pode passar o contexto pronto —
+    # reaproveitado em todas as páginas do MESMO lote (a mutação de `historico` em `_lembrar`
+    # continua valendo para as linhas seguintes).
+    contexto = contexto or carregar_contexto(db, user_id=user_id, workspace_id=workspace_id)
 
     criados: list[str] = []
+    criadas_rows: list[Transaction] = []
     erros = 0
     for candidate in unicos:
         try:
@@ -330,18 +354,39 @@ def ingerir_candidatos(
                     aplicar_saldo=aplicar_saldo,
                 )
             criados.append(row.id)
+            criadas_rows.append(row)
         except Exception:  # noqa: BLE001 - conta a linha como erro, sem derrubar o lote
             logger.exception("Falha ao importar um lancamento do lote.")
             erros += 1
 
-    # §52: parear as duas pontas ANTES de fechar o recibo e de qualquer recalculo de saldo (§8).
-    # BLINDADO: parear/conciliar sao ACESSORIOS — um registro estranho nao pode derrubar com 500
-    # o lote que ja entrou (nem, no Postgres, abortar a transacao antes do commit).
-    try:
-        with db.begin_nested():
-            pareados = parear_workspace(db, workspace_id) if workspace_id else 0
-    except Exception:  # noqa: BLE001
-        logger.exception("Falha ao parear as duas pontas; o lote segue gravado.")
+    # speed/T2: mantém a base/índice do LOTE em sincronia com o que esta página gravou, para a
+    # próxima deduplicar sem reler o banco (a dedup continua enxergando o lote inteiro). Só roda
+    # quando o DRIVER compartilhou as estruturas (`base`/`indice`). Como este lote deixa o
+    # pareamento para o fim (`parear=False`), nada é removido no meio — a base só cresce.
+    if base is not None and indice is not None:
+        novas = [row.to_dict() for row in criadas_rows]
+        base.extend(novas)
+        acrescentar_ao_indice(indice, novas)
+        # Aprendizado imediato também para as linhas que JÁ vinham categorizadas (o `_lembrar` só
+        # roda na cadeia de `categorizar`): mantém o `historico` do lote igual ao de uma releitura.
+        for dados in novas:
+            chave_aprendida = chave_de_aprendizado(dados.get("description"))
+            categoria = str(dados.get("categoryId") or "")
+            if chave_aprendida is not None and categoria:
+                contexto.historico[chave_aprendida] = categoria
+
+    # §52: parear as duas pontas (§8). speed/T2: o DRIVER roda isto UMA vez no fim do lote
+    # (`parear=False` aqui) — antes era a cada página, reindexando o workspace inteiro. BLINDADO:
+    # parear/conciliar sao ACESSORIOS — um registro estranho nao pode derrubar com 500 o lote que
+    # ja entrou (nem, no Postgres, abortar a transacao antes do commit).
+    if parear:
+        try:
+            with db.begin_nested():
+                pareados = parear_workspace(db, workspace_id) if workspace_id else 0
+        except Exception:  # noqa: BLE001
+            logger.exception("Falha ao parear as duas pontas; o lote segue gravado.")
+            pareados = 0
+    else:
         pareados = 0
 
     # Conciliação CRUZADA depois de criar (provedores): o que entrou agora e comparado com o que
@@ -524,6 +569,7 @@ def ingerir_lote_fatiado(
             transactionIds=[],
             possibleItems=[],
             status="processing",
+            stage="writing",
             startedAt=datetime.now(timezone.utc).isoformat(),
         )
         db.add(job)
@@ -540,10 +586,27 @@ def ingerir_lote_fatiado(
         job.transactionIds = []
         job.possibleItems = []
         job.status = "processing"
+        job.stage = "writing"
         job.error = None
     db.commit()
 
-    pareados = 0
+    # speed/T2: as leituras O(histórico) do lote são feitas UMA vez e reusadas em TODAS as páginas.
+    # Antes, cada página relia a base inteira (dedup) E o workspace inteiro (pareamento), além de
+    # reler o histórico para categorizar — o custo crescia com `páginas × histórico`. O índice de
+    # dedup é ATUALIZADO a cada página (`ingerir_candidatos`), então a dedup continua enxergando o
+    # lote inteiro (uma linha repetida entre páginas entra UMA vez).
+    base: list[dict[str, Any]] = []
+    if workspace_id:
+        base = [
+            row.to_dict()
+            for row in db.execute(
+                select(Transaction).where(Transaction.workspaceId == workspace_id)
+            ).scalars().all()
+        ]
+    indice = indexar_existentes(base)
+    nao_duplicatas = frozenset(chaves_nao_duplicata(db, workspace_id))
+    contexto = carregar_contexto(db, user_id=user_id, workspace_id=workspace_id)
+
     for pagina in _em_fatias(candidatos, fatia):
         resultado = ingerir_candidatos(
             db,
@@ -557,8 +620,14 @@ def ingerir_lote_fatiado(
             # ARQUIVO: dedup completo (todos os niveis), sem "desfeitos" e efeito no saldo do app.
             deduplicar=True,
             job_existente=job,
+            # speed/T2: estruturas compartilhadas do lote (a pagina NAO relê o banco).
+            base=base,
+            indice=indice,
+            nao_duplicatas=nao_duplicatas,
+            contexto=contexto,
+            # O pareamento roda UMA vez, no fim do lote (abaixo).
+            parear=False,
         )
-        pareados += resultado.pareados
         job.imported = int(job.imported or 0) + len(resultado.criados)
         job.duplicates = int(job.duplicates or 0) + resultado.pulados
         job.ignored = int(job.ignored or 0) + resultado.ignorados
@@ -570,6 +639,21 @@ def ingerir_lote_fatiado(
         # Progresso VISIVEL: o recibo passa a refletir o que ja entrou (commit por pagina).
         db.commit()
 
+    # ETAPA visivel (speed/T2): terminou de GRAVAR as paginas e entrou no PAREAMENTO das duas pontas.
+    job.stage = "matching"
+    db.commit()
+
+    # §52: parear as duas pontas UMA vez, ao fim do lote (§8). Antes era a CADA página (reindexando
+    # o workspace inteiro). BLINDADO: parear é acessório — falha vira log, nunca 500.
+    pareados = 0
+    if workspace_id:
+        try:
+            with db.begin_nested():
+                pareados = parear_workspace(db, workspace_id)
+        except Exception:  # noqa: BLE001
+            logger.exception("Falha ao parear as duas pontas; o lote segue gravado.")
+            pareados = 0
+
     # `transactionIds`: os criados no lote (inclui os ABSORVIDOS pelo pareamento, que somem da
     # tabela) + o que ainda aponta para o recibo (RETOMADA: nao perde o vinculo). `imported` e o
     # tamanho desse conjunto — o MESMO numero do recibo antigo (o pareamento funde pernas, mas as
@@ -580,6 +664,7 @@ def ingerir_lote_fatiado(
     job.transactionIds = list(dict.fromkeys([*(job.transactionIds or []), *ids_atuais]))
     job.imported = len(job.transactionIds)
     job.status = "completed"
+    job.stage = "done"
     job.finishedAt = datetime.now(timezone.utc).isoformat()
     db.commit()
     db.refresh(job)

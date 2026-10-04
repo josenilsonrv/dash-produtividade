@@ -33,12 +33,14 @@ export function rotuloDoBotaoDaImportacao(estado: EstadoDoBotaoDaImportacao): st
 }
 
 /**
- * Modelo do TEMPO da ingestão (Fase 4) — estimativa em segundos, a partir do
+ * Modelo do TEMPO da ingestão (Fase 4 / speed-T2) — estimativa em segundos, a partir do
  * `scripts/benchmark-fatiamento.py` (SQLite local; ver `docs/plano-escala-importacao.md` §10).
  *
- * Depois do T1/T2 o custo NÃO é mais `linhas × histórico` puro: a comparação (dedup/pareamento
- * indexados) é ~linear nas linhas, e o que sobra do histórico é a BASE relida a CADA PÁGINA
- * (`FATIA_DE_INGESTAO` linhas). Daí a conta: `páginas × histórico × base + linhas × comparação`.
+ * Depois do speed-T2 a base do histórico é lida **UMA VEZ por lote** (não a cada página): o driver
+ * monta base + índice de dedup + contexto e reusa nas páginas, e o pareamento roda uma vez no fim
+ * (`backend/app/domain/ingest.py::ingerir_lote_fatiado`). Daí a conta
+ * `histórico × base + linhas × comparação` — o termo do histórico **não** multiplica pelo número
+ * de páginas. Medido: lote 2.000 × histórico 2.000 → 7,15 s; × 5.000 → 10,81 s (o modelo bate).
  *
  * `FATIA_DE_INGESTAO` espelha `backend/app/domain/ingest.py::FATIA_DE_INGESTAO` (se um mudar, o
  * outro muda junto).
@@ -46,8 +48,8 @@ export function rotuloDoBotaoDaImportacao(estado: EstadoDoBotaoDaImportacao): st
 export const FATIA_DE_INGESTAO = 1000;
 /** Comparação/criação por linha (medido ~2,4-2,6 ms; arredondado para 2,5 ms). */
 const SEGUNDOS_POR_LINHA = 0.0025;
-/** Base relida por PÁGINA, por linha do histórico (medido ~1,0-1,1 ms). */
-const SEGUNDOS_POR_LINHA_HISTORICA_POR_PAGINA = 0.001;
+/** Base lida UMA vez por lote, por linha do histórico (medido ~1,0-1,1 ms). */
+const SEGUNDOS_POR_LINHA_HISTORICA = 0.001;
 /** Abaixo disto, o caminho síncrono é tranquilo (nada a avisar). */
 export const AVISO_DE_VOLUME_SEGUNDOS = 15;
 /**
@@ -56,14 +58,10 @@ export const AVISO_DE_VOLUME_SEGUNDOS = 15;
  */
 export const LIMITE_SINCRONO_SEGUNDOS = 60;
 
-/** Estimativa (s) da gravação do lote: `páginas × histórico × base + linhas × comparação`. */
+/** Estimativa (s) da gravação do lote: `histórico × base + linhas × comparação`. */
 export function estimarSegundosDaImportacao(linhas: number, historico: number): number {
   if (linhas <= 0) return 0;
-  const paginas = Math.ceil(linhas / FATIA_DE_INGESTAO);
-  return (
-    paginas * Math.max(0, historico) * SEGUNDOS_POR_LINHA_HISTORICA_POR_PAGINA +
-    linhas * SEGUNDOS_POR_LINHA
-  );
+  return Math.max(0, historico) * SEGUNDOS_POR_LINHA_HISTORICA + linhas * SEGUNDOS_POR_LINHA;
 }
 
 /**

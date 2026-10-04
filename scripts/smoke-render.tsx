@@ -227,8 +227,11 @@ const statusDoLoteHtml = renderToString(
     processando={{
       jobId: 'job-teste',
       status: 'processing',
+      stage: 'writing',
+      total: 10,
+      processed: 7,
       found: 10,
-      imported: 7,
+      imported: 6,
       duplicates: 1,
       ignored: 0,
       possible: 0,
@@ -238,13 +241,14 @@ const statusDoLoteHtml = renderToString(
 );
 
 if (
-  statusDoLoteHtml.includes('Processando') &&
-  statusDoLoteHtml.includes('7 importada(s) até agora')
+  statusDoLoteHtml.includes('Gravando os lançamentos') &&
+  statusDoLoteHtml.includes('7 de 10') &&
+  statusDoLoteHtml.includes('(70%)')
 ) {
-  console.log('OK    Estado "Processando" renderiza com jobId mockado');
+  console.log('OK    Estado "Processando" renderiza etapa e progresso com jobId mockado');
 } else {
   failures += 1;
-  console.error('FAIL  Estado "Processando" não renderizou o acompanhamento esperado');
+  console.error('FAIL  Estado "Processando" não renderizou a etapa e o progresso esperados');
 }
 
 console.log(failures === 0 ? '\nALL PAGES OK' : `\n${failures} TELA(S) COM ERRO`);

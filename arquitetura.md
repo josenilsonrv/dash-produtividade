@@ -60,7 +60,7 @@
 - **[registry.py · Linhas 1-69 ~]** `# 🚀 [INÍCIO: BACKEND - REGISTRY]` -> inventário de recursos + `def resource_for(name: str)`
 - **[schemas.py · Linhas 18-37 ~]** `# 🚀 [INÍCIO: BACKEND - SCHEMAS - PYTHON TYPE]` -> `def _python_type(column: Any) -> Any:`
 - **[schemas.py · Linhas 38-74 ~]** `# 🚀 [INÍCIO: BACKEND - SCHEMAS - SCHEMA FOR]` -> `def schema_for(model) -> type[BaseModel]:`
-- **[models.py · Linhas 1-795 ~]** `# 💾 [INÍCIO: BANCO DE DADOS - MODELS]` -> tabelas (contas, lançamentos, faturas, DRE, folha, patrimônio, importações, auditoria, workspace)
+- **[models.py · Linhas 1-800 ~]** `# 💾 [INÍCIO: BANCO DE DADOS - MODELS]` -> tabelas (contas, lançamentos, faturas, DRE, folha, patrimônio, importações, auditoria, workspace)
 - **[migrations/env.py · Linhas 1-N ~]** `# 💾 [INÍCIO: MIGRAÇÃO - ENV]` -> Alembic (⚠️ `versions/` é gerado — não marcar)
 
 ## Implementação: 🚨 Segurança e 🔍 Logs
@@ -74,7 +74,7 @@
 - **[src/main.tsx · Linhas 1-N ~]** `// 🚀 [INÍCIO: APP - MAIN]` -> `createRoot(...).render(<App />)` + providers
 - **[src/App.tsx · Linhas 1-N ~]** `// 🚀 [INÍCIO: APP - APP]` -> roteamento entre páginas
 - **[src/index.css · Linhas 1-N ~]** `/* 🎨 [INÍCIO: ESTILO - INDEX] */` -> camadas Tailwind + tokens visuais
-- **[src/types/index.ts · Linhas 1-1216 ~]** `// ⚙️ [INÍCIO: TIPOS - INDEX]` -> contratos de tipo do domínio (fonte de verdade no front)
+- **[src/types/index.ts · Linhas 1-1253 ~]** `// ⚙️ [INÍCIO: TIPOS - INDEX]` -> contratos de tipo do domínio (fonte de verdade no front)
 
 ## Implementação: ⚙️ Regras de negócio — `backend/app/domain/` (30 arquivos, ~7,9 mil linhas)
 > Regras puras do domínio financeiro, sem HTTP. Cada arquivo tem o par `# ⚙️ [INÍCIO: DOMÍNIO - <NOME>]`.
@@ -85,14 +85,15 @@
 | `accounts.py` | 53 | `DOMÍNIO - ACCOUNTS` |
 | `balances.py` | 364 | `DOMÍNIO - BALANCES` |
 | `categorization.py` | 601 | `DOMÍNIO - CATEGORIZATION` |
+| `conciliation.py` | 93 | `DOMÍNIO - CONCILIATION` |
 | `dates.py` | 99 | `DOMÍNIO - DATES` |
-| `dedup.py` | 409 | `DOMÍNIO - DEDUP` |
+| `dedup.py` | 439 | `DOMÍNIO - DEDUP` |
 | `defaults.py` | 25 | `DOMÍNIO - DEFAULTS` |
 | `divergence.py` | 107 | `DOMÍNIO - DIVERGENCE` |
 | `dre.py` | 175 | `DOMÍNIO - DRE` |
 | `finance_rules.py` | 219 | `DOMÍNIO - FINANCE RULES` |
 | `ignored.py` | 154 | `DOMÍNIO - IGNORED` |
-| `ingest.py` | 618 | `DOMÍNIO - INGEST` |
+| `ingest.py` | 696 | `DOMÍNIO - INGEST` |
 | `installments.py` | 500 | `DOMÍNIO - INSTALLMENTS` |
 | `inventory.py` | 118 | `DOMÍNIO - INVENTORY` |
 | `lancamentos.py` | 174 | `DOMÍNIO - LANCAMENTOS` |
@@ -114,6 +115,8 @@
 
 | `statements.py` | 200 | `DOMÍNIO - STATEMENTS` |
 | `system_categories.py` | 167 | `DOMÍNIO - SYSTEM CATEGORIES` |
+
+> **speed/T2 — INGESTÃO com UMA leitura por lote (`domain/ingest.py::ingerir_lote_fatiado`):** o custo da importação de arquivo deixou de crescer com `páginas × histórico`. Antes, CADA página de `ingerir_candidatos` relia a base inteira (dedup), o workspace inteiro (pareamento) E o histórico de categorização, e reindexava tudo — com o lote em fatias de `FATIA_DE_INGESTAO` (1000) isso multiplicava o custo por página. Agora o DRIVER monta base + índice de dedup (`dedup.indexar_existentes`), as decisões "não é duplicata" (`ignored.chaves_nao_duplicata`) e o `CategoriaContexto` UMA vez por lote e os REPASSA às páginas; o índice é ATUALIZADO a cada página (`dedup.acrescentar_ao_indice`), então a dedup continua enxergando o lote inteiro (linha repetida entre páginas entra UMA vez). O **pareamento** (`matching.parear_workspace`) também saiu do laço: roda UMA vez no fim do lote (`parear=False` por página). `ingerir_candidatos` ganhou os parâmetros OPCIONAIS `base`/`indice`/`nao_duplicatas`/`contexto`/`parear` — sem eles o comportamento é o anterior (relê do banco: caminho dos provedores, tempo real e testes). `classificar_candidatos` aceita `indice` pronto. Paridade travada por `backend/tests/test_ingest_fatiado_parity.py` (página única × fatiado, dedup entre páginas, pareamento entre páginas, retomada) + `test_ingest_fatiado.py`, `test_dedup_parity.py` e `test_matching.py`. **ETAPA e PROGRESSO:** o recibo publica `stage` (`queued`|`writing`|`matching`|`done`, migração `d8e0f2a4b6c8`) e o `GET /imports/{jobId}/status` devolve também `stage`/`total`/`processed`; `StatusDoLote` mostra a **etapa** + barra **`X de Y (Z%)`** (`lib/importStatus.ts::etapaDoStatus`/`progressoDoLote`, testes `test_import_stage.py` e `importStatus.test.ts`).
 
 > **§50 — o que é FATO num lançamento importado** (`domain/provenance.py`): **valor, data, cartão**, a **conta de origem ORIGINAL** (`originalAccountId`, migração `a5c7e9b1d3f5`) e o **VÍNCULO** com a importação (`importJobId`, `externalId`, `originalDescription`, `counterparties`) não se reescrevem. **Tipo, a conta de origem ATUAL (organização — o valor original fica em `originalAccountId`), destino, título, categoria, subcategoria, centro de custo, anotações e situação são do USUÁRIO** — ajustá-los marca `userEdited`, e o pareamento (§52) não desfaz a escolha. Espelho no front: `src/lib/transactionSource.ts` (`FACT_FIELDS` + `keepFacts`, que também preserva o vínculo); o **contrato é testado** em `src/tests/contratoFatos.test.ts`, que lê o `.py` como texto e exige `FACT_FIELDS` (front) ⊆ `FACT_FIELDS` (servidor). A memória do `learned` (`domain/categorization.py`) é por **DESCRIÇÃO** (o estabelecimento/nome), não por tipo: ajustar o tipo de um lançamento antigo não apaga a categoria daquele estabelecimento.
 
@@ -217,7 +220,7 @@
 > **Categorias de SISTEMA guardam a CHAVE ESTÁVEL:** `POST/PUT /api/categories` passaram a persistir `categoryKey` (`routers/categories.py`). Ela é a identidade de "Saldo inicial"/"Estoque"/"Folha"/"Transferências" e o que o app usa para NÃO duplicar a categoria a cada uso (`categoriaDeSistema`, `src/lib/systemCategories.ts`). Antes o campo era descartado em silêncio: o "Saldo inicial" nascia anônimo no banco e o app criava uma cópia nova sempre que precisava dele. Trava: `test_api_domain.py::test_categoria_de_sistema_guarda_a_chave_estavel`.
 
 
-## Implementação: 🔄 Rotas HTTP — `backend/app/routers/` (21 arquivos, ~6,0 mil linhas)
+## Implementação: 🔄 Rotas HTTP — `backend/app/routers/` (22 arquivos, ~6,1 mil linhas)
 > Camada fina: valida entrada, resolve o usuário (`security.py`) e delega ao domínio. Par `# 🔄 [INÍCIO: ROTA - <NOME>]`.
 
 | Arquivo | Linhas | Marcador (âncora) |
@@ -229,9 +232,10 @@
 | `audit.py` | 62 | `ROTA - AUDIT` |
 | `categories.py` | 169 | `ROTA - CATEGORIES` |
 | `category_rules.py` | 443 | `ROTA - CATEGORY RULES` |
+| `conciliation.py` | 127 | `ROTA - CONCILIATION` |
 | `generic.py` | 286 | `ROTA - GENERIC` |
 | `goals.py` | 130 | `ROTA - GOALS` |
-| `imports.py` | 767 | `ROTA - IMPORTS` |
+| `imports.py` | 784 | `ROTA - IMPORTS` |
 | `inventory.py` | 257 | `ROTA - INVENTORY` |
 | `lastro.py` | 53 | `ROTA - LASTRO` |
 | `maintenance.py` | 144 | `ROTA - MAINTENANCE` |
@@ -245,6 +249,8 @@
 | `transactions.py` | 783 | `ROTA - TRANSACTIONS` |
 | `workspaces.py` | 109 | `ROTA - WORKSPACES` |
 
+> **§44 — TRANSFERÊNCIAS SEM CONTRAPARTE entram na Conciliação (`conciliation.py`):** uma transferência IMPORTADA pode chegar sem a outra ponta (o Pote do Mercado Pago que o app não tem, ou a conta de destino APAGADA). O domínio `domain/conciliation.py::transferencias_sem_contraparte` DETECTA (`type=transfer` com destino vazio ou conta citada inexistente) e a rota expõe `GET /api/conciliation/transfers` (lista, leitura pura) + `POST /api/conciliation/transfers/{id}/resolve` — COMPLETA a ponta (categoria NEUTRA de transferência) ou CONVERTE em `income`/`expense`, sempre pelo FLUXO ÚNICO (`domain.lancamentos.atualizar`, §50), com a trava §59 e re-base do saldo (`saldo_das_movimentacoes`). O front (`src/services/conciliation.ts` + o card `ReconciliationPage`) leva o caso à tela. Reparo do histórico: `scripts/conciliar-transferencias-mp.py --pote <id> --carteira <id> [--apply]`. Cobertura: `backend/tests/test_transferencias_a_conciliar.py`.
+
 ## Implementação: 🔄 Serviços de apoio — `backend/app/services/` (9 arquivos, ~1,7 mil linhas)
 > Efeitos colaterais e integrações: auditoria, fila de importação, provedores (Pluggy/Mercado Pago), rate limit, tempo real e storage.
 
@@ -252,7 +258,7 @@
 | --- | --- | --- |
 | `__init__.py` | 1 | `` |
 | `audit.py` | 286 | `SERVIÇO - AUDIT` |
-| `import_worker.py` | 253 | `SERVIÇO - IMPORT WORKER` |
+| `import_worker.py` | 255 | `SERVIÇO - IMPORT WORKER` |
 | `mercadopago.py` | 356 | `SERVIÇO - MERCADOPAGO` |
 | `observability.py` | 137 | `SERVIÇO - OBSERVABILITY` |
 | `pluggy.py` | 231 | `SERVIÇO - PLUGGY` |
@@ -302,7 +308,7 @@
 
 > **§UX — o cadastro LATERAL fecha ao salvar (a janela do celular):** toda tela com `aside` (`OperationalPageLayout` + `QuickEntryPanel`) é DONA da própria janela do celular: passa `mobileEntryOpen` + `onMobileEntryOpenChange` e a FECHA no caminho de SUCESSO (`setEntradaAberta(false)`), depois da validação — em erro de validação a janela continua aberta com os avisos à vista. Antes o layout usava estado INTERNO e a janela continuava aberta depois de salvar (o usuário cadastrava e ficava preso na modal; o botão parecia "não fazer nada"). Blocos `// 🎨 [INÍCIO: PÁGINA - <NOME> - JANELA DO CELULAR]` / `... FECHAMENTO DA JANELA]`. Trava: `src/tests/layoutMobile.test.ts` (`a janela de cadastro do celular FECHA ao salvar`).
 
-> **§44 — a CONCILIAÇÃO lê FATIA (T3/§2 do plano fase 3):** `ReconciliationPage.tsx` **não** lê mais a coleção inteira de `transactions`. Ela pede ao servidor só os IMPORTADOS de um dos lados — `GET /api/transactions?imported=true&reconciled=<bool>` (+ `/count` para os contadores) — e as "Possíveis correspondências" saem de `importJobs` (pequeno) + o **PAR** guardado em cada `possibleItems` (`matchedTransactionId` + `matchedLevel`), buscando o original por id (`GET /api/transactions/{id}`). Antes a tela recomparava cada item contra a BASE INTEIRA (`findDuplicateEntreContas`). O backend monta o PAR em `domain/ingest.py::itens_conciliacao`; o filtro `reconciled` vive em `routers/transactions.py` (lista e `/count`). `RECURSOS_DA_PAGINA.reconciliation` perdeu `transactions`. `AppContext.setTransactionReconciliation`/`confirmPossibleItem` invalidam a fatia (`queries.invalidarFatia('transactions')`). Travas: `test_dedup_cruzada.py::test_item_de_conciliacao_guarda_o_par` e `::test_filtro_reconciled_separa_os_importados`.
+> **§44 — a CONCILIAÇÃO lê FATIA (T3/§2 do plano fase 3):** `ReconciliationPage.tsx` **não** lê mais a coleção inteira de `transactions`. Ela pede ao servidor só os IMPORTADOS de um dos lados — `GET /api/transactions?imported=true&reconciled=<bool>` (+ `/count` para os contadores) — e as "Possíveis correspondências" saem de `importJobs` (pequeno) + o **PAR** guardado em cada `possibleItems` (`matchedTransactionId` + `matchedLevel`), buscando o original por id (`GET /api/transactions/{id}`). Antes a tela recomparava cada item contra a BASE INTEIRA (`findDuplicateEntreContas`). O backend monta o PAR em `domain/ingest.py::itens_conciliacao`; o filtro `reconciled` vive em `routers/transactions.py` (lista e `/count`). `RECURSOS_DA_PAGINA.reconciliation` perdeu `transactions`. `AppContext.setTransactionReconciliation`/`confirmPossibleItem` invalidam a fatia (`queries.invalidarFatia('transactions')`). Travas: `test_dedup_cruzada.py::test_item_de_conciliacao_guarda_o_par` e `::test_filtro_reconciled_separa_os_importados`. **§64/§45 — seção "Não categorizadas":** a tela ganhou um card que lista os IMPORTADOS **sem categoria** pela MESMA régua do servidor (`?imported=true&semCategoria=true`, + `/count`) e permite categorizar **por linha** (`<select>`) e **em LOTE** (checkbox + "Aplicar categoria"), sempre pelo FLUXO ÚNICO (`mudancaEmLote` + `updateTransaction` → `categorySource="manual"`, §50). Os DOIS caminhos oferecem **"Tornar permanente"** (§45) → `addCategoryRule` (`fatorPreferencial`/`textoDaChave`/`validarChaveDaRegra`, com prévia de alcance por `fetchRulePreview`). A linha sai da fatia na hora (`invalidarFatia('transactions')`, `useCollection fatiado`). Blocos `// 🎨 [INÍCIO: PÁGINA - RECONCILIATION - NAO CATEGORIZADAS]` (lógica) e `... - CARTAO NAO CATEGORIZADAS]` (card). Trava: `src/tests/conciliacaoNaoCategorizadas.test.ts`.
 
 > **§3 — telas de LISTA leem FATIA (T3/`docs/plano-fase3-fatias-e-agregados.md`):** as telas de volume deixaram de ler a coleção inteira de `transactions` via `useApp()` e passaram a usar `useConsultaFatiada` (`services/queries.ts`): **RevenuesPage** (mês + `transactions/months?type=income`), **ReceivablesPage** (fatia do DIA, só para a idempotência `recv:<id>`), **ProfitDistributionPage** (DRE do servidor `GET /api/analytics/dre` + fatia do dia da retirada) e **CreditCardsPage**/**CreditCardExpandedPanel** (fatia por `cardId`, um tile por cartão). O backend ganhou **um único apoio** em `routers/transactions.py::list_months` (parâmetro `type` opcional — sem ele, comportamento atual). `RECURSOS_DA_PAGINA` perdeu `transactions` nessas telas; a trava é `src/lib/paginaRecursos.test.ts` ("telas migradas para FATIA não hidratam a coleção de transactions inteira"). Teste do apoio: `test_api_transactions.py::test_meses_filtra_por_tipo`. As telas de volume que dependem de agregação (Expenses/média, Installments, Patrimony/Cards agregados, Dashboard) entram na Etapa 2 (endpoints de servidor).
 
@@ -386,7 +392,7 @@
 ## Implementação: 🧪 Testes
 | Grupo | Arquivos | Linhas | Marcador (âncora) |
 | --- | --- | --- | --- |
-| `backend/tests/` (pytest) | 56 | ~14,2 mil | `# 🧪 [INÍCIO: TESTE - <NOME>]` |
+| `backend/tests/` (pytest) | 58 | ~14,2 mil | `# 🧪 [INÍCIO: TESTE - <NOME>]` |
 | `src/tests/` (auditorias) | 11 | ~1,0 mil | `// 🧪 [INÍCIO: TESTE - <NOME>]` |
 | `src/**/*.test.ts(x)` (vitest) | 60 | ~6 mil | `// 🧪 [INÍCIO: TESTE - <NOME>]` |
 
@@ -403,7 +409,7 @@
 | `generate-icons.py` | 100 | `SCRIPT - GENERATE ICONS` |
 | `python-do-venv.mjs` | 38 | `SCRIPT - PYTHON DO VENV` |
 | `reconciliar-saldos.py` | 82 | `SCRIPT - RECONCILIAR SALDOS` |
-| `smoke-render.tsx` | 252 | `SCRIPT - SMOKE RENDER` |
+| `smoke-render.tsx` | 256 | `SCRIPT - SMOKE RENDER` |
 | `rebaixar-fallback.py` | 96 | `SCRIPT - REBAIXAR FALLBACK` |
 | `verificar-backend.sh` | 58 | `SCRIPT - VERIFICAR BACKEND` |
 
@@ -415,7 +421,7 @@
 2. **Comentário por linguagem:** `//` TS/TSX/JS · `#` Python/Shell · `/* */` CSS · `<!-- -->` HTML. Shebang: par **depois** da linha 1.
 3. **Emoji × área:** 🚀 APP/BACKEND/BUILD/HTML · 💾 BANCO DE DADOS/MIGRAÇÃO · 🔄 SERVIÇO/ROTA/CONTEXTO/HOOK · ⚙️ DOMÍNIO/LIB/TIPOS · 🎨 PÁGINA/COMPONENTE/ESTILO · 🧪 TESTE/SCRIPT · 🚨 CRÍTICO · 📊 MÉTRICAS.
 4. **Fase 1 (feita):** par file-level em todos os 335 arquivos de código (0 desbalanceados).
-5. **Fase 2 (feita):** **1.961 blocos** marcados em **252 arquivos** (`[INÍCIO: ÁREA - NOME - SÍMBOLO]`) — ao criar um bloco novo, marque-o e atualize esta bússola.
+5. **Fase 2 (feita):** **1.962 blocos** marcados em **252 arquivos** (`[INÍCIO: ÁREA - NOME - SÍMBOLO]`) — ao criar um bloco novo, marque-o e atualize esta bússola.
 6. **Não marcar (gerados):** `dist/`, `.smoke/`, `node_modules/`, `backend/.venv/`, `**/__pycache__/`, `.pytest_cache/`, `backend/migrations/versions/**`, `package-lock.json`, `.env*`, `*.log`.
 7. **Validação depois de editar:** `npm run test:frontend` · `npm run test:backend` · `npm run build` · `node scripts/antes-do-push.mjs`.
 8. **Regra de Ouro:** toda alteração de código **atualiza** o trecho correspondente deste documento (linhas `~`, âncora e assinatura).

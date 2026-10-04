@@ -136,6 +136,12 @@ export const MainLayout: React.FC = () => {
     };
   }, [searchQuery, buscaTx, accounts, categories]);
 
+  /*
+   * MENU PESSOAL: a lista de telas do ambiente Pessoal. O menu EMPRESARIAL usa
+   * `businessMenuGroups`. A Conciliação (§44) vive aqui porque a importação por arquivo também
+   * acontece no ambiente Pessoal — sem este item, os `possibleItems` do lote ficavam sem tela.
+   */
+  // 🎨 [INÍCIO: COMPONENTE - MAINLAYOUT - MENU PESSOAL]
   const menuItems = [
     { id: 'dashboard', label: 'Dashboard', icon: 'chartColumn' },
     { id: 'transactions', label: 'Transações', icon: 'switch' },
@@ -147,12 +153,14 @@ export const MainLayout: React.FC = () => {
     { id: 'budget', label: 'Orçamento', icon: 'list' },
     { id: 'goals', label: 'Metas', icon: 'target' },
     { id: 'investments', label: 'Investimentos', icon: 'trendingUp' },
+    { id: 'reconciliation', label: 'Conciliação', icon: 'badgeCheck' },
     { id: 'patrimony', label: 'Patrimônio', icon: 'landmark' },
     { id: 'import', label: 'Importações', icon: 'download' },
     { id: 'reports', label: 'Relatórios', icon: 'file' },
     ...(AI_ASSISTANT_ENABLED ? [{ id: 'assistant', label: 'Assistente', icon: 'bot' as const }] : []),
     { id: 'notifications', label: 'Notificações', icon: 'bell' },
   ];
+  // 🎨 [FIM: COMPONENTE - MAINLAYOUT - MENU PESSOAL]
 
   const businessMenuGroups = [
     {

@@ -751,6 +751,19 @@ export const ImportFileModal: React.FC<ImportFileModalProps> = ({ isOpen, onClos
   return (
     <Modal isOpen={isOpen} onClose={onClose} title={`Importar ${format}`} size="lg">
       <div className="space-y-5">
+        {/* DESTINO do ambiente (Modelo A): a importação vai SEMPRE para o workspace ATUAL. Para
+            importar no Pessoal ou na Empresa, troque no seletor de workspace do topo — por isso o
+            aviso aparece em TODAS as etapas. Os ambientes seguem isolados por `workspaceId`. */}
+        {currentWorkspace && (
+          <div className="flex items-center gap-2 rounded-xl border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800/60 px-3 py-2 text-xs text-gray-600 dark:text-gray-300">
+            <Icon name={currentWorkspace.type === 'business' ? 'building' : 'user'} size={14} className="shrink-0" />
+            <span>
+              Importando para:{' '}
+              <span className="font-medium text-gray-900 dark:text-white">{currentWorkspace.name}</span>{' '}
+              ({currentWorkspace.type === 'business' ? 'Empresa' : 'Pessoal'})
+            </span>
+          </div>
+        )}
         {step === 'file' && (
           <>
             <p className="text-sm text-gray-500 dark:text-gray-400">

@@ -4,6 +4,7 @@ import { AnimatePresence } from 'framer-motion';
 import { aoCarregarRecurso, aoHidratar, db, hydrateDb } from '../services/db.ts';
 import { api } from '../services/api.ts';
 import { load, save } from '../services/storage.ts';
+import { tentarAteAcordar } from '../services/collection.ts';
 import type { Collection, Identifiable } from '../services/collection.ts';
 import { generateId } from '../lib/id.ts';
 import { escolherWorkspace } from '../lib/workspace.ts';
@@ -874,12 +875,19 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
     cardId?: string,
   ): Promise<ImportJob> => {
     try {
-      const job = await importTransactionsRequest({
-        workspaceId: currentWorkspace.id,
-        cardId,
-        meta,
-        items: list,
-      });
+      // RETENTATIVA de envio (cold start / rede oscilando): o backend no plano gratuito
+      // hiberna e a primeira requisicao pode rejeitar com "Failed to fetch". Repetir e' o
+      // comportamento correto (ver `src/lib/retry.ts`); um erro definitivo (401/403/422)
+      // sobe na hora. Antes o ENVIO do lote nao passava por aqui e a tela mostrava o
+      // "Failed to fetch" cru.
+      const job = await tentarAteAcordar(() =>
+        importTransactionsRequest({
+          workspaceId: currentWorkspace.id,
+          cardId,
+          meta,
+          items: list,
+        }),
+      );
       await Promise.all([transactions.refresh(), accounts.refresh(), importJobs.refresh()]);
 
       pushToast(
@@ -917,14 +925,19 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
     aoProgredir?: (estado: ImportJobStatusResposta) => void,
   ): Promise<ImportJob> => {
     try {
-      const { jobId } = await uploadImportRequest({
-        workspaceId: currentWorkspace.id,
-        cardId: payload.cardId,
-        format: payload.meta.format,
-        fileName: payload.meta.file,
-        file: payload.file,
-        items: payload.items,
-      });
+      // O ENVIO do arquivo (fila) tambem passa pela retentativa: e' o momento em que o
+      // "Failed to fetch" aparece quando o servidor esta acordando. O `File` e' relido a
+      // cada tentativa, entao repetir o multipart e' seguro.
+      const { jobId } = await tentarAteAcordar(() =>
+        uploadImportRequest({
+          workspaceId: currentWorkspace.id,
+          cardId: payload.cardId,
+          format: payload.meta.format,
+          fileName: payload.meta.file,
+          file: payload.file,
+          items: payload.items,
+        }),
+      );
 
       const final = await aguardarImportacao(jobId, aoProgredir);
       // O worker já gravou: recarrega as coleções para o Histórico/lançamentos refletirem o lote.

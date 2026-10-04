@@ -92,7 +92,7 @@
 | `dre.py` | 175 | `DOMÍNIO - DRE` |
 | `finance_rules.py` | 219 | `DOMÍNIO - FINANCE RULES` |
 | `ignored.py` | 154 | `DOMÍNIO - IGNORED` |
-| `ingest.py` | 610 | `DOMÍNIO - INGEST` |
+| `ingest.py` | 618 | `DOMÍNIO - INGEST` |
 | `installments.py` | 500 | `DOMÍNIO - INSTALLMENTS` |
 | `inventory.py` | 118 | `DOMÍNIO - INVENTORY` |
 | `lancamentos.py` | 174 | `DOMÍNIO - LANCAMENTOS` |
@@ -343,7 +343,7 @@
 
 | Arquivo | Linhas | Marcador (âncora) |
 | --- | --- | --- |
-| `AppContext.tsx` | 1347 | `CONTEXTO - APPCONTEXT` |
+| `AppContext.tsx` | 1360 | `CONTEXTO - APPCONTEXT` |
 | `AuthContext.tsx` | 206 | `CONTEXTO - AUTHCONTEXT` |
 | `useFinancialChartModel.ts` | 66 | `HOOK - USEFINANCIALCHARTMODEL` |
 | `useEmVista.ts` | 51 | `HOOK - USEEEMVISTA` |
@@ -377,7 +377,7 @@
 ## Implementação: 🧪 Testes
 | Grupo | Arquivos | Linhas | Marcador (âncora) |
 | --- | --- | --- | --- |
-| `backend/tests/` (pytest) | 55 | ~14,1 mil | `# 🧪 [INÍCIO: TESTE - <NOME>]` |
+| `backend/tests/` (pytest) | 56 | ~14,2 mil | `# 🧪 [INÍCIO: TESTE - <NOME>]` |
 | `src/tests/` (auditorias) | 11 | ~1,0 mil | `// 🧪 [INÍCIO: TESTE - <NOME>]` |
 | `src/**/*.test.ts(x)` (vitest) | 60 | ~6 mil | `// 🧪 [INÍCIO: TESTE - <NOME>]` |
 

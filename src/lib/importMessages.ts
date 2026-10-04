@@ -17,16 +17,47 @@ export const MENSAGEM_PADRAO_DA_IMPORTACAO =
   'Não foi possível importar o lote. Nada foi gravado.';
 
 /**
+ * Mensagem quando o `fetch` REJEITOU (rede fora, servidor acordando, DNS): não houve
+ * resposta HTTP, então não existe `detail` do servidor para mostrar.
+ *
+ * Antes o usuário via o texto cru do navegador — "Failed to fetch" —, que não diz o que
+ * fazer e parece um bloqueio do app. Aqui ele vira uma frase em português e acionável.
+ */
+// ⚙️ [INÍCIO: LIB - IMPORTMESSAGES - FALHA DE REDE]
+export const MENSAGEM_DE_REDE_DA_IMPORTACAO =
+  'Sem conexão com o servidor. Verifique a internet e tente novamente.';
+
+/** A falha é uma rejeição do `fetch` (sem resposta HTTP) e não um erro vindo da API? */
+export function pareceFalhaDeRede(erro: unknown): boolean {
+  // Erro da API (teve resposta HTTP): tem `status` numérico — NÃO é falha de rede.
+  const status = (erro as { status?: unknown } | null)?.status;
+  if (typeof status === 'number') return false;
+
+  const texto =
+    typeof erro === 'string' ? erro : erro instanceof Error ? erro.message : '';
+  const normalizado = texto.toLowerCase();
+  return (
+    normalizado.includes('failed to fetch') ||
+    normalizado.includes('networkerror') ||
+    normalizado.includes('load failed') ||
+    normalizado.includes('network request failed')
+  );
+}
+// ⚙️ [FIM: LIB - IMPORTMESSAGES - FALHA DE REDE]
+
+/**
  * A mensagem que deve aparecer na tela: a do SERVIDOR quando existir, senão a de reserva.
  *
  * `ApiError extends Error`, então o `detail` do FastAPI entra pelo caminho normal; o texto de
  * reserva só é usado quando o erro não tem mensagem útil (string vazia, objeto sem `message`).
+ * A falha de REDE (fetch rejeitado) tem precedência: "Failed to fetch" nunca vai para a tela.
  */
 // ⚙️ [INÍCIO: LIB - IMPORTMESSAGES - MENSAGEM DA FALHA DE IMPORTACAO]
 export function mensagemDaFalhaDeImportacao(
   erro: unknown,
   padrao: string = MENSAGEM_PADRAO_DA_IMPORTACAO,
 ): string {
+  if (pareceFalhaDeRede(erro)) return MENSAGEM_DE_REDE_DA_IMPORTACAO;
   if (typeof erro === 'string' && erro.trim()) return erro.trim();
   if (erro instanceof Error && erro.message.trim()) return erro.message.trim();
   return padrao;

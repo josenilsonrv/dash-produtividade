@@ -30,9 +30,14 @@ from .dedup import (
     resumo_por_nivel,
     summarize_levels,
 )
+# ATENCAO: o FLUXO de ARQUIVO (PDF/OFX/CSV/Excel) usa APENAS `chaves_nao_duplicata`
+# (decisoes "nao e duplicata"). Ele **nao** consulta `external_ids_ignorados` (o `undone`):
+# a trava de reimportacao (`ignoredMovements`) e' um conceito da SINCRONIZACAO do provedor
+# (Mercado Pago / Open Finance) — para arquivo, quem reenvia o mesmo extrato e' o proprio
+# usuario, entao reimportar tem de funcionar SEMPRE. Ver
+# `backend/tests/test_reimportacao_arquivo.py`.
 from .ignored import (
     chaves_nao_duplicata,
-    external_ids_ignorados,
     origem_do_formato,
 )
 from .lancamentos import criar as criar_lancamento, limpar_lancamento
@@ -278,6 +283,9 @@ def ingerir_candidatos(
         if workspace_id:
             consulta = consulta.where(Transaction.workspaceId == workspace_id)
         base = [row.to_dict() for row in db.execute(consulta).scalars().all()]
+        # ARQUIVO: NAO passa `external_ids_ignorados` (o `undone`). So' as decisoes
+        # "nao e duplicata" entram — a trava de reimportacao e' exclusiva da sincronizacao
+        # do provedor. Assim, desfazer um lote e reimportar o MESMO extrato sempre funciona.
         unicos, duplicados = classificar_candidatos(
             lista, base, ignorados=frozenset(chaves_nao_duplicata(db, workspace_id))
         )

@@ -41,6 +41,7 @@ import { EstruturadorExtrato } from './EstruturadorExtrato.tsx';
 import { destinoDoLote, montarItensDoLote } from '../../lib/importDestination.ts';
 import type { DestinoDoLote } from '../../lib/importDestination.ts';
 import { Spinner } from '../ui/Spinner.tsx';
+import { mensagemDaFalhaDeImportacao } from '../../lib/importMessages.ts';
 import { getCurrentMonth, todayISO } from '../../lib/format.ts';
 import { anoDaReferencia } from '../../lib/faturaPeriodo.ts';
 import type { Account, CreditCard, ImportJob, ImportJobStatusResposta } from '../../types/index.ts';
@@ -413,7 +414,7 @@ export const ImportFileModal: React.FC<ImportFileModalProps> = ({ isOpen, onClos
       setStep('preview');
       return true;
     } catch (falha) {
-      setErroLeitura(falha instanceof Error ? falha.message : String(falha));
+      setErroLeitura(mensagemDaFalhaDeImportacao(falha));
       return false;
     } finally {
       setLendo(false);
@@ -741,7 +742,7 @@ export const ImportFileModal: React.FC<ImportFileModalProps> = ({ isOpen, onClos
       }
       setResult(job);
     } catch (falha) {
-      setErroLeitura(falha instanceof Error ? falha.message : String(falha));
+      setErroLeitura(mensagemDaFalhaDeImportacao(falha));
     } finally {
       setEnviando(false);
     }

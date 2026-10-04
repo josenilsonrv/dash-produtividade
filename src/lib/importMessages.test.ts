@@ -2,9 +2,11 @@
 import { describe, expect, it } from 'vitest';
 import { ApiError } from '../services/api.ts';
 import {
+  MENSAGEM_DE_REDE_DA_IMPORTACAO,
   MENSAGEM_PADRAO_DA_IMPORTACAO,
   detalheDaFalhaDeImportacao,
   mensagemDaFalhaDeImportacao,
+  pareceFalhaDeRede,
 } from './importMessages.ts';
 
 /**
@@ -55,4 +57,22 @@ describe('detalheDaFalhaDeImportacao (§T1)', () => {
   });
 });
 // 🧪 [FIM: TESTE - DETALHE DA FALHA DE IMPORTACAO T1]
+
+// 🧪 [INÍCIO: TESTE - FALHA DE REDE NA IMPORTACAO T1]
+describe('mensagemDaFalhaDeImportacao — falha de rede (§T1)', () => {
+  it('"Failed to fetch" vira mensagem em português (nunca o texto cru do navegador)', () => {
+    const erro = new TypeError('Failed to fetch');
+
+    expect(pareceFalhaDeRede(erro)).toBe(true);
+    expect(mensagemDaFalhaDeImportacao(erro)).toBe(MENSAGEM_DE_REDE_DA_IMPORTACAO);
+  });
+
+  it('erro COM status HTTP NÃO é tratado como falha de rede', () => {
+    const erro = new ApiError(500, 'Erro interno no servidor.');
+
+    expect(pareceFalhaDeRede(erro)).toBe(false);
+    expect(mensagemDaFalhaDeImportacao(erro)).toBe('Erro interno no servidor.');
+  });
+});
+// 🧪 [FIM: TESTE - FALHA DE REDE NA IMPORTACAO T1]
 // ⚙️ [FIM: LIB - IMPORTMESSAGES]

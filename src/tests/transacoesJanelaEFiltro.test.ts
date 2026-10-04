@@ -71,12 +71,14 @@ describe('Transações — filtro de mês/ano', () => {
     expect(texto).toContain('formatMonthLabel');
   });
 
-  it('o mês escolhido vira from/to e entra na LISTA e na CONTAGEM', () => {
+  it('o mês escolhido vira from/to na régua ÚNICA (lista, contagem e resumo)', () => {
     const texto = pagina();
     expect(texto).toContain('from: `${filter.month}-01`');
     expect(texto).toContain('to: `${filter.month}-31`');
-    // Duas aplicações: a fatia da lista e o `/count` — a MESMA régua nas duas (lista e total).
-    expect(texto.match(/\.\.\.intervaloDoMes,/g)?.length).toBe(2);
+    // Uma régua só (`filtrosBase`): a lista (com `limit`), a contagem e o resumo (§66) a reusam.
+    expect(texto.match(/\.\.\.intervaloDoMes,/g)?.length).toBe(1);
+    expect(texto).toContain("'transactions/count', filtrosBase");
+    expect(texto).toContain("'transactions/summary', filtrosBase");
   });
 
   it('os filtros que já existiam continuam na tela (nada foi perdido)', () => {
@@ -105,12 +107,12 @@ describe('Transações — filtro "Não categorizadas" (§64)', () => {
     expect(texto).toContain('<option value={SEM_CATEGORIA}>');
   });
 
-  it('o sentinela vira `semCategoria` na LISTA e na CONTAGEM (mesma régua)', () => {
+  it('o sentinela vira `semCategoria` na régua ÚNICA (mesma para lista, contagem e resumo)', () => {
     const texto = pagina();
-    // Duas aplicações (fatia da lista + `/count`) — lista e total falam do mesmo conjunto.
+    // Declarado UMA vez em `filtrosBase` — lista, `/count` e `/summary` o reusam.
     expect(
       texto.match(/semCategoria: filter\.category === SEM_CATEGORIA \? true : undefined,/g)?.length,
-    ).toBe(2);
+    ).toBe(1);
     // O sentinela NUNCA vai como id de categoria.
     expect(texto).not.toContain('categoryId: filter.category || undefined');
   });
@@ -132,10 +134,32 @@ describe('Transações — busca (§65)', () => {
     expect(texto).toContain('order-first sm:order-none');
   });
 
-  it('a busca continua indo para o servidor (lista e contagem)', () => {
+  it('a busca continua indo para o servidor (régua única)', () => {
     const texto = pagina();
-    expect(texto.match(/search: filter\.search\.trim\(\) \|\| undefined,/g)?.length).toBe(2);
+    // Declarada UMA vez em `filtrosBase` — lista, `/count` e `/summary` a reusam.
+    expect(texto.match(/search: filter\.search\.trim\(\) \|\| undefined,/g)?.length).toBe(1);
   });
 });
 // 🧪 [FIM: TESTE - TRANSACOES BUSCA MOBILE E TOTAL]
+// 🧪 [INÍCIO: TESTE - TRANSACOES VALORES POR TIPO E CATEGORIA]
+describe('Transações — valores por tipo e categoria (§66)', () => {
+  const pagina = (): string => fonte('../pages/TransactionsPage.tsx');
+
+  it('lê o resumo do servidor pela MESMA régua dos filtros', () => {
+    const texto = pagina();
+    expect(texto).toContain("'transactions/summary'");
+    // A lista, a contagem e o resumo partem do MESMO `filtrosBase` (a lista só acrescenta `limit`).
+    expect(texto).toContain('filtrosBase');
+    expect(texto).toContain('limit: limite');
+  });
+
+  it('mostra TODOS os tipos e TODAS as categorias (mesmo zerados)', () => {
+    const texto = pagina();
+    expect(texto).toContain('totaisPorTipo');
+    expect(texto).toContain('categoriasComValor');
+    expect(texto).toContain('<PageMetrics');
+    expect(texto).toContain('Por categoria');
+  });
+});
+// 🧪 [FIM: TESTE - TRANSACOES VALORES POR TIPO E CATEGORIA]
 // 🧪 [FIM: TESTE - TRANSACOESJANELAEFILTRO]

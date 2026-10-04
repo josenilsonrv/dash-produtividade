@@ -118,6 +118,87 @@ def _busca(termo: str):
 # 🔄 [FIM: ROTA - TRANSACTIONS - BUSCA EM TODAS AS COLUNAS]
 
 
+# 🔄 [INÍCIO: ROTA - TRANSACTIONS - FILTRAR]
+def _filtrar(
+    statement: Any,
+    *,
+    type: str | None = None,
+    categoryId: str | None = None,
+    semCategoria: bool = False,
+    accountId: str | None = None,
+    cardId: str | None = None,
+    workspaceId: str | None = None,
+    status: str | None = None,
+    search: str | None = None,
+    imported: bool | None = None,
+    reconciled: bool | None = None,
+    source: str | None = None,
+    importJobId: str | None = None,
+    goalId: str | None = None,
+    investmentId: str | None = None,
+    patrimonyItemId: str | None = None,
+    from_date: str | None = None,
+    to_date: str | None = None,
+):
+    """§3/§65 — a MESMA régua de filtros da tela de Transações.
+
+    LISTA, `/count` e `/summary` aplicam os filtros por AQUI: assim eles não podem divergir (a
+    listagem, o total e os VALORES por categoria/tipo falam SEMPRE do mesmo conjunto). Antes cada
+    rota repetia os `if`.
+    """
+    if type:
+        statement = statement.where(Transaction.type == type)
+    if categoryId:
+        statement = statement.where(Transaction.categoryId == categoryId)
+    if semCategoria:
+        # §64: "Nao categorizadas" — a fatia que o usuario abre para VERIFICAR e ensinar uma REGRA.
+        statement = statement.where(_sem_categoria())
+    if accountId:
+        # ORIGEM **ou** DESTINO: a MESMA regua de `lib/transactionAccount.ts::pertenceAConta`. Sem
+        # isto, filtrar por uma conta que so RECEBE transferencias (o cofrinho) viria vazio.
+        statement = statement.where(
+            or_(Transaction.accountId == accountId, Transaction.toAccountId == accountId)
+        )
+    if cardId:
+        statement = statement.where(Transaction.cardId == cardId)
+    if workspaceId:
+        statement = statement.where(Transaction.workspaceId == workspaceId)
+    if status:
+        statement = statement.where(Transaction.status == status)
+    if from_date:
+        statement = statement.where(Transaction.date >= from_date)
+    if to_date:
+        statement = statement.where(Transaction.date <= to_date)
+    if search:
+        # Busca no SERVIDOR, em TODAS as colunas (§65).
+        statement = statement.where(_busca(search))
+    if imported is not None:
+        # Origem: IMPORTADO (veio de fora) x interno. Mesma definicao de `domain/provenance.py`.
+        statement = statement.where(
+            Transaction.source.notin_(INTERNAL_SOURCES)
+            if imported
+            else Transaction.source.in_(INTERNAL_SOURCES)
+        )
+    if source:
+        # Origem EXATA do lancamento (ex.: `stock`): a tela de Estoque le so os que ela gerou.
+        statement = statement.where(Transaction.source == source)
+    if importJobId:
+        # Lote de importacao (§46): o detalhe de um lote le so os lancamentos DELE.
+        statement = statement.where(Transaction.importJobId == importJobId)
+    if goalId:
+        statement = statement.where(Transaction.goalId == goalId)
+    if investmentId:
+        statement = statement.where(Transaction.investmentId == investmentId)
+    if patrimonyItemId:
+        # Historico de UMA subcategoria de patrimonio (§22).
+        statement = statement.where(Transaction.patrimonyItemId == patrimonyItemId)
+    if reconciled is not None:
+        # §44: a CONCILIACAO e o estado de um lancamento importado conferido com a base.
+        statement = statement.where(Transaction.reconciled == reconciled)
+    return statement
+# 🔄 [FIM: ROTA - TRANSACTIONS - FILTRAR]
+
+
 # 🔄 [INÍCIO: ROTA - TRANSACTIONS - PAGO SO EM CONTA CORRENTE]
 def _assert_pagamento(db: Session, dados: dict[str, Any]) -> None:
     """§59: PAGO so em CONTA CORRENTE — recusa (422) ANTES de mexer no saldo da conta.
@@ -195,74 +276,27 @@ def list_transactions(
     db: Session = Depends(get_db),
     user_id: str | None = Depends(get_current_user_id),
 ) -> list[dict[str, Any]]:
-    statement = _scoped(db, user_id)
-    if type:
-        statement = statement.where(Transaction.type == type)
-    if categoryId:
-        statement = statement.where(Transaction.categoryId == categoryId)
-    if accountId:
-        # ORIGEM **ou** DESTINO: a MESMA regua de `lib/transactionAccount.ts::pertenceAConta`. Sem
-        # isto, filtrar por uma conta que so RECEBE transferencias (o cofrinho) viria vazio.
-        statement = statement.where(
-            or_(Transaction.accountId == accountId, Transaction.toAccountId == accountId)
-        )
-    if cardId:
-        statement = statement.where(Transaction.cardId == cardId)
-    if workspaceId:
-        statement = statement.where(Transaction.workspaceId == workspaceId)
-    if status:
-        statement = statement.where(Transaction.status == status)
-    if from_date:
-        statement = statement.where(Transaction.date >= from_date)
-    if to_date:
-        statement = statement.where(Transaction.date <= to_date)
-    if search:
-        # Busca no SERVIDOR, em TODAS as colunas (§65). Antes casava so a descricao e rodava DEPOIS
-        # do `limit` (so sobre a fatia ja cortada); `_busca` traz a regua para o SQL e cobre os
-        # valores que a tabela mostra (nomes de categoria/conta, data, valor, contrapartes...).
-        statement = statement.where(_busca(search))
-    if imported is not None:
-        # Origem: IMPORTADO (veio de fora) x interno. Mesma definicao de `domain/provenance.py`.
-        statement = statement.where(
-            Transaction.source.notin_(INTERNAL_SOURCES)
-            if imported
-            else Transaction.source.in_(INTERNAL_SOURCES)
-        )
-    # 🔄 [INÍCIO: ROTA - TRANSACTIONS - FILTRO SOURCE - LIST]
-    if source:
-        # Origem EXATA do lancamento (ex.: `stock`): a tela de Estoque le so os lancamentos que ela
-        # mesma gerou, sem baixar a colecao inteira so para achar o `externalId` (§4 da fase 3).
-        statement = statement.where(Transaction.source == source)
-    # 🔄 [FIM: ROTA - TRANSACTIONS - FILTRO SOURCE - LIST]
-    # 🔄 [INÍCIO: ROTA - TRANSACTIONS - FILTRO IMPORTJOB - LIST]
-    if importJobId:
-        # Lote de importacao (§46): o detalhe de um lote le so os lancamentos DELE — sem varrer a
-        # colecao inteira so para achar o `importJobId` (§4 da fase 3).
-        statement = statement.where(Transaction.importJobId == importJobId)
-    # 🔄 [FIM: ROTA - TRANSACTIONS - FILTRO IMPORTJOB - LIST]
-    # 🔄 [INÍCIO: ROTA - TRANSACTIONS - FILTRO VINCULO - LIST]
-    if goalId:
-        statement = statement.where(Transaction.goalId == goalId)
-    if investmentId:
-        statement = statement.where(Transaction.investmentId == investmentId)
-    if patrimonyItemId:
-        # Historico de UMA subcategoria de patrimonio (§22): o modal le so os lancamentos VINCULADOS
-        # a ela — sem varrer a colecao inteira so para filtrar por `goalId`/`investmentId`/item.
-        statement = statement.where(Transaction.patrimonyItemId == patrimonyItemId)
-    # 🔄 [FIM: ROTA - TRANSACTIONS - FILTRO VINCULO - LIST]
-    # 🔄 [INÍCIO: ROTA - TRANSACTIONS - FILTRO CONCILIADO - LIST]
-    if reconciled is not None:
-        # §44: a CONCILIACAO e o estado de um lancamento importado conferido com a base. Este
-        # filtro deixa a tela pedir so um dos lados (pendente x conciliado) como FATIA, sem baixar
-        # a colecao inteira so para separar na memoria (`ReconciliationPage`).
-        statement = statement.where(Transaction.reconciled == reconciled)
-    # 🔄 [FIM: ROTA - TRANSACTIONS - FILTRO CONCILIADO - LIST]
-    # 🔄 [INÍCIO: ROTA - TRANSACTIONS - FILTRO SEM CATEGORIA - LIST]
-    if semCategoria:
-        # §64: "Nao categorizadas" — a fatia que o usuario abre para VERIFICAR e ensinar uma REGRA
-        # PERMANENTE (§45). Mesma regua do `/count`.
-        statement = statement.where(_sem_categoria())
-    # 🔄 [FIM: ROTA - TRANSACTIONS - FILTRO SEM CATEGORIA - LIST]
+    # §3/§65: a MESMA régua de filtros — LISTA, `/count` e `/summary` aplicam por `_filtrar`.
+    statement = _filtrar(
+        _scoped(db, user_id),
+        type=type,
+        categoryId=categoryId,
+        semCategoria=semCategoria,
+        accountId=accountId,
+        cardId=cardId,
+        workspaceId=workspaceId,
+        status=status,
+        search=search,
+        imported=imported,
+        reconciled=reconciled,
+        source=source,
+        importJobId=importJobId,
+        goalId=goalId,
+        investmentId=investmentId,
+        patrimonyItemId=patrimonyItemId,
+        from_date=from_date,
+        to_date=to_date,
+    )
 
     # Ordem ESTAVEL para a fatia paginada: data (mais nova primeiro) e, no empate, o id.
     statement = statement.order_by(Transaction.date.desc(), Transaction.id)
@@ -302,69 +336,96 @@ def count_transactions(
     Existe para a tela de Lancamentos paginar por fatia sem baixar a colecao inteira so para saber
     "existem mais N". Mesma regua de conta (origem OU destino) e mesma busca da lista.
     """
-    statement = _scoped(db, user_id)
-    if type:
-        statement = statement.where(Transaction.type == type)
-    if categoryId:
-        statement = statement.where(Transaction.categoryId == categoryId)
-    if accountId:
-        statement = statement.where(
-            or_(Transaction.accountId == accountId, Transaction.toAccountId == accountId)
-        )
-    if cardId:
-        statement = statement.where(Transaction.cardId == cardId)
-    if workspaceId:
-        statement = statement.where(Transaction.workspaceId == workspaceId)
-    if status:
-        statement = statement.where(Transaction.status == status)
-    if from_date:
-        statement = statement.where(Transaction.date >= from_date)
-    if to_date:
-        statement = statement.where(Transaction.date <= to_date)
-    if search:
-        # Mesma regua da LISTA: a contagem fala do MESMO conjunto (§65).
-        statement = statement.where(_busca(search))
-    if imported is not None:
-        statement = statement.where(
-            Transaction.source.notin_(INTERNAL_SOURCES)
-            if imported
-            else Transaction.source.in_(INTERNAL_SOURCES)
-        )
-    # 🔄 [INÍCIO: ROTA - TRANSACTIONS - FILTRO SOURCE - COUNT]
-    if source:
-        # Mesma regua da LISTA: o total do Estoque sai so dos lancamentos com `source` exato.
-        statement = statement.where(Transaction.source == source)
-    # 🔄 [FIM: ROTA - TRANSACTIONS - FILTRO SOURCE - COUNT]
-    # 🔄 [INÍCIO: ROTA - TRANSACTIONS - FILTRO IMPORTJOB - COUNT]
-    if importJobId:
-        # Mesma regua da LISTA: o total do lote sai so dos lancamentos com `importJobId` exato.
-        statement = statement.where(Transaction.importJobId == importJobId)
-    # 🔄 [FIM: ROTA - TRANSACTIONS - FILTRO IMPORTJOB - COUNT]
-    # 🔄 [INÍCIO: ROTA - TRANSACTIONS - FILTRO VINCULO - COUNT]
-    if goalId:
-        statement = statement.where(Transaction.goalId == goalId)
-    if investmentId:
-        statement = statement.where(Transaction.investmentId == investmentId)
-    if patrimonyItemId:
-        statement = statement.where(Transaction.patrimonyItemId == patrimonyItemId)
-    # 🔄 [FIM: ROTA - TRANSACTIONS - FILTRO VINCULO - COUNT]
-    # 🔄 [INÍCIO: ROTA - TRANSACTIONS - FILTRO CONCILIADO - COUNT]
-    if reconciled is not None:
-        # Mesma regua da LISTA: o total da Conciliacao (pendentes x conciliadas) sai por aqui.
-        statement = statement.where(Transaction.reconciled == reconciled)
-    # 🔄 [FIM: ROTA - TRANSACTIONS - FILTRO CONCILIADO - COUNT]
-    # 🔄 [INÍCIO: ROTA - TRANSACTIONS - FILTRO SEM CATEGORIA - COUNT]
-    if semCategoria:
-        # Mesma regua da LISTA: o total de "Nao categorizadas" sai da MESMA condicao (§64).
-        statement = statement.where(_sem_categoria())
-    # 🔄 [FIM: ROTA - TRANSACTIONS - FILTRO SEM CATEGORIA - COUNT]
+    statement = _filtrar(
+        _scoped(db, user_id),
+        type=type,
+        categoryId=categoryId,
+        semCategoria=semCategoria,
+        accountId=accountId,
+        cardId=cardId,
+        workspaceId=workspaceId,
+        status=status,
+        search=search,
+        imported=imported,
+        reconciled=reconciled,
+        source=source,
+        importJobId=importJobId,
+        goalId=goalId,
+        investmentId=investmentId,
+        patrimonyItemId=patrimonyItemId,
+        from_date=from_date,
+        to_date=to_date,
+    )
 
     total = db.scalar(select(func.count()).select_from(statement.subquery()))
     return {"total": int(total or 0)}
+# 🔄 [FIM: ROTA - TRANSACTIONS - COUNT TRANSACTIONS]
+
+
+# 🔄 [INÍCIO: ROTA - TRANSACTIONS - SUMMARY]
+@router.get("/summary")
+def transactions_summary(
+    type: str | None = None,
+    categoryId: str | None = Query(None, alias="categoryId"),
+    accountId: str | None = Query(None, alias="accountId"),
+    cardId: str | None = Query(None, alias="cardId"),
+    workspaceId: str | None = Query(None, alias="workspaceId"),
+    status: str | None = None,
+    search: str | None = None,
+    imported: bool | None = None,
+    reconciled: bool | None = None,
+    source: str | None = None,
+    importJobId: str | None = None,
+    goalId: str | None = None,
+    investmentId: str | None = None,
+    patrimonyItemId: str | None = None,
+    from_date: str | None = Query(None, alias="from"),
+    to_date: str | None = Query(None, alias="to"),
+    semCategoria: bool = False,
+    db: Session = Depends(get_db),
+    user_id: str | None = Depends(get_current_user_id),
+) -> dict[str, Any]:
+    """§66 — VALORES por TIPO e por CATEGORIA dos lançamentos FILTRADOS (mesma régua da lista).
+
+    A tela de Transações mostra os totais de TODAS as categorias e tipos, atualizados pelos filtros
+    (espelho de Despesas/Receitas). Como a lista é PAGINADA, não dá para somar a fatia visível: aqui
+    o servidor agrega o conjunto INTEIRO que casa com os filtros. `byType` traz `income`/`expense`/
+    `transfer`; `byCategory` é o mapa `categoryId -> total` (`""` = sem categoria, §64).
+    """
+    statement = _filtrar(
+        _scoped(db, user_id),
+        type=type,
+        categoryId=categoryId,
+        semCategoria=semCategoria,
+        accountId=accountId,
+        cardId=cardId,
+        workspaceId=workspaceId,
+        status=status,
+        search=search,
+        imported=imported,
+        reconciled=reconciled,
+        source=source,
+        importJobId=importJobId,
+        goalId=goalId,
+        investmentId=investmentId,
+        patrimonyItemId=patrimonyItemId,
+        from_date=from_date,
+        to_date=to_date,
+    )
+    by_type: dict[str, float] = {"income": 0.0, "expense": 0.0, "transfer": 0.0}
+    by_category: dict[str, float] = {}
+    total = 0
+    for linha in db.execute(statement).scalars().all():
+        total += 1
+        valor = float(linha.amount or 0)
+        by_type[linha.type] = round(by_type.get(linha.type, 0.0) + valor, 2)
+        chave = str(linha.categoryId or "")
+        by_category[chave] = round(by_category.get(chave, 0.0) + valor, 2)
+    return {"byType": by_type, "byCategory": by_category, "total": total}
+# 🔄 [FIM: ROTA - TRANSACTIONS - SUMMARY]
 
 
 @router.post("", status_code=201)
-# 🔄 [FIM: ROTA - TRANSACTIONS - LIST TRANSACTIONS]
 # 🔄 [INÍCIO: ROTA - TRANSACTIONS - CREATE TRANSACTION]
 def create_transaction(
     payload: dict[str, Any] = Body(...),

@@ -9,6 +9,7 @@ import { EmptyState } from '../components/ui/EmptyState.tsx';
 import { ConfirmDialog } from '../components/ui/ConfirmDialog.tsx';
 import { ItemActionsMenu } from '../components/ui/ItemActionsMenu.tsx';
 import { StatusBadge } from '../components/ui/StatusBadge.tsx';
+import { PageMetrics } from '../components/layout/PageMetrics.tsx';
 import { TransactionFormModal } from '../components/forms/TransactionFormModal.tsx';
 import { Icon, resolveIcon } from '../lib/icons.tsx';
 import { ehRotuloEstrutural, fatorPreferencial, ROTULO_DO_FATOR, textoDaChave, validarChaveDaRegra } from '../lib/categorizer.ts';
@@ -38,6 +39,16 @@ const LIMITE_VISIVEL = 20;
  * VERIFICAR e ensinar uma REGRA PERMANENTE (§45). Não é um id de categoria real.
  */
 const SEM_CATEGORIA = '__sem_categoria__';
+
+/**
+ * Resumo do conjunto FILTRADO (§66): os VALORES por tipo e por categoria, agregados no SERVIDOR
+ * (`GET /api/transactions/summary`) — a tela é paginada, então não dá para somar a fatia visível.
+ */
+interface ResumoTela {
+  byType: Record<string, number>;
+  byCategory: Record<string, number>;
+  total: number;
+}
 
 export const TransactionsPage: React.FC = () => {
   const { categories, accounts, cards, cardStatementPayments, currentWorkspace, formatCurrency, formatDate, deleteTransaction, updateTransaction, addCategoryRule, pushToast } = useApp();
@@ -99,7 +110,9 @@ export const TransactionsPage: React.FC = () => {
    * acabou. Assim a tela não baixa o histórico inteiro só para listar.
    */
   // 🎨 [INÍCIO: PÁGINA - TRANSACTIONS - FATIA PAGINADA]
-  const filtrosDaConsulta = useMemo(
+  // Filtros BASE da tela (§66): a lista, a contagem e os VALORES por categoria/tipo usam os MESMOS
+  // (a lista acrescenta só o `limit`). Uma régua só — os três falam do mesmo conjunto.
+  const filtrosBase = useMemo(
     () => ({
       type: filter.type || undefined,
       categoryId: filter.category && filter.category !== SEM_CATEGORIA ? filter.category : undefined,
@@ -109,23 +122,41 @@ export const TransactionsPage: React.FC = () => {
       search: filter.search.trim() || undefined,
       imported: filter.origin === 'imported' ? true : undefined,
       ...intervaloDoMes,
-      limit: limite,
     }),
-    [filter, limite, intervaloDoMes],
+    [filter, intervaloDoMes],
   );
+  const filtrosDaConsulta = useMemo(() => ({ ...filtrosBase, limit: limite }), [filtrosBase, limite]);
   const { dados, carregando: carregandoLista } = useConsultaFatiada<Transaction[]>('transactions', filtrosDaConsulta);
   const filteredTransactions = dados ?? [];
 
-  const { dados: contagem, carregando: contandoTotal, erro: erroDaContagem } = useConsultaFatiada<{ total: number }>('transactions/count', {
-    type: filter.type || undefined,
-    categoryId: filter.category && filter.category !== SEM_CATEGORIA ? filter.category : undefined,
-    semCategoria: filter.category === SEM_CATEGORIA ? true : undefined,
-    accountId: filter.account || undefined,
-    status: filter.status || undefined,
-    search: filter.search.trim() || undefined,
-    imported: filter.origin === 'imported' ? true : undefined,
-    ...intervaloDoMes,
-  });
+  const { dados: contagem, carregando: contandoTotal, erro: erroDaContagem } = useConsultaFatiada<{ total: number }>('transactions/count', filtrosBase);
+
+  // §66: as MESMAS fatias filtradas, agora AGREGADAS — os valores por tipo e por categoria que a
+  // tela mostra SEMPRE (mesmo zerados), atualizados por cada filtro. Espelho de Despesas/Receitas.
+  const { dados: resumoTela } = useConsultaFatiada<ResumoTela>('transactions/summary', filtrosBase);
+  const totaisPorTipo = useMemo(() => {
+    const byType = resumoTela?.byType ?? {};
+    return {
+      income: byType.income ?? 0,
+      expense: byType.expense ?? 0,
+      transfer: byType.transfer ?? 0,
+    };
+  }, [resumoTela]);
+  const categoriasComValor = useMemo(() => {
+    const byCat = resumoTela?.byCategory ?? {};
+    // TODAS as categorias aparecem (valor 0 quando não há lançamento) — o quadro é estável.
+    const itens = categories.map((c) => ({
+      id: c.id,
+      name: c.name,
+      color: c.color,
+      value: byCat[c.id] ?? 0,
+    }));
+    if (byCat[''] !== undefined) {
+      // §64: o balde "sem categoria" (o que o app deixou para o usuário ensinar uma regra).
+      itens.push({ id: '', name: 'Não categorizada', color: '#9ca3af', value: byCat[''] });
+    }
+    return itens.sort((a, b) => b.value - a.value || a.name.localeCompare(b.name));
+  }, [categories, resumoTela]);
   /*
    * `total` NÃO pode cair para "o que já está na tela" quando a contagem falha: era assim que a
    * lista travava nos 20 do primeiro lote, sem "Mostrar mais" e sem rolagem (caso real: um backend
@@ -354,6 +385,44 @@ export const TransactionsPage: React.FC = () => {
           </select>
         </div>
       </Card>
+
+      {/* 🎨 [INÍCIO: PÁGINA - TRANSACTIONS - VALORES POR TIPO E CATEGORIA] */}
+      {/* §66: SEMPRE mostra os valores de TODOS os tipos e categorias do conjunto FILTRADO (mesma
+          régua da lista e da contagem) — espelho de Despesas/Receitas. Muda com cada filtro. */}
+      <Card className="p-4">
+        <PageMetrics
+          items={[
+            { label: 'Receitas', value: formatCurrency(totaisPorTipo.income), tone: 'positive' },
+            { label: despesaLabel, value: formatCurrency(totaisPorTipo.expense), tone: 'negative' },
+            { label: 'Transferências', value: formatCurrency(totaisPorTipo.transfer) },
+            {
+              label: 'Resultado',
+              value: formatCurrency(totaisPorTipo.income - totaisPorTipo.expense),
+              tone: totaisPorTipo.income - totaisPorTipo.expense >= 0 ? 'positive' : 'negative',
+            },
+          ]}
+        />
+        <div className="mt-4">
+          <h3 className="text-sm font-semibold text-gray-700 dark:text-gray-200 mb-2">Por categoria</h3>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-6 gap-y-2">
+            {categoriasComValor.map((item) => (
+              <div key={item.id || 'sem-categoria'} className="flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2 min-w-0">
+                  <span
+                    className="w-2.5 h-2.5 rounded-full flex-shrink-0"
+                    style={{ backgroundColor: item.color ?? '#9ca3af' }}
+                  />
+                  <span className="text-sm text-gray-700 dark:text-gray-200 truncate">{item.name}</span>
+                </div>
+                <span className="text-sm font-semibold text-gray-900 dark:text-white whitespace-nowrap tabular-nums">
+                  {formatCurrency(item.value)}
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
+      </Card>
+      {/* 🎨 [FIM: PÁGINA - TRANSACTIONS - VALORES POR TIPO E CATEGORIA] */}
 
       {selected.length > 0 && (
         <Card className="p-4">

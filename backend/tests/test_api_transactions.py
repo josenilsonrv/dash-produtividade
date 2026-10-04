@@ -1043,6 +1043,38 @@ def test_busca_cobre_todas_as_colunas(client: TestClient, db_session: Session) -
     # A contagem segue a MESMA régua da lista.
     assert client.get("/api/transactions/count?workspaceId=w1&search=Mercado").json()["total"] == 1
 # 🧪 [FIM: TESTE - BUSCA EM TODAS AS COLUNAS]
+# 🧪 [INÍCIO: TESTE - SUMMARY POR TIPO E CATEGORIA]
+def test_summary_traz_valores_por_tipo_e_categoria_e_respeita_filtros(
+    client: TestClient, db_session: Session
+) -> None:
+    """§66: `/summary` agrega o conjunto FILTRADO — valores por TIPO e por CATEGORIA (mesma régua)."""
+    _create_account(client)
+    db_session.add_all(
+        [
+            Transaction(id="tI", workspaceId="w1", type="income", description="Salario", amount=1000, date="2026-10-01", accountId="acc1", categoryId="catI", status="paid", tags=[]),
+            Transaction(id="tE1", workspaceId="w1", type="expense", description="Mercado", amount=200, date="2026-10-02", accountId="acc1", categoryId="catE", status="paid", tags=[]),
+            Transaction(id="tE2", workspaceId="w1", type="expense", description="Cafe", amount=50, date="2026-10-03", accountId="acc1", categoryId="catE", status="paid", tags=[]),
+            Transaction(id="tT", workspaceId="w1", type="transfer", description="Aporte", amount=300, date="2026-10-04", accountId="acc1", toAccountId="acc2", categoryId="catT", status="paid", tags=[]),
+        ]
+    )
+    db_session.commit()
+
+    tudo = client.get("/api/transactions/summary?workspaceId=w1").json()
+    assert tudo["byType"] == {"income": 1000, "expense": 250, "transfer": 300}
+    assert tudo["byCategory"] == {"catI": 1000, "catE": 250, "catT": 300}
+    assert tudo["total"] == 4
+
+    # Filtro por tipo: só as despesas somam (os outros tipos ficam em 0).
+    despesas = client.get("/api/transactions/summary?workspaceId=w1&type=expense").json()
+    assert despesas["byType"]["expense"] == 250
+    assert despesas["byType"]["income"] == 0
+    assert despesas["byCategory"] == {"catE": 250}
+
+    # Filtro por categoria: só a categoria escolhida.
+    so_cat = client.get("/api/transactions/summary?workspaceId=w1&categoryId=catE").json()
+    assert so_cat["byCategory"] == {"catE": 250}
+    assert so_cat["total"] == 2
+# 🧪 [FIM: TESTE - SUMMARY POR TIPO E CATEGORIA]
 # 🧪 [INÍCIO: TESTE - LIMIT E COUNT]
 def test_lista_respeita_limit_e_count_conta_tudo(client: TestClient) -> None:
     """A LISTA respeita `limit`; o `/count` conta TODO o filtro (é o que mantém o "Mostrar mais")."""

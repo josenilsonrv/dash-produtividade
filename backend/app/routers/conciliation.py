@@ -89,6 +89,83 @@ def _aplicar(db: Session, row: Transaction, dados: dict[str, Any]) -> None:
 # 🔄 [FIM: ROTA - CONCILIATION - APLICAR EDICAO]
 
 
+# 🔄 [INÍCIO: ROTA - CONCILIATION - DADOS DA ACAO]
+def _dados_classify(db: Session, params: dict[str, Any], user_id: str | None) -> dict[str, Any]:
+    '''§44 TRIAGEM: o `dados` da reclassificacao (compartilhado entre a rota unitaria e o LOTE).'''
+    tipo = str(params.get('type') or '').strip().lower()
+    if tipo not in ('income', 'expense', 'transfer'):
+        raise HTTPException(422, 'type deve ser income, expense ou transfer.')
+    sem_categoria = bool(params.get('semCategoria'))
+    dados: dict[str, Any] = {'type': tipo}
+    if tipo == 'transfer':
+        dados['categoryId'] = categoria_de_transferencia(db, user_id=user_id)
+        dados['categorySource'] = 'system'
+        dados['conciliationStage'] = ETAPA_TRANSFERENCIA
+    else:
+        # Tipo diferente de transferencia zera o destino (nao faz sentido em receita/despesa).
+        dados['toAccountId'] = None
+        dados['conciliationStage'] = ETAPA_CONCLUIDO if sem_categoria else etapa_para_tipo(tipo)
+    return dados
+
+
+def _dados_account(db: Session, params: dict[str, Any]) -> dict[str, Any]:
+    '''§44 etapa RECEITA: escolhe a CONTA; o item vai para CATEGORIA.'''
+    conta = str(params.get('accountId') or '').strip()
+    if conta and db.get(Account, conta) is None:
+        raise HTTPException(404, 'Conta nao encontrada.')
+    dados: dict[str, Any] = {'conciliationStage': ETAPA_CATEGORIA}
+    if conta:
+        dados['accountId'] = conta
+    return dados
+
+
+def _dados_category(params: dict[str, Any]) -> dict[str, Any]:
+    '''§44 etapa CATEGORIA: define a categoria e CONCLUI o item.'''
+    categoria = str(params.get('categoryId') or '').strip()
+    dados: dict[str, Any] = {'conciliationStage': ETAPA_CONCLUIDO}
+    if categoria:
+        dados['categoryId'] = categoria
+    return dados
+
+
+def _dados_resolve(
+    db: Session, row: Transaction, params: dict[str, Any], user_id: str | None
+) -> dict[str, Any]:
+    '''§44 RESOLVE uma transferencia sem contraparte: completa as PONTAS ou converte em receita/despesa.'''
+    dados: dict[str, Any] = {}
+    converter = str(params.get('converterPara') or '').strip().lower()
+    if converter:
+        if converter not in ('income', 'expense'):
+            raise HTTPException(422, 'converterPara deve ser income ou expense.')
+        dados['type'] = converter
+        dados['toAccountId'] = None
+        # Converter NAO era transferencia: a etapa segue o tipo (receita -> CONTA; despesa -> CATEGORIA).
+        dados['conciliationStage'] = etapa_para_tipo(converter)
+        conta = str(params.get('accountId') or row.accountId or '').strip()
+        if conta:
+            dados['accountId'] = conta
+    else:
+        origem = str(params.get('origemId') or row.accountId or '').strip()
+        destino = str(params.get('destinoId') or row.toAccountId or '').strip()
+        if not destino and not origem:
+            raise HTTPException(422, 'Informe a conta que falta (origemId/destinoId).')
+        if origem and destino and origem == destino:
+            raise HTTPException(
+                422,
+                'A origem e o destino nao podem ser a MESMA conta (vira credito sem contrapartida).',
+            )
+        dados['type'] = 'transfer'
+        if origem:
+            dados['accountId'] = origem
+        if destino:
+            dados['toAccountId'] = destino
+        dados['categoryId'] = categoria_de_transferencia(db, user_id=user_id)
+        dados['categorySource'] = 'system'
+        dados['conciliationStage'] = ETAPA_CONCLUIDO
+    return dados
+# 🔄 [FIM: ROTA - CONCILIATION - DADOS DA ACAO]
+
+
 # 🔄 [INÍCIO: ROTA - CONCILIATION - LISTAR]
 @router.get('/transfers')
 def listar_transferencias(
@@ -133,22 +210,7 @@ def classificar(
     (`etapa_para_tipo`): receita -> CONTA; transferencia -> PONTAS; despesa -> CATEGORIA.
     '''
     row = _achar(db, transaction_id, user_id)
-
-    tipo = str(payload.get('type') or '').strip().lower()
-    if tipo not in ('income', 'expense', 'transfer'):
-        raise HTTPException(422, 'type deve ser income, expense ou transfer.')
-    sem_categoria = bool(payload.get('semCategoria'))
-
-    dados: dict[str, Any] = {'type': tipo}
-    if tipo == 'transfer':
-        dados['categoryId'] = categoria_de_transferencia(db, user_id=user_id)
-        dados['categorySource'] = 'system'
-        dados['conciliationStage'] = ETAPA_TRANSFERENCIA
-    else:
-        # Tipo diferente de transferencia zera o destino (nao faz sentido em receita/despesa).
-        dados['toAccountId'] = None
-        dados['conciliationStage'] = ETAPA_CONCLUIDO if sem_categoria else etapa_para_tipo(tipo)
-
+    dados = _dados_classify(db, payload, user_id)
     _aplicar(db, row, dados)
     # `reconciled` e o ESPELHO booleano de "concluido" (compatibilidade do filtro §44).
     row.reconciled = row.conciliationStage == ETAPA_CONCLUIDO
@@ -169,12 +231,7 @@ def definir_conta(
 ) -> dict[str, Any]:
     '''Etapa RECEITA (§44): escolhe a CONTA onde o dinheiro entrou. O item passa a CATEGORIA.'''
     row = _achar(db, transaction_id, user_id)
-    conta = str(payload.get('accountId') or '').strip()
-    if conta and db.get(Account, conta) is None:
-        raise HTTPException(404, 'Conta nao encontrada.')
-    dados: dict[str, Any] = {'conciliationStage': ETAPA_CATEGORIA}
-    if conta:
-        dados['accountId'] = conta
+    dados = _dados_account(db, payload)
     _aplicar(db, row, dados)
     row.reconciled = row.conciliationStage == ETAPA_CONCLUIDO
     _rebasear(db, row)
@@ -194,10 +251,7 @@ def definir_categoria(
 ) -> dict[str, Any]:
     '''Etapa CATEGORIA (§44): define a categoria (de despesa OU de receita) e CONCLUI o item.'''
     row = _achar(db, transaction_id, user_id)
-    categoria = str(payload.get('categoryId') or '').strip()
-    dados: dict[str, Any] = {'conciliationStage': ETAPA_CONCLUIDO}
-    if categoria:
-        dados['categoryId'] = categoria
+    dados = _dados_category(payload)
     _aplicar(db, row, dados)
     row.reconciled = row.conciliationStage == ETAPA_CONCLUIDO
     db.commit()
@@ -260,38 +314,7 @@ def resolver_transferencia(
     Ao final marca `reconciled=true` e re-baseia o saldo das contas `app` tocadas.
     '''
     row = _achar(db, transaction_id, user_id)
-
-    dados: dict[str, Any] = {}
-    converter = str(payload.get('converterPara') or '').strip().lower()
-    if converter:
-        if converter not in ('income', 'expense'):
-            raise HTTPException(422, 'converterPara deve ser income ou expense.')
-        dados['type'] = converter
-        dados['toAccountId'] = None
-        # Converter NAO era transferencia: a etapa segue o tipo (receita -> CONTA; despesa -> CATEGORIA).
-        dados['conciliationStage'] = etapa_para_tipo(converter)
-        conta = str(payload.get('accountId') or row.accountId or '').strip()
-        if conta:
-            dados['accountId'] = conta
-    else:
-        origem = str(payload.get('origemId') or row.accountId or '').strip()
-        destino = str(payload.get('destinoId') or row.toAccountId or '').strip()
-        if not destino and not origem:
-            raise HTTPException(422, 'Informe a conta que falta (origemId/destinoId).')
-        if origem and destino and origem == destino:
-            raise HTTPException(
-                422,
-                'A origem e o destino nao podem ser a MESMA conta (vira credito sem contrapartida).',
-            )
-        dados['type'] = 'transfer'
-        if origem:
-            dados['accountId'] = origem
-        if destino:
-            dados['toAccountId'] = destino
-        dados['categoryId'] = categoria_de_transferencia(db, user_id=user_id)
-        dados['categorySource'] = 'system'
-        dados['conciliationStage'] = ETAPA_CONCLUIDO
-
+    dados = _dados_resolve(db, row, payload, user_id)
     _aplicar(db, row, dados)
     row.reconciled = row.conciliationStage == ETAPA_CONCLUIDO
     db.flush()
@@ -301,4 +324,68 @@ def resolver_transferencia(
     db.refresh(row)
     return row.to_dict()
 # 🔄 [FIM: ROTA - CONCILIATION - RESOLVER]
+
+
+# 🔄 [INÍCIO: ROTA - CONCILIATION - CONCILIAR EM LOTE]
+@router.post('/bulk')
+def conciliar_em_lote(
+    payload: dict[str, Any] = Body(...),
+    db: Session = Depends(get_db),
+    user_id: str | None = Depends(get_current_user_id),
+) -> dict[str, Any]:
+    '''CONCILIA VARIOS lancamentos numa UNICA operacao (uma transacao).
+
+    A MESMA regua das rotas unitarias (`/classify`, `/account`, `/category`, `/transfers/{id}/resolve`)
+    aplicada a uma LISTA de ids — cada item passa pelo FLUXO UNICO (`domain.lancamentos.atualizar`) e,
+    no FIM, as contas `app` tocadas sao re-baseadas UMA vez (`saldo_das_movimentacoes`). Antes a tela
+    fazia `for (id of ids) await acao(id)`: N requisicoes, N commits e N re-bases (a demora relatada).
+
+    `action` = `classify` | `account` | `category` | `resolveTransfer`; `params` traz o alvo (tipo,
+    conta, categoria, pontas...). Os helpers `_dados_*` sao os MESMOS das rotas unitarias — a paridade
+    e por construcao, nao por copia.
+    '''
+    action = str(payload.get('action') or '').strip()
+    params = payload.get('params') or {}
+    ids = [str(item) for item in (payload.get('transactionIds') or []) if str(item).strip()]
+
+    if action not in ('classify', 'account', 'category', 'resolveTransfer'):
+        raise HTTPException(422, 'action deve ser classify, account, category ou resolveTransfer.')
+    if not ids:
+        return {'updated': 0, 'saldosReconciliados': 0}
+
+    contas: set[str] = set()
+    operados = 0
+    for transaction_id in ids:
+        row = _achar(db, transaction_id, user_id)
+        if action == 'classify':
+            dados = _dados_classify(db, params, user_id)
+        elif action == 'account':
+            dados = _dados_account(db, params)
+        elif action == 'category':
+            dados = _dados_category(params)
+        else:
+            dados = _dados_resolve(db, row, params, user_id)
+
+        # Contas CITADAS antes e DEPOIS (a edicao pode mover a conta) — sao as que serao re-baseadas.
+        contas |= {str(c) for c in (row.accountId, row.toAccountId) if c}
+        _aplicar(db, row, dados)
+        row.reconciled = row.conciliationStage == ETAPA_CONCLUIDO
+        contas |= {str(c) for c in (row.accountId, row.toAccountId) if c}
+        operados += 1
+
+    db.flush()
+    # RE-BASE das contas `app` tocadas UMA vez (mesma regua do `_rebasear` unitario, sem o N de commits).
+    saldos = 0
+    for conta_id in contas:
+        conta = db.get(Account, conta_id)
+        if conta is None or getattr(conta, 'balanceSource', 'app') != 'app':
+            continue
+        novo = saldo_das_movimentacoes(db, conta.id)
+        if round(float(conta.balance or 0), 2) != novo:
+            conta.balance = novo
+            saldos += 1
+
+    db.commit()
+    return {'updated': operados, 'saldosReconciliados': saldos}
+# 🔄 [FIM: ROTA - CONCILIATION - CONCILIAR EM LOTE]
 # 🔄 [FIM: ROTA - CONCILIATION]

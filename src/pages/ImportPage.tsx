@@ -14,6 +14,7 @@ import { estruturaDoLote } from '../lib/pdfEstrutura.ts';
 import { OpenFinanceModal } from '../components/import/OpenFinanceModal.tsx';
 import { MercadoPagoModal } from '../components/import/MercadoPagoModal.tsx';
 import { ItemActionsMenu } from '../components/ui/ItemActionsMenu.tsx';
+import { Spinner } from '../components/ui/Spinner.tsx';
 import {
   atualizarHistorico,
   describeMercadoPagoError,
@@ -85,6 +86,8 @@ export const ImportPage: React.FC = () => {
   const [mpOpen, setMpOpen] = useState(false);
   const [mpEstado, setMpEstado] = useState<MercadoPagoStatus | null>(null);
   const [toUndo, setToUndo] = useState<ImportJob | null>(null);
+  // Lote que está sendo DESFEITO agora (trava/segue o botão e mostra o spinner na linha).
+  const [desfazendoId, setDesfazendoId] = useState<string | null>(null);
   // Lote aberto no detalhe EXPANSÍVEL (H1): só o lote aberto é calculado/renderizado (§11).
   const [loteAberto, setLoteAberto] = useState<string | null>(null);
 
@@ -261,11 +264,12 @@ export const ImportPage: React.FC = () => {
                           </button>
                           <button
                             onClick={() => setToUndo(item)}
-                            title="Desfazer"
+                            disabled={desfazendoId === item.id}
+                            title={desfazendoId === item.id ? 'Desfazendo…' : 'Desfazer'}
                             aria-label="Desfazer"
-                            className="p-1.5 hover:bg-red-50 dark:hover:bg-red-900/20 rounded-lg text-gray-400 hover:text-red-600 transition-colors"
+                            className="p-1.5 hover:bg-red-50 dark:hover:bg-red-900/20 rounded-lg text-gray-400 hover:text-red-600 transition-colors disabled:opacity-50"
                           >
-                            <Icon name="unlink" size={16} />
+                            {desfazendoId === item.id ? <Spinner size={16} /> : <Icon name="unlink" size={16} />}
                           </button>
                         </td>
                       </tr>
@@ -308,7 +312,12 @@ export const ImportPage: React.FC = () => {
         title="Desfazer importação"
         message={toUndo ? `Desfazer "${toUndo.file}"? As ${toUndo.imported} transação(ões) importadas serão removidas.${avisoDoDesfazer(toUndo)}` : ''}
         confirmLabel="Desfazer"
-        onConfirm={() => { if (toUndo) void undoImport(toUndo.id); }}
+        onConfirm={() => {
+          if (!toUndo) return;
+          const id = toUndo.id;
+          setDesfazendoId(id);
+          void undoImport(id).finally(() => setDesfazendoId(null));
+        }}
         onClose={() => setToUndo(null)}
       />
     </div>

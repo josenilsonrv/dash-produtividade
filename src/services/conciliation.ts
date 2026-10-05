@@ -117,4 +117,31 @@ export function resolverTransferencia(
 ): Promise<unknown> {
   return api.post(`/conciliation/transfers/${encodeURIComponent(transactionId)}/resolve`, resolucao);
 }
+
+/**
+ * §44 — CONCILIAÇÃO EM LOTE: aplica a MESMA ação a vários itens numa ÚNICA operação do servidor.
+ *
+ * Antes a tela fazia `for (id of ids) await acao(id)`: N requisições, N commits e N re-bases do saldo
+ * do workspace (a demora relatada). Aqui é 1 requisição; o servidor reaplica a régua unitária item a
+ * item e re-baseia as contas tocadas UMA vez.
+ */
+// 🔄 [INÍCIO: SERVIÇO - CONCILIATION - EM LOTE RESULT]
+export type AcaoDaConciliacaoEmLote = 'classify' | 'account' | 'category' | 'resolveTransfer';
+
+export interface ConciliacaoEmLoteResult {
+  /** Quantos itens foram atualizados. */
+  updated: number;
+  /** Quantas contas `app` tiveram o saldo re-baseado pela soma dos lançamentos (§F1). */
+  saldosReconciliados: number;
+}
+// 🔄 [FIM: SERVIÇO - CONCILIATION - EM LOTE RESULT]
+// 🔄 [INÍCIO: SERVIÇO - CONCILIATION - CONCILIAR EM LOTE]
+export function conciliarEmLoteRequest(payload: {
+  action: AcaoDaConciliacaoEmLote;
+  transactionIds: string[];
+  params?: Record<string, unknown>;
+}): Promise<ConciliacaoEmLoteResult> {
+  return api.post<ConciliacaoEmLoteResult>('/conciliation/bulk', payload);
+}
+// 🔄 [FIM: SERVIÇO - CONCILIATION - CONCILIAR EM LOTE]
 // 🔄 [FIM: SERVIÇO - CONCILIATION]

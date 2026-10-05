@@ -19,7 +19,7 @@ passam pelo molde, mas passam por este fluxo.
 from __future__ import annotations
 
 import uuid
-from typing import Any
+from typing import Any, Iterable
 
 from sqlalchemy.orm import Session
 
@@ -171,4 +171,21 @@ def remover(db: Session, row: Transaction) -> None:
     apply_effect(db, row.to_dict(), -1)
     db.delete(row)
 # ⚙️ [FIM: DOMÍNIO - LANCAMENTOS - REMOVER]
+
+
+# ⚙️ [INÍCIO: DOMÍNIO - LANCAMENTOS - REMOVER LOTE]
+def remover_lote(db: Session, rows: Iterable[Transaction]) -> int:
+    """REMOVE varios lancamentos de UMA vez pelo caminho unico (uma transacao).
+
+    A MESMA regua do `remover` (reverte o efeito no saldo antes de apagar), aplicada a LISTA — e' o
+    que permite a exclusao em lote ser UMA operacao no servidor em vez de N requisicoes. NAO commita:
+    quem chama decide, e re-baseia os saldos UMA vez no fim (`balances.reconciliar_saldos`).
+    """
+    removidos = 0
+    for row in rows:
+        apply_effect(db, row.to_dict(), -1)
+        db.delete(row)
+        removidos += 1
+    return removidos
+# ⚙️ [FIM: DOMÍNIO - LANCAMENTOS - REMOVER LOTE]
 # ⚙️ [FIM: DOMÍNIO - LANCAMENTOS]

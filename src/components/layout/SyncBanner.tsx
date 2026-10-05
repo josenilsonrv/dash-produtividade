@@ -4,6 +4,7 @@ import { Icon } from '../../lib/icons.tsx';
 import { Spinner } from '../ui/Spinner.tsx';
 import { hydrateDb } from '../../services/db.ts';
 import { describeSyncError } from '../../lib/syncMessages.ts';
+import { progressoDaAtividade, textoDaAtividade } from '../../lib/activities.ts';
 import {
   clearSyncError,
   escritasPendentes,
@@ -87,15 +88,44 @@ export const SyncBanner: React.FC = () => {
     );
   }
 
-  if (status.pending > 0) {
+  if (status.activities.length > 0 || status.pending > 0) {
     return (
-      <div className="flex items-center gap-2 border-b border-gray-200 bg-gray-50 px-4 py-1.5 text-xs text-gray-500 dark:border-gray-700 dark:bg-gray-800/60 dark:text-gray-400">
+      <div className="flex items-start gap-2 border-b border-gray-200 bg-gray-50 px-4 py-1.5 text-xs text-gray-500 dark:border-gray-700 dark:bg-gray-800/60 dark:text-gray-400">
         <Spinner size={12} />
-        <span>
-          {status.pending > 1
-            ? `Sincronizando ${status.pending} alterações…`
-            : 'Sincronizando…'}
-        </span>
+        {/*
+         * ATIVIDADES nomeadas (a "central de atividades"): quando o app publica o que está fazendo
+         * (Desfazer, exclusão em lote, conciliação, sincronização), a faixa diz O QUE e, quando há
+         * `total`, mostra a barra "X de Y (%)". Sem atividades, cai na mensagem genérica de sempre.
+         */}
+        {status.activities.length > 0 ? (
+          <div className="flex flex-1 flex-col gap-1">
+            {status.activities.map((activity) => {
+              const percentual = progressoDaAtividade(activity);
+              return (
+                <div key={activity.id} className="flex items-center gap-2">
+                  <span className="flex-1">{textoDaAtividade(activity)}…</span>
+                  {activity.total ? (
+                    <>
+                      <span className="tabular-nums">
+                        {activity.processed ?? 0} de {activity.total} ({percentual}%)
+                      </span>
+                      <span className="hidden sm:block h-1.5 w-24 overflow-hidden rounded-full bg-gray-200 dark:bg-gray-700">
+                        <span
+                          className="block h-full rounded-full bg-indigo-600 transition-all duration-300"
+                          style={{ width: `${percentual}%` }}
+                        />
+                      </span>
+                    </>
+                  ) : null}
+                </div>
+              );
+            })}
+          </div>
+        ) : (
+          <span>
+            {status.pending > 1 ? `Sincronizando ${status.pending} alterações…` : 'Sincronizando…'}
+          </span>
+        )}
       </div>
     );
   }

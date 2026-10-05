@@ -74,7 +74,7 @@
 - **[src/main.tsx · Linhas 1-N ~]** `// 🚀 [INÍCIO: APP - MAIN]` -> `createRoot(...).render(<App />)` + providers
 - **[src/App.tsx · Linhas 1-N ~]** `// 🚀 [INÍCIO: APP - APP]` -> roteamento entre páginas
 - **[src/index.css · Linhas 1-N ~]** `/* 🎨 [INÍCIO: ESTILO - INDEX] */` -> camadas Tailwind + tokens visuais
-- **[src/types/index.ts · Linhas 1-1253 ~]** `// ⚙️ [INÍCIO: TIPOS - INDEX]` -> contratos de tipo do domínio (fonte de verdade no front)
+- **[src/types/index.ts · Linhas 1-1261 ~]** `// ⚙️ [INÍCIO: TIPOS - INDEX]` -> contratos de tipo do domínio (fonte de verdade no front)
 
 ## Implementação: ⚙️ Regras de negócio — `backend/app/domain/` (35 arquivos, ~8,2 mil linhas)
 > Regras puras do domínio financeiro, sem HTTP. Cada arquivo tem o par `# ⚙️ [INÍCIO: DOMÍNIO - <NOME>]`.
@@ -97,7 +97,7 @@
 | `installments.py` | 500 | `DOMÍNIO - INSTALLMENTS` |
 | `inventory.py` | 118 | `DOMÍNIO - INVENTORY` |
 | `lacunas.py` | 264 | `DOMÍNIO - LACUNAS` |
-| `lancamentos.py` | 174 | `DOMÍNIO - LANCAMENTOS` |
+| `lancamentos.py` | 191 | `DOMÍNIO - LANCAMENTOS` |
 | `lastro.py` | 332 | `DOMÍNIO - LASTRO` |
 | `matching.py` | 229 | `DOMÍNIO - MATCHING` |
 | `mercadopago.py` | 651 | `DOMÍNIO - MERCADOPAGO` |
@@ -246,7 +246,7 @@
 | `audit.py` | 62 | `ROTA - AUDIT` |
 | `categories.py` | 169 | `ROTA - CATEGORIES` |
 | `category_rules.py` | 443 | `ROTA - CATEGORY RULES` |
-| `conciliation.py` | 304 | `ROTA - CONCILIATION` |
+| `conciliation.py` | 391 | `ROTA - CONCILIATION` |
 | `generic.py` | 286 | `ROTA - GENERIC` |
 | `goals.py` | 130 | `ROTA - GOALS` |
 | `imports.py` | 790 | `ROTA - IMPORTS` |
@@ -260,7 +260,7 @@
 | `realtime.py` | 55 | `ROTA - REALTIME` |
 | `recurrences.py` | 125 | `ROTA - RECURRENCES` |
 | `statements.py` | 240 | `ROTA - STATEMENTS` |
-| `transactions.py` | 783 | `ROTA - TRANSACTIONS` |
+| `transactions.py` | 838 | `ROTA - TRANSACTIONS` |
 | `workspaces.py` | 109 | `ROTA - WORKSPACES` |
 
 > **§44 — TRANSFERÊNCIAS SEM CONTRAPARTE entram na Conciliação (`conciliation.py`):** uma transferência IMPORTADA pode chegar sem a outra ponta (o Pote do Mercado Pago que o app não tem, ou a conta de destino APAGADA). O domínio `domain/conciliation.py::transferencias_sem_contraparte` DETECTA (`type=transfer` com destino vazio ou conta citada inexistente) e a rota expõe `GET /api/conciliation/transfers` (lista, leitura pura) + `POST /api/conciliation/transfers/{id}/resolve` — COMPLETA a ponta (categoria NEUTRA de transferência) ou CONVERTE em `income`/`expense`, sempre pelo FLUXO ÚNICO (`domain.lancamentos.atualizar`, §50), com a trava §59 e re-base do saldo (`saldo_das_movimentacoes`). O front (`src/services/conciliation.ts` + o card `ReconciliationPage`) leva o caso à tela. Reparo do histórico: `scripts/conciliar-transferencias-mp.py --pote <id> --carteira <id> [--apply]`. **Na CASCATA (§44 acima)** essa detecção vira a etapa **TRANSFERÊNCIA** do `GET /api/conciliation/queue` (bloco `... - BLOCO TRANSFERENCIA]`). Cobertura: `backend/tests/test_transferencias_a_conciliar.py` e `test_conciliacao_cascata.py`.
@@ -297,7 +297,7 @@
 | `EmployeesPage.tsx` | 374 | `PÁGINA - EMPLOYEES` |
 | `ExpensesPage.tsx` | 347 | `PÁGINA - EXPENSES` |
 | `GoalsPage.tsx` | 147 | `PÁGINA - GOALS` |
-| `ImportPage.tsx` | 318 | `PÁGINA - IMPORT` |
+| `ImportPage.tsx` | 327 | `PÁGINA - IMPORT` |
 | `InstallmentsPage.tsx` | 294 | `PÁGINA - INSTALLMENTS` |
 | `InventoryPage.tsx` | 555 | `PÁGINA - INVENTORY` |
 | `InvestmentsPage.tsx` | 164 | `PÁGINA - INVESTMENTS` |
@@ -307,16 +307,18 @@
 | `ProfitDistributionPage.tsx` | 285 | `PÁGINA - PROFITDISTRIBUTION` |
 | `ProLaborePage.tsx` | 315 | `PÁGINA - PROLABORE` |
 | `ReceivablesPage.tsx` | 291 | `PÁGINA - RECEIVABLES` |
-| `ReconciliationPage.tsx` | 931 | `PÁGINA - RECONCILIATION` |
+| `ReconciliationPage.tsx` | 952 | `PÁGINA - RECONCILIATION` |
 | `RecurringPage.tsx` | 345 | `PÁGINA - RECURRING` |
 | `ReportsPage.tsx` | 156 | `PÁGINA - REPORTS` |
 | `RevenuesPage.tsx` | 297 | `PÁGINA - REVENUES` |
 | `SettingsPage.tsx` | 547 | `PÁGINA - SETTINGS` |
 | `StatementPage.tsx` | 213 | `PÁGINA - STATEMENT` |
 | `TaxPlanningPage.tsx` | 536 | `PÁGINA - TAXPLANNING` |
-| `TransactionsPage.tsx` | 620 | `PÁGINA - TRANSACTIONS` |
+| `TransactionsPage.tsx` | 656 | `PÁGINA - TRANSACTIONS` |
 
 > **Transações — filtro de MÊS/ANO + paginação que NÃO se esconde:** o topo da tela ganhou o **mês/ano** (opções de `GET /api/transactions/months`, endpoint leve; padrão **"Todos os meses"**, que não muda nada até a escolha). O mês vira o intervalo `from=YYYY-MM-01`/`to=YYYY-MM-31` mandado **igualmente** para a LISTA e para o `/count` (mesma régua nas duas, senão a legenda mentiria sobre o conjunto); `date` é `String(10)` `YYYY-MM-DD`, então `-31` fecha qualquer mês — inclusive fevereiro — e nenhum lançamento some pelo filtro. A lista **não tem botão "Mostrar mais"**: o lote (`LIMITE_VISIVEL = 20`) entra pela **ROLAGEM** (sentinela, §6) e "tem mais" é decidido por `src/lib/listaPaginada.ts::estadoDaPaginacao`. **Bug corrigido aqui:** o fallback era `total = o que já está na tela` — com o `/count` indisponível (backend desatualizado respondendo 404) a condição ficava FALSA e a lista travava nos 20 do primeiro lote, com o histórico inalcançável **em silêncio**; agora, sem contagem, o fim só se prova por um **lote incompleto**, a rolagem continua pedindo e a tela avisa ("não foi possível contar o total"). Blocos `// 🎨 [INÍCIO: PÁGINA - TRANSACTIONS - FILTRO DE MES]` / `... - LEGENDA DA PAGINACAO]` / `... - ESTADO DA JANELA]` / `... - CABECALHO]` / `... - JANELA DO CADASTRO]`. Travas: `src/lib/listaPaginada.test.ts`, `src/tests/transacoesJanelaEFiltro.test.ts` e `backend/tests/test_api_transactions.py::test_filtro_de_mes_mostra_todas_do_mes_e_conta_igual`.
+
+> **Exclusão em LOTE — UMA operação do servidor, com confirmação e acompanhamento:** excluir vários lançamentos deixou de ser `selected.forEach(deleteTransaction)` (N requisições `DELETE /api/transactions/{id}`, N commits, N re-bases do saldo e N toasts — a demora relatada, sem sinal do que estava acontecendo). Agora a tela confirma (`ConfirmDialog` do lote) e chama **`POST /api/transactions/bulk-delete`** (`routers/transactions.py::bulk_delete_transactions`), que ESCOPA ao workspace, reverte o efeito de cada linha (`domain/lancamentos.py::remover_lote`), remove o lastro órfão (§61) e **RE-BASEIA as contas `app` do workspace UMA vez** (`balances.reconciliar_saldos`), tudo num commit — devolvendo o **MESMO contrato** do Desfazer (`{ removed, lastrosRemovidos, saldosReconciliados }`). No front, `AppContext.deleteTransactions` (`services/transactions.ts::bulkDeleteTransactionsRequest`) faz **1 requisição, 1 `refresh` e 1 toast**, e o botão mostra **"Excluindo…"** (`Spinner`) enquanto roda. Blocos `// 🔄 [INÍCIO: APPCONTEXT - EXCLUSAO EM LOTE]`, `// 🔄 [INÍCIO: ROTA - TRANSACTIONS - BULK DELETE]` e `// ⚙️ [INÍCIO: DOMÍNIO - LANCAMENTOS - REMOVER LOTE]`. Travas: `backend/tests/test_api_transactions.py` (reverte + re-baseia UMA vez, estorna as DUAS pontas da transferência e respeita o escopo do workspace) + `src/services/transactions.test.ts`.
 
 > **§UX2 — o cadastro das SEÇÕES vive AO LADO (sem janela):** as seções Entrada (Contas, Clientes, Metas, Recebíveis), Cartões e Investimentos deixaram de abrir uma MODAL para cadastrar/editar: o formulário vive no PAINEL esquerdo (`OperationalPageLayout.aside`) e o MESMO componente cria e edita (`variant="panel"` + `editing`). O "Editar" do item apenas marca `editing` — quem escolhe o container é a prop `variant` do `*FormModal` (ver `ui/FormPanel.tsx`). Saíram, por isso, os botões "Novo …" do cabeçalho dessas telas (o `OperationalPageLayout` mostra o botão que abre a JANELA no celular). `versaoDoCadastro` remonta o painel a cada save/cancelar para limpar os campos e `fecharCadastro` fecha a janela do celular encerrando a edição. Seguem em JANELA (por serem outro fluxo): `ConfirmDialog`, os assistentes de importação (`ImportFileModal`/`MercadoPagoModal`/`OpenFinanceModal`), os gerenciadores (`CategoryManagerModal`/`WorkspaceManagerModal`), `CategoryFormModal`, `PatrimonyMovementModal` e o `TransactionFormModal` do "+" global (`MainLayout`). O Orçamento fica como estava no PC (cadastro inline no topo). **EXCEÇÃO (Transações):** voltou a abrir a JANELA — a tela tem o botão "Nova Transação" no cabeçalho e `<TransactionFormModal isOpen={modalOpen}>` (sem `aside`), porque a lista passa a usar a largura inteira (filtros, lote e rolagem). Travas: `src/tests/layoutMobile.test.ts`, `src/tests/botoesAudit.test.ts` e `src/tests/transacoesJanelaEFiltro.test.ts`.
 
@@ -326,10 +328,18 @@
 
 > **§3 — telas de LISTA leem FATIA (T3/`docs/plano-fase3-fatias-e-agregados.md`):** as telas de volume deixaram de ler a coleção inteira de `transactions` via `useApp()` e passaram a usar `useConsultaFatiada` (`services/queries.ts`): **RevenuesPage** (mês + `transactions/months?type=income`), **ReceivablesPage** (fatia do DIA, só para a idempotência `recv:<id>`), **ProfitDistributionPage** (DRE do servidor `GET /api/analytics/dre` + fatia do dia da retirada) e **CreditCardsPage**/**CreditCardExpandedPanel** (fatia por `cardId`, um tile por cartão). O backend ganhou **um único apoio** em `routers/transactions.py::list_months` (parâmetro `type` opcional — sem ele, comportamento atual). `RECURSOS_DA_PAGINA` perdeu `transactions` nessas telas; a trava é `src/lib/paginaRecursos.test.ts` ("telas migradas para FATIA não hidratam a coleção de transactions inteira"). Teste do apoio: `test_api_transactions.py::test_meses_filtra_por_tipo`. As telas de volume que dependem de agregação (Expenses/média, Installments, Patrimony/Cards agregados, Dashboard) entram na Etapa 2 (endpoints de servidor).
 
-## Implementação: 🔄 Serviços do front — `src/services/` (32 arquivos, ~3,6 mil linhas)
+## Implementação: 🔄 Serviços do front — `src/services/` (36 arquivos, ~3,6 mil linhas)
 > Cliente `/api`, acesso a dados e integrações. Par `// 🔄 [INÍCIO: SERVIÇO - <NOME>]` (testes: `🧪 TESTE - <NOME>`).
 
 > **§P2 — performance da escrita (Fase 2):** `collection.ts` ganhou dois cortes no caminho quente. **(a) `sync()` COALESCIDO por coleção** (bloco `// 🔄 [INÍCIO: SERVIÇO - COLLECTION - SYNC COALESCIDO]`): antes cada escrita disparava o SEU `sync()` — um `Promise.all([...refresh()])` ou cliques em sequência liam a MESMA coleção do servidor várias vezes em paralelo; agora há no máximo **um sync em voo** por coleção e pedidos durante ele rodam **um trailing** no fim (a última escrita nunca fica sem reconciliação). **(b) ESPELHO no `localStorage` ADIADO e COALESCIDO** (bloco `// 🔄 [INÍCIO: SERVIÇO - COLLECTION - ESPELHO DE CACHE]`): `commit` atualiza a MEMÓRIA na hora, mas a gravação do espelho (o `JSON.stringify` da coleção INTEIRA) saiu do caminho do clique — várias escritas seguidas gravam **uma vez**, no próximo tick (`setTimeout 0`); `clearLocal` cancela um espelho pendente para não ressuscitar dado limpo. A FILA DURÁVEL (`pendingWrites`) **não** passa por aqui — `enqueue`/`persistirFila` continuam gravando na hora (é o que garante que nenhuma escrita ao SERVIDOR se perca num F5). Trava: `src/services/collection.test.ts`.
+
+> **Central de ATIVIDADES (`SyncStatus.activities`) — a faixa diz O QUE está acontecendo:** o sintoma era "demora e não dá para saber o que está sendo feito". O `SyncStatus` (`collection.ts`) ganhou `activities: Activity[]` e as funções `iniciarAtividade`/`atualizarAtividade`/`finalizarAtividade`/`comAtividade` (bloco `// 🔄 [INÍCIO: SERVIÇO - COLLECTION - ATIVIDADES]`), que publicam no MESMO canal de `subscribeSyncStatus`. O `components/layout/SyncBanner.tsx` passou a DESENHAR cada atividade com o **rótulo** e, quando há `total`, a barra **"X de Y (%)"** (`src/lib/activities.ts::progressoDaAtividade`/`textoDaAtividade`) — sem atividades, mantém o "Sincronizando…" genérico. `comAtividade(id, rótulo, tarefa)` garante o `finalizar` MESMO em erro (a faixa nunca fica presa). Já é usado pela exclusão em lote (`AppContext.deleteTransactions`) e é a base dos próximos fluxos longos (Desfazer importação, conciliação em lote, sincronizações). Travas: `src/lib/activities.test.ts` + `src/services/collection.test.ts`.
+
+> **Desfazer importação — feedback imediato + teto de LOTE:** `undoImportJob` (`src/services/imports.ts`) passou a usar **`postLote`** (teto 300 s): o Desfazer reverte o efeito de CADA lançamento do lote e RE-BASEIA as contas `app` do workspace (O(histórico)), e com o teto padrão (60 s) um lote grande abortava a TELA no meio — o servidor seguia e commitava, e o usuário via "não foi possível desfazer" com os dados já removidos. `AppContext.undoImport` envolve a chamada em `comAtividade('desfazer-importacao', \`Desfazendo "<arquivo>"\`)` — a faixa global mostra a operação — e a `ImportPage` marca a linha do lote com spinner/"Desfazendo…" (`desfazendoId`, botão desabilitado). Trava: `src/services/imports.test.ts` (URL + teto de lote).
+
+> **Conciliação em LOTE — UMA operação do servidor:** as ações da cascata em lote deixaram de ser `for (id of ids) await acao(id)` (N requisições, N commits e N re-bases do saldo — a demora relatada). Agora a `ReconciliationPage` chama **`POST /api/conciliation/bulk`** (`{ action, transactionIds, params }`, `action` = `classify`|`account`|`category`|`resolveTransfer`), que aplica a MESMA régua das rotas unitárias item a item (os helpers `_dados_*` são **compartilhados** — paridade por construção) e RE-BASEIA as contas `app` tocadas UMA vez. No front, `services/conciliation.ts::conciliarEmLoteRequest` + `comAtividade` (a faixa global mostra "Conciliando N lançamento(s)"). Travas: `backend/tests/test_conciliacao_lote.py` (paridade com a rota unitária, re-base único e validações/all-or-nothing) + `src/services/conciliation.test.ts`.
+
+> **Sincronizações e importação rotuladas na faixa:** as operações longas que já existiam passaram a publicar uma ATIVIDADE nomeada — `importarDoMercadoPago`/`atualizarHistorico` (`src/services/mercadoPago.ts`: "Sincronizando Mercado Pago" / "Atualizando o histórico do Mercado Pago"), `syncConnection` (`src/services/openFinance.ts`: "Sincronizando Open Finance") e a importação SÍNCRONA (`AppContext.importTransactions`: `Importando "<arquivo>"`). O `comAtividade` envolve só a REQUISIÇÃO (a parte lenta); o `refreshAfterSync` segue fora dele. A faixa passa a dizer **o que** roda, em vez do "Sincronizando…" genérico.
 
 | Arquivo | Linhas | Marcador (âncora) |
 | --- | --- | --- |
@@ -337,23 +347,24 @@
 | `analytics.ts` | 143 | `SERVIÇO - ANALYTICS` |
 | `api.ts` | 156 | `SERVIÇO - API` |
 | `categoryRules.ts` | 80 | `SERVIÇO - CATEGORYRULES` |
-| `collection.test.ts` | 136 | `TESTE - COLLECTION` |
-| `collection.ts` | 587 | `SERVIÇO - COLLECTION` |
-| `conciliation.ts` | 120 | `SERVIÇO - CONCILIATION` |
+| `collection.test.ts` | 196 | `TESTE - COLLECTION` |
+| `collection.ts` | 651 | `SERVIÇO - COLLECTION` |
+| `conciliation.test.ts` | 44 | `TESTE - CONCILIATION` |
+| `conciliation.ts` | 147 | `SERVIÇO - CONCILIATION` |
 | `db.ts` | 368 | `SERVIÇO - DB` |
 | `goalMovements.test.ts` | 62 | `TESTE - GOALMOVEMENTS` |
 | `goalMovements.ts` | 42 | `SERVIÇO - GOALMOVEMENTS` |
 | `importPdf.test.ts` | 216 | `TESTE - IMPORTPDF` |
 | `importPdf.ts` | 188 | `SERVIÇO - IMPORTPDF` |
-| `imports.test.ts` | 234 | `TESTE - IMPORTS` |
-| `imports.ts` | 183 | `SERVIÇO - IMPORTS` |
+| `imports.test.ts` | 298 | `TESTE - IMPORTS` |
+| `imports.ts` | 194 | `SERVIÇO - IMPORTS` |
 | `installments.ts` | 151 | `SERVIÇO - INSTALLMENTS` |
 | `lastro.test.ts` | 56 | `TESTE - LASTRO` |
 | `lastro.ts` | 32 | `SERVIÇO - LASTRO` |
 | `maintenance.ts` | 15 | `SERVIÇO - MAINTENANCE` |
 | `mercadoPago.test.ts` | 139 | `TESTE - MERCADOPAGO` |
-| `mercadoPago.ts` | 218 | `SERVIÇO - MERCADOPAGO` |
-| `openFinance.ts` | 125 | `SERVIÇO - OPENFINANCE` |
+| `mercadoPago.ts` | 223 | `SERVIÇO - MERCADOPAGO` |
+| `openFinance.ts` | 128 | `SERVIÇO - OPENFINANCE` |
 | `patrimonyMovements.ts` | 26 | `SERVIÇO - PATRIMONYMOVEMENTS` |
 | `pdfExtractModels.test.ts` | 123 | `TESTE - PDFEXTRACTMODELS` |
 | `pdfExtractModels.ts` | 137 | `SERVIÇO - PDFEXTRACTMODELS` |
@@ -366,6 +377,8 @@
 | `statements.ts` | 58 | `SERVIÇO - STATEMENTS` |
 | `storage.ts` | 42 | `SERVIÇO - STORAGE` |
 | `supabase.ts` | 32 | `SERVIÇO - SUPABASE` |
+| `transactions.test.ts` | 45 | `TESTE - TRANSACTIONS` |
+| `transactions.ts` | 33 | `SERVIÇO - TRANSACTIONS` |
 
 ## Implementação: 🔄 Estado global e hooks — `src/context/` e `src/hooks/`
 > Bootstrap e estado compartilhado; o `AppContext` hidrata do backend e distribui para as páginas. **O saldo não é calculado aqui** (§F1): escrever um lançamento significa gravar + recarregar as contas e exibir o número do servidor.
@@ -374,7 +387,7 @@
 
 | Arquivo | Linhas | Marcador (âncora) |
 | --- | --- | --- |
-| `AppContext.tsx` | 1401 | `CONTEXTO - APPCONTEXT` |
+| `AppContext.tsx` | 1472 | `CONTEXTO - APPCONTEXT` |
 | `AuthContext.tsx` | 206 | `CONTEXTO - AUTHCONTEXT` |
 | `ToastContext.tsx` | 53 | `CONTEXTO - TOASTCONTEXT` |
 | `useFinancialChartModel.ts` | 66 | `HOOK - USEFINANCIALCHARTMODEL` |
@@ -382,7 +395,7 @@
 | `useDashboardSummary.ts` | 20 | `HOOK - USEDASHBOARDSUMMARY` |
 | `useWorkspaceConfig.ts` | 15 | `HOOK - USEWORKSPACECONFIG` |
 
-## Implementação: ⚙️ Regras puras do front — `src/lib/` (99 arquivos, ~10,6 mil linhas)
+## Implementação: ⚙️ Regras puras do front — `src/lib/` (101 arquivos, ~10,6 mil linhas)
 > Cálculos e regras **puras** usados pelas telas (dedup, recorrência, faturas, DRE, impostos, formatação). Cada arquivo tem o par `// ⚙️ [INÍCIO: LIB - <NOME>]` na linha 1 — localize pelo nome do arquivo (`Ctrl+Shift+F` por `[INÍCIO: LIB -`).
 > **É aqui que os testes de `src/**/*.test.ts` batem:** ao mudar uma regra em `lib/`, rode `npm run test:frontend`.
 
@@ -403,6 +416,8 @@
 
 > **`conciliacao.ts`** — regras PURAS da Conciliação em CASCATA (§44): `ORDEM_DA_CASCATA`, `TITULO_DA_ETAPA`/`DESCRICAO_DA_ETAPA`, `estaConcluido` e `contaSugerida` (a CONTA que já vem pré-selecionada na etapa Receita: a do próprio lançamento; senão a primeira CONTA CORRENTE, §59). Consumido por `ReconciliationPage`. Trava: `src/lib/conciliacao.test.ts`.
 
+> **`activities.ts`** — régua PURA das atividades da faixa global ("o que está acontecendo"): `progressoDaAtividade({ total, processed })` (0-100, mesma régua de `importStatus.progressoDoLote`) e `textoDaAtividade({ label, stage })` ("Rótulo — etapa"). O modelo `Activity` (`{ id, label, stage?, processed?, total? }`) vive aqui e é publicado no `SyncStatus.activities` do `collection.ts`; quem DESENHA é o `components/layout/SyncBanner.tsx` (rótulo + barra "X de Y (%)"). Trava: `src/lib/activities.test.ts`.
+
 ## Implementação: 🎨 Componentes — `src/components/` (61 arquivos, ~9,6 mil linhas)
 
 > **`ui/FormPanel.tsx`** — CADASTRO AO LADO (o par NÃO-modal do `FormModal`): o MESMO formulário (campos + validação + submit + excluir/cancelar + rodapé), sem overlay, dentro de um `Card` — vive na coluna esquerda (`OperationalPageLayout.aside`). O `FormModal` ganhou a prop **`variant`** (`'modal' | 'panel'`): `'modal'` (padrão) mantém a janela (o "+" global do menu inferior, o Orçamento no PC, os gerenciadores) e `'panel'` renderiza o `FormPanel`. Os formulários das seções (`AccountFormModal`, `CardFormModal`, `GoalFormModal`, `InvestmentFormModal`, `ReceivableFormModal`, `ClientFormModal`, `TransactionFormModal`) aceitam `variant`/`footer` — o container é escolhido pela página e a regra continua escrita UMA vez. Pares `// 🎨 [INÍCIO: COMPONENTE - FORMPANEL]` e `// 🎨 [INÍCIO: COMPONENTE - FORMMODAL]`.
@@ -415,9 +430,9 @@
 ## Implementação: 🧪 Testes
 | Grupo | Arquivos | Linhas | Marcador (âncora) |
 | --- | --- | --- | --- |
-| `backend/tests/` (pytest) | 69 | ~14,9 mil | `# 🧪 [INÍCIO: TESTE - <NOME>]` |
+| `backend/tests/` (pytest) | 70 | ~14,9 mil | `# 🧪 [INÍCIO: TESTE - <NOME>]` |
 | `src/tests/` (auditorias) | 11 | ~1,0 mil | `// 🧪 [INÍCIO: TESTE - <NOME>]` |
-| `src/**/*.test.ts(x)` (vitest) | 61 | ~6,1 mil | `// 🧪 [INÍCIO: TESTE - <NOME>]` |
+| `src/**/*.test.ts(x)` (vitest) | 68 | ~6,1 mil | `// 🧪 [INÍCIO: TESTE - <NOME>]` |
 
 > Destaques do backend: `test_inspecao_sistema.py` (saúde/avisos/tempo real/webhooks), `*_parity.py` (paridade de cálculo — agora também `test_dre_parity.py`, a DRE), `test_security.py`, `test_rate_limit.py`, `test_rls_integration.py` (exige Supabase).
 

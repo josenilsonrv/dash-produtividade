@@ -979,6 +979,14 @@ export interface AppContextType {
   addTransaction: (t: Transaction, message?: string) => void;
   updateTransaction: (t: Transaction) => void;
   deleteTransaction: (id: string) => void;
+  /**
+   * Exclui VÁRIOS lançamentos numa única operação do SERVIDOR (lote) e recarrega as coleções.
+   * Devolve quantos foram removidos. Numa falha, nada é removido da tela.
+   *
+   * Antes a tela disparava `deleteTransaction` por alvo (N requisições, N re-bases do saldo, N
+   * toasts). Aqui o servidor reverte cada linha e re-baseia os saldos UMA vez (§F1).
+   */
+  deleteTransactions: (ids: string[]) => Promise<number>;
 
   /**
    * A conta nasce com **saldo 0** (§Saldo): o "saldo inicial" saiu do cadastro e passou a ser um

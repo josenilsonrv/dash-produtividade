@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   aguardarImportacao,
   importTransactionsRequest,
+  undoImportJob,
   uploadImportRequest,
 } from './imports.ts';
 
@@ -231,4 +232,67 @@ describe('aguardarImportacao (F2)', () => {
   });
 });
 // 🧪 [FIM: TESTE - AGUARDAR IMPORTACAO F2]
+
+// 🧪 [INÍCIO: TESTE - UNDO IMPORT JOB]
+/**
+ * O DESFAZER (§F1): reverte o efeito de cada lançamento do lote e re-baseia os saldos do workspace.
+ * O teto tem de ser o de LOTE (300 s), não o padrão (60 s) — senão um lote grande abortava a tela no
+ * meio do trabalho (o servidor seguia e commitava) e o usuário via "não foi possível desfazer".
+ */
+describe('undoImportJob', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.useRealTimers();
+  });
+
+  it('chama POST /imports/{id}/undo e devolve o resultado do servidor', async () => {
+    const chamadas: { url: string; init: RequestInit }[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string, init: RequestInit) => {
+        chamadas.push({ url, init });
+        return new Response(
+          JSON.stringify({ removed: 2, lastrosRemovidos: 0, saldosReconciliados: 1 }),
+          { status: 200 },
+        );
+      }),
+    );
+
+    const resultado = await undoImportJob('job-1');
+
+    expect(resultado.removed).toBe(2);
+    expect(resultado.saldosReconciliados).toBe(1);
+    expect(chamadas[0].url).toContain('/imports/job-1/undo');
+    expect(chamadas[0].init.method).toBe('POST');
+  });
+
+  it('espera o teto do LOTE: não aborta aos 60 s (o re-base é O(histórico))', async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        (_url: string, init: RequestInit) =>
+          new Promise<Response>((_resolver, rejeitar) => {
+            init.signal?.addEventListener('abort', () =>
+              rejeitar(new DOMException('Aborted', 'AbortError')),
+            );
+          }),
+      ),
+    );
+
+    const erroCapturado = undoImportJob('job-2').then(
+      () => null,
+      (erro: Error) => erro,
+    );
+
+    // O teto padrão (60 s) NÃO aborta mais.
+    await vi.advanceTimersByTimeAsync(60_001);
+    // O teto do LOTE aborta — com a mensagem de 300 s.
+    await vi.advanceTimersByTimeAsync(300_000);
+
+    const erro = await erroCapturado;
+    expect(erro?.message).toBe('Tempo esgotado: o servidor não respondeu em 300 s.');
+  });
+});
+// 🧪 [FIM: TESTE - UNDO IMPORT JOB]
 // 🧪 [FIM: TESTE - IMPORTS]

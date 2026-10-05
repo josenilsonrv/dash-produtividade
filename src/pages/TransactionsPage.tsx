@@ -7,6 +7,7 @@ import { Button } from '../components/ui/Button.tsx';
 import { Card } from '../components/ui/Card.tsx';
 import { EmptyState } from '../components/ui/EmptyState.tsx';
 import { ConfirmDialog } from '../components/ui/ConfirmDialog.tsx';
+import { Spinner } from '../components/ui/Spinner.tsx';
 import { ItemActionsMenu } from '../components/ui/ItemActionsMenu.tsx';
 import { StatusBadge } from '../components/ui/StatusBadge.tsx';
 import { PageMetrics } from '../components/layout/PageMetrics.tsx';
@@ -51,7 +52,7 @@ interface ResumoTela {
 }
 
 export const TransactionsPage: React.FC = () => {
-  const { categories, accounts, cards, cardStatementPayments, currentWorkspace, formatCurrency, formatDate, deleteTransaction, updateTransaction, addCategoryRule, pushToast } = useApp();
+  const { categories, accounts, cards, cardStatementPayments, currentWorkspace, formatCurrency, formatDate, deleteTransaction, deleteTransactions, updateTransaction, addCategoryRule, pushToast } = useApp();
   const [filter, setFilter] = useState({ type: '', category: '', account: '', status: '', search: '', origin: '', month: '' });
   const [editing, setEditing] = useState<Transaction | null>(null);
   // 🎨 [INÍCIO: PÁGINA - TRANSACTIONS - ESTADO DA JANELA]
@@ -64,6 +65,13 @@ export const TransactionsPage: React.FC = () => {
   // 🎨 [FIM: PÁGINA - TRANSACTIONS - ESTADO DA JANELA]
   const [toDelete, setToDelete] = useState<Transaction | null>(null);
   const [selected, setSelected] = useState<string[]>([]);
+  /*
+   * EXCLUSÃO EM LOTE: a seleção passa por uma CONFIRMAÇÃO e a operação roda no SERVIDOR numa única
+   * requisição (`deleteTransactions`). `excluindo` trava o botão e mostra "Excluindo…" enquanto o
+   * lote é processado — antes era um `forEach` sem nenhum acompanhamento.
+   */
+  const [confirmarExclusao, setConfirmarExclusao] = useState(false);
+  const [excluindo, setExcluindo] = useState(false);
   const [limite, setLimite] = useState(LIMITE_VISIVEL);
   const [bulkCategory, setBulkCategory] = useState('');
   const [bulkStatus, setBulkStatus] = useState<Transaction['status'] | ''>('');
@@ -310,9 +318,21 @@ export const TransactionsPage: React.FC = () => {
     setBulkStatus('');
   };
 
-  const deleteSelected = () => {
-    selected.forEach((id) => deleteTransaction(id));
-    setSelected([]);
+  /**
+   * Exclusão em LOTE no SERVIDOR: UMA requisição remove todas as selecionadas, reverte o efeito de
+   * cada linha e re-baseia os saldos UMA vez. Antes era `selected.forEach(deleteTransaction)` — N
+   * requisições, N re-bases e N toasts, sem nenhum acompanhamento (a demora relatada).
+   */
+  const deleteSelected = async () => {
+    setConfirmarExclusao(false);
+    if (selected.length === 0) return;
+    setExcluindo(true);
+    try {
+      await deleteTransactions([...selected]);
+      setSelected([]);
+    } finally {
+      setExcluindo(false);
+    }
   };
 
   const inputClass =
@@ -481,8 +501,14 @@ export const TransactionsPage: React.FC = () => {
                 origens diferentes ({alcanceEmLote?.total ?? 0} lançamento(s) já existente(s)).
               </span>
             )}
-            <Button size="sm" variant="danger" onClick={deleteSelected}>
-              <Icon name="trash" size={14} /> Excluir selecionadas
+            <Button
+              size="sm"
+              variant="danger"
+              onClick={() => setConfirmarExclusao(true)}
+              disabled={selected.length === 0 || excluindo}
+            >
+              {excluindo ? <Spinner size={14} /> : <Icon name="trash" size={14} />}
+              {excluindo ? 'Excluindo…' : 'Excluir selecionadas'}
             </Button>
             <Button size="sm" variant="ghost" onClick={() => setSelected([])}>Limpar seleção</Button>
           </div>
@@ -613,6 +639,16 @@ export const TransactionsPage: React.FC = () => {
         confirmLabel="Excluir"
         onConfirm={() => { if (toDelete) deleteTransaction(toDelete.id); }}
         onClose={() => setToDelete(null)}
+      />
+
+      {/* Confirmação do LOTE: o servidor remove tudo numa operação e re-baseia os saldos UMA vez. */}
+      <ConfirmDialog
+        isOpen={confirmarExclusao}
+        title="Excluir lançamentos"
+        message={`Excluir ${selected.length} lançamento(s) selecionado(s)? Esta ação não pode ser desfeita.`}
+        confirmLabel="Excluir"
+        onConfirm={() => { void deleteSelected(); }}
+        onClose={() => setConfirmarExclusao(false)}
       />
     </div>
   );

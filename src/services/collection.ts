@@ -2,6 +2,7 @@
 import { load, remove, save } from './storage.ts';
 import { api, ApiError } from './api.ts';
 import { ESPERAS_DE_RETENTATIVA, pareceColdStart, valeTentarDeNovo } from '../lib/retry.ts';
+import type { Activity } from '../lib/activities.ts';
 
 // 🔄 [INÍCIO: SERVIÇO - COLLECTION - IDENTIFIABLE]
 export interface Identifiable {
@@ -138,6 +139,11 @@ export interface SyncStatus {
    * de aplicação NÃO entra aqui (`pareceColdStart`): é erro de verdade.
    */
   waking: boolean;
+  /**
+   * OPERAÇÕES LONGAS em andamento — para a faixa dizer O QUE está acontecendo, não só "Sincronizando…".
+   * Cada uma traz um rótulo e, quando possível, progresso (`processed`/`total`).
+   */
+  activities: Activity[];
 }
 
 /**
@@ -153,6 +159,7 @@ let syncStatus: SyncStatus = {
   errorStatus: null,
   errorResource: null,
   waking: false,
+  activities: [],
 };
 let syncListeners: ((status: SyncStatus) => void)[] = [];
 // 🔄 [FIM: SERVIÇO - COLLECTION - SYNC STATUS]
@@ -596,5 +603,49 @@ export function createRemoteCollection<T extends Identifiable>(
   };
 }
 // 🔄 [FIM: SERVIÇO - COLLECTION - CREATE REMOTE COLLECTION]
+
+// 🔄 [INÍCIO: SERVIÇO - COLLECTION - ATIVIDADES]
+/**
+ * ATIVIDADES da faixa global (`SyncBanner`): o app publica AQUI a operação longa em andamento, com
+ * um rótulo legível — e, quando dá, progresso. Sem isto, o usuário só via "Sincronizando…" enquanto o
+ * Desfazer, a exclusão em lote ou a conciliação rodavam sem dizer o que estavam fazendo.
+ *
+ * As funções publicam no MESMO canal de `subscribeSyncStatus`, então a faixa reage na hora.
+ */
+export function iniciarAtividade(id: string, label: string): void {
+  // Reinserir a MESMA id atualiza o rótulo sem duplicar a linha (uma operação por id).
+  const outras = syncStatus.activities.filter((a) => a.id !== id);
+  publish({ activities: [...outras, { id, label }] });
+}
+
+/** Atualiza uma atividade em andamento (etapa e/ou progresso) — no-op se ela já saiu. */
+export function atualizarAtividade(id: string, patch: Partial<Omit<Activity, 'id'>>): void {
+  publish({
+    activities: syncStatus.activities.map((a) => (a.id === id ? { ...a, ...patch } : a)),
+  });
+}
+
+/** Encerra uma atividade (some da faixa). */
+export function finalizarAtividade(id: string): void {
+  publish({ activities: syncStatus.activities.filter((a) => a.id !== id) });
+}
+
+/**
+ * Envolve uma promessa com uma atividade: inicia com o rótulo, garante o `finalizar` MESMO em erro
+ * (nunca deixa a faixa presa) e devolve o resultado original. É o caminho que as operações longas usam.
+ */
+export async function comAtividade<T>(
+  id: string,
+  label: string,
+  tarefa: () => Promise<T>,
+): Promise<T> {
+  iniciarAtividade(id, label);
+  try {
+    return await tarefa();
+  } finally {
+    finalizarAtividade(id);
+  }
+}
+// 🔄 [FIM: SERVIÇO - COLLECTION - ATIVIDADES]
 
 // 🔄 [FIM: SERVIÇO - COLLECTION]

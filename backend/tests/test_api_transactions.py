@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 from backend.app.domain import finance_rules as fr
 from backend.app.domain.balances import saldo_das_contas_correntes
 from backend.app.models import Transaction
-from backend.tests.conftest import semear_saldo
+from backend.tests.conftest import semear_ponto_de_partida, semear_saldo
 
 
 # 🧪 [INÍCIO: TESTE - CREATE ACCOUNT]
@@ -1165,4 +1165,130 @@ def test_filtro_de_mes_mostra_todas_do_mes_e_conta_igual(
     assert sorted(ids) == ["tSet1", "tSet2", "tSet3"]
     assert len(ids) == len(set(ids))
 # 🧪 [FIM: TESTE - FILTRO DE MES]
+# 🧪 [INÍCIO: TESTE - EXCLUSAO EM LOTE REVERTE E REBASEIA]
+def test_exclusao_em_lote_reverte_e_rebaseia_uma_vez(client: TestClient) -> None:
+    """Exclusao em LOTE: UMA requisicao remove varios lancamentos e devolve os saldos.
+
+    Antes a tela disparava N DELETEs (um por alvo) — N commits e N re-bases do saldo (a demora
+    relatada). Agora e' uma operacao unica (`POST /api/transactions/bulk-delete`): o efeito de cada
+    linha e' revertido e o saldo das contas `app` volta a ser a SOMA dos lancamentos que sobraram.
+    """
+    _create_account(client, "acc1", 0)
+    # O dinheiro que JA existia entra como LANCAMENTO de "Saldo inicial": o re-base do lote preserva
+    # o valor pela SOMA dos lancamentos (sem o ponto de partida nao haveria o que preservar).
+    semear_ponto_de_partida("acc1", 1000)
+    for tid in ("t1", "t2", "t3"):
+        criada = client.post(
+            "/api/transactions",
+            json={
+                "id": tid,
+                "workspaceId": "w1",
+                "type": "expense",
+                "description": f"Compra {tid}",
+                "amount": 100,
+                "date": "2026-07-01",
+                "categoryId": "cat1",
+                "accountId": "acc1",
+                "status": "paid",
+                "tags": [],
+                "isFixed": False,
+            },
+        )
+        assert criada.status_code == 201, criada.text
+    # 1000 (saldo inicial) - 3 x 100 = 700.
+    assert client.get("/api/accounts/acc1").json()["balance"] == 700
+
+    resposta = client.post(
+        "/api/transactions/bulk-delete",
+        json={"workspaceId": "w1", "transactionIds": ["t1", "t2"]},
+    )
+    assert resposta.status_code == 200, resposta.text
+    assert resposta.json()["removed"] == 2
+    # Sobrou so' t3: 1000 - 100 = 900 (o re-base confere a conta pela soma dos lancamentos).
+    assert client.get("/api/accounts/acc1").json()["balance"] == 900
+    restantes = {t["id"] for t in client.get("/api/transactions?workspaceId=w1").json()}
+    assert "t1" not in restantes and "t2" not in restantes and "t3" in restantes
+
+    # Sem ids: nada acontece (a tela nunca chama com a selecao vazia).
+    vazio = client.post(
+        "/api/transactions/bulk-delete", json={"workspaceId": "w1", "transactionIds": []}
+    )
+    assert vazio.json() == {"removed": 0, "lastrosRemovidos": 0, "saldosReconciliados": 0}
+# 🧪 [FIM: TESTE - EXCLUSAO EM LOTE REVERTE E REBASEIA]
+
+
+# 🧪 [INÍCIO: TESTE - EXCLUSAO EM LOTE ESTORNA AS DUAS PONTAS]
+def test_exclusao_em_lote_estorna_as_duas_pontas(client: TestClient) -> None:
+    """Apagar uma TRANSFERENCIA em lote devolve as DUAS contas (origem e destino) de uma vez."""
+    _create_account(client, "acc1", 0)
+    semear_ponto_de_partida("acc1", 1000)
+    _create_account(client, "acc2", 0)
+
+    criada = client.post(
+        "/api/transactions",
+        json={
+            "id": "t-transf",
+            "workspaceId": "w1",
+            "type": "transfer",
+            "description": "Para a poupanca",
+            "amount": 400,
+            "date": "2026-07-11",
+            "categoryId": "cat1",
+            "accountId": "acc1",
+            "toAccountId": "acc2",
+            "status": "paid",
+            "tags": [],
+            "isFixed": False,
+        },
+    )
+    assert criada.status_code == 201, criada.text
+    assert client.get("/api/accounts/acc1").json()["balance"] == 600
+    assert client.get("/api/accounts/acc2").json()["balance"] == 400
+
+    assert (
+        client.post(
+            "/api/transactions/bulk-delete",
+            json={"workspaceId": "w1", "transactionIds": ["t-transf"]},
+        ).json()["removed"]
+        == 1
+    )
+
+    # As DUAS pontas voltam ao que eram — nenhum valor preso em lugar nenhum.
+    assert client.get("/api/accounts/acc1").json()["balance"] == 1000
+    assert client.get("/api/accounts/acc2").json()["balance"] == 0
+# 🧪 [FIM: TESTE - EXCLUSAO EM LOTE ESTORNA AS DUAS PONTAS]
+
+
+# 🧪 [INÍCIO: TESTE - EXCLUSAO EM LOTE IGNORA OUTRO WORKSPACE]
+def test_exclusao_em_lote_ignora_lancamento_de_outro_workspace(
+    client: TestClient, db_session: Session
+) -> None:
+    """A trava de ESCOPO: o lote so' apaga o que e' do workspace pedido (nada de outro ambiente)."""
+    _create_account(client, "acc1", 0)
+    _create_account(client, "accW2", 0, "w2")
+    for tid, ws, acc in (("tMeu", "w1", "acc1"), ("tOutro", "w2", "accW2")):
+        db_session.add(
+            Transaction(
+                id=tid,
+                workspaceId=ws,
+                type="expense",
+                description="x",
+                amount=100,
+                date="2026-07-01",
+                accountId=acc,
+                status="paid",
+                tags=[],
+            )
+        )
+    db_session.commit()
+
+    resposta = client.post(
+        "/api/transactions/bulk-delete",
+        json={"workspaceId": "w1", "transactionIds": ["tMeu", "tOutro"]},
+    )
+    assert resposta.json()["removed"] == 1
+    # O de outro workspace continua la'.
+    assert db_session.get(Transaction, "tOutro") is not None
+    assert db_session.get(Transaction, "tMeu") is None
+# 🧪 [FIM: TESTE - EXCLUSAO EM LOTE IGNORA OUTRO WORKSPACE]
 # 🧪 [FIM: TESTE - API_TRANSACTIONS]

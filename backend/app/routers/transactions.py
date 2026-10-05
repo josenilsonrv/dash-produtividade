@@ -6,6 +6,7 @@
 """
 from __future__ import annotations
 
+import logging
 import uuid
 from typing import Any
 
@@ -15,7 +16,7 @@ from sqlalchemy import String, func, or_, select
 from sqlalchemy.orm import Session
 
 from ..db import get_db
-from ..domain.balances import assert_pagamento_em_conta_corrente
+from ..domain.balances import assert_pagamento_em_conta_corrente, reconciliar_saldos
 from ..domain.dates import today_iso
 from ..domain.defaults import conta_padrao
 from ..domain.inventory import (
@@ -33,8 +34,10 @@ from ..domain.installments import (
 from ..domain.lancamentos import (
     atualizar as atualizar_lancamento,
     criar as criar_lancamento,
+    remover_lote,
     remover as remover_lancamento,
 )
+from ..domain.lastro import remover_lastro_orfaos
 from ..domain.provenance import INTERNAL_SOURCES, assert_editable
 from ..domain.system_categories import garantir_categoria_estoque
 from ..models import Account, Category, InventoryMovement, InventoryProduct, Transaction
@@ -43,6 +46,8 @@ from ..security import get_current_user_id, owned_workspace_ids
 
 router = APIRouter(prefix="/api/transactions", tags=["transactions"])
 SCHEMA = SCHEMAS_BY_TABLE["transactions"]
+
+logger = logging.getLogger(__name__)
 
 
 # 🔄 [INÍCIO: ROTA - TRANSACTIONS - VALIDATE]
@@ -519,8 +524,58 @@ def delete_transaction(
     return {"ok": True}
 
 
-@router.patch("/{transaction_id}/reconciliation")
+@router.post("/bulk-delete")
 # 🔄 [FIM: ROTA - TRANSACTIONS - DELETE TRANSACTION]
+# 🔄 [INÍCIO: ROTA - TRANSACTIONS - BULK DELETE]
+def bulk_delete_transactions(
+    payload: dict[str, Any] = Body(...),
+    db: Session = Depends(get_db),
+    user_id: str | None = Depends(get_current_user_id),
+) -> dict[str, Any]:
+    """EXCLUSAO EM LOTE: remove VARIOS lancamentos numa UNICA operacao (uma transacao).
+
+    Antes a tela disparava um `DELETE /api/transactions/{id}` por alvo — N requisicoes, N commits e
+    N re-bases do saldo (era a demora relatada). Aqui e' o caminho de LOTE: reverte o efeito de cada
+    linha (`remover_lote`), remove o lastro orfao e RE-BASEIA as contas `app` do workspace UMA vez
+    (`reconciliar_saldos`), tudo num commit. So entram linhas ESCOPADAS ao usuario/workspace (mesma
+    trava das demais rotas). Devolve o MESMO contrato do Desfazer importacao.
+    """
+    ids = [str(item) for item in (payload.get("transactionIds") or []) if str(item).strip()]
+    if not ids:
+        return {"removed": 0, "lastrosRemovidos": 0, "saldosReconciliados": 0}
+
+    workspace_id = str(payload.get("workspaceId") or "")
+    statement = _scoped(db, user_id).where(Transaction.id.in_(ids))
+    if workspace_id:
+        statement = statement.where(Transaction.workspaceId == workspace_id)
+    rows = db.execute(statement).scalars().all()
+
+    workspaces = {str(row.workspaceId) for row in rows if row.workspaceId}
+    removidos = remover_lote(db, rows)
+    db.flush()
+
+    # LASTRO (§61): o ajuste automatico so' sai quando fica ORFAO (sem ele, nenhuma conta tocada
+    # fica negativa) — mesmo comportamento do Desfazer. BLINDADO: uma falha aqui nao pode desfazer a
+    # exclusao que ja' saiu.
+    lastros_removidos: list[dict[str, Any]] = []
+    if workspaces:
+        try:
+            lastros_removidos = remover_lastro_orfaos(db, workspace_ids=list(workspaces))
+        except Exception:  # noqa: BLE001 - acessorio a exclusao
+            logger.exception("Exclusao em lote: falha ao remover o lastro orfao; seguindo.")
+
+    # RE-BASE (§F1/§Saldo): numa conta `app` o saldo e' a SOMA dos lancamentos — re-baseia as contas
+    # do workspace UMA vez, em vez de recalcular por linha.
+    saldos_reconciliados = reconciliar_saldos(db, list(workspaces)) if workspaces else 0
+
+    db.commit()
+    return {
+        "removed": removidos,
+        "lastrosRemovidos": len(lastros_removidos),
+        "saldosReconciliados": saldos_reconciliados,
+    }
+# 🔄 [FIM: ROTA - TRANSACTIONS - BULK DELETE]
+@router.patch("/{transaction_id}/reconciliation")
 # 🔄 [INÍCIO: ROTA - TRANSACTIONS - SET RECONCILIATION]
 def set_reconciliation(
     transaction_id: str,

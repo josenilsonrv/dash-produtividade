@@ -61,7 +61,11 @@ export function importTransactionsRequest(payload: {
 // 🔄 [FIM: SERVIÇO - IMPORTS - IMPORT TRANSACTIONS REQUEST]
 // 🔄 [INÍCIO: SERVIÇO - IMPORTS - UNDO IMPORT JOB]
 export function undoImportJob(jobId: string): Promise<UndoImportResult> {
-  return api.post<UndoImportResult>(`/imports/${encodeURIComponent(jobId)}/undo`);
+  // `postLote` (e não `post`): o Desfazer reverte o efeito de CADA lançamento do lote e RE-BASEIA as
+  // contas `app` do workspace (O(histórico)). Com o teto padrão (60 s), um lote grande abortava a
+  // TELA no meio — o servidor seguia e commitava, e o usuário via "não foi possível desfazer" com os
+  // lançamentos já removidos. Mesmo teto do caminho em lote.
+  return api.postLote<UndoImportResult>(`/imports/${encodeURIComponent(jobId)}/undo`);
 }
 
 /**

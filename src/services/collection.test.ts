@@ -29,10 +29,16 @@ vi.mock('./api.ts', () => {
 
 import { ApiError, api } from './api.ts';
 import {
+  atualizarAtividade,
+  comAtividade,
   createRemoteCollection,
   descartarEscritasPendentes,
   enviarEscritasPendentes,
   escritasPendentes,
+  finalizarAtividade,
+  iniciarAtividade,
+  subscribeSyncStatus,
+  syncStatusSnapshot,
 } from './collection.ts';
 
 // 🧪 [INÍCIO: TESTE - CONTA]
@@ -133,4 +139,58 @@ describe('collection — fila durável de escritas', () => {
   });
 });
 // 🧪 [FIM: TESTE - COLLECTION FILA DUR VEL DE ESCRITAS]
+
+// 🧪 [INÍCIO: TESTE - COLLECTION ATIVIDADES]
+/**
+ * ATIVIDADES da faixa global: publicam no MESMO `subscribeSyncStatus` e nunca ficam PRESAS (nem
+ * quando a operação falha). É o que faz a faixa dizer "o que" está sendo feito, não só "Sincronizando…".
+ */
+describe('atividades do SyncStatus', () => {
+  it('inicia, atualiza e encerra — publicando cada mudança', () => {
+    const visto: string[][] = [];
+    const parar = subscribeSyncStatus((status) => {
+      visto.push(status.activities.map((a) => a.id));
+    });
+    try {
+      iniciarAtividade('x', 'Fazendo algo');
+      expect(syncStatusSnapshot().activities.map((a) => a.id)).toEqual(['x']);
+
+      atualizarAtividade('x', { total: 4, processed: 2 });
+      expect(syncStatusSnapshot().activities[0]).toMatchObject({ total: 4, processed: 2 });
+
+      finalizarAtividade('x');
+      expect(syncStatusSnapshot().activities).toEqual([]);
+    } finally {
+      parar();
+    }
+
+    // O último estado publicado foi "sem atividades".
+    expect(visto[visto.length - 1]).toEqual([]);
+  });
+
+  it('reinserir a mesma id não duplica a linha (atualiza o rótulo)', () => {
+    iniciarAtividade('mesma', 'Primeiro');
+    iniciarAtividade('mesma', 'De novo');
+    expect(syncStatusSnapshot().activities).toEqual([{ id: 'mesma', label: 'De novo' }]);
+    finalizarAtividade('mesma');
+  });
+
+  it('comAtividade inicia, roda e encerra MESMO em erro', async () => {
+    const valor = await comAtividade('y', 'Operação', async () => {
+      expect(syncStatusSnapshot().activities.map((a) => a.id)).toEqual(['y']);
+      return 42;
+    });
+    expect(valor).toBe(42);
+    expect(syncStatusSnapshot().activities).toEqual([]);
+
+    await expect(
+      comAtividade('z', 'Falha', async () => {
+        throw new Error('boom');
+      }),
+    ).rejects.toThrow('boom');
+    // A faixa NUNCA fica presa numa atividade que falhou.
+    expect(syncStatusSnapshot().activities).toEqual([]);
+  });
+});
+// 🧪 [FIM: TESTE - COLLECTION ATIVIDADES]
 // 🧪 [FIM: TESTE - COLLECTION]

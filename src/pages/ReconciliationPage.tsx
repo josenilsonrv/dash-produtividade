@@ -22,12 +22,14 @@ import { fetchRulePreview } from '../services/categoryRules.ts';
 import { refreshAfterSync } from '../services/db.ts';
 import {
   classificarConciliacao,
+  conciliarEmLoteRequest,
   definirCategoriaDaConciliacao,
   definirContaDaReceita,
   descartarDaConciliacao,
   fetchFilaDaConciliacao,
   resolverTransferencia,
 } from '../services/conciliation.ts';
+import { comAtividade } from '../services/collection.ts';
 import type {
   FilaDaConciliacao,
   ItemDaConciliacao,
@@ -285,9 +287,14 @@ export const ReconciliationPage: React.FC = () => {
     const ids = triagemSelecionadas.map((t) => t.id);
     if (ids.length === 0) return;
     executarLote(
-      async () => {
-        for (const id of ids) await classificarConciliacao(id, tipo, semCategoria);
-      },
+      () =>
+        comAtividade('conciliacao-em-lote', `Classificando ${ids.length} lançamento(s)`, () =>
+          conciliarEmLoteRequest({
+            action: 'classify',
+            transactionIds: ids,
+            params: { type: tipo, semCategoria },
+          }),
+        ),
       `${ids.length} lançamento(s) classificado(s).`,
     );
     setSelTriagem([]);
@@ -347,7 +354,13 @@ export const ReconciliationPage: React.FC = () => {
     const permanente = lotePermanente && fatorComum && podePermanenteEmLote ? fatorComum : undefined;
     executarLote(
       async () => {
-        for (const id of ids) await definirCategoriaDaConciliacao(id, loteCategoria);
+        await comAtividade('conciliacao-em-lote', `Categorizando ${ids.length} lançamento(s)`, () =>
+          conciliarEmLoteRequest({
+            action: 'category',
+            transactionIds: ids,
+            params: { categoryId: loteCategoria },
+          }),
+        );
         if (permanente) {
           await addCategoryRule({
             kind: permanente.kind,
@@ -374,9 +387,14 @@ export const ReconciliationPage: React.FC = () => {
     const ids = receitaSelecionadas.map((t) => t.id);
     if (ids.length === 0 || !loteConta) return;
     executarLote(
-      async () => {
-        for (const id of ids) await definirContaDaReceita(id, loteConta);
-      },
+      () =>
+        comAtividade('conciliacao-em-lote', `Definindo a conta de ${ids.length} lançamento(s)`, () =>
+          conciliarEmLoteRequest({
+            action: 'account',
+            transactionIds: ids,
+            params: { accountId: loteConta },
+          }),
+        ),
       `${ids.length} conta(s) definida(s).`,
     );
     setSelReceita([]);
@@ -388,11 +406,14 @@ export const ReconciliationPage: React.FC = () => {
     const ids = transferenciaSelecionadas.map((t) => t.id);
     if (ids.length === 0) return;
     executarLote(
-      async () => {
-        for (const id of ids) {
-          await resolverTransferencia(id, { origemId: loteOrigem || undefined, destinoId: loteDestino || undefined });
-        }
-      },
+      () =>
+        comAtividade('conciliacao-em-lote', `Conciliando ${ids.length} transferência(s)`, () =>
+          conciliarEmLoteRequest({
+            action: 'resolveTransfer',
+            transactionIds: ids,
+            params: { origemId: loteOrigem || undefined, destinoId: loteDestino || undefined },
+          }),
+        ),
       `${ids.length} transferência(s) conciliada(s).`,
     );
     setSelTransferencia([]);

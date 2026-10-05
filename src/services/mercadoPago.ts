@@ -19,6 +19,7 @@
  * para quem não é o dono ele responde `isOwner: false`.
  */
 import { api } from './api.ts';
+import { comAtividade } from './collection.ts';
 import { refreshAfterSync } from './db.ts';
 
 // 🔄 [INÍCIO: SERVIÇO - MERCADOPAGO - MERCADO PAGO STATUS]
@@ -171,13 +172,15 @@ export async function importarDoMercadoPago(
   // backend busca os pagamentos E roda a ingestão unificada (dedup/pareamento contra o histórico do
   // workspace). Numa janela de meses isso passa dos 60 s e o `post` abortava no meio ("Tempo
   // esgotado"); com o teto de LOTE (300 s) a sincronização conclui. Ver `api.ts`/`imports.ts`.
-  const resumo = await api.postLote<MercadoPagoSyncSummary>('/mercadopago/sync', {
-    workspaceId,
-    ...janela,
-    ...(trazerDeVolta ? { trazerDeVolta: true } : {}),
-    // §60 (Fases 2/3): a conta do POTE escolhida na tela. Sem ela, o campo nem vai no corpo.
-    ...(contaPoteId ? { contaPoteId } : {}),
-  });
+  const resumo = await comAtividade('sync-mercadopago', 'Sincronizando Mercado Pago', () =>
+    api.postLote<MercadoPagoSyncSummary>('/mercadopago/sync', {
+      workspaceId,
+      ...janela,
+      ...(trazerDeVolta ? { trazerDeVolta: true } : {}),
+      // §60 (Fases 2/3): a conta do POTE escolhida na tela. Sem ela, o campo nem vai no corpo.
+      ...(contaPoteId ? { contaPoteId } : {}),
+    }),
+  );
   // A AÇÃO É MANUAL (não há cron chamando): recarrega o CACHE das coleções SEMPRE, mesmo quando o
   // resumo diz "0 novo". O banco pode já conter os lançamentos (ex.: uma tentativa anterior que
   // gravou no servidor e estourou o tempo) — e sem este passo eles existiriam no banco e não
@@ -199,9 +202,11 @@ export async function atualizarHistorico(
   workspaceId: string,
 ): Promise<MercadoPagoHistorySummary> {
   // `postLote`: documentar o histórico também grava um lote (mesmo custo de ingestão do sync).
-  const resumo = await api.postLote<MercadoPagoHistorySummary>('/mercadopago/historico', {
-    workspaceId,
-  });
+  const resumo = await comAtividade(
+    'sync-mercadopago',
+    'Atualizando o histórico do Mercado Pago',
+    () => api.postLote<MercadoPagoHistorySummary>('/mercadopago/historico', { workspaceId }),
+  );
   // SEM PENDENTES nada foi criado: INTERROMPE aqui, sem reler as coleções. Era isso que deixava a
   // faixa "Sincronizando…" acesa depois do aviso "O histórico já está atualizado".
   if (resumo.documented > 0) await refreshAfterSync();

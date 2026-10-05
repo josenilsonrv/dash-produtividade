@@ -11,6 +11,7 @@
  * que aparecia na tela vinha de um banco de verdade.
  */
 import { api } from './api.ts';
+import { comAtividade } from './collection.ts';
 import { db, refreshAfterSync } from './db.ts';
 import type { OpenFinanceConnection } from '../types/index.ts';
 
@@ -99,9 +100,11 @@ export async function syncConnection(
 ): Promise<SyncSummary> {
   // `postLote` (e NÃO `post`): a sincronização grava um lote pela ingestão unificada (dedup contra
   // o histórico do workspace) — o mesmo custo de uma importação de arquivo, que passa dos 60 s.
-  const resumo = await api.postLote<SyncSummary>(
-    `/openfinance/connections/${encodeURIComponent(connectionId)}/sync`,
-    { workspaceId },
+  const resumo = await comAtividade('sync-openfinance', 'Sincronizando Open Finance', () =>
+    api.postLote<SyncSummary>(
+      `/openfinance/connections/${encodeURIComponent(connectionId)}/sync`,
+      { workspaceId },
+    ),
   );
   await refreshAfterSync();
   return resumo;

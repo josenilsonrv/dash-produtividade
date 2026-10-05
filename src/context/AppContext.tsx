@@ -3,12 +3,13 @@ import React, { createContext, useCallback, useContext, useEffect, useMemo, useR
 import { aoCarregarRecurso, aoHidratar, db, hydrateDb } from '../services/db.ts';
 import { api } from '../services/api.ts';
 import { load, save } from '../services/storage.ts';
-import { tentarAteAcordar } from '../services/collection.ts';
+import { comAtividade, tentarAteAcordar } from '../services/collection.ts';
 import type { Collection, Identifiable } from '../services/collection.ts';
 import { generateId } from '../lib/id.ts';
 import { escolherWorkspace } from '../lib/workspace.ts';
 import { formatCurrency, formatDate, todayISO } from '../lib/format.ts';
 import { deleteStatementPayment, payStatement } from '../services/statements.ts';
+import { bulkDeleteTransactionsRequest } from '../services/transactions.ts';
 import {
   anteciparParcelas as anteciparParcelasApi,
   cancelarParcelas as cancelarParcelasApi,
@@ -399,6 +400,58 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
     pushToast('Transação excluída.', 'info');
   }, [transactions, accounts, pushToast]);
   // 🔄 [FIM: APPCONTEXT - ESCRITA DE LANCAMENTO]
+
+  // 🔄 [INÍCIO: APPCONTEXT - EXCLUSAO EM LOTE]
+  /**
+   * Exclui VÁRIOS lançamentos numa única operação NO SERVIDOR e só então atualiza a tela.
+   *
+   * `POST /api/transactions/bulk-delete` reverte o efeito de cada linha, remove o lastro órfão e
+   * RE-BASEIA os saldos do workspace UMA vez — tudo num commit. Antes a tela chamava
+   * `deleteTransaction` por alvo (N requisições, N re-bases, N toasts) e não dava acompanhamento
+   * nenhum. Numa falha, nada foi alterado: devolve a lista real e avisa.
+   */
+  const deleteTransactions = useCallback(
+    async (ids: string[]): Promise<number> => {
+      if (ids.length === 0) return 0;
+
+      try {
+        const { removed, lastrosRemovidos, saldosReconciliados } = await comAtividade(
+          'exclusao-em-lote',
+          ids.length > 1 ? `Excluindo ${ids.length} lançamentos` : 'Excluindo o lançamento',
+          () =>
+            bulkDeleteTransactionsRequest({
+              workspaceId: currentWorkspace.id,
+              transactionIds: ids,
+            }),
+        );
+        await Promise.all([transactions.refresh(), accounts.refresh()]);
+        pushToast(
+          removed > 0 ? `${removed} lançamento(s) excluído(s).` : 'Nada foi excluído.',
+          'info',
+        );
+        // LASTRO (§61): o ajuste que ficou órfão saiu junto — avisa para não parecer que "sumiu".
+        if ((lastrosRemovidos ?? 0) > 0) {
+          pushToast('O ajuste de lastro que ficou órfão também foi removido.', 'info');
+        }
+        // RE-BASE (§F1): só avisa quando alguma conta `app` mudou de fato.
+        if ((saldosReconciliados ?? 0) > 0) {
+          pushToast(
+            `O saldo de ${saldosReconciliados} conta(s) foi reajustado pela soma dos lançamentos.`,
+            'info',
+          );
+        }
+        return removed;
+      } catch (error) {
+        console.error('[FinControl] falha ao excluir lançamentos em lote:', error);
+        // Nada foi alterado no servidor: devolve a lista real, em vez de "sumir" da tela.
+        await transactions.refresh();
+        pushToast('Não foi possível excluir os lançamentos. Nada foi alterado.', 'error');
+        return 0;
+      }
+    },
+    [transactions, accounts, currentWorkspace, pushToast],
+  );
+  // 🔄 [FIM: APPCONTEXT - EXCLUSAO EM LOTE]
 
   /**
    * Quita a fatura de um ciclo pelo SERVIDOR (§D3).
@@ -926,13 +979,15 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
       // comportamento correto (ver `src/lib/retry.ts`); um erro definitivo (401/403/422)
       // sobe na hora. Antes o ENVIO do lote nao passava por aqui e a tela mostrava o
       // "Failed to fetch" cru.
-      const job = await tentarAteAcordar(() =>
-        importTransactionsRequest({
-          workspaceId: currentWorkspace.id,
-          cardId,
-          meta,
-          items: list,
-        }),
+      const job = await comAtividade('importacao', `Importando "${meta.file}"`, () =>
+        tentarAteAcordar(() =>
+          importTransactionsRequest({
+            workspaceId: currentWorkspace.id,
+            cardId,
+            meta,
+            items: list,
+          }),
+        ),
       );
       await Promise.all([transactions.refresh(), accounts.refresh(), importJobs.refresh()]);
 
@@ -1141,7 +1196,11 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
     if (!job) return;
 
     try {
-      const { removed, lastrosRemovidos, saldosReconciliados } = await undoImportJob(jobId);
+      const { removed, lastrosRemovidos, saldosReconciliados } = await comAtividade(
+        'desfazer-importacao',
+        `Desfazendo "${job.file}"`,
+        () => undoImportJob(jobId),
+      );
       await Promise.all([transactions.refresh(), accounts.refresh(), importJobs.refresh()]);
       pushToast(
         removed > 0
@@ -1202,6 +1261,7 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
     addTransaction,
     updateTransaction,
     deleteTransaction,
+    deleteTransactions,
 
     addAccount: (input: Omit<Account, 'id' | 'balance'>) => {
       // A conta nasce com saldo ZERO (§Saldo): o "saldo inicial" saiu do cadastro e virou um
@@ -1399,6 +1459,7 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
     addTransaction, updateTransaction, deleteTransaction, pushToast,
     importJobs, undoImport, importTransactions, importarLoteAssincrono,
     confirmPossibleItem, dismissPossibleItem, setTransactionReconciliation, refreshAfterSync,
+    deleteTransactions,
     accounts, cards, cardStatementPayments, payCardStatement, categories, costCenters, budgets, goals, investments, clients, receivables, notifications,
     recurrenceRules, runRecurrences, patrimonyItems, goalMovements, addGoalMovement, deleteGoalMovement,
     employees, proLaboreList, inventoryProducts, inventoryMovements, addInventoryMovement, deleteInventoryMovement, lancarMovimentoDeEstoque, gerarFolhaDaCompetencia, reprocessarLancamentos, profitDistributions,

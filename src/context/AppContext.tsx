@@ -1126,9 +1126,10 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
   /**
    * Desfaz uma importação NO SERVIDOR e só então atualiza a tela.
    *
-   * O endpoint (`POST /api/imports/{id}/undo`) remove o lote e reverte os saldos numa única
-   * transação — a mesma regra que o backend usa desde sempre (lotes de provedor não ajustam
-   * saldo, então desfazer também não ajusta).
+   * O endpoint (`POST /api/imports/{id}/undo`) remove o lote e RE-BASEIA os saldos numa única
+   * transação: o efeito de cada lançamento do lote é revertido e, no fim, o saldo das contas
+   * `app` do workspace volta a ser a SOMA dos lançamentos que sobraram (§F1) — conta cujo valor o
+   * app calcula termina em ZERO quando não sobra lançamento nenhum.
    *
    * Antes isto era feito no navegador: apagava cada lançamento e o lote com escritas soltas.
    * Se qualquer uma falhasse (rede oscilando, backend hibernando), a tela mostrava tudo
@@ -1140,7 +1141,7 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
     if (!job) return;
 
     try {
-      const { removed, lastrosRemovidos } = await undoImportJob(jobId);
+      const { removed, lastrosRemovidos, saldosReconciliados } = await undoImportJob(jobId);
       await Promise.all([transactions.refresh(), accounts.refresh(), importJobs.refresh()]);
       pushToast(
         removed > 0
@@ -1152,6 +1153,15 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
       // sobrar "dinheiro do nada" no cofrinho (ele só sai quando fica órfão).
       if ((lastrosRemovidos ?? 0) > 0) {
         pushToast('O ajuste de lastro que veio com este lote também foi desfeito.', 'info');
+      }
+      // RE-BASE (§F1): o saldo de uma conta `app` é a SOMA dos lançamentos — o Desfazer re-baseia as
+      // contas do workspace, para não sobrar resíduo de um lote antigo (conta com valor e ZERO
+      // transações). Só avisa quando alguma conta mudou de fato.
+      if ((saldosReconciliados ?? 0) > 0) {
+        pushToast(
+          `O saldo de ${saldosReconciliados} conta(s) foi reajustado pela soma dos lançamentos.`,
+          'info',
+        );
       }
     } catch (error) {
       console.error('[FinControl] falha ao desfazer a importação:', error);

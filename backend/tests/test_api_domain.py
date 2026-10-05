@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from fastapi.testclient import TestClient
 
-from backend.tests.conftest import semear_saldo
+from backend.tests.conftest import semear_ponto_de_partida, semear_saldo
 
 
 # 🧪 [INÍCIO: TESTE - ACCOUNT]
@@ -122,7 +122,11 @@ def test_descartar_possivel_correspondencia(client: TestClient) -> None:
 
 # 🧪 [INÍCIO: TESTE - DESFAZER IMPORTACAO REVERTE SALDOS]
 def test_desfazer_importacao_reverte_saldos(client: TestClient) -> None:
-    _account(client, "acc1", 1000)
+    _account(client, "acc1", 0)
+    # O dinheiro que JA existia na conta entra como LANCAMENTO de "Saldo inicial" (§F1/§Saldo): o
+    # Desfazer RE-BASEIA a conta `app` pela SOMA dos lancamentos — sem o ponto de partida nao
+    # haveria valor a preservar depois de o lote sair.
+    semear_ponto_de_partida("acc1", 1000)
     job = _import(client, [{"type": "expense", "description": "Mercado", "amount": 200, "date": "2025-01-10", "accountId": "acc1", "status": "paid", "tags": []}])
     assert client.get("/api/accounts/acc1").json()["balance"] == 800
 

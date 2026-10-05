@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 from backend.app.domain.balances import saldo_das_movimentacoes
 from backend.app.domain.matching import parear
 from backend.app.models import Account, ImportJob, Transaction
+from backend.tests.conftest import semear_ponto_de_partida
 
 
 # 🧪 [INÍCIO: TESTE - CONTA]
@@ -117,13 +118,22 @@ def test_remocao_decide_o_saldo_pelo_balance_source(
     _lancamento(db_session, "tx1", job_id="job1", account="acc-x", external_id="ext-1")
     _lote(db_session, "job1", formato, ["tx1"])
     db_session.commit()
+    if balance_source == "app":
+        # O dinheiro que JA existia na conta entra como LANCAMENTO de "Saldo inicial" (§F1): o
+        # Desfazer RE-BASEIA a conta `app` pela SOMA dos lancamentos, entao o ponto de partida tem
+        # de ser um lancamento — o saldo da conta `institution` continua sendo a foto do banco.
+        semear_ponto_de_partida("acc-x", 1000.0)
+        db_session.expire_all()
 
     desfeito = client.post("/api/imports/job1/undo")
 
     assert desfeito.status_code == 200, desfeito.text
     assert desfeito.json()["removed"] == 1
     assert client.get("/api/accounts/acc-x").json()["balance"] == saldo_apos
-    assert client.get("/api/transactions?workspaceId=w1").json() == []
+    # Nenhum lancamento do LOTE continua na lista. O ponto de partida (§F1) e outro lancamento: ele
+    # e a receita que explica o dinheiro que JA existia na conta `app` — e o que o saldo preserva.
+    restantes = {item["id"] for item in client.get("/api/transactions?workspaceId=w1").json()}
+    assert "tx1" not in restantes
 
     # O `externalId` vai para `ignoredMovements` (o provedor nao recria o que foi desfeito).
     ignorados = {i["externalId"] for i in client.get("/api/ignoredMovements").json()}
@@ -140,6 +150,8 @@ def test_undo_remove_apenas_lancamentos_do_lote(client: TestClient, db_session: 
     # O lote foi manipulado para incluir um lancamento que NAO e dele.
     _lote(db_session, "job1", "OFX", ["txLote", "txAlheio"])
     db_session.commit()
+    semear_ponto_de_partida("acc-x", 1000.0)
+    db_session.expire_all()
 
     desfeito = client.post("/api/imports/job1/undo")
 
@@ -197,11 +209,40 @@ def test_undo_duas_vezes_nao_muda_nada_na_segunda(
     _lancamento(db_session, "tx1", job_id="job1", account="acc-x")
     _lote(db_session, "job1", "OFX", ["tx1"])
     db_session.commit()
+    semear_ponto_de_partida("acc-x", 1000.0)
+    db_session.expire_all()
 
     assert client.post("/api/imports/job1/undo").json()["removed"] == 1
     assert client.post("/api/imports/job1/undo").status_code == 404
     assert client.get("/api/accounts/acc-x").json()["balance"] == 1000.0
 # 🧪 [FIM: TESTE - UNDO DUAS VEZES NAO MUDA NADA NA SEGUND]
+
+
+# 🧪 [INÍCIO: TESTE - UNDO RE-BASEIA O RESIDUO DA CONTA MANUAL]
+def test_undo_re_baseia_o_residuo_da_conta_manual(client: TestClient, db_session: Session) -> None:
+    """Regressao do relato: sobrava valor numa conta `app` com ZERO transacoes depois do Desfazer.
+
+    O caso real: a conta "Economias" (cofrinho) ficou com R$ 3.593,76 e nenhum lancamento. Ela e
+    `app` e NAO tem `externalId` (foi criada a mao), entao ficava de FORA do recalculo do Desfazer
+    — que so re-baseava conta vinda de PROVEDOR. Reverter linha a linha devolve so o efeito do
+    lote: um residuo anterior (reparo de historico, conversao de regra) sobrevivia e a conta
+    aparecia com valor e ZERO transacoes. Como o saldo de uma conta `app` E a soma dos lancamentos
+    (§F1), o Desfazer re-baseia — sem lancamento, nao ha de onde tirar valor.
+    """
+    _conta(db_session, "accEco", balance=3593.76)  # residuo SEM lancamento que o explique
+    _lancamento(db_session, "tx1", job_id="job1", account="accEco", amount=200.0)
+    _lote(db_session, "job1", "Mercado Pago", ["tx1"])
+    db_session.commit()
+
+    desfeito = client.post("/api/imports/job1/undo")
+
+    assert desfeito.status_code == 200, desfeito.text
+    assert desfeito.json()["removed"] == 1
+    assert desfeito.json()["saldosReconciliados"] == 1
+    assert client.get("/api/transactions?workspaceId=w1").json() == []
+    # ZERO transacoes: a conta nao pode continuar mostrando valor nenhum.
+    assert client.get("/api/accounts/accEco").json()["balance"] == 0.0
+# 🧪 [FIM: TESTE - UNDO RE-BASEIA O RESIDUO DA CONTA MANUAL]
 
 
 # 🧪 [INÍCIO: TESTE - IMPORTJOBS E SOMENTE LEITURA NO CRUD GE]

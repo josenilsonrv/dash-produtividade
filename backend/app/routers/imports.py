@@ -15,7 +15,7 @@ from starlette.concurrency import run_in_threadpool
 
 from ..config import settings
 from ..db import get_db
-from ..domain.balances import apply_effect, saldo_das_movimentacoes
+from ..domain.balances import apply_effect, reconciliar_saldos
 from ..domain.ignored import (
     origem_do_formato,
     registrar_desfeitos,
@@ -41,7 +41,7 @@ from ..domain.pdf_estrutura import (
     parse_extrato_automatico,
 )
 from ..domain.pote import aviso_de_movimentacoes_de_pote
-from ..models import Account, ImportJob, ImportQueue, Transaction
+from ..models import ImportJob, ImportQueue, Transaction
 from ..security import get_current_user_id, owned_workspace_ids
 from ..services import storage
 from .generic import validate_payload
@@ -723,9 +723,9 @@ def undo_import(
         raise HTTPException(403, "Acesso negado.")
 
     removed = 0
-    # Contas do PROVEDOR tocadas pelo lote: o saldo delas e DERIVADO das movimentacoes e precisa
-    # ser recalculado depois de remover as linhas (ver o bloco de recalculo abaixo).
-    contas_do_provedor: set[str] = set()
+    # O WORKSPACE do lote: e' nele que os saldos serao RE-BASEADOS no fim (o numero volta a ser a
+    # soma dos lancamentos que sobraram). Guardado aqui porque `job` e' apagado no meio do caminho.
+    workspace_id = str(job.workspaceId or "")
 
     # ANTES de apagar: guarda o `externalId` de cada lancamento — inclusive os ABSORVIDOS por
     # pareamento (`absorbedExternalIds`), que nao existem mais como linha propria. Sem isto o
@@ -754,40 +754,37 @@ def undo_import(
         # ignora conta `institution` (o banco manda no valor — Open Finance). Numa conta `app`
         # (manual, arquivo, Mercado Pago) o efeito e revertido normalmente. Um unico caminho.
         apply_effect(db, row.to_dict(), -1)
-        contas_do_provedor.update(
-            conta_id for conta_id in (row.accountId, row.toAccountId) if conta_id
-        )
         db.delete(row)
         removed += 1
 
     db.delete(job)
     db.flush()
 
-    # RECALCULO DO SALDO DA CONTA DO PROVEDOR (§47/§F1): na conta sincronizada (ex.: Mercado Pago)
-    # o numero e a SOMA das movimentacoes, nao um acumulado de `apply_effect` — por isso um residuo
-    # antigo (transferencia para a MESMA conta, que e neutra) sobrevivia ao Desfazer e a conta
-    # aparecia com valor e ZERO transacoes. Recalcular aqui faz "desfazer importacao" zerar tudo de
-    # fato. Conta MANUAL fica de fora: nela o efeito ja foi revertido linha a linha por
-    # `apply_effect` (e o CRUD de contas nao deixa o saldo ser digitado).
-    for conta_id in contas_do_provedor:
-        conta = db.get(Account, conta_id)
-        if conta is None or not conta.externalId:
-            continue
-        if getattr(conta, "balanceSource", "app") != "app":
-            continue
-        conta.balance = saldo_das_movimentacoes(db, conta.id)
-
     # LASTRO (§61): o ajuste automatico veio JUNTO com o lote — desfazer leva ele embora. Ele so'
     # sai quando fica ORFAO (sem ele, nenhuma conta tocada fica negativa); se a conta ainda
-    # depender do ajuste, ele fica. Vem DEPOIS do recalculo acima: o saldo ja' esta' sem o lote.
-    # BLINDADO: uma falha aqui nao pode desfazer o lote que ja' saiu.
+    # depender do ajuste, ele fica. BLINDADO: uma falha aqui nao pode desfazer o lote que ja' saiu.
     lastros_removidos: list[dict[str, Any]] = []
     try:
-        lastros_removidos = remover_lastro_orfaos(db, workspace_ids=[job.workspaceId])
+        lastros_removidos = remover_lastro_orfaos(db, workspace_ids=[workspace_id])
     except Exception:  # noqa: BLE001 - acessorio ao desfazer
         logger.exception("Importacao: falha ao remover o ajuste de lastro orfao; seguindo.")
 
+    # RE-BASE DOS SALDOS (§F1/§Saldo) — ultimo passo, quando o lote JA' saiu: numa conta `app` o
+    # numero E' a soma dos lancamentos (`saldo_das_movimentacoes`), nunca um acumulado nem um valor
+    # digitado (o CRUD de contas descarta `balance`). Reverter linha a linha (`apply_effect`) devolve
+    # SO' o efeito do lote: um residuo anterior (reparo de historico, conversao de regra, lote
+    # antigo) sobrevivia ao Desfazer e a conta ficava com valor e ZERO transacoes. Era o caso da
+    # conta do PROVEDOR — que o bloco antigo recalculava — e TAMBEM o de uma conta MANUAL que o lote
+    # tocou (o cofrinho "Economias"), que ficava de fora por nao ter `externalId`. `reconciliar_saldos`
+    # re-baseia TODAS as contas `app` do workspace pela soma dos lancamentos — o MESMO re-base do
+    # `DELETE /api/accounts/{id}` e o conserto que a lacuna `saldo_nao_fecha` denuncia (Fase 5).
+    saldos_reconciliados = reconciliar_saldos(db, [workspace_id])
+
     db.commit()
-    return {"removed": removed, "lastrosRemovidos": len(lastros_removidos)}
+    return {
+        "removed": removed,
+        "lastrosRemovidos": len(lastros_removidos),
+        "saldosReconciliados": saldos_reconciliados,
+    }
 # 🔄 [FIM: ROTA - IMPORTS - UNDO IMPORT]
 # 🔄 [FIM: ROTA - IMPORTS]

@@ -54,7 +54,9 @@ from sqlalchemy.pool import StaticPool  # noqa: E402
 
 from backend.app import models  # noqa: E402,F401  (registra as tabelas na metadata)
 from backend.app.db import Base, get_db  # noqa: E402
+from backend.app.domain.balances import saldo_das_movimentacoes  # noqa: E402
 from backend.app.domain.seed import SEED_CATEGORY_KEYWORDS  # noqa: E402
+from backend.app.domain.system_categories import garantir_categoria_saldo_inicial  # noqa: E402
 from backend.app.main import app as fastapi_app  # noqa: E402
 
 engine = create_engine(
@@ -88,6 +90,50 @@ def semear_saldo(account_id: str, valor: float) -> None:
     finally:
         session.close()
 # 🧪 [FIM: TESTE - CONFTEST - SEMEAR SALDO]
+
+
+# 🧪 [INÍCIO: TESTE - CONFTEST - SEMEAR PONTO DE PARTIDA]
+def semear_ponto_de_partida(account_id: str, valor: float) -> None:
+    """Registra o PONTO DE PARTIDA de uma conta como LANCAMENTO de "Saldo inicial" (§F1/§Saldo).
+
+    O dinheiro que JA existia na conta nao e campo digitado: e uma receita datada (categoria de
+    sistema `saldo-inicial`), que entra no saldo pelo MESMO caminho de qualquer lancamento —
+    exatamente o que `AppContext.registrarSaldoInicial` faz no app. Os testes que precisam do
+    dinheiro ANTERIOR usam este helper no lugar de gravar `balance` a mao: assim a conta fecha
+    (`balance == saldo_das_movimentacoes`), que e o invariante de uma conta `app` — e o numero que
+    o re-base do Desfazer da importacao usa.
+
+    Importavel pelos arquivos de teste (`from backend.tests.conftest import semear_ponto_de_partida`).
+    """
+    session = TestingSession()
+    try:
+        conta = session.get(models.Account, account_id)
+        assert conta is not None, f"conta {account_id} nao foi criada"
+        categoria = garantir_categoria_saldo_inicial(session, user_id=None)
+        session.add(
+            models.Transaction(
+                id=f"tx_saldo_{account_id}",
+                workspaceId=conta.workspaceId,
+                type="income",
+                description="Saldo inicial",
+                amount=float(valor),
+                date="2025-01-01",
+                accountId=account_id,
+                categoryId=str(categoria.id),
+                categorySource="system",
+                status="paid",
+                source="manual",
+                tags=[],
+                isFixed=False,
+            )
+        )
+        session.flush()
+        # O saldo guardado passa a ser o canonico (a SOMA dos lancamentos): a conta nasce fechada.
+        conta.balance = saldo_das_movimentacoes(session, account_id)
+        session.commit()
+    finally:
+        session.close()
+# 🧪 [FIM: TESTE - CONFTEST - SEMEAR PONTO DE PARTIDA]
 
 
 @pytest.fixture

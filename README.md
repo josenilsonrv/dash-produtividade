@@ -64,7 +64,7 @@ backend/                 # API FastAPI + Supabase (veja backend/README.md)
   app/models.py          # 27 tabelas (colunas em camelCase, JSONB, numeric)
   app/routers/           # CRUD genérico + routers de domínio
   app/domain/            # portes Python de src/lib (dedup, recorrência, faturas)
-  tests/                 # 602 testes, incluindo paridade com o TypeScript
+  tests/                 # 603 testes, incluindo paridade com o TypeScript
 docs/
   frontend.md            # arquitetura, inventário de telas, PWA e pendências do frontend
 public/                  # assets estáticos: manifest.webmanifest, sw.js, ícones do app
@@ -85,7 +85,7 @@ scripts/                 # smoke-render.tsx (teste de render) e generate-icons.p
 
 ## Estado atual
 
-Backend funcional e testado (602 testes), rodando contra o Supabase real (schema versionado
+Backend funcional e testado (603 testes), rodando contra o Supabase real (schema versionado
 por Alembic e RLS ligado em todas as tabelas); frontend integrado via `src/services/collection.ts`
 (cache hidratado + *write-through* com **fila de escritas persistida no navegador**, o que
 mantém a API síncrona que as páginas já usavam e não perde uma alteração feita offline, num F5

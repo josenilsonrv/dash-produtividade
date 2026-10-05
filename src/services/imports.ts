@@ -29,6 +29,13 @@ export interface UndoImportResult {
    * lote deixava a conta negativa — então ele sai COM o lote, em vez de ficar órfão na conta.
    */
   lastrosRemovidos?: number;
+  /**
+   * Quantas contas `app` tiveram o saldo **re-baseado** pela soma dos lançamentos depois do
+   * Desfazer (§F1). O número de uma conta `app` é a soma dos lançamentos: reverter só o lote
+   * deixava de pé um resíduo anterior (conta com valor e ZERO transações) — era o caso do
+   * cofrinho "Economias", que ficava de fora por não ter `externalId`.
+   */
+  saldosReconciliados?: number;
 }
 
 /**

@@ -84,18 +84,28 @@ const PERIODO_PADRAO = PERIODOS.findIndex((periodo) => periodo.janela.days === 9
 // 🎨 [FIM: COMPONENTE - MERCADOPAGOMODAL - MERCADO PAGO MODAL PROPS]
 // 🎨 [INÍCIO: COMPONENTE - MERCADOPAGOMODAL - MERCADO PAGO MODAL]
 export const MercadoPagoModal: React.FC<MercadoPagoModalProps> = ({ isOpen, onClose, status }) => {
-  const { currentWorkspace, pushToast, refreshAfterSync } = useApp();
+  const { accounts, currentWorkspace, pushToast, refreshAfterSync } = useApp();
   const [ocupado, setOcupado] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
   const [resumo, setResumo] = useState<MercadoPagoSyncSummary | null>(null);
   /** Quantas contas o ajuste de lastro (§61) corrigiu nesta sincronização (0 = nada pendente). */
   const [lastros, setLastros] = useState(0);
   const [periodo, setPeriodo] = useState(PERIODO_PADRAO);
+  /**
+   * §60 (Fase 3) — conta do POTE (cofrinho do Mercado Pago). Quando escolhida, a movimentação de
+   * pote do provedor vira TRANSFERÊNCIA das duas pontas (aporte `saldo → pote`, resgate `pote →
+   * saldo`), e o saldo das DUAS contas reflete o dinheiro mudando de lugar. Vazio = ponta única.
+   */
+  const [contaPote, setContaPote] = useState('');
 
   const workspaceId = currentWorkspace?.id ?? '';
   const tempoReal = seloDoTempoReal(status);
   /** Janela escolhida no seletor: `hours` nas curtas ("Última hora"/"Último dia"), `days` no resto. */
   const janela = PERIODOS[periodo].janela;
+  /** Contas de INVESTIMENTO do workspace — candidatas a POTE (o cofrinho, §60). */
+  const potesDisponiveis = accounts.filter(
+    (conta) => conta.workspaceId === workspaceId && conta.type === 'investment',
+  );
   /**
    * "Trazer de volta": refaz o que foi DESFEITO dentro da janela pedida. Fica **desligado** por
    * padrão — é a única ação que reverte o "o desfazer prevalece" (recria o que você apagou).
@@ -112,6 +122,7 @@ export const MercadoPagoModal: React.FC<MercadoPagoModalProps> = ({ isOpen, onCl
     setResumo(null);
     setPediuRetorno(false);
     setLastros(0);
+    setContaPote('');
   }, [isOpen]);
 
   const importar = async (trazer: boolean): Promise<void> => {
@@ -124,7 +135,7 @@ export const MercadoPagoModal: React.FC<MercadoPagoModalProps> = ({ isOpen, onCl
     setOcupado(true);
     setPediuRetorno(trazer);
     try {
-      const dados = await importarDoMercadoPago(workspaceId, janela, trazer);
+      const dados = await importarDoMercadoPago(workspaceId, janela, trazer, contaPote);
       /*
        * LASTRO (§61): o sync SINALIZA o saldo negativo (`saldoSemPontoDePartida`) e NÃO cria o
        * ajuste — a janela importada pode não ser a final (o usuário ainda registraria o "Saldo
@@ -323,6 +334,38 @@ export const MercadoPagoModal: React.FC<MercadoPagoModalProps> = ({ isOpen, onCl
             {ocupado ? 'Importando…' : 'Importar do Mercado Pago'}
           </Button>
         </div>
+
+        {/*
+          §60 (Fase 3) — CONTA DO POTE (cofrinho do Mercado Pago). Quando escolhida, a movimentação
+          de pote do provedor vira TRANSFERÊNCIA das duas pontas (aporte `saldo → pote`, resgate
+          `pote → saldo`) e o saldo das DUAS contas reflete o dinheiro mudando de lugar. Opcional:
+          sem escolha, o lançamento entra como ponta única (receita/despesa), como antes.
+        */}
+        {/* 🎨 [INÍCIO: COMPONENTE - MERCADOPAGOMODAL - CONTA DO POTE] */}
+        <label className="flex flex-col gap-1 text-sm text-gray-600 dark:text-gray-300">
+          <span className="flex items-center gap-2">
+            <span>Conta do pote (cofrinho)</span>
+            <select
+              value={contaPote}
+              onChange={(e) => setContaPote(e.target.value)}
+              disabled={ocupado}
+              className="px-3 py-2 rounded-xl border border-gray-200 dark:border-gray-600 bg-white dark:bg-gray-700 text-gray-900 dark:text-white text-sm"
+            >
+              <option value="">Nenhuma — pote fica ponta única</option>
+              {potesDisponiveis.map((conta) => (
+                <option key={conta.id} value={conta.id}>
+                  {conta.name}
+                </option>
+              ))}
+            </select>
+          </span>
+          <span className="text-xs text-gray-400">
+            Escolha o cofrinho (uma conta de <strong>investimento</strong>) para o aporte/resgate
+            virar transferência e o saldo das duas contas refletir a movimentação — o dinheiro só
+            mudou de lugar.
+          </span>
+        </label>
+        {/* 🎨 [FIM: COMPONENTE - MERCADOPAGOMODAL - CONTA DO POTE] */}
       </div>
       </Modal>
 

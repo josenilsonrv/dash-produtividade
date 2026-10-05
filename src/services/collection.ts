@@ -77,6 +77,41 @@ let flushing: Promise<void> | null = null;
 
 const persistirFila = (): void => save(OUTBOX_KEY, outbox);
 
+// 🔄 [INÍCIO: SERVIÇO - COLLECTION - ESPELHO DE CACHE]
+/**
+ * Espelho do cache no `localStorage` com gravação ADIADA/COALESCIDA (Fase 2 de performance).
+ *
+ * `commit` precisa atualizar a MEMÓRIA na hora (o app lê daí), mas gravar o espelho a CADA clique
+ * faz `JSON.stringify` da COLEÇÃO INTEIRA na thread principal — em `transactions` (milhares de
+ * linhas) isso atrasa o próprio clique. Aqui a gravação do espelho é coalescida: várias escritas
+ * seguidas viram UMA gravação, no próximo tick (o clique pinta primeiro e o espelho grava depois).
+ *
+ * A FILA DURÁVEL (`pendingWrites`) NÃO passa por aqui — `enqueue` continua persistindo na hora, que
+ * é o que garante que nenhuma escrita para o SERVIDOR se perca num F5.
+ */
+const espelhosPendentes = new Map<string, unknown>();
+let espelhoAgendado = false;
+
+function agendarEspelho(resource: string, items: unknown): void {
+  espelhosPendentes.set(resource, items);
+  if (espelhoAgendado) return;
+  espelhoAgendado = true;
+  // `setTimeout` (macrotask), não `queueMicrotask`: deixa o evento que causou a escrita terminar
+  // (e a tela pintar o estado otimista) ANTES do trabalho pesado de serialização.
+  setTimeout(() => {
+    espelhoAgendado = false;
+    const lote = new Map(espelhosPendentes);
+    espelhosPendentes.clear();
+    lote.forEach((valor, chave) => save(chave, valor));
+  }, 0);
+}
+
+/** Cancela uma gravação de espelho ainda pendente (usado ao limpar/remover o cache local). */
+function cancelarEspelho(resource: string): void {
+  espelhosPendentes.delete(resource);
+}
+// 🔄 [FIM: SERVIÇO - COLLECTION - ESPELHO DE CACHE]
+
 const esperar = (ms: number): Promise<void> =>
   new Promise((resolver) => setTimeout(resolver, ms));
 
@@ -449,16 +484,37 @@ export function createRemoteCollection<T extends Identifiable>(
   const path = `/${resource}`;
   let items: T[] = load<T[]>(resource, seed);
 
+  /*
+   * COALESCIMENTO do `sync()` por coleção (Fase 2 de performance) — ver bloco `SYNC COALESCIDO`.
+   */
+  let syncEmVoo: Promise<void> | null = null;
+  let syncPedidoDeNovo = false;
+
   const clone = (value: T): T => ({ ...value });
 
   const commit = (next: T[]): void => {
     items = next;
-    save(resource, items);
+    // O espelho no `localStorage` é gravado de forma ADIADA/COALESCIDA (Fase 2 de performance) —
+    // a memória atualiza na hora; o `JSON.stringify` da coleção inteira sai do caminho do clique.
+    agendarEspelho(resource, items);
   };
 
   return {
     resource,
-    all: () => items.map(clone),
+    /*
+     * LEITURA SEM CLONAGEM POR ITEM (Fase 3 de performance).
+     *
+     * Antes, `all()` fazia `items.map(clone)` — uma cópia (e uma alocação) por item, a CADA leitura.
+     * Em coleções de volume (transações) isso pesava no boot e em cada `refresh`. O retorno agora é o
+     * PRÓPRIO array do cache (identidade estável enquanto nada muda).
+     *
+     * Segurança: as TELAS recebem este array via estado do React (`useCollection`), que já vive num
+     * array próprio — mutar o que a tela recebe não corrompe o cache. Uma auditoria (Fase 3) conferiu
+     * que os `.sort()`/`.filter()` das telas operam sobre CÓPIAS (`[...arr]` ou o resultado do
+     * `.filter()`), nunca in-place no array do contexto. `find()` continua clonando o ITEM, que é
+     * entregue a formulários (podem alterar os campos antes de salvar).
+     */
+    all: () => items,
 
     find: (id) => {
       const found = items.find((item) => item.id === id);
@@ -497,21 +553,46 @@ export function createRemoteCollection<T extends Identifiable>(
 
     clearLocal: () => {
       items = [];
+      // Cancela um espelho ainda pendente: sem isto, ele recriaria no `localStorage` o dado que
+      // acabamos de limpar (ex.: logout) no próximo tick.
+      cancelarEspelho(resource);
       remove(resource);
     },
 
+    // 🔄 [INÍCIO: SERVIÇO - COLLECTION - SYNC COALESCIDO]
+    /*
+     * UM sync em voo por coleção (Fase 2 de performance).
+     *
+     * Antes, cada escrita disparava o SEU próprio `sync()`: um `Promise.all([...refresh()])` ou
+     * cliques em sequência liam a MESMA coleção do servidor VÁRIAS vezes em paralelo. Agora há no
+     * máximo um sync por vez; pedidos durante ele são anotados e rodam UM trailing no fim — assim a
+     * última escrita nunca fica sem reconciliação, mas o número de idas ao servidor é mínimo.
+     */
     sync: async () => {
-      try {
-        // 1) Reenvia o que ficou pendente (inclusive de uma sessão anterior/offline).
-        await enviarEscritasPendentes();
-        // 2) Lê o servidor e 3) reaplica por cima o que ainda não foi confirmado — assim a
-        //    alteração mais recente continua valendo na tela, mesmo sem ter chegado lá.
-        const fresh = await track(() => tentarAteAcordar(() => api.get<T[]>(path)), path);
-        commit(aplicarPendentes(resource, fresh));
-      } catch (error) {
-        console.error(`[FinControl] ${path} indisponivel; mantendo o cache local.`, error);
+      if (syncEmVoo) {
+        syncPedidoDeNovo = true;
+        return syncEmVoo;
       }
+      syncEmVoo = (async () => {
+        do {
+          syncPedidoDeNovo = false;
+          try {
+            // 1) Reenvia o que ficou pendente (inclusive de uma sessão anterior/offline).
+            await enviarEscritasPendentes();
+            // 2) Lê o servidor e 3) reaplica por cima o que ainda não foi confirmado — assim a
+            //    alteração mais recente continua valendo na tela, mesmo sem ter chegado lá.
+            const fresh = await track(() => tentarAteAcordar(() => api.get<T[]>(path)), path);
+            commit(aplicarPendentes(resource, fresh));
+          } catch (error) {
+            console.error(`[FinControl] ${path} indisponivel; mantendo o cache local.`, error);
+          }
+        } while (syncPedidoDeNovo);
+      })().finally(() => {
+        syncEmVoo = null;
+      });
+      return syncEmVoo;
     },
+    // 🔄 [FIM: SERVIÇO - COLLECTION - SYNC COALESCIDO]
   };
 }
 // 🔄 [FIM: SERVIÇO - COLLECTION - CREATE REMOTE COLLECTION]

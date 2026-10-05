@@ -137,4 +137,46 @@ describe('recarregamento das telas', () => {
   });
 });
 // 🧪 [FIM: TESTE - RECARREGAMENTO DAS TELAS]
+
+
+// 🧪 [INÍCIO: TESTE - CONTA DO POTE NO SYNC]
+describe('conta do pote no sync (§60)', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  /** Captura o corpo enviado ao `/mercadopago/sync` (as coleções relidas devolvem lista). */
+  const capturarCorpo = (corpos: Record<string, unknown>[]): void => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string, init?: RequestInit) => {
+        if (String(url).includes('/mercadopago/sync')) {
+          corpos.push(JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>);
+          return new Response(JSON.stringify(resumo({})), { status: 200 });
+        }
+        return new Response(JSON.stringify([]), { status: 200 });
+      }),
+    );
+  };
+
+  it('manda `contaPoteId` no corpo quando a conta do pote é escolhida', async () => {
+    const corpos: Record<string, unknown>[] = [];
+    capturarCorpo(corpos);
+
+    await importarDoMercadoPago('w1', { days: 30 }, false, 'accPote');
+
+    expect(corpos[0].contaPoteId).toBe('accPote');
+    expect(corpos[0].workspaceId).toBe('w1');
+  });
+
+  it('não manda `contaPoteId` quando nenhum pote foi escolhido (ponta única)', async () => {
+    const corpos: Record<string, unknown>[] = [];
+    capturarCorpo(corpos);
+
+    await importarDoMercadoPago('w1', { days: 30 });
+
+    expect('contaPoteId' in corpos[0]).toBe(false);
+  });
+});
+// 🧪 [FIM: TESTE - CONTA DO POTE NO SYNC]
 // 🧪 [FIM: TESTE - MERCADOPAGO]

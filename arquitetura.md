@@ -76,7 +76,7 @@
 - **[src/index.css · Linhas 1-N ~]** `/* 🎨 [INÍCIO: ESTILO - INDEX] */` -> camadas Tailwind + tokens visuais
 - **[src/types/index.ts · Linhas 1-1253 ~]** `// ⚙️ [INÍCIO: TIPOS - INDEX]` -> contratos de tipo do domínio (fonte de verdade no front)
 
-## Implementação: ⚙️ Regras de negócio — `backend/app/domain/` (30 arquivos, ~7,9 mil linhas)
+## Implementação: ⚙️ Regras de negócio — `backend/app/domain/` (35 arquivos, ~8,2 mil linhas)
 > Regras puras do domínio financeiro, sem HTTP. Cada arquivo tem o par `# ⚙️ [INÍCIO: DOMÍNIO - <NOME>]`.
 
 | Arquivo | Linhas | Marcador (âncora) |
@@ -96,10 +96,11 @@
 | `ingest.py` | 696 | `DOMÍNIO - INGEST` |
 | `installments.py` | 500 | `DOMÍNIO - INSTALLMENTS` |
 | `inventory.py` | 118 | `DOMÍNIO - INVENTORY` |
+| `lacunas.py` | 264 | `DOMÍNIO - LACUNAS` |
 | `lancamentos.py` | 174 | `DOMÍNIO - LANCAMENTOS` |
 | `lastro.py` | 332 | `DOMÍNIO - LASTRO` |
 | `matching.py` | 229 | `DOMÍNIO - MATCHING` |
-| `mercadopago.py` | 624 | `DOMÍNIO - MERCADOPAGO` |
+| `mercadopago.py` | 651 | `DOMÍNIO - MERCADOPAGO` |
 | `naming.py` | 331 | `DOMÍNIO - NAMING` |
 | `openfinance.py` | 460 | `DOMÍNIO - OPENFINANCE` |
 | `patrimony.py` | 94 | `DOMÍNIO - PATRIMONY` |
@@ -108,6 +109,7 @@
 | `pdf.py` | 598 | `DOMÍNIO - PDF` |
 | `pdf_config.py` | 243 | `DOMÍNIO - PDF CONFIG` |
 | `pdf_estrutura.py` | 1979 | `DOMÍNIO - PDF ESTRUTURA` |
+| `pote.py` | 191 | `DOMÍNIO - POTE` |
 | `provenance.py` | 188 | `DOMÍNIO - PROVENANCE` |
 | `recurrence.py` | 161 | `DOMÍNIO - RECURRENCE` |
 | `seed.py` | 469 | `DOMÍNIO - SEED` |
@@ -115,6 +117,18 @@
 
 | `statements.py` | 200 | `DOMÍNIO - STATEMENTS` |
 | `system_categories.py` | 167 | `DOMÍNIO - SYSTEM CATEGORIES` |
+
+> **Fase 1 (plano de lacunas) — DETECTOR de pote no TEXTO (`domain/pote.py`):** além de ler as PONTAS no JSON do provedor (`domain/mercadopago.py::movimentacao_de_pote`, §60), o app reconhece a movimentação de POTE na **descrição do extrato** (PDF/OFX/CSV). A tabela ÚNICA `VERBOS_DE_POTE` mapeia verbo → direção: `Dinheiro reservado`/`Reserva por gastos`/`Reserva programada` = **aporte** (saldo → pote, valor NEGATIVO) e `Dinheiro retirado` = **resgate** (pote → saldo, POSITIVO). `aviso_de_movimentacoes_de_pote(texto)` monta o hint "Movimentação de pote detectada (N)" que o `POST /api/imports/pdf` (`routers/imports.py::preview_pdf`) anexa em `avisos` — informativo, NÃO bloqueia. Trava: `backend/tests/test_pote.py` (frases reais dos extratos de ago–out/2026 + integração do hint no preview).
+
+> **Fase 2 (plano de lacunas) — INGESTÃO com as DUAS pontas (`contaPoteId`):** o `POST /api/mercadopago/sync` passou a aceitar `contaPoteId` (a conta do cofrinho). Quando ele vem, `domain/mercadopago.py::virar_transferencia_de_pote` converte a movimentação de pote em **`transfer`**: APORTE = `saldo → pote` (`accountId` = conta do MP, `toAccountId` = pote) e RESGATE = `pote → saldo`. Sem `contaPoteId`, o lançamento segue PONTA ÚNICA (receita/despesa com a categoria "Transferências", como antes). `routers/mercadopago.py::importar_do_provedor` recalcula o saldo da conta do POTE (`saldo_das_movimentacoes`) depois de gravar — o dinheiro move as DUAS contas. A conta do pote tem de ser do MESMO workspace (senão **422**). Trava: `backend/tests/test_import_pote.py`.
+
+> **Fase 3 (plano de lacunas) — escolha da CONTA DO POTE na tela:** o `MercadoPagoModal.tsx` ganhou o seletor "Conta do pote (cofrinho)" — a lista das contas de **investimento** do workspace — cujo valor vai no corpo do `POST /api/mercadopago/sync` como `contaPoteId` (`services/mercadoPago.ts::importarDoMercadoPago(workspaceId, janela, trazerDeVolta, contaPoteId)`). Escolhida, a movimentação de pote do provedor vira **TRANSFERÊNCIA das duas pontas** (Fase 2); sem escolha, o campo nem vai no corpo e o lançamento segue ponta única. Trava: `src/services/mercadoPago.test.ts` (o corpo manda/omite `contaPoteId`) + `npm run build`.
+
+> **Fase 4 (plano de lacunas) — SINÔNIMOS numa tabela ÚNICA:** `domain/pote.py::VERBOS_DE_POTE` é a fonte ÚNICA dos verbos de pote (verbo → direção); quem ensinar um verbo novo mexe SÓ ali. `NOMES_DE_POTE_CONHECIDOS` cataloga os cofrinhos reais (Reserva, Curtição, Compras, Etapa, Ferrari, Despesas, Pagamentos) — é dica, não trava. Trava: `test_pote.py::test_tabela_unica_de_sinonimos`.
+
+> **Fase 5 (plano de lacunas) — PAINEL "SAÚDE DOS SALDOS":** `domain/lacunas.py::lacunas_do_workspace` é SOMENTE-LEITURA e devolve as SEIS lacunas que o app precisa DENUNCIAR: (1) `saldo_negativo`, (2) `conta_inexistente` — lançamento apontando p/ conta excluída (o §44 só pega `transfer`), (3) `pote_sem_transferencia` — movimento de pote do MP fora de `transfer` (§60), (4) `lote_duplicado` — o mesmo `file` importado 2×, (5) `saldo_nao_fecha` — `balance` ≠ soma dos lançamentos, (6) `sem_external_id` — importado sem o id do provedor. Cada item traz `{kind, title, text, count, alvos}`. O `GET /api/dashboard/summary` publica `lacunas` (`routers/admin.py::dashboard_summary`) e o `DashboardPage.tsx` as mostra como INSIGHTS (vêm PRIMEIRO, sem corte) — tipo em `services/analytics.ts::LacunaDeSaldo`. Trava: `backend/tests/test_balances_health.py` + `npm run build`.
+
+> **Fase 6 (plano de lacunas) — `externalId` do extrato ("ID da operação"):** `domain/pote.py::id_da_operacao(linha)` lê o "ID da operação" (9–14 dígitos) da LINHA do extrato do MP — é ele que vira `externalId` e torna a reimportação idempotente (1º nível do dedup, §43). O BACKFILL das linhas já gravadas sem id aparece no painel **`sem_external_id`** (Fase 5) e é aplicado pelos scripts (`--apply`, sempre com preview). Trava: `test_pote.py::test_id_da_operacao_do_extrato`.
 
 > **speed/T2 — INGESTÃO com UMA leitura por lote (`domain/ingest.py::ingerir_lote_fatiado`):** o custo da importação de arquivo deixou de crescer com `páginas × histórico`. Antes, CADA página de `ingerir_candidatos` relia a base inteira (dedup), o workspace inteiro (pareamento) E o histórico de categorização, e reindexava tudo — com o lote em fatias de `FATIA_DE_INGESTAO` (1000) isso multiplicava o custo por página. Agora o DRIVER monta base + índice de dedup (`dedup.indexar_existentes`), as decisões "não é duplicata" (`ignored.chaves_nao_duplicata`) e o `CategoriaContexto` UMA vez por lote e os REPASSA às páginas; o índice é ATUALIZADO a cada página (`dedup.acrescentar_ao_indice`), então a dedup continua enxergando o lote inteiro (linha repetida entre páginas entra UMA vez). O **pareamento** (`matching.parear_workspace`) também saiu do laço: roda UMA vez no fim do lote (`parear=False` por página). `ingerir_candidatos` ganhou os parâmetros OPCIONAIS `base`/`indice`/`nao_duplicatas`/`contexto`/`parear` — sem eles o comportamento é o anterior (relê do banco: caminho dos provedores, tempo real e testes). `classificar_candidatos` aceita `indice` pronto. Paridade travada por `backend/tests/test_ingest_fatiado_parity.py` (página única × fatiado, dedup entre páginas, pareamento entre páginas, retomada) + `test_ingest_fatiado.py`, `test_dedup_parity.py` e `test_matching.py`. **ETAPA e PROGRESSO:** o recibo publica `stage` (`queued`|`writing`|`matching`|`done`, migração `d8e0f2a4b6c8`) e o `GET /imports/{jobId}/status` devolve também `stage`/`total`/`processed`; `StatusDoLote` mostra a **etapa** + barra **`X de Y (Z%)`** (`lib/importStatus.ts::etapaDoStatus`/`progressoDoLote`, testes `test_import_stage.py` e `importStatus.test.ts`).
 
@@ -227,19 +241,19 @@
 | --- | --- | --- |
 | `__init__.py` | 1 | `` |
 | `accounts.py` | 90 | `ROTA - ACCOUNTS` |
-| `admin.py` | 1132 | `ROTA - ADMIN` |
-| `analytics.py` | 339 | `ROTA - ANALYTICS` |
+| `admin.py` | 1159 | `ROTA - ADMIN` |
+| `analytics.py` | 346 | `ROTA - ANALYTICS` |
 | `audit.py` | 62 | `ROTA - AUDIT` |
 | `categories.py` | 169 | `ROTA - CATEGORIES` |
 | `category_rules.py` | 443 | `ROTA - CATEGORY RULES` |
 | `conciliation.py` | 304 | `ROTA - CONCILIATION` |
 | `generic.py` | 286 | `ROTA - GENERIC` |
 | `goals.py` | 130 | `ROTA - GOALS` |
-| `imports.py` | 784 | `ROTA - IMPORTS` |
+| `imports.py` | 793 | `ROTA - IMPORTS` |
 | `inventory.py` | 257 | `ROTA - INVENTORY` |
 | `lastro.py` | 53 | `ROTA - LASTRO` |
 | `maintenance.py` | 144 | `ROTA - MAINTENANCE` |
-| `mercadopago.py` | 1115 | `ROTA - MERCADOPAGO` |
+| `mercadopago.py` | 1148 | `ROTA - MERCADOPAGO` |
 | `openfinance.py` | 764 | `ROTA - OPENFINANCE` |
 | `patrimony.py` | 142 | `ROTA - PATRIMONY` |
 | `payroll.py` | 183 | `ROTA - PAYROLL` |
@@ -278,7 +292,7 @@
 | `ClientsPage.tsx` | 208 | `PÁGINA - CLIENTS` |
 | `CostCentersPage.tsx` | 315 | `PÁGINA - COSTCENTERS` |
 | `CreditCardsPage.tsx` | 180 | `PÁGINA - CREDITCARDS` |
-| `DashboardPage.tsx` | 688 | `PÁGINA - DASHBOARD` |
+| `DashboardPage.tsx` | 706 | `PÁGINA - DASHBOARD` |
 | `DREPage.tsx` | 142 | `PÁGINA - DRE` |
 | `EmployeesPage.tsx` | 374 | `PÁGINA - EMPLOYEES` |
 | `ExpensesPage.tsx` | 347 | `PÁGINA - EXPENSES` |
@@ -315,14 +329,16 @@
 ## Implementação: 🔄 Serviços do front — `src/services/` (32 arquivos, ~3,6 mil linhas)
 > Cliente `/api`, acesso a dados e integrações. Par `// 🔄 [INÍCIO: SERVIÇO - <NOME>]` (testes: `🧪 TESTE - <NOME>`).
 
+> **§P2 — performance da escrita (Fase 2):** `collection.ts` ganhou dois cortes no caminho quente. **(a) `sync()` COALESCIDO por coleção** (bloco `// 🔄 [INÍCIO: SERVIÇO - COLLECTION - SYNC COALESCIDO]`): antes cada escrita disparava o SEU `sync()` — um `Promise.all([...refresh()])` ou cliques em sequência liam a MESMA coleção do servidor várias vezes em paralelo; agora há no máximo **um sync em voo** por coleção e pedidos durante ele rodam **um trailing** no fim (a última escrita nunca fica sem reconciliação). **(b) ESPELHO no `localStorage` ADIADO e COALESCIDO** (bloco `// 🔄 [INÍCIO: SERVIÇO - COLLECTION - ESPELHO DE CACHE]`): `commit` atualiza a MEMÓRIA na hora, mas a gravação do espelho (o `JSON.stringify` da coleção INTEIRA) saiu do caminho do clique — várias escritas seguidas gravam **uma vez**, no próximo tick (`setTimeout 0`); `clearLocal` cancela um espelho pendente para não ressuscitar dado limpo. A FILA DURÁVEL (`pendingWrites`) **não** passa por aqui — `enqueue`/`persistirFila` continuam gravando na hora (é o que garante que nenhuma escrita ao SERVIDOR se perca num F5). Trava: `src/services/collection.test.ts`.
+
 | Arquivo | Linhas | Marcador (âncora) |
 | --- | --- | --- |
 | `analytics.test.ts` | 88 | `TESTE - ANALYTICS` |
-| `analytics.ts` | 123 | `SERVIÇO - ANALYTICS` |
+| `analytics.ts` | 143 | `SERVIÇO - ANALYTICS` |
 | `api.ts` | 156 | `SERVIÇO - API` |
 | `categoryRules.ts` | 80 | `SERVIÇO - CATEGORYRULES` |
 | `collection.test.ts` | 136 | `TESTE - COLLECTION` |
-| `collection.ts` | 519 | `SERVIÇO - COLLECTION` |
+| `collection.ts` | 587 | `SERVIÇO - COLLECTION` |
 | `conciliation.ts` | 120 | `SERVIÇO - CONCILIATION` |
 | `db.ts` | 368 | `SERVIÇO - DB` |
 | `goalMovements.test.ts` | 62 | `TESTE - GOALMOVEMENTS` |
@@ -336,7 +352,7 @@
 | `lastro.ts` | 32 | `SERVIÇO - LASTRO` |
 | `maintenance.ts` | 15 | `SERVIÇO - MAINTENANCE` |
 | `mercadoPago.test.ts` | 139 | `TESTE - MERCADOPAGO` |
-| `mercadoPago.ts` | 210 | `SERVIÇO - MERCADOPAGO` |
+| `mercadoPago.ts` | 218 | `SERVIÇO - MERCADOPAGO` |
 | `openFinance.ts` | 125 | `SERVIÇO - OPENFINANCE` |
 | `patrimonyMovements.ts` | 26 | `SERVIÇO - PATRIMONYMOVEMENTS` |
 | `pdfExtractModels.test.ts` | 123 | `TESTE - PDFEXTRACTMODELS` |
@@ -354,10 +370,13 @@
 ## Implementação: 🔄 Estado global e hooks — `src/context/` e `src/hooks/`
 > Bootstrap e estado compartilhado; o `AppContext` hidrata do backend e distribui para as páginas. **O saldo não é calculado aqui** (§F1): escrever um lançamento significa gravar + recarregar as contas e exibir o número do servidor.
 
+> **§P1 — performance da reatividade (Fase 1):** o `value` do `AppContext` **não memorizava de verdade** — as dependências do `useMemo` citavam os objetos de coleção devolvidos por `useCollection`, e cada um tinha **identidade nova a cada render**, então o `value` recomputava sempre e a **árvore inteira** re-renderizava (até ao exibir um toast, trocar o tema ou outro estado local) mesmo sem dado novo. Correções: **(a)** `useCollection` devolve o objeto **memorizado** (`useMemo`, bloco `// 🔄 [INÍCIO: APPCONTEXT - USE COLLECTION]`) — a identidade de cada coleção só muda quando os `items` dela mudam; **(b)** cada coleção filtrada pelo workspace vira um `useMemo` próprio via `useItensDoWorkspace` (bloco `// 🔄 [INÍCIO: APPCONTEXT - ITENS DO WORKSPACE]`) — antes os ~19 `.filter(workspaceId)` rodavam de novo a cada recomputação (inclusive sobre `transactions`, a maior coleção); **(c)** o **toast saiu do `AppProviderInner`** para o **`ToastContext.tsx`** (estado + render próprios, `useToast()`): avisar o usuário **não** re-renderiza mais os consumidores de dados — `AppProvider` envolve a árvore com `<ToastProvider>`. Contrato intacto: `useApp().pushToast` continua existindo (é a MESMA função do `ToastContext`). As fases 2–4 (escrita otimista/`sync` coalescido, `all()` sem clone, animação/`backdrop-filter`) seguem pendentes.
+
 | Arquivo | Linhas | Marcador (âncora) |
 | --- | --- | --- |
-| `AppContext.tsx` | 1360 | `CONTEXTO - APPCONTEXT` |
+| `AppContext.tsx` | 1401 | `CONTEXTO - APPCONTEXT` |
 | `AuthContext.tsx` | 206 | `CONTEXTO - AUTHCONTEXT` |
+| `ToastContext.tsx` | 53 | `CONTEXTO - TOASTCONTEXT` |
 | `useFinancialChartModel.ts` | 66 | `HOOK - USEFINANCIALCHARTMODEL` |
 | `useEmVista.ts` | 51 | `HOOK - USEEEMVISTA` |
 | `useDashboardSummary.ts` | 20 | `HOOK - USEDASHBOARDSUMMARY` |
@@ -389,13 +408,14 @@
 > **`ui/FormPanel.tsx`** — CADASTRO AO LADO (o par NÃO-modal do `FormModal`): o MESMO formulário (campos + validação + submit + excluir/cancelar + rodapé), sem overlay, dentro de um `Card` — vive na coluna esquerda (`OperationalPageLayout.aside`). O `FormModal` ganhou a prop **`variant`** (`'modal' | 'panel'`): `'modal'` (padrão) mantém a janela (o "+" global do menu inferior, o Orçamento no PC, os gerenciadores) e `'panel'` renderiza o `FormPanel`. Os formulários das seções (`AccountFormModal`, `CardFormModal`, `GoalFormModal`, `InvestmentFormModal`, `ReceivableFormModal`, `ClientFormModal`, `TransactionFormModal`) aceitam `variant`/`footer` — o container é escolhido pela página e a regra continua escrita UMA vez. Pares `// 🎨 [INÍCIO: COMPONENTE - FORMPANEL]` e `// 🎨 [INÍCIO: COMPONENTE - FORMMODAL]`.
 > UI reutilizável: layout (`components/layout/MainLayout.tsx` = shell/roteamento), formulários, gráficos (Recharts), modais e primitivos. Par `// 🎨 [INÍCIO: COMPONENTE - <NOME>]`. A barra de filtros das telas operacionais é ÚNICA: `components/layout/ListFilterBar.tsx` (contagem + abas + mês + busca + exportar), consumida por Contas, Despesas e Receitas — o `filters` do `DataListPanel` de cada tela só envia as opções. Para MOVIMENTAR conta, `components/forms/TransferModal.tsx` cria o lançamento `transfer` (origem → destino) pelo caminho único de escrita; e o `components/ui/ItemActionsMenu.tsx` aceita `iconActions` — ações extras em ícone que entram na MESMA fileira de Editar/Excluir, revelada da direita para a esquerda (é como a tela de Contas leva "Transferir" e "Movimentações" para dentro do ⋮) — e `expandOnHover`, que em **Transações** e **Contas** abre o menu só de passar o mouse (e o fecha quando o mouse sai; `focus`/`Esc` cobrem teclado e o tap dispara o `mouseenter` no celular).
 
+> **§P4 — performance visual (Fase 4):** dois custos caros saíram do caminho quente. **(a)** `src/index.css` (bloco `/* 🎨 [INÍCIO: ESTILO - INDEX - EFEITOS DE PERFORMANCE] */`): o `bg-app` perdeu `background-attachment: fixed` (o shell é `h-screen` e quem rola é o `main`, então a âncora fixa só custava repaint) e o `surface-glass` caiu de `blur(16px) saturate(160%)` para `blur(8px) saturate(140%)` — a sidebar **ANIMA a largura** (`transition-[width] duration-500`) e o blur era recalculado a cada frame da animação. **(b)** `FinancialTimeSeriesChart` e `FinancialDonutChart` passaram a ser exportados por `memo(...)` (o modelo já vem estável de `useFinancialChartModel`): o Recharts recalcula o layout do gráfico a cada render e o `memo` corta os re-renders "de tabela".
 > **`layout/MainLayout.tsx` — a CONCILIAÇÃO entrou no menu PESSOAL:** o item `{ id: 'reconciliation', label: 'Conciliação', icon: 'badgeCheck' }` foi adicionado à lista `menuItems` (ambiente Pessoal), ao lado de Contas/Investimentos. Antes a `ReconciliationPage` só era listada no menu Empresarial (`businessMenuGroups` → grupo *Financeiro*): um lote importado no Pessoal com `possibleItems` (possíveis correspondências) ficava **sem tela** para decidir. O drawer do celular usa a MESMA `menuItems`, então herda o item. Bloco `// 🎨 [INÍCIO: COMPONENTE - MAINLAYOUT - MENU PESSOAL]`.
 > **`import/ImportFileModal.tsx` — aviso do DESTINO do ambiente (Modelo A):** o topo do corpo da janela mostra **"Importando para: ‹workspace› (Empresa|Pessoal)"** em todas as etapas (`file`/`map`/`preview`). A importação continua indo SEMPRE para o workspace ATUAL (`AppContext.importTransactions`/`importarLoteAssincrono` enviam `workspaceId: currentWorkspace.id`); para importar no outro ambiente, troca-se o workspace no seletor do topo — os ambientes seguem **isolados** por `workspaceId`.
 
 ## Implementação: 🧪 Testes
 | Grupo | Arquivos | Linhas | Marcador (âncora) |
 | --- | --- | --- | --- |
-| `backend/tests/` (pytest) | 59 | ~14,3 mil | `# 🧪 [INÍCIO: TESTE - <NOME>]` |
+| `backend/tests/` (pytest) | 69 | ~14,9 mil | `# 🧪 [INÍCIO: TESTE - <NOME>]` |
 | `src/tests/` (auditorias) | 11 | ~1,0 mil | `// 🧪 [INÍCIO: TESTE - <NOME>]` |
 | `src/**/*.test.ts(x)` (vitest) | 61 | ~6,1 mil | `// 🧪 [INÍCIO: TESTE - <NOME>]` |
 
@@ -423,8 +443,8 @@
 1. **Formato:** `<comentário> <emoji> [INÍCIO: ÁREA - NOME]` … `<comentário> <emoji> [FIM: ÁREA - NOME]` — nomes **idênticos**.
 2. **Comentário por linguagem:** `//` TS/TSX/JS · `#` Python/Shell · `/* */` CSS · `<!-- -->` HTML. Shebang: par **depois** da linha 1.
 3. **Emoji × área:** 🚀 APP/BACKEND/BUILD/HTML · 💾 BANCO DE DADOS/MIGRAÇÃO · 🔄 SERVIÇO/ROTA/CONTEXTO/HOOK · ⚙️ DOMÍNIO/LIB/TIPOS · 🎨 PÁGINA/COMPONENTE/ESTILO · 🧪 TESTE/SCRIPT · 🚨 CRÍTICO · 📊 MÉTRICAS.
-4. **Fase 1 (feita):** par file-level em todos os 335 arquivos de código (0 desbalanceados).
-5. **Fase 2 (feita):** **1.962 blocos** marcados em **252 arquivos** (`[INÍCIO: ÁREA - NOME - SÍMBOLO]`) — ao criar um bloco novo, marque-o e atualize esta bússola.
+4. **Fase 1 (feita):** par file-level em todos os 340 arquivos de código (0 desbalanceados).
+5. **Fase 2 (feita):** **1.995 blocos** marcados em **257 arquivos** (`[INÍCIO: ÁREA - NOME - SÍMBOLO]`) — ao criar um bloco novo, marque-o e atualize esta bússola.
 6. **Não marcar (gerados):** `dist/`, `.smoke/`, `node_modules/`, `backend/.venv/`, `**/__pycache__/`, `.pytest_cache/`, `backend/migrations/versions/**`, `package-lock.json`, `.env*`, `*.log`.
 7. **Validação depois de editar:** `npm run test:frontend` · `npm run test:backend` · `npm run build` · `node scripts/antes-do-push.mjs`.
 8. **Regra de Ouro:** toda alteração de código **atualiza** o trecho correspondente deste documento (linhas `~`, âncora e assinatura).

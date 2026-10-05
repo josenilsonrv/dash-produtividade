@@ -40,6 +40,7 @@ from ..domain.pdf_estrutura import (
     parse_com_configuracao,
     parse_extrato_automatico,
 )
+from ..domain.pote import aviso_de_movimentacoes_de_pote
 from ..models import Account, ImportJob, ImportQueue, Transaction
 from ..security import get_current_user_id, owned_workspace_ids
 from ..services import storage
@@ -382,6 +383,14 @@ async def preview_pdf(
 
     if not lancamentos:
         raise HTTPException(422, _SEM_LANCAMENTOS)
+
+    # 🔄 [INÍCIO: ROTA - IMPORTS - HINT DE POTE]
+    # Movimentacao de POTE (cofrinho do MP) lida no TEXTO: aviso informativo (nao bloqueia) para o
+    # usuario conferir se as DUAS contas (saldo e pote) existem. Dono da deteccao: `domain/pote.py`.
+    aviso_pote = aviso_de_movimentacoes_de_pote(texto)
+    if aviso_pote:
+        avisos.append(aviso_pote)
+    # 🔄 [FIM: ROTA - IMPORTS - HINT DE POTE]
 
     return {
         "fileName": file.filename or "extrato.pdf",

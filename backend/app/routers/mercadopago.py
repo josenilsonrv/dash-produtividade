@@ -58,6 +58,7 @@ from ..domain.mercadopago import (
     status_do_pagamento,
     transacoes_do_pagamento,
     valor_do_pagamento,
+    virar_transferencia_de_pote,
 )
 from ..domain.ignored import external_ids_ignorados
 from ..domain.dates import today_iso
@@ -305,6 +306,7 @@ def _preparar_pagamentos(
     palavras: list[dict[str, Any]],
     dono_id: str | None,
     hoje: str,
+    conta_pote_id: str = "",
 ) -> tuple[list[dict[str, Any]], int, int, list[str]]:
     """COLETA do Mercado Pago: devolve os CANDIDATOS e o que ja existia (nao grava nada).
 
@@ -401,6 +403,12 @@ def _preparar_pagamentos(
         if regra_usada is not None:
             for item in transacoes:
                 aplicar_regra_de_transferencia(item, regra_usada)
+        # §60: movimentacao de POTE com a conta do cofrinho conhecida -> transferencia das DUAS
+        # pontas (aporte `saldo -> pote` / resgate `pote -> saldo`). Vem DEPOIS da regra: a escolha
+        # explicita do pote manda. Sem `conta_pote_id`, segue a ponta unica de antes.
+        if conta_pote_id:
+            for item in transacoes:
+                virar_transferencia_de_pote(item, pagamento, conta_pote_id)
         ids_externos = [str(item["externalId"]) for item in transacoes]
 
         # Tudo fora porque o usuario DESFEZ este movimento: nao e duplicata, e escolha dele.
@@ -619,6 +627,15 @@ def sync(
         raise HTTPException(403, "Workspace nao pertence ao usuario.")
 
     horas = _janela_de_horas(payload.get("hours"))
+
+    # §60: conta do POTE (cofrinho). Quando informada, a movimentacao de pote do provedor vira
+    # TRANSFERENCIA das DUAS pontas (aporte/resgate). Precisa ser uma conta do MESMO workspace.
+    conta_pote_id = str(payload.get("contaPoteId") or "").strip()
+    if conta_pote_id:
+        destino = db.get(Account, conta_pote_id)
+        if destino is None or str(destino.workspaceId) != workspace_id:
+            raise HTTPException(422, "A conta do pote informada nao pertence a este workspace.")
+
     return importar_do_provedor(
         db,
         workspace_id=workspace_id,
@@ -627,6 +644,7 @@ def sync(
         dias=None if horas is not None else _janela_de_dias(payload.get("days")),
         # So a acao MANUAL pede: e o que traz de volta o que foi desfeito.
         trazer_de_volta=bool(payload.get("trazerDeVolta")),
+        conta_pote_id=conta_pote_id,
     )
 # 🔄 [FIM: ROTA - MERCADOPAGO - SYNC]
 
@@ -640,6 +658,7 @@ def importar_do_provedor(
     horas: int | None,
     dias: int | None,
     trazer_de_volta: bool = False,
+    conta_pote_id: str = "",
 ) -> dict[str, Any]:
     """Nucleo da importacao: busca no provedor, cria/atualiza a conta, ingere e resume.
 
@@ -727,6 +746,7 @@ def importar_do_provedor(
                 palavras=palavras_chave(db),
                 dono_id=user_id,
                 hoje=data_hoje,
+                conta_pote_id=conta_pote_id,
             )
     except Exception:  # noqa: BLE001 - isola o pagamento problematico
         logger.exception(
@@ -747,6 +767,7 @@ def importar_do_provedor(
                         palavras=palavras_chave(db),
                         dono_id=user_id,
                         hoje=data_hoje,
+                        conta_pote_id=conta_pote_id,
                     )
             except Exception:  # noqa: BLE001 - conta como erro e segue
                 logger.exception(
@@ -824,6 +845,18 @@ def importar_do_provedor(
         conta.balance = saldo_das_movimentacoes(db, conta.id)
     except Exception:  # noqa: BLE001
         logger.exception("Mercado Pago: falha ao recalcular o saldo; mantido o valor anterior.")
+
+    # SALDO DA CONTA DO POTE (§60): quando o aporte/resgate virou TRANSFERENCIA das duas pontas
+    # (`conta_pote_id`), a conta do cofrinho — que NAO e' a do provedor — tambem precisa refletir a
+    # movimentacao. Recalcula do ZERO (`saldo_das_movimentacoes` sobrescreve), como a do provedor.
+    if conta_pote_id:
+        try:
+            db.flush()
+            pote = db.get(Account, conta_pote_id)
+            if pote is not None and getattr(pote, "balanceSource", "app") == "app":
+                pote.balance = saldo_das_movimentacoes(db, pote.id)
+        except Exception:  # noqa: BLE001 - acessorio: mantido o saldo anterior do pote
+            logger.exception("Mercado Pago: falha ao recalcular o saldo do pote; mantido o anterior.")
 
     # SALVAGUARDA (§Saldo): o saldo de uma conta `app` e' so' o resultado das movimentacoes que o
     # app tem. Como o provedor busca apenas a JANELA pedida, o dinheiro que JA estava na conta antes

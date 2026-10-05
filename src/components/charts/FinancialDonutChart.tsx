@@ -1,4 +1,5 @@
 // 🎨 [INÍCIO: COMPONENTE - FINANCIALDONUTCHART]
+import { memo } from 'react';
 import { Cell, Pie, PieChart, ResponsiveContainer, Tooltip } from 'recharts';
 import { Card } from '../ui/Card.tsx';
 import { EmptyState } from '../ui/EmptyState.tsx';
@@ -59,7 +60,7 @@ export function visibleDonutData(data: DonutDatum[], legendLimit: number): Donut
  */
 // 🎨 [FIM: COMPONENTE - FINANCIALDONUTCHART - VISIBLE DONUT DATA]
 // 🎨 [INÍCIO: COMPONENTE - FINANCIALDONUTCHART - FINANCIAL DONUT CHART]
-export const FinancialDonutChart: React.FC<FinancialDonutChartProps> = ({
+const FinancialDonutChartBase: React.FC<FinancialDonutChartProps> = ({
   data,
   title,
   formatValue = formatCurrency,
@@ -129,5 +130,8 @@ export const FinancialDonutChart: React.FC<FinancialDonutChartProps> = ({
     </Card>
   );
 };
+
+/** `memo` (Fase 4 de performance): evita o recálculo do Recharts em re-renders "de tabela". */
+export const FinancialDonutChart = memo(FinancialDonutChartBase);
 // 🎨 [FIM: COMPONENTE - FINANCIALDONUTCHART - FINANCIAL DONUT CHART]
 // 🎨 [FIM: COMPONENTE - FINANCIALDONUTCHART]

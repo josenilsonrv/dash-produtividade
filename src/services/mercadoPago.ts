@@ -153,6 +153,11 @@ export function status(): Promise<MercadoPagoStatus> {
  * `trazerDeVolta` refaz o que você DESFEZ **dentro do período escolhido** — é o único caminho que
  * reverte o "o desfazer prevalece". Sem ele (e é assim que o cron chama), os `externalId`
  * desfeitos continuam sendo pulados.
+ *
+ * `contaPoteId` (opcional) é a conta do **POTE** (cofrinho do Mercado Pago, §60): quando informada, a
+ * movimentação de pote vira **transferência das duas pontas** no servidor (aporte `saldo → pote`,
+ * resgate `pote → saldo`) — o dinheiro move o saldo das DUAS contas. Sem ela, o lançamento entra como
+ * ponta única (receita/despesa), como antes.
  */
 // 🔄 [FIM: SERVIÇO - MERCADOPAGO - STATUS]
 // 🔄 [INÍCIO: SERVIÇO - MERCADOPAGO - IMPORTAR DO MERCADO PAGO]
@@ -160,6 +165,7 @@ export async function importarDoMercadoPago(
   workspaceId: string,
   janela: MercadoPagoWindow = {},
   trazerDeVolta = false,
+  contaPoteId = '',
 ): Promise<MercadoPagoSyncSummary> {
   // `postLote` (e NÃO `post`): o trabalho no servidor é o MESMO de uma importação de arquivo — o
   // backend busca os pagamentos E roda a ingestão unificada (dedup/pareamento contra o histórico do
@@ -169,6 +175,8 @@ export async function importarDoMercadoPago(
     workspaceId,
     ...janela,
     ...(trazerDeVolta ? { trazerDeVolta: true } : {}),
+    // §60 (Fases 2/3): a conta do POTE escolhida na tela. Sem ela, o campo nem vai no corpo.
+    ...(contaPoteId ? { contaPoteId } : {}),
   });
   // A AÇÃO É MANUAL (não há cron chamando): recarrega o CACHE das coleções SEMPRE, mesmo quando o
   // resumo diz "0 novo". O banco pode já conter os lançamentos (ex.: uma tentativa anterior que

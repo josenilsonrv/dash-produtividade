@@ -30,6 +30,7 @@ from ..db import get_db
 from ..domain.balances import saldo_das_contas_correntes
 from ..domain.dre import build_dre
 from ..domain.installments import build_installment_groups
+from ..domain.lacunas import lacunas_do_workspace
 from ..domain.series import month_buckets, saldo_de_abertura, walk_cash_series
 from ..domain.finance_rules import (
     conta_como_despesa,

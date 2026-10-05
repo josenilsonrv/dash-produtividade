@@ -145,19 +145,30 @@
  * UTILITARIOS DE EFEITO
  * ============================================================ */
 
+/* 🎨 [INÍCIO: ESTILO - INDEX - EFEITOS DE PERFORMANCE] */
+/*
+ * EFEITOS CAROS (Fase 4 de performance).
+ *
+ * - `bg-app`: tinha `background-attachment: fixed`, que força o repaint do gradiente de fundo a
+ *   cada rolagem em vários navegadores. O shell do app já é `h-screen` (quem rola é o `main`), então
+ *   a âncora fixa não trazia ganho visual — foi removida.
+ * - `surface-glass`: o `backdrop-filter` caiu de `blur(16px) saturate(160%)` para
+ *   `blur(8px) saturate(140%)`. A sidebar ANIMA a largura (`transition-[width] duration-500`) e o
+ *   blur era recalculado a cada frame da animação — daí o "engasgo" ao abrir/fechar o menu.
+ */
 /* Fundo do app com "mesh" de brilho da marca */
 @utility bg-app {
   background-color: var(--surface-2);
   background-image: var(--app-image);
-  background-attachment: fixed;
 }
 
 /* Vidro (glassmorphism) para sidebar e barra superior */
 @utility surface-glass {
   background-color: var(--glass-bg);
-  backdrop-filter: blur(16px) saturate(160%);
-  -webkit-backdrop-filter: blur(16px) saturate(160%);
+  backdrop-filter: blur(8px) saturate(140%);
+  -webkit-backdrop-filter: blur(8px) saturate(140%);
 }
+/* 🎨 [FIM: ESTILO - INDEX - EFEITOS DE PERFORMANCE] */
 
 /*
  * Espaço para o menu inferior FIXO no mobile, respeitando a área segura do aparelho

@@ -431,6 +431,24 @@ export const Dashboard: React.FC = () => {
     }
 
     /*
+     * LACUNAS (Fase 5) — SAÚDE DOS SALDOS. Vem PRIMEIRO e NÃO é cortado pelo limite: é o que pede
+     * ação do usuário (pote negativo, conta excluída, pote como receita/despesa, lote duplicado,
+     * saldo que não fecha, importado sem `externalId`). Lista vazia = nada a denunciar.
+     */
+    const lacunas = resumo?.lacunas ?? [];
+    if (lacunas.length > 0) {
+      return [
+        ...lacunas.map((lacuna): Insight => ({
+          icon: 'circleAlert',
+          tone: 'amber',
+          title: lacuna.title,
+          text: lacuna.text,
+        })),
+        ...lista,
+      ];
+    }
+
+    /*
      * ALERTA (§61): saldo NEGATIVO sem ponto de partida — o dinheiro que já existia antes da janela
      * importada (o app só vê as movimentações que recebeu). Vem PRIMEIRO e NÃO é cortado pelo limite:
      * é um aviso que pede ação do usuário (registrar o "Saldo inicial" ou importar o período anterior).

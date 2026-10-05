@@ -621,4 +621,31 @@ def transacoes_do_pagamento(
         for parcela in parcelas
     ]
 # ⚙️ [FIM: DOMÍNIO - MERCADOPAGO - TRANSACOES DO PAGAMENTO]
+
+
+# ⚙️ [INÍCIO: DOMÍNIO - MERCADOPAGO - TRANSFERENCIA DE POTE]
+def virar_transferencia_de_pote(
+    item: dict[str, Any], pagamento: dict[str, Any], conta_pote_id: str
+) -> dict[str, Any]:
+    """Movimentacao de pote com a CONTA DO POTE conhecida -> TRANSFERENCIA das DUAS pontas (§60).
+
+    Sem `conta_pote_id` o item volta como veio (PONTA UNICA: receita/despesa com o tipo do provedor).
+    Com ele, o dinheiro passa a ser o que realmente e': **APORTE** sai do saldo e entra no pote
+    (`saldo -> pote`) e **RESGATE** faz o caminho de volta (`pote -> saldo`) — nas duas, uma
+    `transfer` NEUTRA no resultado que MOVE O SALDO das duas contas. A descricao, o `externalId`
+    (`mp-<id>`) e a tag de transferencia interna NAO mudam: idempotencia e rastro seguem iguais.
+    """
+    sentido = movimentacao_de_pote(pagamento)
+    if sentido is None or not conta_pote_id:
+        return item
+    conta_saldo = str(item.get("accountId") or "")
+    if sentido == "aporte":
+        item["accountId"] = conta_saldo
+        item["toAccountId"] = conta_pote_id
+    else:  # resgate: o pote e' a origem e a conta do provedor e' o destino
+        item["accountId"] = conta_pote_id
+        item["toAccountId"] = conta_saldo
+    item["type"] = "transfer"
+    return item
+# ⚙️ [FIM: DOMÍNIO - MERCADOPAGO - TRANSFERENCIA DE POTE]
 # ⚙️ [FIM: DOMÍNIO - MERCADOPAGO]

@@ -21,6 +21,7 @@ from ..domain.finance_rules import (
     mes_de_competencia,
     totais as totais_do_contrato,
 )
+from ..domain.lacunas import lacunas_do_workspace
 from ..domain.lastro import contas_sem_lastro
 from ..domain.patrimony import patrimonio_liquido
 from ..domain.patrimony_movements import movimentacao_do_mes
@@ -1055,6 +1056,11 @@ def dashboard_summary(
     )
     contas_sem_ponto_de_partida = contas_sem_lastro(db, workspace_ids=alvos)
 
+    # Fase 5 (plano de lacunas): SAUDE DOS SALDOS — as seis lacunas que o app precisa DENUNCIAR.
+    # SOMENTE-LEITURA: a tela usa o `kind` para oferecer a acao (corrigir conta, converter em
+    # transferencia, desfazer o lote...). Nada e' criado/corrigido aqui.
+    lacunas = lacunas_do_workspace(db, workspace_ids=alvos)
+
     resumo = totais_do_contrato(transactions)
     income = resumo["receitas"]
     expense = resumo["despesas"]
@@ -1138,6 +1144,8 @@ def dashboard_summary(
         "movement": movement,
         # §61: contas `app` negativas sem ponto de partida — o Dashboard vira um INSIGHT (§Saldo).
         "contasSemLastro": contas_sem_ponto_de_partida,
+        # Fase 5: as lacunas de saude dos saldos (lista vazia = tudo saudavel). O Dashboard mostra.
+        "lacunas": lacunas,
         "accounts": len(accounts),
         "transactions": len(transactions),
         "pending": pending,

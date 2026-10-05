@@ -1,6 +1,5 @@
 // 🔄 [INÍCIO: CONTEXTO - APPCONTEXT]
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { AnimatePresence } from 'framer-motion';
 import { aoCarregarRecurso, aoHidratar, db, hydrateDb } from '../services/db.ts';
 import { api } from '../services/api.ts';
 import { load, save } from '../services/storage.ts';
@@ -57,12 +56,12 @@ import {
 } from '../services/patrimonyMovements.ts';
 import { assinarMudanca, conectarTempoReal } from '../services/realtime.ts';
 import { definirWorkspaceDaConsulta, invalidarFatia } from '../services/queries.ts';
-import { Toast } from '../components/ui/Toast.tsx';
+import { ToastProvider, useToast } from './ToastContext.tsx';
 import type {
   Account, AppContextType, Budget, Category, Client, CostCenter, CreditCard, Employee, Goal, GoalMovementInput, ImportJob,
   InventoryMovement, InventoryProduct, Investment, LancamentoDeEstoqueResult, GerarFolhaInput, GerarFolhaResult, ReprocessarInput, ReprocessarResult,
   Notification, PatrimonyItem, ProLabore, ProfitDistribution, Receivable, RecurrenceRule, SaldoInicialInput,
-  MovimentacaoDePatrimonioInput, MovimentacaoDePatrimonioSalva, TaxProfile, ThemeMode, ToastType, Transaction, Workspace,
+  MovimentacaoDePatrimonioInput, MovimentacaoDePatrimonioSalva, TaxProfile, ThemeMode, Transaction, Workspace,
 } from '../types/index.ts';
 
 const THEME_KEY = 'fincontrol-theme';
@@ -136,7 +135,14 @@ function useCollection<T extends Identifiable>(
     [collection],
   );
 
-  return { items, create, update, remove, refresh };
+  /*
+   * IDENTIDADE ESTÁVEL (Fase 1 de performance): o objeto retornado é MEMORIZADO.
+   * Sem isto, ele ganhava identidade nova em TODA renderização do `AppProviderInner` e as
+   * dependências do `useMemo` do `value` (que citam estas coleções) mudavam sempre — o `value`
+   * recomputava a cada render e a ÁRVORE INTEIRA re-renderizava (até ao exibir um toast, trocar
+   * o tema ou qualquer estado local), mesmo sem dado novo.
+   */
+  return useMemo(() => ({ items, create, update, remove, refresh }), [items, create, update, remove, refresh]);
 }
 
 const AppContext = createContext<AppContextType>({} as AppContextType);
@@ -144,11 +150,18 @@ const AppContext = createContext<AppContextType>({} as AppContextType);
 export const useApp = (): AppContextType => useContext(AppContext);
 // 🔄 [FIM: APPCONTEXT - USE COLLECTION]
 
-// 🔄 [INÍCIO: APPCONTEXT - TOAST STATE]
-interface ToastState {
-  message: string;
-  type: ToastType;
+// 🔄 [INÍCIO: APPCONTEXT - ITENS DO WORKSPACE]
+/**
+ * Filtra uma coleção pelo workspace corrente e MEMORIZA o resultado (Fase 1 de performance).
+ *
+ * Sem isto, cada `.filter(workspaceId)` rodava de novo a cada recomputação do `value` — inclusive
+ * sobre `transactions` (a coleção de maior volume) quando OUTRA coleção qualquer mudava. Com o
+ * memo por coleção, só a coleção que mudou recalcula a fatia dela.
+ */
+function useItensDoWorkspace<T extends { workspaceId?: string }>(items: T[], workspaceId: string): T[] {
+  return useMemo(() => items.filter((item) => item.workspaceId === workspaceId), [items, workspaceId]);
 }
+// 🔄 [FIM: APPCONTEXT - ITENS DO WORKSPACE]
 
 /**
  * Bootstrap do app: hidrata os dados do backend ANTES de montar a árvore.
@@ -156,8 +169,10 @@ interface ToastState {
  * Como `collection.all()` é síncrono, hidratar primeiro garante que os hooks
  * `useCollection` já inicializem com os dados do servidor. Se o backend estiver
  * indisponível, o app abre com o último estado salvo no localStorage.
+ *
+ * O `ToastProvider` envolve a árvore para que avisar o usuário (toast) NÃO re-renderize os
+ * consumidores de dados — o estado do toast saiu daqui (Fase 1 de performance).
  */
-// 🔄 [FIM: APPCONTEXT - TOAST STATE]
 // 🔄 [INÍCIO: APPCONTEXT - APP PROVIDER]
 export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   /*
@@ -171,7 +186,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     void hydrateDb();
   }, []);
 
-  return <AppProviderInner>{children}</AppProviderInner>;
+  return (
+    <ToastProvider>
+      <AppProviderInner>{children}</AppProviderInner>
+    </ToastProvider>
+  );
 };
 
 const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children }) => {
@@ -186,7 +205,8 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
     () => escolherWorkspace(db.workspaces.all(), load<string>(WORKSPACE_KEY, ''))
       ?? { id: '', name: '', type: 'personal' },
   );
-  const [toast, setToast] = useState<ToastState | null>(null);
+  // O toast agora vive em `ToastContext` (Fase 1 de performance): aqui só consumimos o `pushToast`.
+  const { pushToast } = useToast();
 
   /**
    * Troca o workspace atual e guarda a escolha no localStorage.
@@ -234,6 +254,38 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
   const clients = useCollection(db.clients);
   const receivables = useCollection(db.receivables);
   const importJobs = useCollection(db.importJobs);
+
+  /*
+   * FATIAS POR WORKSPACE — MEMORIZADAS (Fase 1 de performance).
+   *
+   * Cada coleção filtrada pelo workspace corrente vira um `useMemo` PRÓPRIO: só recalcula quando a
+   * coleção dela ou o workspace mudam. Antes, todos esses `.filter` rodavam de novo a cada
+   * recomputação do `value` (inclusive sobre `transactions`, a maior coleção) — o custo se somava em
+   * cada escrita, toast ou troca de tema.
+   */
+  const transacoesDoWorkspace = useItensDoWorkspace(transactions.items, currentWorkspace.id);
+  const contasDoWorkspace = useItensDoWorkspace(accounts.items, currentWorkspace.id);
+  const cartoesDoWorkspace = useItensDoWorkspace(cards.items, currentWorkspace.id);
+  const pagamentosDeFaturaDoWorkspace = useItensDoWorkspace(cardStatementPayments.items, currentWorkspace.id);
+  const regrasDeRecorrenciaDoWorkspace = useItensDoWorkspace(recurrenceRules.items, currentWorkspace.id);
+  const itensDePatrimonioDoWorkspace = useItensDoWorkspace(patrimonyItems.items, currentWorkspace.id);
+  const colaboradoresDoWorkspace = useItensDoWorkspace(employees.items, currentWorkspace.id);
+  const proLaboreDoWorkspace = useItensDoWorkspace(proLaboreList.items, currentWorkspace.id);
+  const produtosDeEstoqueDoWorkspace = useItensDoWorkspace(inventoryProducts.items, currentWorkspace.id);
+  const movimentosDeEstoqueDoWorkspace = useItensDoWorkspace(inventoryMovements.items, currentWorkspace.id);
+  const distribuicoesDeLucroDoWorkspace = useItensDoWorkspace(profitDistributions.items, currentWorkspace.id);
+  const centrosDeCustoDoWorkspace = useItensDoWorkspace(costCenters.items, currentWorkspace.id);
+  const orcamentosDoWorkspace = useItensDoWorkspace(budgets.items, currentWorkspace.id);
+  const metasDoWorkspace = useItensDoWorkspace(goals.items, currentWorkspace.id);
+  const movimentosDeMetaDoWorkspace = useItensDoWorkspace(goalMovements.items, currentWorkspace.id);
+  const investimentosDoWorkspace = useItensDoWorkspace(investments.items, currentWorkspace.id);
+  const clientesDoWorkspace = useItensDoWorkspace(clients.items, currentWorkspace.id);
+  const recebiveisDoWorkspace = useItensDoWorkspace(receivables.items, currentWorkspace.id);
+  const lotesDeImportacaoDoWorkspace = useItensDoWorkspace(importJobs.items, currentWorkspace.id);
+  const perfilTributarioDoWorkspace = useMemo(
+    () => taxProfiles.items.find((profile) => profile.workspaceId === currentWorkspace.id) ?? null,
+    [taxProfiles.items, currentWorkspace.id],
+  );
 
   const resolvedTheme: 'light' | 'dark' = theme === 'light' ? 'light' : 'dark';
 
@@ -286,12 +338,6 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
   }, [theme, resolvedTheme]);
 
   const setTheme = useCallback((next: ThemeMode) => setThemeState(next), []);
-
-  const pushToast = useCallback((message: string, type: ToastType = 'info') => {
-    setToast({ message, type });
-  }, []);
-
-  const clearToast = useCallback(() => setToast(null), []);
 
   // 🔄 [INÍCIO: APPCONTEXT - ESCRITA DE LANCAMENTO]
   /*
@@ -1127,21 +1173,21 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
     updateWorkspace,
     deleteWorkspace,
 
-    transactions: transactions.items.filter((t) => t.workspaceId === currentWorkspace.id),
-    accounts: accounts.items.filter((a) => a.workspaceId === currentWorkspace.id),
-    cards: cards.items.filter((c) => c.workspaceId === currentWorkspace.id),
+    transactions: transacoesDoWorkspace,
+    accounts: contasDoWorkspace,
+    cards: cartoesDoWorkspace,
     categories: categories.items,
     categoryKeywords: categoryKeywords.items,
-    costCenters: costCenters.items.filter((c) => c.workspaceId === currentWorkspace.id),
-    budgets: budgets.items.filter((b) => b.workspaceId === currentWorkspace.id),
-    goals: goals.items.filter((g) => g.workspaceId === currentWorkspace.id),
-    investments: investments.items.filter((i) => i.workspaceId === currentWorkspace.id),
+    costCenters: centrosDeCustoDoWorkspace,
+    budgets: orcamentosDoWorkspace,
+    goals: metasDoWorkspace,
+    investments: investimentosDoWorkspace,
     notifications: notifications.items,
-    clients: clients.items.filter((c) => c.workspaceId === currentWorkspace.id),
-    receivables: receivables.items.filter((r) => r.workspaceId === currentWorkspace.id),
-    cardStatementPayments: cardStatementPayments.items.filter((p) => p.workspaceId === currentWorkspace.id),
-    recurrenceRules: recurrenceRules.items.filter((r) => r.workspaceId === currentWorkspace.id),
-    patrimonyItems: patrimonyItems.items.filter((p) => p.workspaceId === currentWorkspace.id),
+    clients: clientesDoWorkspace,
+    receivables: recebiveisDoWorkspace,
+    cardStatementPayments: pagamentosDeFaturaDoWorkspace,
+    recurrenceRules: regrasDeRecorrenciaDoWorkspace,
+    patrimonyItems: itensDePatrimonioDoWorkspace,
 
     addTransaction,
     updateTransaction,
@@ -1240,14 +1286,14 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
     updatePatrimonyItem: (item: PatrimonyItem) => { patrimonyItems.update(item.id, item); pushToast('Item atualizado!', 'success'); },
     deletePatrimonyItem: (id: string) => { patrimonyItems.remove(id); pushToast('Item excluído.', 'info'); },
 
-    employees: employees.items.filter((e) => e.workspaceId === currentWorkspace.id),
+    employees: colaboradoresDoWorkspace,
     addEmployee: (input: Omit<Employee, 'id'>) => employees.create({ ...input, id: generateId(), workspaceId: currentWorkspace.id }),
     updateEmployee: (employee: Employee) => { employees.update(employee.id, employee); pushToast('Colaborador atualizado!', 'success'); },
     deleteEmployee: (id: string) => { employees.remove(id); pushToast('Colaborador excluído.', 'info'); },
     gerarFolhaDaCompetencia,
     reprocessarLancamentos,
 
-    proLaboreList: proLaboreList.items.filter((p) => p.workspaceId === currentWorkspace.id),
+    proLaboreList: proLaboreDoWorkspace,
     addProLabore: (input: Omit<ProLabore, 'id'>) => {
       const created = proLaboreList.create({ ...input, id: generateId(), workspaceId: currentWorkspace.id });
       pushToast('Pró-labore cadastrado!', 'success');
@@ -1256,20 +1302,20 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
     updateProLabore: (item: ProLabore) => { proLaboreList.update(item.id, item); pushToast('Pró-labore atualizado!', 'success'); },
     deleteProLabore: (id: string) => { proLaboreList.remove(id); pushToast('Pró-labore excluído.', 'info'); },
 
-    inventoryProducts: inventoryProducts.items.filter((p) => p.workspaceId === currentWorkspace.id),
+    inventoryProducts: produtosDeEstoqueDoWorkspace,
     addInventoryProduct: (input: Omit<InventoryProduct, 'id'>) => inventoryProducts.create({ ...input, id: generateId(), workspaceId: currentWorkspace.id }),
     updateInventoryProduct: (product: InventoryProduct) => { inventoryProducts.update(product.id, product); pushToast('Produto atualizado!', 'success'); },
     deleteInventoryProduct: (id: string) => { inventoryProducts.remove(id); pushToast('Produto excluído.', 'info'); },
-    inventoryMovements: inventoryMovements.items.filter((m) => m.workspaceId === currentWorkspace.id),
+    inventoryMovements: movimentosDeEstoqueDoWorkspace,
     addInventoryMovement,
     deleteInventoryMovement,
     lancarMovimentoDeEstoque,
 
-    profitDistributions: profitDistributions.items.filter((p) => p.workspaceId === currentWorkspace.id),
+    profitDistributions: distribuicoesDeLucroDoWorkspace,
     addProfitDistribution: (input: Omit<ProfitDistribution, 'id'>) => profitDistributions.create({ ...input, id: generateId(), workspaceId: currentWorkspace.id }),
     deleteProfitDistribution: (id: string) => { profitDistributions.remove(id); pushToast('Distribuição excluída.', 'info'); },
 
-    taxProfile: taxProfiles.items.find((profile) => profile.workspaceId === currentWorkspace.id) ?? null,
+    taxProfile: perfilTributarioDoWorkspace,
     saveTaxProfile: (input: Omit<TaxProfile, 'id'>) => {
       const existing = taxProfiles.items.find((profile) => profile.workspaceId === currentWorkspace.id);
       if (existing) taxProfiles.update(existing.id, input);
@@ -1286,7 +1332,7 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
     deleteGoal: (id: string) => { goals.remove(id); pushToast('Meta excluída.', 'info'); },
     depositToGoal: (goalId: string, amount: number, accountId?: string) =>
       addGoalMovement({ goalId, type: 'deposit', amount, accountId }),
-    goalMovements: goalMovements.items.filter((m) => m.workspaceId === currentWorkspace.id),
+    goalMovements: movimentosDeMetaDoWorkspace,
     addGoalMovement,
     deleteGoalMovement,
 
@@ -1318,7 +1364,7 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
       notifications.refresh();
     },
 
-    importJobs: importJobs.items.filter((job) => job.workspaceId === currentWorkspace.id),
+    importJobs: lotesDeImportacaoDoWorkspace,
     undoImport,
     importTransactions,
     importarLoteAssincrono,
@@ -1333,11 +1379,13 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
 
   }), [
     theme, setTheme, resolvedTheme, currentWorkspace, setCurrentWorkspace, workspaces.items, addWorkspace, updateWorkspace, deleteWorkspace,
-    transactions.items, accounts.items,
-    cards.items, cardStatementPayments.items, categories.items, costCenters.items, budgets.items, goals.items, investments.items,
-    recurrenceRules.items, patrimonyItems.items, goalMovements.items,
-    employees.items, proLaboreList.items, inventoryProducts.items, inventoryMovements.items, profitDistributions.items, taxProfiles.items,
-    notifications.items, clients.items, receivables.items,
+    // Fatias por workspace MEMORIZADAS (Fase 1): mudam só quando a coleção ou o workspace mudam.
+    transacoesDoWorkspace, contasDoWorkspace, cartoesDoWorkspace, pagamentosDeFaturaDoWorkspace, centrosDeCustoDoWorkspace,
+    orcamentosDoWorkspace, metasDoWorkspace, investimentosDoWorkspace, clientesDoWorkspace, recebiveisDoWorkspace,
+    regrasDeRecorrenciaDoWorkspace, itensDePatrimonioDoWorkspace, movimentosDeMetaDoWorkspace, colaboradoresDoWorkspace,
+    proLaboreDoWorkspace, produtosDeEstoqueDoWorkspace, movimentosDeEstoqueDoWorkspace, distribuicoesDeLucroDoWorkspace,
+    lotesDeImportacaoDoWorkspace, perfilTributarioDoWorkspace,
+    categories.items, categoryKeywords.items, notifications.items,
     addTransaction, updateTransaction, deleteTransaction, pushToast,
     importJobs, undoImport, importTransactions, importarLoteAssincrono,
     confirmPossibleItem, dismissPossibleItem, setTransactionReconciliation, refreshAfterSync,
@@ -1346,14 +1394,7 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
     employees, proLaboreList, inventoryProducts, inventoryMovements, addInventoryMovement, deleteInventoryMovement, lancarMovimentoDeEstoque, gerarFolhaDaCompetencia, reprocessarLancamentos, profitDistributions,
   ]);
 
-  return (
-    <AppContext.Provider value={value}>
-      {children}
-      <AnimatePresence>
-        {toast && <Toast message={toast.message} type={toast.type} onClose={clearToast} />}
-      </AnimatePresence>
-    </AppContext.Provider>
-  );
+  return <AppContext.Provider value={value}>{children}</AppContext.Provider>;
 };
 // 🔄 [FIM: APPCONTEXT - APP PROVIDER]
 

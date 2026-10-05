@@ -1,5 +1,5 @@
 // 🎨 [INÍCIO: COMPONENTE - FINANCIALTIMESERIESCHART]
-import { useState } from 'react';
+import { memo, useState } from 'react';
 import { Area, Bar, CartesianGrid, ComposedChart, Line, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { Card } from '../ui/Card.tsx';
 import { EmptyState } from '../ui/EmptyState.tsx';
@@ -43,7 +43,7 @@ const yTickFormatter = (value: number): string =>
  */
 // 🎨 [FIM: COMPONENTE - FINANCIALTIMESERIESCHART - FINANCIAL TIME SERIES CHART PROPS]
 // 🎨 [INÍCIO: COMPONENTE - FINANCIALTIMESERIESCHART - FINANCIAL TIME SERIES CHART]
-export const FinancialTimeSeriesChart: React.FC<FinancialTimeSeriesChartProps> = ({
+const FinancialTimeSeriesChartBase: React.FC<FinancialTimeSeriesChartProps> = ({
   context,
   model: modelProp,
   view: viewProp,
@@ -172,5 +172,12 @@ export const FinancialTimeSeriesChart: React.FC<FinancialTimeSeriesChartProps> =
     </Card>
   );
 };
+
+/*
+ * `memo` (Fase 4 de performance): o Recharts remonta/recalcula o layout do gráfico a cada render.
+ * Com o modelo estável (`useFinancialChartModel` memoriza), o `memo` evita esse trabalho quando o
+ * componente só é re-renderizado "de tabela" pela árvore.
+ */
+export const FinancialTimeSeriesChart = memo(FinancialTimeSeriesChartBase);
 // 🎨 [FIM: COMPONENTE - FINANCIALTIMESERIESCHART - FINANCIAL TIME SERIES CHART]
 // 🎨 [FIM: COMPONENTE - FINANCIALTIMESERIESCHART]

@@ -117,7 +117,22 @@ export interface DashboardSummary {
   expenseAverage: number;
   /** Contas `app` com saldo NEGATIVO e SEM ponto de partida (§61) — vira insight no Dashboard. */
   contasSemLastro: { id: string; name: string; balance: number }[];
+  /**
+   * Fase 5 — SAÚDE DOS SALDOS: as lacunas que o app precisa DENUNCIAR (pote negativo, lançamento
+   * apontando para conta excluída, movimento de pote fora de transferência, lote duplicado, saldo
+   * que não fecha e importado sem `externalId`). Lista vazia = tudo saudável.
+   */
+  lacunas?: LacunaDeSaldo[];
   month: string;
+}
+
+/** Uma lacuna de saúde dos saldos (Fase 5). `kind` é a chave estável que a tela usa para a ação. */
+export interface LacunaDeSaldo {
+  kind: string;
+  title: string;
+  text: string;
+  count: number;
+  alvos: string[];
 }
 
 export function fetchDashboardSummary(workspaceId: string, month: string): Promise<DashboardSummary> {

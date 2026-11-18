@@ -1324,8 +1324,16 @@ def _resultado(
 
 # ============ extracao (configurada pelo usuario OU inferida) ============
 
+_MONTANTE_NO_TEXTO = r"(?:\d{1,3}(?:\.\d{3})*,\d{2}|\d+,\d{2}|\d+\.\d{2})"
+
+# O token INTEIRO do valor: sinal antes (`-2,00`), parenteses contabeis (`(2,00)`), menos no
+# fim (`2,00-`) e marcador `D`/`C`. O `para_centavos` ja' entende todos — basta o match incluir
+# o token completo (antes, `(2,00)` casava so' `2,00` e virava +2,00).
 _VALOR_NO_TEXTO = re.compile(
-    r"(-)?\s*(?:R\$\s*)?(\d{1,3}(?:\.\d{3})*,\d{2}|\d+,\d{2}|\d+\.\d{2})\s*([DC])?\b",
+    r"(?:"
+    r"\(\s*(?:-\s*)?(?:R\$\s*)?(?:-\s*)?(?:" + _MONTANTE_NO_TEXTO + r")\s*\)"
+    r"|(?:-\s*)?(?:R\$\s*)?(?:-\s*)?(?:" + _MONTANTE_NO_TEXTO + r")\s*(?:[DC])?\s*-?"
+    r")",
     re.IGNORECASE,
 )
 # ⚙️ [FIM: DOMÍNIO - PDF ESTRUTURA - RESULTADO]

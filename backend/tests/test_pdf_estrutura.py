@@ -1125,4 +1125,16 @@ def test_rodape_e_resumo_contam_separado_do_que_nao_foi_reconhecido() -> None:
     assert diagnostico["motivos"]["REPEATED_HEADER"] >= 1
     assert diagnostico["motivos"]["SUMMARY_OR_FOOTER"] >= 1
 # 🧪 [FIM: TESTE - RODAPE E RESUMO CONTAM SEPARADO DO QUE ]
+# 🧪 [INÍCIO: TESTE - VALOR EM TEXTO PRESERVA SINAL]
+def test_valor_em_texto_preserva_o_sinal_negativo() -> None:
+    # O menos pode vir ANTES (como no extrato), entre parenteses ou no fim (tolerancia de
+    # alguns bancos); o sinal precisa chegar igual ao `amount`/`type` do lancamento.
+    assert estrutura.valor_em_texto("(2,00)") == -200
+    assert estrutura.valor_em_texto("2,00-") == -200
+    assert estrutura.valor_em_texto("2,00 D") == -200
+    assert estrutura.valor_em_texto("-2,00") == -200
+    assert estrutura.valor_em_texto("2,00 C") == 200
+    assert estrutura.valor_em_texto("R$ 1.234,56") == 123456
+# 🧪 [FIM: TESTE - VALOR EM TEXTO PRESERVA SINAL]
+
 # 🧪 [FIM: TESTE - PDF_ESTRUTURA]

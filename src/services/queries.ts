@@ -115,6 +115,20 @@ export function invalidarFatia(resource: string): void {
   }
 }
 
+/**
+ * Lê uma fatia do CACHE sem ir à rede (`null` quando ela não está lá).
+ *
+ * É o outro lado do "instantâneo ao voltar": a tela pinta o que já conhece e REVALIDA por trás
+ * (`buscarFatia` depois de `invalidarFatia`). Quem usa deve tratar `null` como "não sei ainda" —
+ * nunca como "vazio".
+ */
+// 🔄 [INÍCIO: SERVIÇO - QUERIES - LER FATIA DO CACHE]
+export function lerFatiaDoCache<T>(resource: string, params: QueryParams = {}): T | null {
+  const chave = chaveDaFatia(resource, params);
+  return cache.has(chave) ? (cache.get(chave) as T) : null;
+}
+// 🔄 [FIM: SERVIÇO - QUERIES - LER FATIA DO CACHE]
+
 /** Busca (ou reaproveita do cache) uma fatia. Deduplica requisições em voo. */
 export async function buscarFatia<T>(resource: string, params: QueryParams = {}): Promise<T> {
   const chave = chaveDaFatia(resource, params);

@@ -6,6 +6,7 @@ import {
   chaveCasa,
   ehRotuloEstrutural,
   fatorPreferencial,
+  fatoresDaSelecao,
   LIMITE_DA_CHAVE,
   regraCasada,
   resolveCategory,
@@ -14,7 +15,7 @@ import {
   textoDaChave,
   validarChaveDaRegra,
 } from './categorizer.ts';
-import type { Category, CategoryKeyword, CategoryRule, Transaction } from '../types/index.ts';
+import type { Category, CategoryKeyword, CategoryRule, Counterparty, Transaction } from '../types/index.ts';
 
 const CATEGORIAS = [
   { id: 'c1', name: 'Transporte', categoryKey: 'transporte', icon: 'car', color: '#6366f1', type: 'expense', subcategories: [] },
@@ -287,4 +288,50 @@ describe('palavra da regra: literal, com teto (§45)', () => {
   });
 });
 // 🧪 [FIM: TESTE - PALAVRA DA REGRA LITERAL COM TETO 45]
+// 🧪 [INÍCIO: TESTE - FATORES DA SELECAO]
+describe('fatores da seleção — "Tornar permanente" em lote (§45)', () => {
+  const criarFator = (
+    kind: Counterparty['kind'],
+    name: string,
+    id?: string,
+  ): Counterparty => ({ kind, name, id });
+
+  it('deduplica o MESMO fator (kind + nome normalizado) e junta os itens', () => {
+    const itens = [
+      { id: 't1', fator: criarFator('merchant', 'Uber') },
+      { id: 't2', fator: criarFator('merchant', '  UBER  ') },
+      { id: 't3', fator: criarFator('merchant', 'Netflix') },
+    ];
+    const grupos = fatoresDaSelecao(itens, (item) => item.fator);
+    expect(grupos.map(({ fator }) => fator.name)).toEqual(['Uber', 'Netflix']);
+    expect(grupos[0].itens.map(({ id }) => id)).toEqual(['t1', 't2']);
+  });
+
+  it('a seleção MISTA (o antigo "Selecionar todos") devolve um grupo por estabelecimento', () => {
+    const itens = ['Padaria', 'Uber', 'Netflix'].map((name, indice) => ({
+      id: `t${indice}`,
+      fator: criarFator('merchant', name),
+    }));
+    expect(fatoresDaSelecao(itens, (item) => item.fator)).toHaveLength(3);
+  });
+
+  it('tipos diferentes do mesmo nome são regras distintas (a chave tem o kind)', () => {
+    const itens = [
+      { id: 't1', fator: criarFator('merchant', 'Ana') },
+      { id: 't2', fator: criarFator('person', 'Ana') },
+    ];
+    expect(fatoresDaSelecao(itens, (item) => item.fator)).toHaveLength(2);
+  });
+
+  it('ignora item sem fator e fator sem nome', () => {
+    const selecao: { id: string; fator: Counterparty | undefined }[] = [
+      { id: 't1', fator: undefined },
+      { id: 't2', fator: criarFator('unknown', '   ') },
+      { id: 't3', fator: criarFator('unknown', 'Pix recebido') },
+    ];
+    const grupos = fatoresDaSelecao(selecao, (item) => item.fator);
+    expect(grupos.map(({ itens }) => itens[0].id)).toEqual(['t3']);
+  });
+});
+// 🧪 [FIM: TESTE - FATORES DA SELECAO]
 // ⚙️ [FIM: LIB - CATEGORIZER]

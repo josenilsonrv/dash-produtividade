@@ -37,6 +37,12 @@ export interface ListFilterBarProps<T extends string = string> {
     placeholder: string;
     className?: string;
   };
+  /**
+   * Controles ESPECÍFICOS da tela (período, conta, tipo, faixa, ordem...) numa segunda linha.
+   * Existe para a Conciliação usar a MESMA barra das demais seções sem inventar um grid próprio:
+   * o que é comum (abas, resumo, busca) fica na régua única; o que é dela vem por aqui.
+   */
+  extra?: ReactNode;
   /** Exportação (CSV) — o botão desabilita quando não há o que exportar. */
   onExport?: () => void;
   exportDisabled?: boolean;
@@ -56,6 +62,7 @@ export function ListFilterBar<T extends string>({
   tabs,
   month,
   search,
+  extra,
   onExport,
   exportDisabled,
 }: ListFilterBarProps<T>) {
@@ -122,6 +129,9 @@ export function ListFilterBar<T extends string>({
           )}
         </div>
       )}
+
+      {/* `w-full`: os controles específicos quebram para a linha de baixo sem espremer os comuns. */}
+      {extra && <div className="flex w-full flex-wrap items-center gap-2">{extra}</div>}
     </div>
   );
 }

@@ -223,6 +223,44 @@ const tokensDoTexto = (value: string): Set<string> =>
 
 /** Similaridade de Jaccard entre dois nomes (0 a 1) — a mesma do backend. */
 // ⚙️ [FIM: LIB - CATEGORIZER - FATOR PREFERENCIAL]
+
+// ⚙️ [INÍCIO: LIB - CATEGORIZER - FATORES DA SELECAO]
+/**
+ * FATORES DISTINTOS de uma seleção — a régua do lote "Tornar permanente" (§45).
+ *
+ * Antes o lote exigia UM fator comum e desabilitava o checkbox quando a seleção misturava
+ * estabelecimentos ("Selecionar todos" ficava sem saída). Agora o lote cria UMA regra por fator:
+ * a chave é a MESMA do servidor (`kind` + nome normalizado) — itens do mesmo estabelecimento
+ * viram uma regra só, e tipos diferentes do mesmo nome continuam sendo regras distintas.
+ *
+ * Cada grupo carrega TODOS os itens da seleção com aquele fator: é daí que a tela tira as pontas
+ * da regra de transferência (a conta conhecida de cada lançamento).
+ */
+export interface FatorDaSelecao<T> {
+  fator: Counterparty;
+  itens: T[];
+}
+
+export function fatoresDaSelecao<T>(
+  itens: readonly T[],
+  fatorDe: (item: T) => Counterparty | undefined,
+): FatorDaSelecao<T>[] {
+  const porChave = new Map<string, FatorDaSelecao<T>>();
+  for (const item of itens) {
+    const fator = fatorDe(item);
+    const nome = String(fator?.name ?? '').trim();
+    if (!fator || !nome) continue;
+    const chave = `${fator.kind}|${normalizarNome(nome)}`;
+    const existente = porChave.get(chave);
+    if (existente) {
+      existente.itens.push(item);
+      continue;
+    }
+    porChave.set(chave, { fator, itens: [item] });
+  }
+  return [...porChave.values()];
+}
+// ⚙️ [FIM: LIB - CATEGORIZER - FATORES DA SELECAO]
 // ⚙️ [INÍCIO: LIB - CATEGORIZER - SIMILARIDADE DE NOMES]
 function similaridadeDeNomes(a: string, b: string): number {
   const ta = tokensDoTexto(a);

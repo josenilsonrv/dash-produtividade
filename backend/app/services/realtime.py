@@ -38,6 +38,10 @@ RECURSOS_POR_PREFIXO: dict[str, tuple[str, ...]] = {
     "mercadopago": ("accounts", "cards", "transactions", "importJobs"),
     # Ajuste de lastro (§61): cria lancamento de "Ajuste de saldo" e mexe no saldo das contas.
     "lastro": ("transactions", "accounts"),
+    # Conciliacao (§44): cada acao muda o lancamento (tipo/conta/categoria/pontas), o saldo das
+    # contas e, no descartar, o proprio lote. Sem esta entrada o aviso sairia como "conciliation",
+    # que nenhuma colecao do front escuta — e a fila de outra aba ficava velha ate um F5.
+    "conciliation": ("transactions", "accounts", "importJobs"),
     "workspaces": ("*",),  # remover a empresa apaga dados de varios recursos
     "admin": ("*",),  # reset/restauracao mexem em tudo
     "bootstrap": ("*",),  # primeiro acesso adota o acervo sem dono

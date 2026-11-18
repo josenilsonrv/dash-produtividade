@@ -117,4 +117,331 @@ def test_descartar_remove_e_registra_o_ignorado(client: TestClient, db_session: 
     assert len(ignorados) == 1
     assert ignorados[0].kind == 'undone'
 # 🧪 [FIM: TESTE - CONCILIACAO CASCATA - DESCARTAR]
+# 🧪 [INÍCIO: TESTE - CONCILIACAO CASCATA - FILTROS]
+def test_fila_filtra_por_busca_periodo_conta_tipo_e_valor(
+    client: TestClient, db_session: Session
+) -> None:
+    _semear(db_session)
+    # Uma receita na CONTA B prova o filtro por conta (a semeadura base so' usa a conta A).
+    db_session.add(
+        Transaction(
+            id="tRecB",
+            workspaceId=WS,
+            type="income",
+            description="Pix conta B",
+            amount=250,
+            date="2026-09-10",
+            accountId="accB",
+            status="paid",
+            source="pdf",
+            reconciled=False,
+            conciliationStage="receita",
+        )
+    )
+    db_session.commit()
+
+    # BUSCA por nome/descricao — a mesma regua da tela de Transacoes.
+    fila = client.get(
+        "/api/conciliation/queue", params={"workspaceId": WS, "busca": "Padaria"}
+    ).json()
+    assert [t["id"] for t in fila["grupos"]["triagem"]] == ["tTri"]
+    assert fila["counts"]["triagem"] == 1
+    assert fila["counts"]["categoria"] == 0
+    assert fila["countsTotais"]["triagem"] == 2  # o total continua SEM filtro
+
+    # A MESMA regua cobre a ORIGEM (`mercadopago`) e a descricao (`Mercado`).
+    fila = client.get(
+        "/api/conciliation/queue", params={"workspaceId": WS, "busca": "Mercado"}
+    ).json()
+    assert [t["id"] for t in fila["grupos"]["triagem"]] == ["tDesc"]
+    assert [t["id"] for t in fila["grupos"]["categoria"]] == ["tCat"]
+
+    # BUSCA pelo NOME DA CONTA (valor resolvido que a tabela mostra).
+    fila = client.get(
+        "/api/conciliation/queue", params={"workspaceId": WS, "busca": "Conta B"}
+    ).json()
+    assert [t["id"] for t in fila["grupos"]["receita"]] == ["tRecB"]
+
+    # PERIODO (de/ate).
+    fila = client.get(
+        "/api/conciliation/queue",
+        params={"workspaceId": WS, "de": "2026-09-03", "ate": "2026-09-05"},
+    ).json()
+    assert [t["id"] for t in fila["grupos"]["categoria"]] == ["tCat"]
+    assert [t["id"] for t in fila["grupos"]["transferencia"]] == ["tTrans"]
+    assert [t["id"] for t in fila["grupos"]["concluido"]] == ["tDone"]
+    assert fila["counts"]["triagem"] == 0
+
+    # CONTA (origem OU destino).
+    fila = client.get(
+        "/api/conciliation/queue", params={"workspaceId": WS, "conta": "accB"}
+    ).json()
+    assert [t["id"] for t in fila["grupos"]["receita"]] == ["tRecB"]
+
+    # TIPO.
+    fila = client.get(
+        "/api/conciliation/queue", params={"workspaceId": WS, "tipo": "income"}
+    ).json()
+    assert [t["id"] for t in fila["grupos"]["receita"]] == ["tRecB", "tRec"]
+
+    # FAIXA DE VALOR.
+    fila = client.get(
+        "/api/conciliation/queue",
+        params={"workspaceId": WS, "valorMin": 80, "valorMax": 100},
+    ).json()
+    assert [t["id"] for t in fila["grupos"]["categoria"]] == ["tCat"]
+    assert [t["id"] for t in fila["grupos"]["transferencia"]] == ["tTrans"]
+
+
+def test_fila_recusa_filtros_invalidos(client: TestClient, db_session: Session) -> None:
+    _semear(db_session)
+    invalidos = [
+        {"workspaceId": WS, "tipo": "pix"},
+        {"workspaceId": WS, "de": "31/12/2026"},
+        {"workspaceId": WS, "de": "2026-09-10", "ate": "2026-09-01"},
+        {"workspaceId": WS, "valorMin": 100, "valorMax": 10},
+    ]
+    for params in invalidos:
+        resposta = client.get("/api/conciliation/queue", params=params)
+        assert resposta.status_code == 422, resposta.text
+# 🧪 [FIM: TESTE - CONCILIACAO CASCATA - FILTROS]
+
+# 🧪 [INÍCIO: TESTE - CONCILIACAO CASCATA - DIRECAO DA TRANSFERENCIA]
+def test_despesa_marcada_como_transferencia_mantem_a_origem(
+    client: TestClient, db_session: Session
+) -> None:
+    _semear(db_session)
+
+    item = client.post('/api/conciliation/tTri/classify', json={'type': 'transfer'}).json()
+
+    assert item['type'] == 'transfer'
+    assert item['accountId'] == 'accA'
+    assert not item['toAccountId']
+    assert item['conciliationStage'] == 'transferencia'
+    assert item['reconciled'] is False
+
+    fila = client.get('/api/conciliation/queue', params={'workspaceId': WS}).json()
+    pendente = next(t for t in fila['grupos']['transferencia'] if t['id'] == 'tTri')
+    assert pendente['motivo'] == 'SEM_DESTINO'
+
+    resolvido = client.post(
+        '/api/conciliation/transfers/tTri/resolve', json={'destinoId': 'accB'}
+    ).json()
+    assert resolvido['accountId'] == 'accA'
+    assert resolvido['toAccountId'] == 'accB'
+    assert resolvido['conciliationStage'] == 'concluido'
+    assert resolvido['reconciled'] is True
+
+
+def test_receita_marcada_como_transferencia_vira_o_destino(
+    client: TestClient, db_session: Session
+) -> None:
+    _semear(db_session)
+
+    item = client.post('/api/conciliation/tRec/classify', json={'type': 'transfer'}).json()
+
+    assert item['type'] == 'transfer'
+    assert item['accountId'] == ''
+    assert item['toAccountId'] == 'accA'
+    assert item['conciliationStage'] == 'transferencia'
+
+    fila = client.get('/api/conciliation/queue', params={'workspaceId': WS}).json()
+    pendente = next(t for t in fila['grupos']['transferencia'] if t['id'] == 'tRec')
+    assert pendente['motivo'] == 'SEM_ORIGEM'
+
+    resolvido = client.post(
+        '/api/conciliation/transfers/tRec/resolve', json={'origemId': 'accB'}
+    ).json()
+    assert resolvido['accountId'] == 'accB'
+    assert resolvido['toAccountId'] == 'accA'
+    assert resolvido['conciliationStage'] == 'concluido'
+
+
+def test_triagem_em_lote_tambem_respeita_a_direcao(
+    client: TestClient, db_session: Session
+) -> None:
+    _semear(db_session)
+
+    resposta = client.post(
+        '/api/conciliation/bulk',
+        json={
+            'action': 'classify',
+            'transactionIds': ['tTri', 'tRec'],
+            'params': {'type': 'transfer'},
+        },
+    )
+
+    assert resposta.status_code == 200, resposta.text
+    tri = db_session.get(Transaction, 'tTri')
+    rec = db_session.get(Transaction, 'tRec')
+    assert (tri.accountId, tri.toAccountId) == ('accA', None)
+    assert (rec.accountId, rec.toAccountId) == ('', 'accA')
+# 🧪 [FIM: TESTE - CONCILIACAO CASCATA - DIRECAO DA TRANSFERENCIA]
+
+# 🧪 [INÍCIO: TESTE - CONCILIACAO CASCATA - RESGATE E APLICACAO]
+def test_resgate_e_aplicacao_sao_transferencias_neutras(
+    client: TestClient, db_session: Session
+) -> None:
+    _semear(db_session)
+
+    # Resgate: dinheiro ENTRA na conta do lancamento (destino), falta a origem (pote/investimento).
+    resgate = client.post(
+        '/api/conciliation/tRec/classify',
+        json={'type': 'transfer', 'transferKind': 'resgate'},
+    ).json()
+    assert resgate['type'] == 'transfer'
+    assert 'resgate' in resgate['tags']
+    assert resgate['conciliationStage'] == 'transferencia'
+    assert resgate['accountId'] == ''
+    assert resgate['toAccountId'] == 'accA'
+
+    # Aplicacao: dinheiro SAI da conta do lancamento (origem), falta o destino (pote/investimento).
+    aplicacao = client.post(
+        '/api/conciliation/tTri/classify',
+        json={'type': 'transfer', 'transferKind': 'aplicacao'},
+    ).json()
+    assert aplicacao['type'] == 'transfer'
+    assert 'aplicacao' in aplicacao['tags']
+    assert aplicacao['conciliationStage'] == 'transferencia'
+    assert aplicacao['accountId'] == 'accA'
+    assert not aplicacao['toAccountId']
+
+    # Sair de transferencia remove a etiqueta (nao pode virar despesa "aplicacao").
+    despesa = client.post('/api/conciliation/tTri/classify', json={'type': 'expense'}).json()
+    assert despesa['type'] == 'expense'
+    assert 'aplicacao' not in despesa['tags']
+
+
+def test_transfer_kind_invalido_responde_422(client: TestClient, db_session: Session) -> None:
+    _semear(db_session)
+
+    invalido = client.post(
+        '/api/conciliation/tTri/classify',
+        json={'type': 'transfer', 'transferKind': 'pix'},
+    )
+    assert invalido.status_code == 422, invalido.text
+
+    combinacao = client.post(
+        '/api/conciliation/tTri/classify',
+        json={'type': 'expense', 'transferKind': 'resgate'},
+    )
+    assert combinacao.status_code == 422, combinacao.text
+def test_lote_resgate_aplicacao_processa_todos_os_selecionados(
+    client: TestClient, db_session: Session
+) -> None:
+    _semear(db_session)
+    ids = ['tTri', 'tRec', 'tCat']
+
+    resposta = client.post(
+        '/api/conciliation/bulk',
+        json={
+            'action': 'classify',
+            'transactionIds': ids,
+            'params': {'type': 'transfer', 'transferKind': 'resgate'},
+        },
+    )
+
+    assert resposta.status_code == 200, resposta.text
+    assert resposta.json()['updated'] == len(ids)
+    for transaction_id in ids:
+        row = db_session.get(Transaction, transaction_id)
+        assert row is not None
+        assert row.type == 'transfer'
+        assert row.conciliationStage == 'transferencia'
+        assert 'resgate' in row.tags
+
+# 🧪 [FIM: TESTE - CONCILIACAO CASCATA - RESGATE E APLICACAO]
+
+# 🧪 [INÍCIO: TESTE - CONCILIACAO CASCATA - PONTAS NA TRIAGEM]
+def test_triagem_com_as_pontas_conclui_a_transferencia_numa_escrita(
+    client: TestClient, db_session: Session
+) -> None:
+    '''§44 (Fase 2): "Conciliar (1 passo)" — a MESMA escrita classifica e completa as pontas.'''
+    _semear(db_session)
+
+    item = client.post(
+        '/api/conciliation/tTri/classify',
+        json={'type': 'transfer', 'origemId': 'accA', 'destinoId': 'accB'},
+    ).json()
+
+    assert item['type'] == 'transfer'
+    assert (item['accountId'], item['toAccountId']) == ('accA', 'accB')
+    assert item['conciliationStage'] == 'concluido'
+    assert item['reconciled'] is True
+    assert item['categoryId']  # transferencia tem categoria NEUTRA (nao e' despesa)
+
+    fila = client.get('/api/conciliation/queue', params={'workspaceId': WS}).json()
+    assert all(t['id'] != 'tTri' for t in fila['grupos']['transferencia'])
+
+
+def test_triagem_com_uma_ponta_so_continua_na_etapa_transferencia(
+    client: TestClient, db_session: Session
+) -> None:
+    '''A ponta informada entra; faltando a outra, o item segue na etapa TRANSFERENCIA.'''
+    _semear(db_session)
+
+    item = client.post(
+        '/api/conciliation/tRec/classify',
+        json={'type': 'transfer', 'destinoId': 'accB'},
+    ).json()
+
+    assert item['accountId'] == ''
+    assert item['toAccountId'] == 'accB'
+    assert item['conciliationStage'] == 'transferencia'
+    assert item['reconciled'] is False
+
+
+def test_triagem_conclui_transferencia_que_ja_veio_completa(
+    client: TestClient, db_session: Session
+) -> None:
+    '''Importada com as DUAS pontas: a triagem nao pede um segundo passo para concluir.'''
+    _semear(db_session)
+    db_session.add(
+        Transaction(
+            id='tTransOk',
+            workspaceId=WS,
+            type='transfer',
+            description='Completa',
+            amount=50,
+            date='2026-09-08',
+            accountId='accA',
+            toAccountId='accB',
+            status='paid',
+            source='pdf',
+            reconciled=False,
+        )
+    )
+    db_session.commit()
+
+    item = client.post('/api/conciliation/tTransOk/classify', json={'type': 'transfer'}).json()
+
+    assert (item['accountId'], item['toAccountId']) == ('accA', 'accB')
+    assert item['conciliationStage'] == 'concluido'
+    assert item['reconciled'] is True
+
+
+def test_triagem_recusa_a_mesma_conta_nas_pontas(
+    client: TestClient, db_session: Session
+) -> None:
+    _semear(db_session)
+
+    resposta = client.post(
+        '/api/conciliation/tTri/classify',
+        json={'type': 'transfer', 'origemId': 'accA', 'destinoId': 'accA'},
+    )
+    assert resposta.status_code == 422, resposta.text
+
+
+def test_triagem_recusa_conta_inexistente_nas_pontas(
+    client: TestClient, db_session: Session
+) -> None:
+    _semear(db_session)
+
+    resposta = client.post(
+        '/api/conciliation/tTri/classify',
+        json={'type': 'transfer', 'destinoId': 'accFantasma'},
+    )
+    assert resposta.status_code == 404, resposta.text
+# 🧪 [FIM: TESTE - CONCILIACAO CASCATA - PONTAS NA TRIAGEM]
+
 # 🧪 [FIM: TESTE - CONCILIACAO CASCATA]

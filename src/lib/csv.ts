@@ -69,7 +69,28 @@ export function parseCsv(text: string, delimiter?: string): CsvTable {
 // ⚙️ [INÍCIO: LIB - CSV - PARSE AMOUNT]
 export function parseAmount(raw: string): number {
   if (!raw) return 0;
-  const cleaned = raw.replace(/[^\d,.-]/g, '').trim();
+  let texto = String(raw).trim();
+  if (!texto) return 0;
+
+  let negativo = false;
+  // Marcador contabil `D`/`C` (D = debito/saida; C = credito/entrada).
+  const marcador = /([DC])\s*$/i.exec(texto);
+  if (marcador) {
+    if (marcador[1].toUpperCase() === 'D') negativo = true;
+    texto = texto.slice(0, marcador.index).trim();
+  }
+  // Negativo entre parenteses: `(2,00)`.
+  if (/^\(.*\)$/.test(texto)) {
+    negativo = true;
+    texto = texto.slice(1, -1).trim();
+  }
+  // Menos no FIM (`2,00-`): tolerancia de alguns bancos. A EXIBICAO usa o menos a ESQUERDA.
+  if (/-$/.test(texto)) {
+    negativo = true;
+    texto = texto.slice(0, -1).trim();
+  }
+
+  const cleaned = texto.replace(/[^\d,.-]/g, '').trim();
   if (!cleaned) return 0;
   let normalized = cleaned;
   if (cleaned.includes(',') && cleaned.includes('.')) {
@@ -80,7 +101,8 @@ export function parseAmount(raw: string): number {
     normalized = cleaned.replace(',', '.');
   }
   const value = Number(normalized);
-  return Number.isFinite(value) ? value : 0;
+  if (!Number.isFinite(value)) return 0;
+  return negativo ? -Math.abs(value) : value;
 }
 
 /** Normaliza datas em `YYYY-MM-DD` (aceita ISO e dd/mm/aaaa). */

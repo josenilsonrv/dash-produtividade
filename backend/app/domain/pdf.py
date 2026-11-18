@@ -64,8 +64,15 @@ NAO_E_LANCAMENTO_FATURA = re.compile(
 DATA_NO_INICIO = re.compile(r"^\s*(\d{1,2})[/\-.](\d{1,2})(?:[/\-.](\d{2,4}))?\s*")
 
 _MONTANTE = r"(?:\d{1,3}(?:\.\d{3})*,\d{2}|\d+,\d{2}|\d+\.\d{2})"
+# O valor pode vir com sinal ANTES (`-2,00`), DEPOIS (`2,00-`), entre PARENTESES
+# (`(2,00)` — negativo contabil) ou com marcador `D`/`C`. O `para_centavos` logo abaixo ja'
+# entende todas essas formas: o regex so' precisa entregar o TOKEN inteiro para ele.
 VALOR_NO_FIM = re.compile(
-    r"(-)?\s*(?:R\$\s*)?(" + _MONTANTE + r")\s*([DC])?\s*$", re.IGNORECASE
+    r"(?:"
+    r"\(\s*(?:-\s*)?(?:R\$\s*)?(?:-\s*)?(?:" + _MONTANTE + r")\s*\)"
+    r"|(?:-\s*)?(?:R\$\s*)?(?:-\s*)?(?:" + _MONTANTE + r")\s*(?:[DC])?\s*-?"
+    r")\s*$",
+    re.IGNORECASE,
 )
 
 # Palavras que indicam ENTRADA de dinheiro (receita) quando a linha nao traz marcador.
@@ -477,6 +484,17 @@ def e_data(valor: str, ano_padrao: int | None = None) -> str | None:
 # ⚙️ [FIM: DOMÍNIO - PDF - E DATA]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - PDF - MARCADOR DO VALOR]
+_MARCADOR_NO_VALOR = re.compile(r"([DC])\s*\)?\s*-?\s*$", re.IGNORECASE)
+
+
+def _marcador_do_valor(texto: str) -> str | None:
+    """Marcador `D`/`C` que fecha o token do valor (quando existe)."""
+    achado = _MARCADOR_NO_VALOR.search(str(texto or ""))
+    return achado.group(1).upper() if achado else None
+# ⚙️ [FIM: DOMÍNIO - PDF - MARCADOR DO VALOR]
+
+
 # ⚙️ [INÍCIO: DOMÍNIO - PDF - E ENTRADA]
 def _e_entrada(descricao: str, marcador: str | None, negativo: bool) -> bool:
     """Receita? Marcador `C`/`D` manda; sem ele, decide pela descricao (e `-` = despesa)."""
@@ -523,20 +541,16 @@ def _parse_linhas(
             ignoradas += 1
             continue
 
-        try:
-            montante = _para_float(valor.group(2))
-        except ValueError:
-            ignoradas += 1
-            continue
-        if montante == 0:
+        centavos = para_centavos(valor.group(0))
+        if centavos is None or centavos == 0:
             ignoradas += 1
             continue
 
-        entrada = _e_entrada(descricao, valor.group(3), bool(valor.group(1)))
+        entrada = _e_entrada(descricao, _marcador_do_valor(valor.group(0)), centavos < 0)
         item: dict[str, Any] = {
             "date": _data_iso(data.group(1), data.group(2), data.group(3), ano),
             "description": descricao,
-            "amount": abs(montante),
+            "amount": centavos_para_reais(abs(centavos)),
             "type": "income" if entrada else "expense",
         }
         if parcelas:

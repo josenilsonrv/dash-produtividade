@@ -8,8 +8,11 @@ export interface DataListPanelProps {
   metrics?: ReactNode;
   /** Barra de filtros/busca/abas. */
   filters?: ReactNode;
-  /** Tabela/lista de registros. */
-  children: ReactNode;
+  /**
+   * Tabela/lista de registros. **Opcional**: telas cujo conteúdo são vários cards (a cascata da
+   * Conciliação) usam o painel só para as faixas de indicadores + filtros e desenham o resto fora.
+   */
+  children?: ReactNode;
   className?: string;
 }
 
@@ -23,7 +26,7 @@ export const DataListPanel: React.FC<DataListPanelProps> = ({ metrics, filters, 
   <Card className={className}>
     {metrics && <div className="border-b border-gray-200/80 dark:border-gray-700/70">{metrics}</div>}
     {filters && <div className="p-4 border-b border-gray-200/80 dark:border-gray-700/70">{filters}</div>}
-    <div className="p-4">{children}</div>
+    {children && <div className="p-4">{children}</div>}
   </Card>
 );
 // 🎨 [FIM: COMPONENTE - DATALISTPANEL - DATA LIST PANEL]

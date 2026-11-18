@@ -9,16 +9,20 @@
  * passa pelo FLUXO ÚNICO do servidor (`domain.lancamentos.atualizar`, §50) + a trava §59.
  */
 import { api } from './api.ts';
+import { buscarFatia, invalidarFatia, lerFatiaDoCache } from './queries.ts';
 import type { Transaction } from '../types/index.ts';
 
 /** Motivo do caso: falta o DESTINO ou a conta de origem citada não existe mais. */
-export type MotivoDaTransferencia = 'SEM_DESTINO' | 'ORIGEM_INEXISTENTE';
+export type MotivoDaTransferencia = 'SEM_DESTINO' | 'SEM_ORIGEM' | 'ORIGEM_INEXISTENTE';
 
 /** As etapas da cascata (§44) — `triagem` é a coluna NULA (ainda não classificada). */
 export type EtapaDaConciliacao = 'triagem' | 'receita' | 'transferencia' | 'categoria' | 'concluido';
 
 /** O tipo que a TRIAGEM decide. */
 export type TipoDaTriagem = 'income' | 'expense' | 'transfer';
+
+/** Semantica da transferencia: resgate (volta do investimento/pote) ou aplicacao (vai para ele). */
+export type TransferKind = 'resgate' | 'aplicacao';
 
 /** Um item da cascata: o lançamento INTEIRO + a etapa em que ele está. */
 export interface ItemDaConciliacao extends Transaction {
@@ -31,6 +35,13 @@ export interface ItemDaConciliacao extends Transaction {
 export interface FilaDaConciliacao {
   grupos: Record<EtapaDaConciliacao, ItemDaConciliacao[]>;
   counts: Record<EtapaDaConciliacao, number>;
+  /** Contadores SEM filtro — a tela mostra “3 de 120” sem mentir. */
+  countsTotais?: Record<EtapaDaConciliacao, number>;
+  /**
+   * Janela (em dias) aplicada ao bloco **Concluídos** na leitura (`0` = sem janela). Vem do
+   * servidor para a tela poder dizer o que está mostrando (etapa F do carregamento).
+   */
+  diasConcluidos?: number;
 }
 
 /** Um caso de transferência sem contraparte — o que a Conciliação mostra. */
@@ -64,15 +75,129 @@ export function fetchFilaDaConciliacao(
   return api.get<FilaDaConciliacao>(`/conciliation/queue?${params.toString()}`);
 }
 
-/** POST /api/conciliation/{id}/classify — TRIAGEM: diz se é receita, transferência ou despesa. */
+/*
+ * FILA INSTANTÂNEA AO VOLTAR (etapa E do carregamento).
+ *
+ * A tela guarda a última fila desta sessão (cache por workspace, da camada de FATIAS) e a pinta na
+ * hora; a revalidação vem por trás. Antes, toda visita recomeçava do zero e o usuário encarava o
+ * esqueleto/espera mesmo quando nada tinha mudado.
+ */
+// 🔄 [INÍCIO: SERVIÇO - CONCILIATION - FILA EM CACHE]
+const RECURSO_DA_FILA = 'conciliation/queue';
+
+/** Janela padrão do bloco Concluídos (dias). `0` = sem janela (histórico inteiro). */
+export const DIAS_CONCLUIDOS_PADRAO = 30;
+
+// 🔄 [INÍCIO: SERVIÇO - CONCILIATION - FILTROS]
+export type TipoDoFiltro = '' | 'income' | 'expense' | 'transfer';
+
+export interface FiltrosDaConciliacao {
+  busca?: string;
+  de?: string;
+  ate?: string;
+  conta?: string;
+  tipo?: TipoDoFiltro;
+  valorMin?: number | '';
+  valorMax?: number | '';
+}
+
+export const FILTROS_VAZIOS: FiltrosDaConciliacao = {
+  busca: '',
+  de: '',
+  ate: '',
+  conta: '',
+  tipo: '',
+  valorMin: '',
+  valorMax: '',
+};
+
+/** Params do servidor — vazios NÃO entram na URL (nem na chave de cache). */
+export function filtrosParaParams(
+  filtros: FiltrosDaConciliacao,
+): Record<string, string | number> {
+  const params: Record<string, string | number> = {};
+  const busca = String(filtros.busca ?? '').trim();
+  if (busca) params.busca = busca;
+  if (filtros.de) params.de = filtros.de;
+  if (filtros.ate) params.ate = filtros.ate;
+  if (filtros.conta) params.conta = filtros.conta;
+  if (filtros.tipo) params.tipo = filtros.tipo;
+  for (const chave of ['valorMin', 'valorMax'] as const) {
+    const valor = filtros[chave];
+    if (valor === '' || valor == null) continue;
+    const numero = Number(valor);
+    if (Number.isFinite(numero)) params[chave] = numero;
+  }
+  return params;
+}
+
+/** Quantos filtros estão ativos (o chip “N filtros” da tela). */
+export function filtrosAtivos(filtros: FiltrosDaConciliacao): number {
+  return Object.keys(filtrosParaParams(filtros)).length;
+}
+
+/** A tela está filtrada? (o cache instantâneo só vale para a fila SEM filtro). */
+export function temFiltros(filtros: FiltrosDaConciliacao): boolean {
+  return filtrosAtivos(filtros) > 0;
+}
+// 🔄 [FIM: SERVIÇO - CONCILIATION - FILTROS]
+
+/** A fila já conhecida nesta sessão (`null` = "ainda não sei" — nunca "vazio"). */
+export function lerFilaEmCache(
+  limite = 200,
+  diasConcluidos = DIAS_CONCLUIDOS_PADRAO,
+): FilaDaConciliacao | null {
+  return lerFatiaDoCache<FilaDaConciliacao>(RECURSO_DA_FILA, { limite, diasConcluidos });
+}
+
+/**
+ * Relê a fila do SERVIDOR descartando o cache antes: aqui queremos o estado ATUAL (o cache serve
+ * para pintar a tela, não para responder à revalidação). Duas chamadas simultâneas continuam
+ * virando UMA requisição (dedupe em voo da camada de fatias).
+ *
+ * `diasConcluidos` recorta o bloco **Concluídos** no servidor (§44/etapa F): é o bloco que cresce
+ * sem parar e já foi revisado quando foi concluído.
+ */
+export function carregarFila(
+  limite = 200,
+  diasConcluidos = DIAS_CONCLUIDOS_PADRAO,
+  filtros: FiltrosDaConciliacao = FILTROS_VAZIOS,
+): Promise<FilaDaConciliacao> {
+  invalidarFatia('conciliation');
+  return buscarFatia<FilaDaConciliacao>(RECURSO_DA_FILA, {
+    limite,
+    diasConcluidos,
+    ...filtrosParaParams(filtros),
+  });
+}
+// 🔄 [FIM: SERVIÇO - CONCILIATION - FILA EM CACHE]
+
+/** As PONTAS que a própria linha da TRIAGEM pode completar (§44, Fase 2). */
+export interface PontasDaTransferencia {
+  origemId?: string;
+  destinoId?: string;
+}
+
+/**
+ * POST /api/conciliation/{id}/classify — TRIAGEM: diz se é receita, transferência ou despesa.
+ *
+ * Com `pontas`, a MESMA escrita completa a transferência (origem + destino) e conclui o item —
+ * é o "Conciliar (1 passo)" da linha. Sem elas, o comportamento é o de sempre (a transferência
+ * segue para a etapa das pontas).
+ */
 export function classificarConciliacao(
   transactionId: string,
   tipo: TipoDaTriagem,
   semCategoria = false,
+  transferKind?: TransferKind,
+  pontas?: PontasDaTransferencia,
 ): Promise<Transaction> {
   return api.post<Transaction>(`/conciliation/${encodeURIComponent(transactionId)}/classify`, {
     type: tipo,
     semCategoria,
+    ...(transferKind ? { transferKind } : {}),
+    ...(pontas?.origemId ? { origemId: pontas.origemId } : {}),
+    ...(pontas?.destinoId ? { destinoId: pontas.destinoId } : {}),
   });
 }
 

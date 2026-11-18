@@ -138,4 +138,36 @@ def test_bulk_sem_ids_e_action_invalida(client: TestClient, db_session: Session)
     assert faltando.status_code == 404
     assert db_session.get(Transaction, 'tCat').conciliationStage == 'categoria'
 # 🧪 [FIM: TESTE - CONCILIACAO LOTE - VALIDACOES]
+# 🧪 [INÍCIO: TESTE - CONCILIACAO LOTE - CLASSIFY COM PONTAS]
+def test_bulk_classify_com_as_pontas_conclui_e_rebaseia_uma_vez(
+    client: TestClient, db_session: Session
+) -> None:
+    '''A triagem em lote tambem completa as pontas na MESMA operacao (§44, Fase 2).'''
+    _semear(db_session)
+
+    resultado = client.post(
+        '/api/conciliation/bulk',
+        json={
+            'action': 'classify',
+            'transactionIds': ['tTri1', 'tTri2'],
+            'params': {'type': 'transfer', 'origemId': 'accA', 'destinoId': 'accB'},
+        },
+    ).json()
+
+    assert resultado['updated'] == 2
+    # As DUAS contas foram tocadas numa UNICA passada de re-base. O contador diz quantas
+    # precisaram de AJUSTE (as que ja' estavam certas nao entram); a garantia real e' o saldo
+    # final bater com a soma das movimentacoes (assercoes abaixo).
+    assert 1 <= resultado['saldosReconciliados'] <= 2
+
+    for tid in ('tTri1', 'tTri2'):
+        row = db_session.get(Transaction, tid)
+        assert row.type == 'transfer'
+        assert (row.accountId, row.toAccountId) == ('accA', 'accB')
+        assert row.conciliationStage == 'concluido' and row.reconciled is True
+
+    assert db_session.get(Account, 'accA').balance == saldo_das_movimentacoes(db_session, 'accA')
+    assert db_session.get(Account, 'accB').balance == saldo_das_movimentacoes(db_session, 'accB')
+# 🧪 [FIM: TESTE - CONCILIACAO LOTE - CLASSIFY COM PONTAS]
+
 # 🧪 [FIM: TESTE - CONCILIACAO LOTE]

@@ -18,6 +18,8 @@ marca `userEdited`, §50), `balances.assert_pagamento_em_conta_corrente` (§59) 
 '''
 from __future__ import annotations
 
+from datetime import date
+
 from typing import Any
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Query
@@ -90,21 +92,100 @@ def _aplicar(db: Session, row: Transaction, dados: dict[str, Any]) -> None:
 
 
 # 🔄 [INÍCIO: ROTA - CONCILIATION - DADOS DA ACAO]
-def _dados_classify(db: Session, params: dict[str, Any], user_id: str | None) -> dict[str, Any]:
-    '''§44 TRIAGEM: o `dados` da reclassificacao (compartilhado entre a rota unitaria e o LOTE).'''
+# 🔄 [INÍCIO: ROTA - CONCILIATION - PONTAS NA TRIAGEM]
+def _pontas_da_triagem(
+    db: Session, row: Transaction, params: dict[str, Any], dados: dict[str, Any]
+) -> dict[str, Any]:
+    '''§44 — a TRIAGEM pode completar as PONTAS na MESMA escrita.
+
+    `origemId`/`destinoId` vem da propria linha ("Conciliar (1 passo)"). A ponta que o extrato
+    ja' conhece entra sozinha (a direcao vem do sinal, `_dados_classify`). Com as DUAS pontas o
+    item CONCLUI — transferencia e' neutra e nao passa pela categoria; com UMA, ele segue na
+    etapa TRANSFERENCIA, como antes.
+
+    A conta informada precisa existir no MESMO workspace (404) e origem != destino (422) — a
+    mesma regua do `_dados_resolve`. Transferencia JA' completa com origem == destino continua
+    valendo: e' o credito sem contrapartida legitimo do §47.
+    '''
+    origem_param = str(params.get('origemId') or '').strip()
+    destino_param = str(params.get('destinoId') or '').strip()
+    for conta_id in (origem_param, destino_param):
+        if not conta_id:
+            continue
+        conta = db.get(Account, conta_id)
+        if conta is None or conta.workspaceId != row.workspaceId:
+            raise HTTPException(404, 'Conta nao encontrada.')
+
+    origem_base = dados['accountId'] if 'accountId' in dados else row.accountId
+    destino_base = dados['toAccountId'] if 'toAccountId' in dados else row.toAccountId
+    origem = origem_param or str(origem_base or '').strip()
+    destino = destino_param or str(destino_base or '').strip()
+
+    if (origem_param or destino_param) and origem and destino and origem == destino:
+        raise HTTPException(
+            422,
+            'A origem e o destino nao podem ser a MESMA conta (vira credito sem contrapartida).',
+        )
+
+    resultado: dict[str, Any] = {}
+    if origem:
+        resultado['accountId'] = origem
+    if destino:
+        resultado['toAccountId'] = destino
+    if origem and destino:
+        resultado['conciliationStage'] = ETAPA_CONCLUIDO
+    return resultado
+# 🔄 [FIM: ROTA - CONCILIATION - PONTAS NA TRIAGEM]
+
+
+def _dados_classify(
+    db: Session, row: Transaction, params: dict[str, Any], user_id: str | None
+) -> dict[str, Any]:
+    '''§44 TRIAGEM: o `dados` da reclassificacao (compartilhado entre a rota unitaria e o LOTE).
+
+    A DIRECAO da transferencia vem do SINAL do extrato: numa DESPESA a conta do lancamento e' a
+    ORIGEM (falta o DESTINO); numa RECEITA ela e' o DESTINO (falta a ORIGEM). Sem esta troca, uma
+    entrada marcada como transferencia seria lida como saida e o usuario escolheria a ponta errada.
+    '''
     tipo = str(params.get('type') or '').strip().lower()
     if tipo not in ('income', 'expense', 'transfer'):
         raise HTTPException(422, 'type deve ser income, expense ou transfer.')
     sem_categoria = bool(params.get('semCategoria'))
+    kind = str(params.get('transferKind') or '').strip().lower()
+    if kind and tipo != 'transfer':
+        raise HTTPException(422, 'transferKind so vale para type=transfer.')
+    if kind and kind not in ('resgate', 'aplicacao'):
+        raise HTTPException(422, 'transferKind deve ser resgate ou aplicacao.')
     dados: dict[str, Any] = {'type': tipo}
+    tags_atuais = [str(tag) for tag in (row.tags or [])]
+    tags_sem_kind = [tag for tag in tags_atuais if tag not in ('resgate', 'aplicacao')]
     if tipo == 'transfer':
         dados['categoryId'] = categoria_de_transferencia(db, user_id=user_id)
         dados['categorySource'] = 'system'
         dados['conciliationStage'] = ETAPA_TRANSFERENCIA
+        conta = str(row.accountId or '').strip()
+        if str(row.type or '') == 'income':
+            # Entrou nesta conta: ela e' o DESTINO; falta a ORIGEM (de onde saiu).
+            dados['accountId'] = ''
+            dados['toAccountId'] = conta or row.toAccountId
+        elif str(row.type or '') == 'expense':
+            # Saiu desta conta: ela e' a ORIGEM; falta o DESTINO (para onde foi).
+            dados['accountId'] = conta
+            dados['toAccountId'] = None
+        # Ja' era transferencia: preserva as pontas que o extrato/provedor trouxe.
+        if kind:
+            dados['tags'] = [*tags_sem_kind, kind]
+        elif tags_sem_kind != tags_atuais:
+            dados['tags'] = tags_sem_kind
+        # §44 (Fase 2) — a TRIAGEM pode completar as PONTAS na MESMA escrita.
+        dados.update(_pontas_da_triagem(db, row, params, dados))
     else:
         # Tipo diferente de transferencia zera o destino (nao faz sentido em receita/despesa).
         dados['toAccountId'] = None
         dados['conciliationStage'] = ETAPA_CONCLUIDO if sem_categoria else etapa_para_tipo(tipo)
+        # Sair de transferencia nao pode deixar a etiqueta de resgate/aplicacao para tras.
+        if tags_sem_kind != tags_atuais:
+            dados['tags'] = tags_sem_kind
     return dados
 
 
@@ -141,6 +222,9 @@ def _dados_resolve(
         dados['toAccountId'] = None
         # Converter NAO era transferencia: a etapa segue o tipo (receita -> CONTA; despesa -> CATEGORIA).
         dados['conciliationStage'] = etapa_para_tipo(converter)
+        tags_sem_kind = [tag for tag in (row.tags or []) if tag not in ('resgate', 'aplicacao')]
+        if tags_sem_kind != list(row.tags or []):
+            dados['tags'] = tags_sem_kind
         conta = str(params.get('accountId') or row.accountId or '').strip()
         if conta:
             dados['accountId'] = conta
@@ -180,18 +264,69 @@ def listar_transferencias(
 # 🔄 [FIM: ROTA - CONCILIATION - LISTAR]
 
 
+# 🔄 [INÍCIO: ROTA - CONCILIATION - FILTROS]
+def _data_do_filtro(valor: str | None, campo: str) -> str | None:
+    '''Normaliza/valida uma data ISO dos filtros (`YYYY-MM-DD`).'''
+    texto = str(valor or '').strip()
+    if not texto:
+        return None
+    try:
+        return date.fromisoformat(texto).isoformat()
+    except ValueError as exc:
+        raise HTTPException(422, f'{campo} deve estar no formato YYYY-MM-DD.') from exc
+# 🔄 [FIM: ROTA - CONCILIATION - FILTROS]
+
+
 # 🔄 [INÍCIO: ROTA - CONCILIATION - FILA]
 @router.get('/queue')
 def fila(
     workspaceId: str = Query(..., alias='workspaceId'),
     limite: int = Query(200, ge=1, le=1000),
+    dias_concluidos: int = Query(0, ge=0, le=3650, alias='diasConcluidos'),
+    busca: str | None = Query(None, max_length=120),
+    de: str | None = Query(None),
+    ate: str | None = Query(None),
+    conta: str | None = Query(None, max_length=120),
+    tipo: str | None = Query(None),
+    valor_min: float | None = Query(None, ge=0, alias='valorMin'),
+    valor_max: float | None = Query(None, ge=0, alias='valorMax'),
     db: Session = Depends(get_db),
     user_id: str | None = Depends(get_current_user_id),
 ) -> dict[str, Any]:
-    '''A CASCATA de um workspace: itens agrupados por ETAPA + contadores (§44).'''
+    '''A CASCATA de um workspace: itens agrupados por ETAPA + contadores (§44).
+
+    `limite` corta a LISTA de cada etapa (o contador continua sendo do conjunto completo) e
+    `diasConcluidos` recorta o bloco **Concluídos** por data (`0` = sem janela) — e' o bloco que
+    cresce sem parar e nao precisa do historico inteiro na tela.
+
+    Os filtros (`busca`, `de`/`ate`, `conta`, `tipo`, `valorMin`/`valorMax`) usam a mesma regua na
+    contagem e na lista; `busca` reaproveita a busca da tela de Transacoes (nome atual, nome
+    original, contrapartes, categoria/conta, data e valor).
+    '''
     if user_id is not None and workspaceId not in owned_workspace_ids(db, user_id):
         raise HTTPException(403, 'Acesso negado.')
-    return fila_da_conciliacao(db, workspaceId, limite=limite)
+    tipo_normalizado = str(tipo or '').strip().lower() or None
+    if tipo_normalizado and tipo_normalizado not in ('income', 'expense', 'transfer'):
+        raise HTTPException(422, 'tipo deve ser income, expense ou transfer.')
+    data_de = _data_do_filtro(de, 'de')
+    data_ate = _data_do_filtro(ate, 'ate')
+    if data_de and data_ate and data_de > data_ate:
+        raise HTTPException(422, 'de nao pode ser maior que ate.')
+    if valor_min is not None and valor_max is not None and valor_min > valor_max:
+        raise HTTPException(422, 'valorMin nao pode ser maior que valorMax.')
+    return fila_da_conciliacao(
+        db,
+        workspaceId,
+        limite=limite,
+        dias_concluidos=dias_concluidos,
+        busca=busca,
+        de=data_de,
+        ate=data_ate,
+        conta=conta,
+        tipo=tipo_normalizado,
+        valor_min=valor_min,
+        valor_max=valor_max,
+    )
 # 🔄 [FIM: ROTA - CONCILIATION - FILA]
 
 
@@ -210,7 +345,7 @@ def classificar(
     (`etapa_para_tipo`): receita -> CONTA; transferencia -> PONTAS; despesa -> CATEGORIA.
     '''
     row = _achar(db, transaction_id, user_id)
-    dados = _dados_classify(db, payload, user_id)
+    dados = _dados_classify(db, row, payload, user_id)
     _aplicar(db, row, dados)
     # `reconciled` e o ESPELHO booleano de "concluido" (compatibilidade do filtro §44).
     row.reconciled = row.conciliationStage == ETAPA_CONCLUIDO
@@ -358,7 +493,7 @@ def conciliar_em_lote(
     for transaction_id in ids:
         row = _achar(db, transaction_id, user_id)
         if action == 'classify':
-            dados = _dados_classify(db, params, user_id)
+            dados = _dados_classify(db, row, params, user_id)
         elif action == 'account':
             dados = _dados_account(db, params)
         elif action == 'category':

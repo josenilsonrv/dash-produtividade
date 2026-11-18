@@ -539,4 +539,28 @@ def test_endpoint_pdf_configuracao_invalida_responde_422(
     assert corpo["rows"][1]["installmentNumber"] == 3
     assert corpo["ignored"] >= 5
 # 🧪 [FIM: TESTE - ENDPOINT PDF CONFIGURACAO INVALIDA RESP]
+# 🧪 [INÍCIO: TESTE - PDF SINAL NEGATIVO]
+def test_parse_linhas_preserva_o_sinal_negativo_do_extrato() -> None:
+    texto = "\n".join(
+        [
+            "15/01/2026 PIX ENVIADO (2,00)",
+            "15/01/2026 TARIFA 3,50-",
+            "15/01/2026 PIX RECEBIDO 2,00 C",
+            "15/01/2026 PIX ENVIADO -4,25",
+            "15/01/2026 COMPRA 5,00 D",
+        ]
+    )
+
+    lancamentos, ignoradas = pdf.parse_linhas(texto, ano_padrao=2026)
+
+    assert ignoradas == 0
+    assert [(item["amount"], item["type"]) for item in lancamentos] == [
+        (2.0, "expense"),
+        (3.5, "expense"),
+        (2.0, "income"),
+        (4.25, "expense"),
+        (5.0, "expense"),
+    ]
+# 🧪 [FIM: TESTE - PDF SINAL NEGATIVO]
+
 # 🧪 [FIM: TESTE - PDF]

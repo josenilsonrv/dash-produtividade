@@ -32,7 +32,20 @@ import { join } from 'node:path';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
 
-const RAIZ = fileURLToPath(new URL('..', import.meta.url));
+// 🧪 [INÍCIO: SCRIPT - ANTES DO PUSH - RAIZ DO PROJETO]
+/**
+ * `fileURLToPath` devolve a unidade em MINUSCULA (`e:\meu-projeto`). O Vitest falha ao montar
+ * os workers quando o `cwd` do processo e' passado assim — TODOS os arquivos caem com
+ * "Cannot read properties of undefined (reading 'config')", embora a suite passe no terminal
+ * (onde o Windows canonicaliza para `E:\...`). Normaliza a unidade e remove a barra final.
+ */
+const RAIZ = (() => {
+  const caminho = fileURLToPath(new URL('..', import.meta.url)).replace(/[\\/]+$/, '');
+  return process.platform === 'win32'
+    ? caminho.charAt(0).toUpperCase() + caminho.slice(1)
+    : caminho;
+})();
+// 🧪 [FIM: SCRIPT - ANTES DO PUSH - RAIZ DO PROJETO]
 
 /** O python do venv, se existir; senao o do sistema (Linux/macOS). */
 function acharPython() {

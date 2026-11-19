@@ -475,7 +475,7 @@
 | Arquivo | Linhas | Marcador (âncora) |
 | --- | --- | --- |
 | `ajustar-lastro.py` | 159 | `SCRIPT - AJUSTAR LASTRO` |
-| `antes-do-push.mjs` | 112 | `SCRIPT - ANTES DO PUSH` |
+| `antes-do-push.mjs` | 125 | `SCRIPT - ANTES DO PUSH` |
 | `benchmark-fatiamento.py` | 253 | `SCRIPT - BENCHMARK FATIAMENTO` |
 | `corrigir-movimentacoes-de-pote.py` | 169 | `SCRIPT - CORRIGIR MOVIMENTACOES DE POTE` |
 | `diagnostico-saldo.py` | 119 | `SCRIPT - DIAGNOSTICO SALDO` |
@@ -485,6 +485,8 @@
 | `smoke-render.tsx` | 256 | `SCRIPT - SMOKE RENDER` |
 | `rebaixar-fallback.py` | 96 | `SCRIPT - REBAIXAR FALLBACK` |
 | `verificar-backend.sh` | 58 | `SCRIPT - VERIFICAR BACKEND` |
+
+> **Hook de push no Windows — `cwd` com unidade MINÚSCULA:** `fileURLToPath(new URL('..', import.meta.url))` devolve `e:\meu-projeto`; o Vitest falha ao montar os workers quando o `cwd` do `spawnSync` vem em minúscula (o Windows canonicaliza para `E:\...`) — **todos** os arquivos caem com `Cannot read properties of undefined (reading 'config')`, embora a suíte passe no terminal. `scripts/antes-do-push.mjs` normaliza a unidade e remove a barra final (`// 🧪 [INÍCIO: SCRIPT - ANTES DO PUSH - RAIZ DO PROJETO]` / `... FIM]`). Vale para os três passos (frontend/build/pytest) e para o hook versionado `.githooks/pre-push`.
 
 ---
 

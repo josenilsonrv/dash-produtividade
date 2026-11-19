@@ -161,13 +161,20 @@ export const ConciliationFormModal: React.FC<ConciliationFormModalProps> = ({
   /** Receita/despesa só viram regra com CATEGORIA (o servidor exige `categoryId`, §45). */
   const exigeCategoria = !movimentacao && Boolean(resolucao.tipo);
   const faltaCategoriaParaPermanecer = exigeCategoria && !resolucao.categoryId;
-  const podePermanente = fatoresValidos.length > 0 && Boolean(resolucao.tipo);
-  const permanenteAtiva = permanente && podePermanente && !faltaCategoriaParaPermanecer;
+  /*
+   * A MARCAÇÃO não depende de tipo/categoria: a decisão pode ser montada em qualquer ordem. O que
+   * depende é a GRAVAÇÃO — `permanenteAtiva` exige a categoria em receita/despesa (o servidor não
+   * aceita regra de categoria sem `categoryId`, §45). Sem a nomenclatura (`podePermanente`), não há
+   * regra possível e aí sim o checkbox fica desabilitado.
+   */
+  const podePermanente = fatoresValidos.length > 0;
+  const permanenteMarcada = permanente && podePermanente;
+  const permanenteAtiva = permanenteMarcada && !faltaCategoriaParaPermanecer;
   /**
    * REPLICAÇÃO para os JÁ existentes: NÃO exige categoria (o servidor conclui com "sem
    * categoria") e vale para o histórico do workspace — independente de "Tornar permanente".
    */
-  const podeSemelhantes = fatoresValidos.length > 0 && Boolean(resolucao.tipo);
+  const podeSemelhantes = fatoresValidos.length > 0;
   const semelhantesAtivo = aplicarSemelhantes && podeSemelhantes;
   const erroDaChave = fatores
     .map(({ fator }) => validarChaveDaRegra(fator.name))
@@ -450,21 +457,19 @@ export const ConciliationFormModal: React.FC<ConciliationFormModalProps> = ({
       {/* 🎨 [INÍCIO: COMPONENTE - CONCILIATION FORMMODAL - PERMANENCIA] */}
       <div className="space-y-2 rounded-xl border border-gray-200 dark:border-gray-700 p-3">
         <label
-          className={`flex items-start gap-2 ${
-            podePermanente && !faltaCategoriaParaPermanecer ? 'cursor-pointer' : 'opacity-70'
-          }`}
+          className={`flex items-start gap-2 ${podePermanente ? 'cursor-pointer' : 'opacity-70'}`}
           title={
             erroDaChave ??
             (faltaCategoriaParaPermanecer
-              ? 'Escolha uma categoria para tornar permanente'
+              ? 'A regra permanente será criada quando você escolher uma categoria'
               : 'Criar a regra que as próximas importações de mesmo nome já herdam')
           }
         >
           <input
             type="checkbox"
             className="w-4 h-4 mt-0.5 rounded border-gray-400 text-indigo-600 focus:ring-2 focus:ring-indigo-500"
-            checked={permanenteAtiva}
-            disabled={!podePermanente || faltaCategoriaParaPermanecer}
+            checked={permanenteMarcada}
+            disabled={!podePermanente}
             onChange={(evento) => setPermanente(evento.target.checked)}
           />
           <span className="text-sm text-gray-700 dark:text-gray-200">
@@ -482,11 +487,12 @@ export const ConciliationFormModal: React.FC<ConciliationFormModalProps> = ({
         )}
         {podePermanente && faltaCategoriaParaPermanecer && (
           <p className="text-xs text-amber-700 dark:text-amber-300">
-            Escolha uma categoria acima para tornar a regra permanente.
+            A regra permanente só será criada quando você escolher uma categoria acima
+            (receita/despesa).
           </p>
         )}
 
-        {permanenteAtiva && !semelhantesAtivo && (
+        {permanenteMarcada && !semelhantesAtivo && (
           <label className="flex items-start gap-2 pl-6 cursor-pointer">
             <input
               type="checkbox"
@@ -504,19 +510,19 @@ export const ConciliationFormModal: React.FC<ConciliationFormModalProps> = ({
           </label>
         )}
 
-        {permanenteAtiva && semelhantesAtivo && (
+        {permanenteMarcada && semelhantesAtivo && (
           <p className="text-[11px] text-gray-500 dark:text-gray-400 pl-6">
             A replicação abaixo já aplica estas definições aos lançamentos existentes; a regra
             permanente fica só para as próximas importações.
           </p>
         )}
 
-        {permanenteAtiva && mesmaConta && neutra && (
+        {permanenteMarcada && mesmaConta && neutra && (
           <p className="text-xs text-emerald-700 dark:text-emerald-300">
             A regra mantém a movimentação NEUTRA nas próximas importações (mesma conta).
           </p>
         )}
-        {permanenteAtiva && mesmaConta && !neutra && (
+        {permanenteMarcada && mesmaConta && !neutra && (
           <p className="text-xs text-amber-700 dark:text-amber-300">
             Com a mesma conta, a regra de transferência comum gera RECEITA (§47). Marque Resgate ou
             Aplicação para manter neutro.

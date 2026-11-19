@@ -1,0 +1,33 @@
+# 🧪 [INÍCIO: SCRIPT - LEMBRETES DAS METAS]
+# Varredura DIÁRIA dos lembretes das metas (atenção / atraso / conclusão).
+#
+# Por que aqui e não no Render: o plano gratuito não tem Cron Job. O agendador do GitHub chama o
+# endpoint protegido por `X-Admin-Key`, que avalia as metas de TODOS os donos, grava a notificação
+# (uma por meta/situação/dia) e envia o Web Push — é o que faz o aviso chegar com o app FECHADO.
+#
+# Segredos (Settings → Secrets and variables → Actions):
+#   API_URL        base da API COM /api e SEM barra no fim
+#                  (ex.: https://minha-api.onrender.com/api)
+#   ADMIN_API_KEY  a mesma chave configurada no backend
+#
+# Sem os segredos o job falha no curl (visível na aba Actions) e o app continua funcionando: os
+# lembretes ainda saem ao abrir a tela de Metas (`POST /api/goals/reminders`).
+name: Lembretes das metas
+
+on:
+  schedule:
+    # 11:00 UTC = 08:00 em America/Sao_Paulo. O agendador pode atrasar alguns minutos.
+    - cron: '0 11 * * *'
+  workflow_dispatch: {}
+
+jobs:
+  lembrar:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Chama a varredura do dia
+        run: |
+          curl --fail --silent --show-error \
+            --request POST \
+            --header "X-Admin-Key: ${{ secrets.ADMIN_API_KEY }}" \
+            "${{ secrets.API_URL }}/goals/reminders/all"
+# 🧪 [FIM: SCRIPT - LEMBRETES DAS METAS]

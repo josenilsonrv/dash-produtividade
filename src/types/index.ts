@@ -373,6 +373,54 @@ export interface GoalMovementInput {
 }
 // ⚙️ [FIM: TIPOS - INDEX - GOAL MOVEMENT INPUT]
 
+// ⚙️ [INÍCIO: TIPOS - INDEX - PREVISAO DA META]
+/**
+ * SITUAÇÃO da meta, decidida pelos DEPÓSITOS e pelo PRAZO (`src/lib/metas.ts` / espelho em
+ * `backend/app/domain/goals.py`). A mesma situação pinta a barra e o chip (ver `corDaSituacao`):
+ *
+ * - `concluida_antecipada` — alvo atingido ANTES do prazo (roxo; `diasDeAntecedencia > 0`);
+ * - `concluida` — alvo atingido no prazo, depois dele ou em data desconhecida (verde);
+ * - `no_ritmo` — a previsão de conclusão cai dentro do prazo (verde);
+ * - `atencao` — a previsão passa o prazo por até 30 dias, ou o histórico é curto (âmbar);
+ * - `atrasada` — previsão distante do prazo, nenhum depósito ou prazo vencido (vermelho).
+ */
+export type SituacaoDaMeta =
+  | 'concluida_antecipada'
+  | 'concluida'
+  | 'no_ritmo'
+  | 'atencao'
+  | 'atrasada';
+
+/** Resultado de `previsaoDaMeta`: tudo o que a tela mostra sobre o ritmo da meta. */
+export interface PrevisaoDaMeta {
+  situacao: SituacaoDaMeta;
+  /** Percentual acumulado (pode passar de 100 no estouro do alvo). */
+  progresso: number;
+  /** Quanto falta para o alvo (nunca negativo). */
+  falta: number;
+  /** Dias até o prazo; negativo = prazo vencido. */
+  diasRestantes: number;
+  /** Depósitos LÍQUIDOS por mês no histórico (depósitos menos retiradas). */
+  ritmoMensal: number;
+  /** Quanto seria preciso guardar por mês até o prazo. */
+  necessarioPorMes: number;
+  /** `ritmoMensal / necessarioPorMes` — quanto do esforço necessário o ritmo cobre. */
+  cobertura: number;
+  /** Data prevista de conclusão (`YYYY-MM-DD`) ou `null` quando não há ritmo. */
+  previsaoConclusao: string | null;
+  /** Data em que o acumulado atingiu o alvo, quando dá para saber. */
+  concluidaEm: string | null;
+  /** Dias de ANTECEDÊNCIA (positivo = antes do prazo); `null` quando desconhecida. */
+  diasDeAntecedencia: number | null;
+  /** Dias de atraso previsto (0 quando dentro do prazo). */
+  diasDeAtraso: number;
+  /** Quantidade de depósitos no histórico. */
+  depositos: number;
+  /** Data do depósito mais recente. */
+  ultimoDeposito: string | null;
+}
+// ⚙️ [FIM: TIPOS - INDEX - PREVISAO DA META]
+
 // ⚙️ [INÍCIO: TIPOS - INDEX - MOVIMENTACAO DE PATRIMONIO]
 /** Subcategorias de patrimônio que aceitam movimentação (§Saldo / §22). */
 export type AlvoDePatrimonio = 'goal' | 'investment' | 'patrimonyItem';
@@ -425,6 +473,11 @@ export interface Notification {
   type: 'alert' | 'info' | 'success' | 'warning';
   read: boolean;
   date: string;
+  /**
+   * Chave de deduplicação do LEMBRETE DE META (`goal:<id>:<situacao>:<dia>`; sem o dia na
+   * conclusão). O servidor a usa para não repetir o aviso do dia — a tela não precisa dela.
+   */
+  dedupeKey?: string;
 }
 // ⚙️ [FIM: TIPOS - INDEX - NOTIFICATION]
 

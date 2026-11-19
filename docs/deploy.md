@@ -147,6 +147,8 @@ VERIFICACAO: FALHOU em frontend - unitarios
 | `MERCADOPAGO_ENABLED` | `false` (padrão) — **deixe desligado em qualquer implantação que não seja a sua**: é um recurso pessoal e a versão comercializada não o expõe (veja [`operacao.md`](operacao.md) §8) |
 | `MERCADOPAGO_OWNER_EMAILS` / `MERCADOPAGO_OWNER_USER_IDS` | só na sua implantação, ao ligar a função acima — quem pode usá-la (vazio em produção = ninguém) |
 | `MERCADOPAGO_WEBHOOK_SECRET` | (opcional) o mesmo segredo colocado na URL registrada em *Webhooks* no painel do Mercado Pago |
+| `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY` | (opcional) par VAPID do **Web Push** dos lembretes das metas — ver [`operacao.md`](operacao.md) §13. Sem ele o push fica **desligado** e a tela mostra "indisponível" |
+| `VAPID_SUBJECT` | (opcional) contato do emissor (`mailto:seu-email@exemplo.com`) |
 
 > **`CORS_ORIGINS` não leva barra no fim.** O `Origin` que o navegador envia é sempre
 > `esquema://host[:port]`, **sem** caminho — então `https://site.com/` no painel nunca casa

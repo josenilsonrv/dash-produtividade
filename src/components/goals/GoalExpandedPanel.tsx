@@ -11,7 +11,8 @@ import { MiniStat } from '../ui/MiniStat.tsx';
 import { Icon } from '../../lib/icons.tsx';
 import { formatCurrency, formatDate } from '../../lib/format.ts';
 import { valorDaMoeda } from '../../lib/money.ts';
-import type { Goal, GoalMovementType } from '../../types/index.ts';
+import { corDaSituacao, motivoDaPrevisao, rotuloDaSituacao } from '../../lib/metas.ts';
+import type { Goal, GoalMovementType, PrevisaoDaMeta } from '../../types/index.ts';
 
 // 🎨 [INÍCIO: COMPONENTE - GOALEXPANDEDPANEL - GOAL TAB]
 type GoalTab = 'summary' | 'movements' | 'evolution';
@@ -20,6 +21,8 @@ type GoalTab = 'summary' | 'movements' | 'evolution';
 // 🎨 [INÍCIO: COMPONENTE - GOALEXPANDEDPANEL - GOAL EXPANDED PANEL PROPS]
 export interface GoalExpandedPanelProps {
   goal: Goal;
+  /** Previsão calculada pela PÁGINA — a MESMA que pinta o card logo acima. */
+  previsao: PrevisaoDaMeta;
   onCollapse: () => void;
 }
 
@@ -29,12 +32,24 @@ export interface GoalExpandedPanelProps {
  */
 // 🎨 [FIM: COMPONENTE - GOALEXPANDEDPANEL - GOAL EXPANDED PANEL PROPS]
 // 🎨 [INÍCIO: COMPONENTE - GOALEXPANDEDPANEL - GOAL EXPANDED PANEL]
-export const GoalExpandedPanel: React.FC<GoalExpandedPanelProps> = ({ goal, onCollapse }) => {
+export const GoalExpandedPanel: React.FC<GoalExpandedPanelProps> = ({ goal, previsao, onCollapse }) => {
   const { accounts, goalMovements, addGoalMovement, deleteGoalMovement } = useApp();
   const [tab, setTab] = useState<GoalTab>('summary');
   const [type, setType] = useState<GoalMovementType>('deposit');
   const [amount, setAmount] = useState('0,00');
-  const [accountId, setAccountId] = useState(goal.accountId ?? accounts[0]?.id ?? '');
+  // 🎨 [INÍCIO: COMPONENTE - GOALEXPANDEDPANEL - CONSIDERAR CONTAS]
+  /*
+   * "Depositar sem levar em consideração as contas" é uma ESCOLHA EXPLÍCITA, não um canto do
+   * select: no modo `sem_conta` o campo de conta nem aparece e o payload vai sem `accountId` —
+   * a meta sobe e nenhum saldo é debitado. O padrão segue a conta VINCULADA à meta; se ela não
+   * tem conta, o padrão é `sem_conta` (antes caía em `accounts[0]`, debitando uma conta que o
+   * usuário não escolheu).
+   */
+  const [modoConta, setModoConta] = useState<'conta' | 'sem_conta'>(
+    goal.accountId ? 'conta' : 'sem_conta',
+  );
+  const [accountId, setAccountId] = useState(goal.accountId ?? '');
+  // 🎨 [FIM: COMPONENTE - GOALEXPANDEDPANEL - CONSIDERAR CONTAS]
 
   const movements = useMemo(
     () => goalMovements.filter((m) => m.goalId === goal.id).sort((a, b) => b.date.localeCompare(a.date)),
@@ -52,18 +67,26 @@ export const GoalExpandedPanel: React.FC<GoalExpandedPanelProps> = ({ goal, onCo
       });
   }, [movements]);
 
-  const remaining = Math.max(goal.targetAmount - goal.currentAmount, 0);
-
-  const daysLeft = Math.ceil((new Date(`${goal.deadline}T00:00:00`).getTime() - Date.now()) / 86400000);
-  const monthsLeft = Math.max(Math.ceil(daysLeft / 30), 1);
-  const monthlyNeeded = remaining > 0 ? remaining / monthsLeft : 0;
+  const cor = corDaSituacao(previsao.situacao);
+  const remaining = previsao.falta;
+  const diasRestantesTexto =
+    previsao.diasRestantes >= 0
+      ? `${previsao.diasRestantes} dia${previsao.diasRestantes === 1 ? '' : 's'}`
+      : `vencido há ${Math.abs(previsao.diasRestantes)} dia${Math.abs(previsao.diasRestantes) === 1 ? '' : 's'}`;
 
   const moveAmount = valorDaMoeda(amount);
   const canMove = moveAmount > 0 && (type === 'deposit' || moveAmount <= goal.currentAmount);
 
   const handleMove = () => {
     if (!canMove) return;
-    addGoalMovement({ goalId: goal.id, type, amount: moveAmount, accountId: accountId || undefined });
+    addGoalMovement({
+      goalId: goal.id,
+      type,
+      amount: moveAmount,
+      // Sem esta condição o depósito "sem conta" mandaria a conta escolhida antes de trocar de
+      // modo — e o saldo seria debitado sem o usuário pedir.
+      ...(modoConta === 'conta' && accountId ? { accountId } : {}),
+    });
     setAmount('0,00');
   };
 
@@ -97,15 +120,45 @@ export const GoalExpandedPanel: React.FC<GoalExpandedPanelProps> = ({ goal, onCo
           </button>
         </div>
 
-        <div className="mt-3 grid grid-cols-2 sm:grid-cols-4 gap-3">
+        <div className="mt-3 grid grid-cols-2 sm:grid-cols-3 gap-3">
           <MiniStat label="Acumulado" value={formatCurrency(goal.currentAmount)} />
           <MiniStat label="Objetivo" value={formatCurrency(goal.targetAmount)} />
           <MiniStat label="Falta" value={formatCurrency(remaining)} tone={remaining > 0 ? 'negative' : 'positive'} />
+          <MiniStat label="Dias restantes" value={diasRestantesTexto} />
           <MiniStat
-            label={daysLeft >= 0 ? `Guardar/mês (${monthsLeft}m)` : 'Prazo vencido'}
-            value={formatCurrency(monthlyNeeded)}
+            label="Previsão de conclusão"
+            value={previsao.previsaoConclusao ? formatDate(previsao.previsaoConclusao) : 'Sem previsão'}
+          />
+          <MiniStat
+            label={previsao.diasRestantes >= 0 ? 'Guardar/mês' : 'Prazo vencido'}
+            value={formatCurrency(previsao.necessarioPorMes)}
           />
         </div>
+
+        {/* 🎨 [INÍCIO: COMPONENTE - GOALEXPANDEDPANEL - SITUACAO DA META] */}
+        {/*
+          Explica a COR da barra do card: a situação vem dos DEPÓSITOS (valor e histórico) contra o
+          prazo. Conclusão antecipada aparece em roxo; atraso em vermelho; atenção em âmbar.
+        */}
+        <div className="mt-3 rounded-inner border border-gray-200/80 dark:border-gray-700/70 p-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className={`text-[11px] px-2 py-0.5 rounded-full font-medium ${cor.chip}`}>
+              {rotuloDaSituacao(previsao.situacao)}
+            </span>
+            <p className={`text-xs ${cor.texto}`}>{motivoDaPrevisao(previsao)}</p>
+          </div>
+          <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">
+            Ritmo: {formatCurrency(previsao.ritmoMensal)}/mês
+            {previsao.depositos > 0
+              ? ` • ${previsao.depositos} depósito${previsao.depositos > 1 ? 's' : ''}`
+              : ' • sem depósitos'}
+            {previsao.ultimoDeposito ? ` • último em ${formatDate(previsao.ultimoDeposito)}` : ''}
+            {previsao.necessarioPorMes > 0
+              ? ` • necessário: ${formatCurrency(previsao.necessarioPorMes)}/mês`
+              : ''}
+          </p>
+        </div>
+        {/* 🎨 [FIM: COMPONENTE - GOALEXPANDEDPANEL - SITUACAO DA META] */}
 
         <div className="mt-4 rounded-inner border border-gray-200/80 dark:border-gray-700/70 p-4">
           <SegmentedControl
@@ -120,6 +173,20 @@ export const GoalExpandedPanel: React.FC<GoalExpandedPanelProps> = ({ goal, onCo
             onChange={(value) => setType(value as GoalMovementType)}
           />
 
+          <div className="mt-3">
+            <SegmentedControl
+              ariaLabel="Considerar contas no depósito"
+              fullWidth
+              size="sm"
+              options={[
+                { value: 'conta', label: 'Debitar de uma conta' },
+                { value: 'sem_conta', label: 'Não considerar contas' },
+              ]}
+              value={modoConta}
+              onChange={(value) => setModoConta(value as 'conta' | 'sem_conta')}
+            />
+          </div>
+
           <div className="mt-3 flex flex-col sm:flex-row sm:items-center gap-2">
             <MoneyInput
               value={amount}
@@ -128,17 +195,19 @@ export const GoalExpandedPanel: React.FC<GoalExpandedPanelProps> = ({ goal, onCo
               aria-label="Valor da movimentação"
               className="sm:w-40"
             />
-            <select
-              value={accountId}
-              onChange={(e) => setAccountId(e.target.value)}
-              aria-label="Conta"
-              className={`${inputClass} sm:flex-1`}
-            >
-              <option value="">Sem debitar conta</option>
-              {accounts.map((a) => (
-                <option key={a.id} value={a.id}>{a.name} - {a.institution}</option>
-              ))}
-            </select>
+            {modoConta === 'conta' && (
+              <select
+                value={accountId}
+                onChange={(e) => setAccountId(e.target.value)}
+                aria-label="Conta"
+                className={`${inputClass} sm:flex-1`}
+              >
+                <option value="">Sem conta — só atualizar a meta</option>
+                {accounts.map((a) => (
+                  <option key={a.id} value={a.id}>{a.name} - {a.institution}</option>
+                ))}
+              </select>
+            )}
             <Button onClick={handleMove} disabled={!canMove}>
               <Icon name={type === 'deposit' ? 'add' : 'download'} size={15} />
               {type === 'deposit' ? 'Depositar' : 'Retirar'}
@@ -148,6 +217,11 @@ export const GoalExpandedPanel: React.FC<GoalExpandedPanelProps> = ({ goal, onCo
           <p className="text-xs text-gray-400 dark:text-gray-500 mt-2">
             Movimentação de cofrinho <strong>não é despesa nem receita</strong> — apenas move o valor entre a conta e a reserva.
           </p>
+          {modoConta === 'sem_conta' && (
+            <p className="text-xs text-violet-600 dark:text-violet-300 mt-1">
+              Sem conta: a meta sobe e <strong>nenhum saldo é debitado</strong>.
+            </p>
+          )}
         </div>
 
         <div className="mt-4 overflow-x-auto">
@@ -227,8 +301,11 @@ export const GoalExpandedPanel: React.FC<GoalExpandedPanelProps> = ({ goal, onCo
               />
             ) : (
               <div className="space-y-2">
-                {evolution.map((m) => {
+                {evolution.map((m, index) => {
                   const share = goal.targetAmount > 0 ? (m.accumulated / goal.targetAmount) * 100 : 0;
+                  // O acumulado MAIS RECENTE usa a cor da situação atual (semáforo); as barras
+                  // anteriores mantêm a cor da meta, porque representam o passado — não o status.
+                  const ultima = index === evolution.length - 1;
                   return (
                     <div key={m.id}>
                       <div className="flex items-center justify-between gap-3 text-xs text-gray-500 dark:text-gray-400">
@@ -238,7 +315,10 @@ export const GoalExpandedPanel: React.FC<GoalExpandedPanelProps> = ({ goal, onCo
                       <div className="mt-1 w-full bg-gray-200 dark:bg-gray-700 rounded-full h-2">
                         <div
                           className="h-2 rounded-full transition-all duration-500"
-                          style={{ width: `${Math.max(Math.min(share, 100), 0)}%`, backgroundColor: goal.color }}
+                          style={{
+                            width: `${Math.max(Math.min(share, 100), 0)}%`,
+                            backgroundColor: ultima ? cor.barra : goal.color,
+                          }}
                         />
                       </div>
                     </div>

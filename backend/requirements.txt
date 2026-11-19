@@ -12,6 +12,9 @@ httpx>=0.27.0
 python-multipart>=0.0.20
 # Leitura de extrato em PDF (texto). PDF de scanner (imagem) exigiria OCR, que nao esta aqui.
 pypdf>=5.0.0
+# Web Push (lembretes das metas): entrega as mensagens cifradas com VAPID. A importacao no codigo
+# e DEFENSIVA (`services/push.py`): sem o pacote o boot continua e o push fica desligado.
+pywebpush>=2.0.0
 # Observabilidade (F5): Sentry condicional ao SENTRY_DSN. A importacao e DEFENSIVA
 # (`services/observability.py`): sem o pacote o boot continua e os logs JSON seguem ativos.
 sentry-sdk>=2.0.0

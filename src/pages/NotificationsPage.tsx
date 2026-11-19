@@ -1,13 +1,63 @@
 // 🎨 [INÍCIO: PÁGINA - NOTIFICATIONS]
+import { useEffect, useState } from 'react';
 import { useApp } from '../context/AppContext.tsx';
 import { Button } from '../components/ui/Button.tsx';
 import { Card } from '../components/ui/Card.tsx';
 import { Icon } from '../lib/icons.tsx';
 import { formatDate } from '../lib/format.ts';
+import { ativarPush, desativarPush, estadoDoPush } from '../services/push.ts';
+import type { EstadoDoPush } from '../services/push.ts';
+
+// 🎨 [INÍCIO: PÁGINA - NOTIFICATIONS - LEMBRETES PUSH]
+/** O que a tela explica em cada situação do Web Push. */
+const TEXTO_DO_ESTADO: Record<EstadoDoPush, string> = {
+  indisponivel:
+    'Este navegador não oferece notificações push (precisa de HTTPS e de um navegador compatível).',
+  bloqueado:
+    'As notificações estão bloqueadas neste site — libere a permissão nas configurações do navegador.',
+  ativo:
+    'Ativo: os lembretes de atenção, atraso e conclusão das metas chegam mesmo com o app fechado.',
+  inativo:
+    'Ative para receber no dispositivo os lembretes das metas. No iPhone, instale o app na Tela de Início (iOS 16.4+).',
+};
+// 🎨 [FIM: PÁGINA - NOTIFICATIONS - LEMBRETES PUSH]
 
 /** Central de notificações: lista, destaque das não lidas e ação de marcar como lida. */
 export const NotificationsPage: React.FC = () => {
   const { notifications, markNotificationRead, markAllNotificationsRead } = useApp();
+  // 🎨 [INÍCIO: PÁGINA - NOTIFICATIONS - ESTADO DO PUSH]
+  const [estadoPush, setEstadoPush] = useState<EstadoDoPush>('indisponivel');
+  const [ocupado, setOcupado] = useState(false);
+  const [aviso, setAviso] = useState('');
+
+  useEffect(() => {
+    let montado = true;
+    void estadoDoPush()
+      .then((estado) => {
+        if (montado) setEstadoPush(estado);
+      })
+      .catch(() => {
+        if (montado) setEstadoPush('indisponivel');
+      });
+    return () => {
+      montado = false;
+    };
+  }, []);
+
+  const alternarPush = async () => {
+    setOcupado(true);
+    setAviso('');
+    try {
+      setEstadoPush(estadoPush === 'ativo' ? await desativarPush() : await ativarPush());
+    } catch (erro) {
+      setAviso(
+        erro instanceof Error ? erro.message : 'Não foi possível configurar as notificações.',
+      );
+    } finally {
+      setOcupado(false);
+    }
+  };
+  // 🎨 [FIM: PÁGINA - NOTIFICATIONS - ESTADO DO PUSH]
 
   const markAllRead = () => markAllNotificationsRead();
 
@@ -22,6 +72,30 @@ export const NotificationsPage: React.FC = () => {
         </div>
         <Button variant="secondary" onClick={markAllRead}>Marcar todas como lidas</Button>
       </div>
+
+      {/* 🎨 [INÍCIO: PÁGINA - NOTIFICATIONS - CARD DO PUSH] */}
+      <Card className="p-4">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+          <div className="flex items-start gap-3 min-w-0">
+            <div className="w-10 h-10 rounded-xl bg-indigo-100 dark:bg-indigo-900/30 flex items-center justify-center flex-shrink-0">
+              <Icon name="bell" size={18} />
+            </div>
+            <div className="min-w-0">
+              <p className="font-medium text-gray-900 dark:text-white">Lembretes das metas</p>
+              <p className="text-sm text-gray-600 dark:text-gray-300">{TEXTO_DO_ESTADO[estadoPush]}</p>
+              {aviso && <p className="text-xs text-red-600 dark:text-red-400 mt-1">{aviso}</p>}
+            </div>
+          </div>
+          <Button
+            variant="secondary"
+            onClick={() => void alternarPush()}
+            disabled={ocupado || estadoPush === 'indisponivel' || estadoPush === 'bloqueado'}
+          >
+            {estadoPush === 'ativo' ? 'Desativar' : 'Ativar notificações'}
+          </Button>
+        </div>
+      </Card>
+      {/* 🎨 [FIM: PÁGINA - NOTIFICATIONS - CARD DO PUSH] */}
 
       <div className="space-y-3">
         {notifications.map(n => (

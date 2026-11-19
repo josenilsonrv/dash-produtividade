@@ -1239,3 +1239,64 @@ Invariantes verificados por teste: `Δsaldo = Σ efeitoNoCaixa + Σ pagamentos`;
 `limite/passivo = Σ ciclos não pagos`; `Dashboard = Despesas = Orçamento = DRE = Relatórios`.
 A trava `src/lib/travaCalculos.test.ts` falha se voltar soma de valor com `status` literal numa tela.
 
+
+## 13. Lembretes das metas (Web Push)
+
+A tela de Metas mostra, por meta: **dias restantes**, **previsão de conclusão** e a **situação**
+(`No ritmo`, `Atenção`, `Atrasada`, `Concluída…`), calculada pelo **valor e pelo histórico dos
+depósitos** contra o prazo. A barra de progresso segue a situação: **verde** (dentro do prazo),
+**âmbar** (atenção), **vermelho** (atraso) e **roxo** (alvo batido com ANTECEDÊNCIA — os dias de
+antecedência aparecem no card e no painel). A regra é única e vive em `src/lib/metas.ts`
+(espelhada em `backend/app/domain/goals.py`, que é quem manda no texto do push).
+
+### Ligar o Web Push (opcional)
+
+1. Gere o par de chaves VAPID **uma vez**, dentro do venv do backend:
+   ```powershell
+   .venv\Scripts\python.exe -c "from py_vapid import Vapid; v = Vapid(); v.generate_keys(); print('PUBLICA:', v.public_key); print('PRIVADA:', v.private_key)"
+   ```
+   (o comando também está em `backend/.env.example`; a chave **privada** é um segredo).
+2. Configure nas variáveis do Render (e em `backend/.env` para testar localmente):
+   ```
+   VAPID_PUBLIC_KEY=...
+   VAPID_PRIVATE_KEY=...
+   VAPID_SUBJECT=mailto:seu-email@exemplo.com
+   ```
+3. No app: **Notificações → Lembretes das metas → Ativar notificações**. O navegador pede a
+   permissão e o dispositivo fica inscrito (`pushSubscriptions`). Trocar o par de chaves invalida
+   as inscrições antigas — é preciso ativar de novo em cada dispositivo.
+
+Sem as chaves nada quebra: os avisos continuam na central e a tela mostra "indisponível".
+
+> **iPhone:** o Web Push só existe a partir do **iOS 16.4** e com o app **instalado na Tela de
+> Início** (Safari → Compartilhar → Adicionar à Tela de Início). No Safari em aba comum a opção
+> fica indisponível.
+
+### Quando o lembrete é avaliado
+
+| Gatilho | O que acontece |
+|---|---|
+| **Depósito/retirada** (`POST /api/goals/movements`) | A previsão volta na resposta (`forecast`) e o aviso da nova situação é criado + enviado por push |
+| **Abrir a tela de Metas** (`POST /api/goals/reminders`) | Reavalia as metas do dono — garante o lembrete sem depender de cron |
+| **Varredura diária** (`POST /api/goals/reminders/all`, `X-Admin-Key`) | Chamada pelo workflow `.github/workflows/lembretes-metas.yml`; é o que faz o aviso chegar com o app **fechado** |
+
+O servidor grava **uma notificação por meta/situação/dia** (`notifications.dedupeKey`) — abrir a
+tela várias vezes ou desfazer/refazer um depósito no mesmo dia não duplica o aviso nem reenvia o
+push. A **conclusão** é um fato único: a chave não leva o dia, então ela é avisada uma vez.
+
+### Ligar a varredura diária (GitHub Actions)
+
+Em **Settings → Secrets and variables → Actions** do repositório:
+
+| Segredo | Valor |
+|---|---|
+| `API_URL` | base da API **com** `/api` e **sem** barra no fim (ex.: `https://minha-api.onrender.com/api`) |
+| `ADMIN_API_KEY` | a mesma chave do backend |
+
+O horário do cron está em `.github/workflows/lembretes-metas.yml` (11:00 UTC = 08:00 de
+Brasília). Sem os segredos o job falha no `curl` — e **só** isso: os lembretes continuam saindo
+ao abrir a tela de Metas e a cada movimentação.
+
+> No plano gratuito o Render **hiberna**: o cron acorda o serviço (a primeira chamada pode levar
+> dezenas de segundos) e o agendador do GitHub pode atrasar alguns minutos. Não é falha.
+

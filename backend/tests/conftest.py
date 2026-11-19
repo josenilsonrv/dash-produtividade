@@ -43,6 +43,11 @@ os.environ["MERCADOPAGO_ACCESS_TOKEN"] = ""
 os.environ["MERCADOPAGO_WEBHOOK_SECRET"] = ""
 os.environ["MERCADOPAGO_OWNER_USER_IDS"] = ""
 os.environ["MERCADOPAGO_OWNER_EMAILS"] = ""
+# Web Push: DESLIGADO na suite. Sem fixar isto, um par VAPID no `.env` de quem roda (ou nas
+# variaveis do servidor) mudaria a resposta de `GET /api/push/key` e quebraria o build do deploy.
+# Os testes que exercitam a inscricao/troca da chave LIGAM via `monkeypatch.setattr(settings, ...)`.
+os.environ["VAPID_PUBLIC_KEY"] = ""
+os.environ["VAPID_PRIVATE_KEY"] = ""
 
 from collections.abc import Callable, Iterator  # noqa: E402
 

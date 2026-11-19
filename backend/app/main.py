@@ -49,6 +49,7 @@ from .routers import (
     openfinance,
     patrimony,
     payroll,
+    push,
     realtime,
     recurrences,
     statements,
@@ -119,6 +120,13 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
     # O canal de tempo real precisa do loop do servidor para publicar a partir de rotas
     # SINCRONAS (webhook e syncs rodam na threadpool do FastAPI).
     gerenciador.definir_loop(asyncio.get_running_loop())
+    # Web Push (lembretes das metas): OPCIONAL. Sem as chaves VAPID (ou sem `pywebpush`) a funcao
+    # fica desligada e a tela mostra "indisponivel" — o boot segue normalmente.
+    if not settings.push_configured:
+        logger.info(
+            "Web Push DESLIGADO: defina VAPID_PUBLIC_KEY/VAPID_PRIVATE_KEY no ambiente "
+            "(ver docs/operacao.md). Os lembretes continuam na central, sem push."
+        )
     # Fila de importacao (F1): o worker processa UM job por ciclo, em thread propria
     # (`asyncio.to_thread`), para o trabalho pesado (dedup + pareamento) nao bloquear o loop.
     # `IMPORT_WORKER_ENABLED=false` desliga o consumidor (e o que a suite de testes faz).
@@ -341,6 +349,9 @@ for _module in (
     lastro,
     # F7: analytics aditivo (leitura) — so consulta o contrato de `finance_rules`.
     analytics,
+    # Lembretes das metas: inscricao de dispositivos (Web Push) e aviso de teste. A avaliacao das
+    # metas vive em `goals` (`/api/goals/reminders`).
+    push,
 ):
     app.include_router(_module.router)
 

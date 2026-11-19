@@ -526,6 +526,11 @@ class Notification(Base):
     type: Mapped[str] = mapped_column(String(16), nullable=False, default="info")
     read: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     date: Mapped[str] = mapped_column(String(10), nullable=False, default="")
+    # DEDUPLICACAO do lembrete de meta: `goal:<id>:<situacao>:<YYYY-MM-DD>`. O lembrete avaliado
+    # duas vezes no dia (deposito + varredura) nao duplica a central nem dispara dois pushes.
+    dedupeKey: Mapped[str | None] = mapped_column(
+        "dedupeKey", String(255), nullable=True, index=True
+    )
 # 🚀 [FIM: BACKEND - MODELS - NOTIFICATION]
 
 
@@ -802,6 +807,26 @@ class IgnoredMovement(Base):
 # 🚀 [FIM: BACKEND - MODELS - IGNORED MOVEMENT]
 
 
+# 🚀 [INÍCIO: BACKEND - MODELS - PUSH SUBSCRIPTION]
+class PushSubscription(Base):
+    """Inscricao de UM dispositivo para receber Web Push (lembretes das metas).
+
+    O navegador entrega `endpoint` (URL do servico de push do fabricante) e o par de chaves
+    `p256dh`/`auth`; o backend guarda e usa para cifrar a mensagem (VAPID). A tabela NAO esta em
+    `registry.RESOURCES` de proposito: e segredo de dispositivo, nao um recurso do CRUD generico
+    (mesmo tratamento de `auditLog`).
+    """
+
+    __tablename__ = "pushSubscriptions"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    userId: Mapped[str | None] = mapped_column("userId", String(64), nullable=True, index=True)
+    endpoint: Mapped[str] = mapped_column(String(1000), nullable=False, unique=True)
+    p256dh: Mapped[str] = mapped_column(String(255), nullable=False, default="")
+    auth: Mapped[str] = mapped_column(String(255), nullable=False, default="")
+    userAgent: Mapped[str] = mapped_column(String(255), nullable=False, default="")
+    createdAt: Mapped[str] = mapped_column("createdAt", String(10), nullable=False, default="")
+# 🚀 [FIM: BACKEND - MODELS - PUSH SUBSCRIPTION]
 
 
 # 💾 [FIM: BANCO DE DADOS - MODELS]

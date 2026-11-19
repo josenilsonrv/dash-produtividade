@@ -114,6 +114,16 @@ class Settings(BaseSettings):
     # frontend). Default `imports`; crie o bucket no painel do Supabase se usar outro nome.
     supabase_storage_bucket: str = "imports"
 
+    # ============ Web Push (lembretes das metas) ============
+    # Chaves VAPID do Web Push. Sem elas a funcao fica DESLIGADA (a tela mostra "indisponivel") e
+    # nada quebra: e integracao OPCIONAL, como a fila de importacao. O PAR de chaves fica SOMENTE
+    # no servidor; o navegador recebe apenas a publica (`GET /api/push/key`). Gere com
+    # `py_vapid`/`pywebpush` (ver docs/operacao.md) e configure nas variaveis do Render.
+    vapid_public_key: str = ""
+    vapid_private_key: str = ""
+    # Contato do emissor exigido pelo protocolo (mailto: ou URL).
+    vapid_subject: str = "mailto:contato@fincontrol.app"
+
     # Pluggy (Open Finance). A documentacao chama estas chaves de "extremely sensitive":
     # ficam SOMENTE no servidor. O navegador recebe apenas o connect token, que tem escopo
     # minimo (GET /items/:id e /accounts?itemId) e expira em 30 minutos.
@@ -280,6 +290,15 @@ class Settings(BaseSettings):
             and self.supabase_service_role_key.strip()
             and self.supabase_storage_bucket.strip()
         )
+
+    @property
+    def push_configured(self) -> bool:
+        """`True` quando as chaves VAPID estao preenchidas (Web Push ligado).
+
+        Sem elas, `services/push.py` nao envia nada e `GET /api/push/key` responde 503 — a tela
+        mostra "indisponivel". E uma integracao OPCIONAL: nao derruba o boot.
+        """
+        return bool(self.vapid_public_key.strip() and self.vapid_private_key.strip())
 
     @property
     def fila_de_importacao_ativa(self) -> bool:

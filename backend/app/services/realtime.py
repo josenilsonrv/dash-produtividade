@@ -31,7 +31,7 @@ RECURSOS_POR_PREFIXO: dict[str, tuple[str, ...]] = {
     "cardStatementPayments": ("cardStatementPayments", "transactions", "cards"),
     "statements": ("cardStatementPayments", "transactions", "cards"),
     "imports": ("transactions", "accounts", "importJobs"),
-    "goals": ("goals", "goalMovements", "accounts"),
+    "goals": ("goals", "goalMovements", "accounts", "notifications"),
     "recurrences": ("recurrenceRules", "transactions"),
     "inventory": ("inventoryProducts", "inventoryMovements"),
     "openfinance": ("accounts", "cards", "transactions", "openFinanceConnections"),

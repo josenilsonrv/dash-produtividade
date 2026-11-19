@@ -1,5 +1,5 @@
 // 🎨 [INÍCIO: PÁGINA - GOALS]
-import { Fragment, useState } from 'react';
+import { Fragment, useEffect, useMemo, useState } from 'react';
 import { AnimatePresence } from 'framer-motion';
 import { useApp } from '../context/AppContext.tsx';
 import { ConfirmDialog } from '../components/ui/ConfirmDialog.tsx';
@@ -10,6 +10,8 @@ import { PageMetrics } from '../components/layout/PageMetrics.tsx';
 import { GoalSummary } from '../components/goals/GoalSummary.tsx';
 import { GoalExpandedPanel } from '../components/goals/GoalExpandedPanel.tsx';
 import { GoalFormModal } from '../components/forms/GoalFormModal.tsx';
+import { previsaoDaMeta } from '../lib/metas.ts';
+import { avaliarLembretesDasMetas } from '../services/goals.ts';
 import type { Goal } from '../types/index.ts';
 
 
@@ -57,6 +59,40 @@ export const GoalsPage: React.FC = () => {
 
   const movementCount = (goalId: string) => goalMovements.filter((m) => m.goalId === goalId).length;
 
+  // 🎨 [INÍCIO: PÁGINA - GOALS - PREVISAO DAS METAS]
+  /*
+   * A previsão é calculada UMA vez por render e entregue ao card e ao painel: os dois mostram
+   * exatamente a mesma situação/cor (dias restantes, ritmo dos depósitos e previsão de conclusão).
+   */
+  const previsoes = useMemo(
+    () =>
+      new Map(
+        goals.map((goal) => [
+          goal.id,
+          previsaoDaMeta(
+            goal,
+            goalMovements.filter((m) => m.goalId === goal.id),
+          ),
+        ]),
+      ),
+    [goals, goalMovements],
+  );
+  const antecipadas = [...previsoes.values()].filter(
+    (p) => p.situacao === 'concluida_antecipada',
+  ).length;
+  const emAlerta = [...previsoes.values()].filter(
+    (p) => p.situacao === 'atencao' || p.situacao === 'atrasada',
+  ).length;
+
+  /*
+   * LEMBRETES: abrir a tela reavalia as metas (o servidor deduplica por meta/situação/dia). É o
+   * que garante aviso mesmo sem cron; a chamada não bloqueia a tela.
+   */
+  useEffect(() => {
+    void avaliarLembretesDasMetas().catch(() => undefined);
+  }, []);
+  // 🎨 [FIM: PÁGINA - GOALS - PREVISAO DAS METAS]
+
 
 
   return (
@@ -91,6 +127,12 @@ export const GoalsPage: React.FC = () => {
               { label: 'Alvo total', value: formatCurrency(totalTarget), tone: 'brand' },
               { label: 'Acumulado', value: formatCurrency(totalSaved), tone: 'positive' },
               { label: 'Progresso', value: `${overallProgress.toFixed(1)}%` },
+              { label: 'Antes do prazo', value: String(antecipadas), tone: 'brand' },
+              {
+                label: 'Atenção/atraso',
+                value: String(emAlerta),
+                tone: emAlerta > 0 ? 'negative' : 'positive',
+              },
             ]}
           />
         }
@@ -113,6 +155,7 @@ export const GoalsPage: React.FC = () => {
                 <Fragment key={goal.id}>
                   <GoalSummary
                     goal={goal}
+                    previsao={previsoes.get(goal.id)!}
                     expanded={expandedId === goal.id}
                     movementCount={movementCount(goal.id)}
                     onToggle={() => setExpandedId((prev) => (prev === goal.id ? null : goal.id))}
@@ -122,7 +165,11 @@ export const GoalsPage: React.FC = () => {
                   {expandedId === goal.id && (
                     /* `-mt-4` cancela o gap e `[&>div>div]` cola o topo do painel no card acima. */
                     <div className="md:col-span-2 xl:col-span-3 -mt-4 [&>div>div]:rounded-t-none [&>div>div]:border-t-0">
-                      <GoalExpandedPanel goal={goal} onCollapse={() => setExpandedId(null)} />
+                      <GoalExpandedPanel
+                        goal={goal}
+                        previsao={previsoes.get(goal.id)!}
+                        onCollapse={() => setExpandedId(null)}
+                      />
                     </div>
                   )}
                 </Fragment>

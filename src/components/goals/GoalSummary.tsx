@@ -3,11 +3,14 @@ import { Card } from '../ui/Card.tsx';
 import { ItemActionsMenu } from '../ui/ItemActionsMenu.tsx';
 import { Icon, resolveIcon } from '../../lib/icons.tsx';
 import { formatCurrency, formatDate } from '../../lib/format.ts';
-import type { Goal } from '../../types/index.ts';
+import { corDaSituacao, motivoDaPrevisao, rotuloDaSituacao } from '../../lib/metas.ts';
+import type { Goal, PrevisaoDaMeta } from '../../types/index.ts';
 
 // 🎨 [INÍCIO: COMPONENTE - GOALSUMMARY - GOAL SUMMARY PROPS]
 export interface GoalSummaryProps {
   goal: Goal;
+  /** Previsão calculada pela PÁGINA (`previsaoDaMeta`) — dias, ritmo e situação. */
+  previsao: PrevisaoDaMeta;
   expanded: boolean;
   movementCount: number;
   onToggle: () => void;
@@ -23,16 +26,37 @@ export interface GoalSummaryProps {
 // 🎨 [INÍCIO: COMPONENTE - GOALSUMMARY - GOAL SUMMARY]
 export const GoalSummary: React.FC<GoalSummaryProps> = ({
   goal,
+  previsao,
   expanded,
   movementCount,
   onToggle,
   onEdit,
   onDelete,
 }) => {
-  const progress = goal.targetAmount > 0 ? (goal.currentAmount / goal.targetAmount) * 100 : 0;
-  const remaining = Math.max(goal.targetAmount - goal.currentAmount, 0);
-  const daysLeft = Math.ceil((new Date(`${goal.deadline}T00:00:00`).getTime() - Date.now()) / 86400000);
-  const done = progress >= 100;
+  const cor = corDaSituacao(previsao.situacao);
+  const progress = previsao.progresso;
+  const done = previsao.situacao === 'concluida' || previsao.situacao === 'concluida_antecipada';
+  const dias = previsao.diasRestantes;
+
+  // 🎨 [INÍCIO: COMPONENTE - GOALSUMMARY - DIAS E SITUACAO]
+  /*
+   * Concluída fala em ANTECEDÊNCIA (o pedido: "quantos dias de antecedência foi concluída");
+   * em andamento fala em quanto FALTA; prazo vencido fala há quantos dias.
+   */
+  const prazoTexto = done
+    ? previsao.diasDeAntecedencia !== null && previsao.diasDeAntecedencia > 0
+      ? `Concluída ${previsao.diasDeAntecedencia} dia${previsao.diasDeAntecedencia === 1 ? '' : 's'} antes do prazo`
+      : previsao.diasDeAntecedencia === 0
+        ? 'Concluída no prazo'
+        : previsao.diasDeAntecedencia !== null && previsao.diasDeAntecedencia < 0
+          ? `Concluída ${Math.abs(previsao.diasDeAntecedencia)} dia${previsao.diasDeAntecedencia === -1 ? '' : 's'} após o prazo`
+          : 'Concluída'
+    : dias > 0
+      ? `Faltam ${dias} dia${dias === 1 ? '' : 's'}`
+      : dias === 0
+        ? 'Vence hoje'
+        : `Vencida há ${Math.abs(dias)} dia${Math.abs(dias) === 1 ? '' : 's'}`;
+  // 🎨 [FIM: COMPONENTE - GOALSUMMARY - DIAS E SITUACAO]
 
   return (
     <Card className="p-5 flex flex-col">
@@ -45,8 +69,14 @@ export const GoalSummary: React.FC<GoalSummaryProps> = ({
             <Icon name={resolveIcon(goal.icon)} size={20} />
           </div>
           <div className="min-w-0">
-            <p className="font-semibold text-gray-900 dark:text-white truncate">{goal.name}</p>
+            <div className="flex items-center gap-2 flex-wrap">
+              <p className="font-semibold text-gray-900 dark:text-white truncate">{goal.name}</p>
+              <span className={`text-[11px] px-2 py-0.5 rounded-full font-medium ${cor.chip}`}>
+                {rotuloDaSituacao(previsao.situacao)}
+              </span>
+            </div>
             <p className="text-xs text-gray-500 dark:text-gray-400">Prazo: {formatDate(goal.deadline)}</p>
+            <p className={`text-xs font-medium ${cor.texto}`}>{prazoTexto}</p>
           </div>
         </div>
 
@@ -60,22 +90,39 @@ export const GoalSummary: React.FC<GoalSummaryProps> = ({
           <span className="text-gray-500 dark:text-gray-400">{formatCurrency(goal.currentAmount)}</span>
           <span className="font-medium text-gray-900 dark:text-white">{formatCurrency(goal.targetAmount)}</span>
         </div>
-        <div className="w-full bg-gray-200 dark:bg-gray-700 rounded-full h-2.5">
+        {/* 🎨 [INÍCIO: COMPONENTE - GOALSUMMARY - BARRA POR SITUACAO] */}
+        {/*
+          A BARRA é o semáforo: verde = dentro do prazo, âmbar = atenção, vermelho = atraso e
+          ROXO = concluída COM ANTECEDÊNCIA (roxo não existe na paleta de identidade da meta).
+          A cor vem de `corDaSituacao` — nunca de `goal.color`, que fica no ícone ao lado.
+        */}
+        <div
+          className="w-full bg-gray-200 dark:bg-gray-700 rounded-full h-2.5"
+          role="progressbar"
+          aria-valuenow={Math.min(Math.round(progress), 100)}
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-label={`Progresso da meta ${goal.name}: ${rotuloDaSituacao(previsao.situacao)}`}
+          title={motivoDaPrevisao(previsao)}
+        >
           <div
             className="h-2.5 rounded-full transition-all duration-500"
-            style={{ width: `${Math.min(progress, 100)}%`, backgroundColor: goal.color }}
+            style={{ width: `${Math.min(progress, 100)}%`, backgroundColor: cor.barra }}
           />
         </div>
+        {/* 🎨 [FIM: COMPONENTE - GOALSUMMARY - BARRA POR SITUACAO] */}
         <div className="flex justify-between text-xs text-gray-500 dark:text-gray-400 mt-1">
           <span>{progress.toFixed(0)}% {done ? 'concluído 🎉' : 'concluído'}</span>
-          <span>{done ? 'Objetivo atingido' : `Faltam ${formatCurrency(remaining)}`}</span>
+          <span className={done ? cor.texto : undefined}>
+            {done ? 'Objetivo atingido' : `Faltam ${formatCurrency(previsao.falta)}`}
+          </span>
         </div>
       </div>
 
       <div className="mt-auto pt-4 flex items-center justify-between gap-2">
         <p className="text-xs text-gray-500 dark:text-gray-400">
           {movementCount === 0 ? 'Sem movimentações' : `${movementCount} movimentaç${movementCount > 1 ? 'ões' : 'ão'}`}
-          {daysLeft >= 0 ? ` • ${daysLeft} dia${daysLeft === 1 ? '' : 's'}` : ' • prazo vencido'}
+          {previsao.depositos > 0 ? ` • ${previsao.depositos} depósito${previsao.depositos > 1 ? 's' : ''}` : ''}
         </p>
         <button
           onClick={onToggle}

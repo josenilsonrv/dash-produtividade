@@ -76,7 +76,7 @@
 - **[src/index.css · Linhas 1-N ~]** `/* 🎨 [INÍCIO: ESTILO - INDEX] */` -> camadas Tailwind + tokens visuais
 - **[src/types/index.ts · Linhas 1-1261 ~]** `// ⚙️ [INÍCIO: TIPOS - INDEX]` -> contratos de tipo do domínio (fonte de verdade no front)
 
-## Implementação: ⚙️ Regras de negócio — `backend/app/domain/` (36 arquivos, ~8,3 mil linhas)
+## Implementação: ⚙️ Regras de negócio — `backend/app/domain/` (37 arquivos, ~8,6 mil linhas)
 > Regras puras do domínio financeiro, sem HTTP. Cada arquivo tem o par `# ⚙️ [INÍCIO: DOMÍNIO - <NOME>]`.
 
 | Arquivo | Linhas | Marcador (âncora) |
@@ -92,6 +92,7 @@
 | `divergence.py` | 107 | `DOMÍNIO - DIVERGENCE` |
 | `dre.py` | 175 | `DOMÍNIO - DRE` |
 | `finance_rules.py` | 219 | `DOMÍNIO - FINANCE RULES` |
+| `goals.py` | 313 | `DOMÍNIO - GOALS` |
 | `ignored.py` | 154 | `DOMÍNIO - IGNORED` |
 | `ingest.py` | 696 | `DOMÍNIO - INGEST` |
 | `installments.py` | 500 | `DOMÍNIO - INSTALLMENTS` |
@@ -237,7 +238,7 @@
 > **Categorias de SISTEMA guardam a CHAVE ESTÁVEL:** `POST/PUT /api/categories` passaram a persistir `categoryKey` (`routers/categories.py`). Ela é a identidade de "Saldo inicial"/"Estoque"/"Folha"/"Transferências" e o que o app usa para NÃO duplicar a categoria a cada uso (`categoriaDeSistema`, `src/lib/systemCategories.ts`). Antes o campo era descartado em silêncio: o "Saldo inicial" nascia anônimo no banco e o app criava uma cópia nova sempre que precisava dele. Trava: `test_api_domain.py::test_categoria_de_sistema_guarda_a_chave_estavel`.
 
 
-## Implementação: 🔄 Rotas HTTP — `backend/app/routers/` (22 arquivos, ~6,1 mil linhas)
+## Implementação: 🔄 Rotas HTTP — `backend/app/routers/` (23 arquivos, ~6,4 mil linhas)
 > Camada fina: valida entrada, resolve o usuário (`security.py`) e delega ao domínio. Par `# 🔄 [INÍCIO: ROTA - <NOME>]`.
 
 | Arquivo | Linhas | Marcador (âncora) |
@@ -251,7 +252,7 @@
 | `category_rules.py` | 443 | `ROTA - CATEGORY RULES` |
 | `conciliation.py` | 526 | `ROTA - CONCILIATION` |
 | `generic.py` | 286 | `ROTA - GENERIC` |
-| `goals.py` | 130 | `ROTA - GOALS` |
+| `goals.py` | 297 | `ROTA - GOALS` |
 | `imports.py` | 790 | `ROTA - IMPORTS` |
 | `inventory.py` | 257 | `ROTA - INVENTORY` |
 | `lastro.py` | 53 | `ROTA - LASTRO` |
@@ -260,6 +261,7 @@
 | `openfinance.py` | 764 | `ROTA - OPENFINANCE` |
 | `patrimony.py` | 142 | `ROTA - PATRIMONY` |
 | `payroll.py` | 183 | `ROTA - PAYROLL` |
+| `push.py` | 129 | `ROTA - PUSH` |
 | `realtime.py` | 55 | `ROTA - REALTIME` |
 | `recurrences.py` | 125 | `ROTA - RECURRENCES` |
 | `statements.py` | 240 | `ROTA - STATEMENTS` |
@@ -268,7 +270,7 @@
 
 > **§44 — TRANSFERÊNCIAS SEM CONTRAPARTE entram na Conciliação (`conciliation.py`):** uma transferência IMPORTADA pode chegar sem a outra ponta (o Pote do Mercado Pago que o app não tem, ou a conta de destino APAGADA). O domínio `domain/conciliation.py::transferencias_sem_contraparte` DETECTA (`type=transfer` com destino vazio ou conta citada inexistente) e a rota expõe `GET /api/conciliation/transfers` (lista, leitura pura) + `POST /api/conciliation/transfers/{id}/resolve` — COMPLETA a ponta (categoria NEUTRA de transferência) ou CONVERTE em `income`/`expense`, sempre pelo FLUXO ÚNICO (`domain.lancamentos.atualizar`, §50), com a trava §59 e re-base do saldo (`saldo_das_movimentacoes`). O front (`src/services/conciliation.ts` + o card `ReconciliationPage`) leva o caso à tela. Reparo do histórico: `scripts/conciliar-transferencias-mp.py --pote <id> --carteira <id> [--apply]`. **Na CASCATA (§44 acima)** essa detecção vira a etapa **TRANSFERÊNCIA** do `GET /api/conciliation/queue` (bloco `... - BLOCO TRANSFERENCIA]`). Cobertura: `backend/tests/test_transferencias_a_conciliar.py` e `test_conciliacao_cascata.py`.
 
-## Implementação: 🔄 Serviços de apoio — `backend/app/services/` (9 arquivos, ~1,7 mil linhas)
+## Implementação: 🔄 Serviços de apoio — `backend/app/services/` (10 arquivos, ~1,9 mil linhas)
 > Efeitos colaterais e integrações: auditoria, fila de importação, provedores (Pluggy/Mercado Pago), rate limit, tempo real e storage.
 
 | Arquivo | Linhas | Marcador (âncora) |
@@ -279,6 +281,7 @@
 | `mercadopago.py` | 356 | `SERVIÇO - MERCADOPAGO` |
 | `observability.py` | 137 | `SERVIÇO - OBSERVABILITY` |
 | `pluggy.py` | 231 | `SERVIÇO - PLUGGY` |
+| `push.py` | 121 | `SERVIÇO - PUSH` |
 | `rate_limit.py` | 159 | `SERVIÇO - RATE LIMIT` |
 | `realtime.py` | 255 | `SERVIÇO - REALTIME` |
 | `storage.py` | 203 | `SERVIÇO - STORAGE` |
@@ -299,13 +302,13 @@
 | `DREPage.tsx` | 142 | `PÁGINA - DRE` |
 | `EmployeesPage.tsx` | 374 | `PÁGINA - EMPLOYEES` |
 | `ExpensesPage.tsx` | 347 | `PÁGINA - EXPENSES` |
-| `GoalsPage.tsx` | 147 | `PÁGINA - GOALS` |
+| `GoalsPage.tsx` | 194 | `PÁGINA - GOALS` |
 | `ImportPage.tsx` | 327 | `PÁGINA - IMPORT` |
 | `InstallmentsPage.tsx` | 294 | `PÁGINA - INSTALLMENTS` |
 | `InventoryPage.tsx` | 555 | `PÁGINA - INVENTORY` |
 | `InvestmentsPage.tsx` | 164 | `PÁGINA - INVESTMENTS` |
 | `LoginPage.tsx` | 190 | `PÁGINA - LOGIN` |
-| `NotificationsPage.tsx` | 56 | `PÁGINA - NOTIFICATIONS` |
+| `NotificationsPage.tsx` | 130 | `PÁGINA - NOTIFICATIONS` |
 | `PatrimonyPage.tsx` | 284 | `PÁGINA - PATRIMONY` |
 | `ProfitDistributionPage.tsx` | 285 | `PÁGINA - PROFITDISTRIBUTION` |
 | `ProLaborePage.tsx` | 315 | `PÁGINA - PROLABORE` |
@@ -318,6 +321,8 @@
 | `StatementPage.tsx` | 213 | `PÁGINA - STATEMENT` |
 | `TaxPlanningPage.tsx` | 536 | `PÁGINA - TAXPLANNING` |
 | `TransactionsPage.tsx` | 656 | `PÁGINA - TRANSACTIONS` |
+
+> **§Metas — dias restantes, previsão por DEPÓSITOS e Web Push.** A tela de Metas passou a explicar o RITMO de cada meta: `GoalSummary` mostra **"Faltam N dias"** / **"Vence hoje"** / **"Vencida há N dias"** (ou **"Concluída N dias antes do prazo"**) com um chip da situação, e o painel (`GoalExpandedPanel`) ganhou **"Dias restantes"**, **"Previsão de conclusão"** e o cartão que explica a situação. A **barra de progresso virou semáforo**: a cor vem de `corDaSituacao(situacao)` — **verde** (no ritmo/concluída), **âmbar** (atenção), **vermelho** (atrasada) e **ROXO `#7c3aed`** quando o alvo foi batido **com antecedência** (os dias de antecedência são identificados pelo histórico; `goal.color` continua só no ícone). A REGRA é única em `src/lib/metas.ts` e espelhada em `backend/app/domain/goals.py`. **Depositar sem considerar contas** deixou de ser um canto do select: o painel tem o modo **"Não considerar contas"** (o campo de conta some e o payload vai SEM `accountId` — a meta sobe e nenhum saldo é debitado); o padrão agora segue a conta VINCULADA à meta (antes caía em `accounts[0]` e debitava uma conta não escolhida). O servidor devolve `forecast` em `POST/DELETE /api/goals/movements` e o aviso/push quando a situação muda. **Push (Web Push real):** inscrição por dispositivo em `pushSubscriptions` (`routers/push.py` + `services/push.py`, `pywebpush`/VAPID; sem as chaves a feature fica desligada e a tela mostra "indisponível"), `sw.js` com `push`/`notificationclick`, cartão de ativação na `NotificationsPage` (`services/push.ts`) e lembretes deduplicados por meta/situação/dia (`notifications.dedupeKey`) criados ao abrir a tela (`POST /api/goals/reminders`) e pela varredura diária (`POST /api/goals/reminders/all`, `X-Admin-Key`, workflow `.github/workflows/lembretes-metas.yml`). Migrações: `a4f7c2d9e1b3` (pushSubscriptions + RLS por dono) e `b6d8e0f2a4c1` (`notifications.dedupeKey`). Travas: `src/lib/metas.test.ts`, `src/services/push.test.ts`, `src/tests/contratoPrevisaoDeMeta.test.ts`, `backend/tests/test_goals_forecast.py` e `test_goals_push.py`.
 
 > **Transações — filtro de MÊS/ANO + paginação que NÃO se esconde:** o topo da tela ganhou o **mês/ano** (opções de `GET /api/transactions/months`, endpoint leve; padrão **"Todos os meses"**, que não muda nada até a escolha). O mês vira o intervalo `from=YYYY-MM-01`/`to=YYYY-MM-31` mandado **igualmente** para a LISTA e para o `/count` (mesma régua nas duas, senão a legenda mentiria sobre o conjunto); `date` é `String(10)` `YYYY-MM-DD`, então `-31` fecha qualquer mês — inclusive fevereiro — e nenhum lançamento some pelo filtro. A lista **não tem botão "Mostrar mais"**: o lote (`LIMITE_VISIVEL = 20`) entra pela **ROLAGEM** (sentinela, §6) e "tem mais" é decidido por `src/lib/listaPaginada.ts::estadoDaPaginacao`. **Bug corrigido aqui:** o fallback era `total = o que já está na tela` — com o `/count` indisponível (backend desatualizado respondendo 404) a condição ficava FALSA e a lista travava nos 20 do primeiro lote, com o histórico inalcançável **em silêncio**; agora, sem contagem, o fim só se prova por um **lote incompleto**, a rolagem continua pedindo e a tela avisa ("não foi possível contar o total"). Blocos `// 🎨 [INÍCIO: PÁGINA - TRANSACTIONS - FILTRO DE MES]` / `... - LEGENDA DA PAGINACAO]` / `... - ESTADO DA JANELA]` / `... - CABECALHO]` / `... - JANELA DO CADASTRO]`. Travas: `src/lib/listaPaginada.test.ts`, `src/tests/transacoesJanelaEFiltro.test.ts` e `backend/tests/test_api_transactions.py::test_filtro_de_mes_mostra_todas_do_mes_e_conta_igual`.
 
@@ -383,6 +388,7 @@
 | `db.ts` | 368 | `SERVIÇO - DB` |
 | `goalMovements.test.ts` | 62 | `TESTE - GOALMOVEMENTS` |
 | `goalMovements.ts` | 42 | `SERVIÇO - GOALMOVEMENTS` |
+| `goals.ts` | 23 | `SERVIÇO - GOALS` |
 | `importPdf.test.ts` | 216 | `TESTE - IMPORTPDF` |
 | `importPdf.ts` | 188 | `SERVIÇO - IMPORTPDF` |
 | `imports.test.ts` | 298 | `TESTE - IMPORTS` |
@@ -397,6 +403,8 @@
 | `patrimonyMovements.ts` | 26 | `SERVIÇO - PATRIMONYMOVEMENTS` |
 | `pdfExtractModels.test.ts` | 123 | `TESTE - PDFEXTRACTMODELS` |
 | `pdfExtractModels.ts` | 137 | `SERVIÇO - PDFEXTRACTMODELS` |
+| `push.test.ts` | 127 | `TESTE - PUSH` |
+| `push.ts` | 116 | `SERVIÇO - PUSH` |
 | `queries.test.ts` | 92 | `TESTE - QUERIES` |
 | `queries.ts` | 217 | `SERVIÇO - QUERIES` |
 | `realtime.test.ts` | 78 | `TESTE - REALTIME` |
@@ -429,6 +437,8 @@
 > **É aqui que os testes de `src/**/*.test.ts` batem:** ao mudar uma regra em `lib/`, rode `npm run test:frontend`.
 
 > **`saldo.ts`** — EXIBIÇÃO/fallback do SALDO: soma só as contas de tipo "Conta corrente" (`checking`), acumulado; os demais tipos **não** entram no Saldo nem automaticamente no patrimônio — o Patrimônio (§22) são as contas categorizadas como `investment` (+ bens − dívidas): `patrimony.ts` expõe `checkingTotal` (o Saldo), `bankTotal` (todas as contas, informativo) e `investmentAccounts` (o ativo). Consumido por `DashboardPage`, `AccountsPage`, `StatementPage`, `CashFlowPage`, `ReportExpandedPanel` (painel de Fluxo de Caixa dos Relatórios — antes somava TODAS as contas e divergia do próprio gráfico), `AIAssistantPage` e `financialSeries.ts`; a trava anti-regressão está em `src/lib/saldo.test.ts` (que agora também falha se algum arquivo do front **gravar** `balance` ou **aplicar efeito** no saldo). O dono do número é o servidor (`domain/balances.py::saldo_das_contas_correntes`, §F1) — o plano é as telas lerem o `balance` do payload na fase C3. **§59:** este módulo guarda também `motivoPagamentoForaDaContaCorrente` — o espelho de `balances.motivo_de_pagamento_invalido`: um lançamento **pago** só pode estar numa conta corrente (despesa: a conta que pagou; transferência: **uma** das pontas; receita e compra no cartão ficam fora), consumido por `validateTransactionForm(form, accounts)` (`src/lib/transactionForm.ts`) e pela lista de contas do pagamento de fatura (`components/cards/StatementPayment.tsx`). **§61:** guarda também `avisoSaldoSemPontoDePartida(contas, formatCurrency)` — o TEXTO do insight de saldo NEGATIVO sem ponto de partida (o dinheiro que já existia antes da janela importada); a **detecção** é do SERVIDOR (`domain/lastro.py::contas_sem_lastro` → `dashboard/summary.contasSemLastro`) e a tela não cria lançamento nenhum.
+
+> **`metas.ts`** — PREVISÃO DA META a partir dos **DEPÓSITOS** e do **PRAZO**: `previsaoDaMeta(goal, movements, hoje)` devolve `diasRestantes`, `ritmoMensal` (valor LÍQUIDO dos depósitos ÷ dias de histórico, com piso de 30), `necessarioPorMes`, `previsaoConclusao`, `diasDeAntecedencia`, `diasDeAtraso` e a `situacao` (`concluida_antecipada` | `concluida` | `no_ritmo` | `atencao` | `atrasada`). A data de conclusão é DERIVADA do histórico (o valor anterior às movimentações é reconstruído e o acumulado é percorrido até o alvo); meta que nasceu completa mostra "Concluída" em VERDE, sem antecedência inventada. `corDaSituacao` é o SEMÁFORO da barra: verde (no prazo/concluída), âmbar (atenção), vermelho (atraso) e **roxo `#7c3aed` só para conclusão ANTECIPADA** (roxo não existe na paleta de identidade das metas). `motivoDaPrevisao` monta a frase da tela/push. Espelho no backend: `domain/goals.py` (mesmos limiares e mesmas fixtures); travas em `src/lib/metas.test.ts`, `backend/tests/test_goals_forecast.py` e `src/tests/contratoPrevisaoDeMeta.test.ts`.
 
 > **`dre.ts`** — FALLBACK offline da DRE (o dono é `backend/app/domain/dre.py`, §F2): `buildDre(month, transactions, categories, costCenters)` monta as linhas/totais/custos por centro, classificando por `categoryKey` + nome (impostos → Deduções; investimento/rendimento → Resultado Financeiro) e reusando `contaComoReceita`/`contaComoDespesa` de `financeRules.ts`. A tela (`DREPage`) exibe o payload de `GET /api/analytics/dre` e só cai aqui quando não há payload do servidor.
 
@@ -465,9 +475,9 @@
 ## Implementação: 🧪 Testes
 | Grupo | Arquivos | Linhas | Marcador (âncora) |
 | --- | --- | --- | --- |
-| `backend/tests/` (pytest) | 70 | ~14,9 mil | `# 🧪 [INÍCIO: TESTE - <NOME>]` |
-| `src/tests/` (auditorias) | 17 | ~1,2 mil | `// 🧪 [INÍCIO: TESTE - <NOME>]` |
-| `src/**/*.test.ts(x)` (vitest) | 69 | ~6,3 mil | `// 🧪 [INÍCIO: TESTE - <NOME>]` |
+| `backend/tests/` (pytest) | 72 | ~15,3 mil | `# 🧪 [INÍCIO: TESTE - <NOME>]` |
+| `src/tests/` (auditorias) | 18 | ~1,3 mil | `// 🧪 [INÍCIO: TESTE - <NOME>]` |
+| `src/**/*.test.ts(x)` (vitest) | 71 | ~6,7 mil | `// 🧪 [INÍCIO: TESTE - <NOME>]` |
 
 > Destaques do backend: `test_inspecao_sistema.py` (saúde/avisos/tempo real/webhooks), `*_parity.py` (paridade de cálculo — agora também `test_dre_parity.py`, a DRE), `test_security.py`, `test_rate_limit.py`, `test_rls_integration.py` (exige Supabase).
 

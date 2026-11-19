@@ -76,6 +76,9 @@ Isso aplica, **em ordem**, as revisões abaixo (as já aplicadas são puladas):
 | 18 | `b1c2d3e4f5a6` | `categoryRules."toAccountId"` — conta de destino das regras de transferência (§47): as próximas importações do mesmo nome entram como `transfer` apontando para ela e, com *"aplicar aos anteriores"*, os lançamentos já gravados do mesmo nome também são convertidos (o efeito no saldo é reacertado) |
 | 19 | `a5c7e9b1d3f5` | **Conta de origem e dado original**: `transactions.originalAccountId` — a conta de origem ORIGINAL fica guardada (§50); a conta ATUAL (organização) pode ser ajustada pelo usuário sem perder o dado de origem |
 | 20 | `d8e0f2a4b6c8` | **Etapa do lote de importação** (speed/T2): `importJobs.stage` (`queued`\|`writing`\|`matching`\|`done`) — o recibo publica em que ponto o processamento está, para a tela mostrar a etapa e o progresso |
+| 21 | `e9c1d3b5a7f2` | **Etapa da conciliação** (§44): `transactions.conciliationStage` (`NULL` = a triar; `receita`/`transferencia`/`categoria`/`concluido`) — a Conciliação virou cascata e `reconciled` passou a ser o espelho booleano de "concluído" |
+| 22 | `a4f7c2d9e1b3` | **Web Push das metas**: cria `pushSubscriptions` (+ RLS por dono) — o `endpoint` e as chaves do dispositivo que recebe os lembretes de atenção/atraso/conclusão |
+| 23 | `b6d8e0f2a4c1` | `notifications.dedupeKey` — o lembrete da meta sai **uma vez por meta/situação/dia** (a conclusão, uma vez só), sem duplicar a central nem o push |
 
 
 
@@ -86,8 +89,8 @@ Isso aplica, **em ordem**, as revisões abaixo (as já aplicadas são puladas):
 ## 3. Conferir
 
 ```powershell
-.venv\Scripts\python.exe -m alembic current   # deve mostrar d8e0f2a4b6c8 (head)
-.venv\Scripts\python.exe -m alembic heads     # deve mostrar UMA linha: d8e0f2a4b6c8 (head)
+.venv\Scripts\python.exe -m alembic current   # deve mostrar b6d8e0f2a4c1 (head)
+.venv\Scripts\python.exe -m alembic heads     # deve mostrar UMA linha: b6d8e0f2a4c1 (head)
 .venv\Scripts\python.exe -m alembic check     # deve dizer "No new upgrade operations detected."
 ```
 

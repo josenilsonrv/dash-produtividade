@@ -8,7 +8,8 @@ mais espelho em `AppContext.applyEffect` — quem decidir mudar a regra, muda AQ
 Regras:
 - `income`  pago: soma o valor na conta.
 - `expense` pago: subtrai o valor da conta.
-- `transfer` pago: subtrai da origem e soma no destino.
+- `transfer` pago: subtrai da origem e soma no destino. RESGATE/APLICAÇÃO com as duas pontas na
+  MESMA conta é NEUTRO (nada muda: o dinheiro só mudou de pote dentro do mesmo lugar rastreado).
 - Status diferente de `paid` nao altera saldo.
 - Compra de CARTAO (`cardId`): NAO altera saldo — o dinheiro sai no pagamento da fatura (§D2).
 - Conta cujo saldo vem da INSTITUICAO (`balanceSource == "institution"`): nao e ajustada (§48).
@@ -47,6 +48,29 @@ def adjust_account(db: Session, account_id: str | None, delta: float) -> None:
 # ⚙️ [FIM: DOMÍNIO - BALANCES - ADJUST ACCOUNT]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - BALANCES - TRANSFERENCIA NEUTRA]
+def transferencia_neutra(transaction: Mapping[str, Any]) -> bool:
+    """RESGATE/APLICAÇÃO com as DUAS PONTAS na MESMA conta: movimentação NEUTRA.
+
+    O dinheiro mudou de "pote" dentro do MESMO lugar rastreado (o cofrinho do provedor que o app
+    não tem como conta separada): ele NÃO entrou nem saiu da conta e NÃO é receita. É o oposto do
+    §47 — lá, a transferência COMUM com origem = destino é um crédito sem contrapartida (conta
+    como RECEITA); por isso a decisão é explícita e depende da SEMÂNTICA gravada em `tags`
+    (`resgate`/`aplicacao`), ensinada pela Conciliação e pelas regras permanentes (§45).
+
+    Sem a tag, a regra do §47 continua valendo (inclusive nas regras já ensinadas).
+    """
+    if str(transaction.get("type") or "") != "transfer":
+        return False
+    origem = str(transaction.get("accountId") or "")
+    destino = str(transaction.get("toAccountId") or "")
+    if not origem or origem != destino:
+        return False
+    tags = transaction.get("tags") or []
+    return "resgate" in tags or "aplicacao" in tags
+# ⚙️ [FIM: DOMÍNIO - BALANCES - TRANSFERENCIA NEUTRA]
+
+
 # ⚙️ [INÍCIO: DOMÍNIO - BALANCES - APPLY EFFECT]
 def apply_effect(db: Session, transaction: Mapping[str, Any], sign: int = 1) -> None:
     """Aplica (`sign=1`) ou reverte (`sign=-1`) o efeito de um lancamento nos saldos."""
@@ -70,6 +94,10 @@ def apply_effect(db: Session, transaction: Mapping[str, Any], sign: int = 1) -> 
     elif kind == "transfer":
         origem = transaction.get("accountId")
         destino = transaction.get("toAccountId")
+        # RESGATE/APLICAÇÃO com as duas pontas na MESMA conta: NEUTRO (nada entra, nada sai).
+        # Antes de o §47 valer, porque ali a mesma conta é crédito sem contrapartida (receita).
+        if transferencia_neutra(transaction):
+            return
         # Origem e DESTINO na MESMA conta (§47): vale a ponta de DESTINO — o valor ENTRA na conta e
         # nada e debitado dela (a outra ponta nao e uma conta do app). E o que faz a transferencia
         # "somar na conta corrente correspondente". `saldo_das_movimentacoes` segue a MESMA regra.
@@ -204,6 +232,16 @@ def saldo_das_movimentacoes(db: Session, account_id: str) -> float:
         elif linha.type == "expense":
             total -= valor
         elif linha.type == "transfer":
+            # §Resgate: par idêntico marcado como resgate/aplicação é NEUTRO (não soma nem subtrai).
+            if transferencia_neutra(
+                {
+                    "type": linha.type,
+                    "accountId": linha.accountId,
+                    "toAccountId": linha.toAccountId,
+                    "tags": linha.tags,
+                }
+            ):
+                continue
             total += valor if linha.toAccountId == account_id else -valor
     return round(total, 2)
 # ⚙️ [FIM: DOMÍNIO - BALANCES - SALDO DAS MOVIMENTACOES]

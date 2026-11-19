@@ -39,6 +39,7 @@ from ..domain.categorization import (
     FONTE_MERCADOPAGO,
     aplicar_regra_de_transferencia,
     categoria_por_regra,
+    marcar_concluido_pela_regra,
     registrar_aliases,
     regras_do_usuario,
 )
@@ -403,6 +404,8 @@ def _preparar_pagamentos(
         if regra_usada is not None:
             for item in transacoes:
                 aplicar_regra_de_transferencia(item, regra_usada)
+                # §44/§45: regra completa -> o lancamento nasce CONCLUIDO (nao volta a Triagem).
+                marcar_concluido_pela_regra(item, de_fora=True)
         # §60: movimentacao de POTE com a conta do cofrinho conhecida -> transferencia das DUAS
         # pontas (aporte `saldo -> pote` / resgate `pote -> saldo`). Vem DEPOIS da regra: a escolha
         # explicita do pote manda. Sem `conta_pote_id`, segue a ponta unica de antes.

@@ -149,6 +149,60 @@ def _casa(regra: dict[str, Any], fator: dict[str, Any]) -> bool:
 # ⚙️ [FIM: DOMÍNIO - CATEGORIZATION - CASA]
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - CATEGORIZATION - SEMANTICA DA REGRA]
+def semantica_da_regra(regra: dict[str, Any]) -> str | None:
+    """Semantica de investimento/pote ensinada na regra (§45): `resgate`, `aplicacao` ou nada.
+
+    Fica na REGRA (coluna `transferKind`) para a proxima importacao do mesmo nome ja nascer com a
+    etiqueta — e, quando as duas pontas sao a MESMA conta, nascer NEUTRA (nem receita nem saldo).
+    """
+    valor = str(regra.get("transferKind") or "").strip()
+    return valor if valor in ("resgate", "aplicacao") else None
+
+
+def aplicar_semantica_da_transferencia(
+    candidate: dict[str, Any], regra: dict[str, Any]
+) -> None:
+    """Grava a etiqueta ensinada (`resgate`/`aplicacao`) em `tags`, preservando as demais.
+
+    Troca a semantica anterior: a regra e' a decisao mais recente do usuario. Sem semantica na
+    regra, nao mexe em nada (as tags que ja existiam continuam).
+    """
+    kind = semantica_da_regra(regra)
+    if kind is None:
+        return
+    tags = [str(tag) for tag in (candidate.get("tags") or []) if tag]
+    candidate["tags"] = [tag for tag in tags if tag not in ("resgate", "aplicacao")] + [kind]
+# ⚙️ [FIM: DOMÍNIO - CATEGORIZATION - SEMANTICA DA REGRA]
+
+
+# ⚙️ [INÍCIO: DOMÍNIO - CATEGORIZATION - CONCLUIDO PELA REGRA]
+def marcar_concluido_pela_regra(candidate: dict[str, Any], *, de_fora: bool) -> bool:
+    """A REGRA resolveu o lancamento por completo? Entao ele nasce CONCLUIDO na Conciliacao (§44).
+
+    E o que faz a permanencia valer de verdade para as proximas importacoes: o item entra ja com o
+    tipo, as pontas (ou a categoria) e NAO volta para a Triagem. Regras parciais continuam caindo
+    na fila normalmente — so conclui quando nao falta nada:
+
+    - TRANSFERENCIA (inclui resgate/aplicacao): precisa das DUAS pontas;
+    - RECEITA/DESPESA: a CATEGORIA veio da regra e a CONTA veio do extrato;
+    - origem INTERNA (manual/folha/estoque/lucros): nunca — nao e lancamento a conciliar.
+    """
+    if not de_fora:
+        return False
+    tipo = str(candidate.get("type") or "")
+    if tipo == "transfer":
+        completo = bool(candidate.get("accountId")) and bool(candidate.get("toAccountId"))
+    else:
+        completo = bool(candidate.get("categoryId")) and bool(candidate.get("accountId"))
+    if not completo:
+        return False
+    candidate["conciliationStage"] = "concluido"
+    candidate["reconciled"] = True
+    return True
+# ⚙️ [FIM: DOMÍNIO - CATEGORIZATION - CONCLUIDO PELA REGRA]
+
+
 # ⚙️ [INÍCIO: DOMÍNIO - CATEGORIZATION - REGRAS ORDENADAS]
 def regras_ordenadas(regras: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Regras ativas, da mais especifica para a mais generica (matchKey maior desempata)."""
@@ -182,7 +236,12 @@ def _compativel(regra: dict[str, Any], tipo: str, source: str) -> bool:
 
 # ⚙️ [INÍCIO: DOMÍNIO - CATEGORIZATION - ORIENTAR PAR ENSINADO]
 def orientar_par_ensinado(
-    origem: str | None, destino: str | None, direcao: str
+    origem: str | None,
+    destino: str | None,
+    direcao: str,
+    conta_da_linha: str | None = None,
+    *,
+    trocar_quando_desconhecida: bool = True,
 ) -> tuple[str | None, str | None]:
     """O PAR ensinado e' SIMETRICO: a DIRECAO do lancamento decide quem e' ORIGEM e quem e' DESTINO.
 
@@ -192,14 +251,27 @@ def orientar_par_ensinado(
     carteira e um resgate da carteira para o cofrinho caem cada um no seu lado — e o valor aparece
     na conta em que ele REALMENTE entrou —, sem reensinar a regra.
 
+    `conta_da_linha` e' a conta do PROPRIO lancamento: quando ela esta' no par ensinado, a outra
+    ponta e' a contraparte e a direcao diz de que lado a conta cai. Sem ela (ou quando ela nao esta'
+    no par — o usuario ENSINOU outra origem/destino de proposito), vale a regra historica: expense
+    troca o par, income mantem.
+
     Com UMA ponta so' nada muda (a ponta ensinada continua literal), e origem = destino segue o
-    credito sem contrapartida (§47: uma ponta so', creditada). `transfer` (ja' convertido) tambem
-    devolve o par literal: e' o caso de REaplicar a regra ao historico.
+    credito sem contrapartida (§47: uma ponta so', creditada) — ou, com a semantica de Resgate/
+    Aplicacao, a movimentacao NEUTRA. `transfer` (ja' convertido) tambem devolve o par literal: e' o
+    caso de REaplicar a regra ao historico.
     """
     if not origem or not destino or origem == destino:
         return origem, destino
+    conta = str(conta_da_linha or "").strip()
+    if conta and conta in (str(origem), str(destino)):
+        outra = destino if conta == str(origem) else origem
+        if str(direcao or "") == "expense":
+            return conta, outra
+        if str(direcao or "") == "income":
+            return outra, conta
     if str(direcao or "") == "expense":
-        return destino, origem
+        return (destino, origem) if trocar_quando_desconhecida else (origem, destino)
     return origem, destino
 # ⚙️ [FIM: DOMÍNIO - CATEGORIZATION - ORIENTAR PAR ENSINADO]
 
@@ -219,6 +291,9 @@ def aplicar_regra_de_transferencia(candidate: dict[str, Any], regra: dict[str, A
     """
     if str(regra.get("type") or "") != "transfer":
         return
+    # A conta da PROPRIA linha (antes de virar `transfer`) e' o que permite orientar o par sem
+    # ambiguidade quando a regra ensina as duas pontas (ver `orientar_par_ensinado`).
+    conta_da_linha = str(candidate.get("accountId") or "").strip() or None
     # A direcao ORIGINAL do candidato (a leitura do provedor sobre a conta DELE) decide qual ponta
     # do par e' a origem — por isso ela e' lida ANTES de o candidato virar `transfer`.
     direcao = str(candidate.get("type") or "")
@@ -227,11 +302,15 @@ def aplicar_regra_de_transferencia(candidate: dict[str, Any], regra: dict[str, A
         str(regra.get("accountId") or "").strip() or None,
         str(regra.get("toAccountId") or "").strip() or None,
         direcao,
+        conta_da_linha,
     )
     if origem:
         candidate["accountId"] = origem
     if destino:
         candidate["toAccountId"] = destino
+    # §45: a SEMANTICA ensinada (Resgate/Aplicação) acompanha o par — e' ela que, com as duas pontas
+    # na MESMA conta, faz o lancamento nascer NEUTRO (nem receita, nem saldo).
+    aplicar_semantica_da_transferencia(candidate, regra)
 # ⚙️ [FIM: DOMÍNIO - CATEGORIZATION - APLICAR REGRA DE TRANSFERENCIA]
 
 
@@ -454,6 +533,8 @@ def categorizar(db: Session, candidate: dict[str, Any], *, contexto: CategoriaCo
             # §47: regra de transferencia tambem entrega o tipo e a conta de destino.
             aplicar_regra_de_transferencia(candidate, regra)
             registrar_aliases(db, regra, contrapartes)
+            # §44/§45: com tudo definido pela regra, o item nasce CONCLUIDO (nao volta a Triagem).
+            marcar_concluido_pela_regra(candidate, de_fora=de_fora)
         _lembrar(contexto.historico, candidate)
         return
 

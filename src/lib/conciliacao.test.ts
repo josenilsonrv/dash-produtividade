@@ -4,14 +4,21 @@ import {
   classeDoValor,
   contaSugerida,
   direcaoDaTransferencia,
+  ehMovimentacaoPropria,
   estadoDaFila,
   estaConcluido,
   ordenarItens,
   ORDEM_DA_CASCATA,
   pontasCompletas,
+  problemaDaResolucao,
+  resolucaoInicialDoItem,
+  rotuloDaEtapaDoItem,
   rotuloDoTipo,
+  semanticaDoTipo,
   textoDoValor,
-  TITULO_DA_ETAPA,
+  tipoDoServidor,
+  tipoInicialDoItem,
+  TIPOS_DA_TRIAGEM,
   valorComSinal,
 } from './conciliacao.ts';
 import type { Account } from '../types/index.ts';
@@ -55,10 +62,43 @@ describe('conciliacao — estado e rótulos (§44)', () => {
     expect(ORDEM_DA_CASCATA.at(-1)).toBe('concluido');
   });
 
-  it('todos os rótulos existem para as etapas', () => {
-    for (const etapa of ORDEM_DA_CASCATA) {
-      expect(TITULO_DA_ETAPA[etapa]).toBeTruthy();
+  it('a lista de tipos da Triagem cobre receita, despesa, transferência, resgate e aplicação', () => {
+    expect(TIPOS_DA_TRIAGEM.map((opcao) => opcao.valor)).toEqual([
+      'income',
+      'expense',
+      'transfer',
+      'resgate',
+      'aplicacao',
+    ]);
+    for (const opcao of TIPOS_DA_TRIAGEM) {
+      expect(opcao.rotulo).toBeTruthy();
+      expect(opcao.icone).toBeTruthy();
     }
+  });
+
+  it('Resgate/Aplicação são `transfer` no servidor e têm semântica própria', () => {
+    expect(tipoDoServidor('income')).toBe('income');
+    expect(tipoDoServidor('expense')).toBe('expense');
+    expect(tipoDoServidor('transfer')).toBe('transfer');
+    expect(tipoDoServidor('resgate')).toBe('transfer');
+    expect(tipoDoServidor('aplicacao')).toBe('transfer');
+    expect(semanticaDoTipo('resgate')).toBe('resgate');
+    expect(semanticaDoTipo('aplicacao')).toBe('aplicacao');
+    expect(semanticaDoTipo('transfer')).toBeUndefined();
+    expect(ehMovimentacaoPropria('resgate')).toBe(true);
+    expect(ehMovimentacaoPropria('expense')).toBe(false);
+  });
+
+  it('o chip da linha diz em que ponto o item parou', () => {
+    expect(rotuloDaEtapaDoItem({ etapa: 'triagem', reconciled: false })).toBe('A definir');
+    expect(rotuloDaEtapaDoItem({ etapa: 'receita', reconciled: false })).toBe('Falta a conta');
+    expect(rotuloDaEtapaDoItem({ etapa: 'transferencia', reconciled: false })).toBe(
+      'Falta a outra ponta',
+    );
+    expect(rotuloDaEtapaDoItem({ etapa: 'categoria', reconciled: false })).toBe(
+      'Falta a categoria',
+    );
+    expect(rotuloDaEtapaDoItem({ etapa: 'concluido', reconciled: true })).toBe('Concluído');
   });
 
   it('está concluído pela etapa OU pelo espelho `reconciled`', () => {
@@ -198,6 +238,89 @@ describe('conciliacao — ordenação da janela carregada', () => {
   });
 });
 // ⚙️ [FIM: LIB - CONCILIACAO - TESTE ORDENACAO]
+
+
+// ⚙️ [INÍCIO: LIB - CONCILIACAO - TESTE RESOLUCAO]
+describe('conciliacao — resolução única da Triagem (§44)', () => {
+  const contas = [
+    conta({ id: 'corr', type: 'checking' }),
+    conta({ id: 'inv', type: 'investment' }),
+  ];
+
+  it('na TRIAGEM nada vem marcado (a leitura do provedor não é fato)', () => {
+    expect(tipoInicialDoItem({ type: 'expense', tags: [], etapa: 'triagem' })).toBe('');
+    expect(tipoInicialDoItem({ type: 'income', tags: [] })).toBe('');
+  });
+
+  it('nas etapas antigas a modal abre no ponto em que o item parou', () => {
+    expect(tipoInicialDoItem({ type: 'income', tags: [], etapa: 'receita' })).toBe('income');
+    expect(tipoInicialDoItem({ type: 'transfer', tags: [], etapa: 'transferencia' })).toBe(
+      'transfer',
+    );
+    expect(tipoInicialDoItem({ type: 'transfer', tags: ['resgate'], etapa: 'transferencia' })).toBe(
+      'resgate',
+    );
+    expect(tipoInicialDoItem({ type: 'expense', tags: [], etapa: 'categoria' })).toBe('expense');
+  });
+
+  it('a receita sugere a conta onde o dinheiro entrou', () => {
+    const resolucao = resolucaoInicialDoItem(
+      { type: 'income', tags: [], accountId: 'corr', toAccountId: '', categoryId: '', etapa: 'receita' },
+      contas,
+    );
+    expect(resolucao).toMatchObject({ tipo: 'income', accountId: 'corr', toAccountId: '' });
+  });
+
+  it('o Resgate sugere o investimento como ORIGEM e a conta do extrato como DESTINO', () => {
+    const resolucao = resolucaoInicialDoItem(
+      {
+        type: 'income',
+        tags: ['resgate'],
+        accountId: 'corr',
+        toAccountId: '',
+        categoryId: '',
+        etapa: 'transferencia',
+      },
+      contas,
+    );
+    expect(resolucao).toMatchObject({
+      tipo: 'resgate',
+      accountId: 'inv',
+      toAccountId: 'corr',
+    });
+  });
+
+  it('valida: tipo, conta, duas pontas e o par idêntico só em Resgate/Aplicação', () => {
+    expect(problemaDaResolucao({ tipo: '', accountId: '', toAccountId: '', categoryId: '' })).toBe(
+      'Escolha o que este lançamento é.',
+    );
+    expect(
+      problemaDaResolucao({ tipo: 'income', accountId: '', toAccountId: '', categoryId: '' }),
+    ).toContain('conta');
+    expect(
+      problemaDaResolucao({ tipo: 'transfer', accountId: 'corr', toAccountId: '', categoryId: '' }),
+    ).toContain('duas pontas');
+    // Transferência comum com a MESMA conta: bloqueia (vira receita, §47).
+    expect(
+      problemaDaResolucao({
+        tipo: 'transfer',
+        accountId: 'corr',
+        toAccountId: 'corr',
+        categoryId: '',
+      }),
+    ).toContain('Resgate ou Aplicação');
+    // Resgate com a MESMA conta: permitido (movimentação NEUTRA).
+    expect(
+      problemaDaResolucao({
+        tipo: 'resgate',
+        accountId: 'corr',
+        toAccountId: 'corr',
+        categoryId: '',
+      }),
+    ).toBeNull();
+  });
+});
+// ⚙️ [FIM: LIB - CONCILIACAO - TESTE RESOLUCAO]
 
 
 // ⚙️ [FIM: LIB - CONCILIACAO]

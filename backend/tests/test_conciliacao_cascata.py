@@ -9,7 +9,8 @@ from __future__ import annotations
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
-from backend.app.models import Account, IgnoredMovement, Transaction
+from backend.app.domain.balances import apply_effect, saldo_das_movimentacoes
+from backend.app.models import Account, Category, IgnoredMovement, Transaction
 
 WS = 'w1'
 
@@ -461,14 +462,133 @@ def test_triagem_conclui_transferencia_que_ja_veio_completa(
     assert item['reconciled'] is True
 
 
-def test_triagem_recusa_a_mesma_conta_nas_pontas(
+def test_triagem_recusa_a_mesma_conta_na_transferencia_comum(
     client: TestClient, db_session: Session
 ) -> None:
+    """Transferencia COMUM com a mesma conta continua 422 (vira credito sem contrapartida, §47)."""
     _semear(db_session)
 
     resposta = client.post(
         '/api/conciliation/tTri/classify',
         json={'type': 'transfer', 'origemId': 'accA', 'destinoId': 'accA'},
+    )
+    assert resposta.status_code == 422, resposta.text
+
+
+def test_triagem_permite_a_mesma_conta_em_resgate_e_aplicacao(
+    client: TestClient, db_session: Session
+) -> None:
+    """RESGATE/APLICACAO com as duas pontas na MESMA conta: permitido e NEUTRO (§45).
+
+    O dinheiro so' mudou de pote dentro do mesmo lugar rastreado — nao entra em Receitas/Despesas
+    e nao mexe no saldo. A etiqueta fica no lancamento para a tela explicar o que aconteceu.
+    """
+    _semear(db_session)
+
+    item = client.post(
+        '/api/conciliation/tTri/classify',
+        json={
+            'type': 'transfer',
+            'transferKind': 'resgate',
+            'origemId': 'accA',
+            'destinoId': 'accA',
+        },
+    ).json()
+
+    assert (item['accountId'], item['toAccountId']) == ('accA', 'accA')
+    assert 'resgate' in item['tags']
+    assert item['conciliationStage'] == 'concluido'
+    assert item['reconciled'] is True
+
+
+def test_resgate_com_a_mesma_conta_nao_mexe_no_saldo(db_session: Session) -> None:
+    """O EFEITO no saldo do par identico marcado como resgate/aplicacao e' ZERO (decisao §45)."""
+    db_session.add(
+        Account(
+            id='accNeutra',
+            workspaceId=WS,
+            name='Carteira',
+            institution='Banco',
+            type='checking',
+            balance=50,
+            balanceSource='app',
+        )
+    )
+    db_session.add(
+        Transaction(
+            id='tNeutra',
+            workspaceId=WS,
+            type='transfer',
+            description='Saldo Mercado Pago',
+            amount=100,
+            date='2026-10-01',
+            accountId='accNeutra',
+            toAccountId='accNeutra',
+            tags=['resgate'],
+            status='paid',
+            source='pdf',
+            reconciled=True,
+            conciliationStage='concluido',
+        )
+    )
+    db_session.commit()
+
+    apply_effect(db_session, db_session.get(Transaction, 'tNeutra').to_dict(), 1)
+    db_session.commit()
+
+    assert db_session.get(Account, 'accNeutra').balance == 50
+    assert saldo_das_movimentacoes(db_session, 'accNeutra') == 0
+
+
+def test_classify_resolve_conta_e_categoria_na_mesma_escrita(
+    client: TestClient, db_session: Session
+) -> None:
+    """A escrita UNICA da Triagem: tipo + conta + categoria concluem o item de uma vez (§44)."""
+    _semear(db_session)
+    db_session.add(
+        Category(
+            id='catMercado',
+            userId=None,
+            name='Mercado',
+            icon='cart',
+            color='#6366f1',
+            type='expense',
+        )
+    )
+    db_session.commit()
+
+    item = client.post(
+        '/api/conciliation/tTri/classify',
+        json={'type': 'expense', 'accountId': 'accB', 'categoryId': 'catMercado'},
+    ).json()
+
+    assert item['accountId'] == 'accB'
+    assert item['categoryId'] == 'catMercado'
+    assert item['categorySource'] == 'manual'
+    assert item['conciliationStage'] == 'concluido'
+    assert item['reconciled'] is True
+
+
+def test_classify_recusa_categoria_de_outro_tipo(
+    client: TestClient, db_session: Session
+) -> None:
+    """A categoria escolhida precisa valer para o TIPO do lancamento (a tela ja' filtra)."""
+    _semear(db_session)
+    db_session.add(
+        Category(
+            id='catReceita',
+            userId=None,
+            name='Salário',
+            icon='dollar',
+            color='#16a34a',
+            type='income',
+        )
+    )
+    db_session.commit()
+
+    resposta = client.post(
+        '/api/conciliation/tTri/classify',
+        json={'type': 'expense', 'categoryId': 'catReceita'},
     )
     assert resposta.status_code == 422, resposta.text
 

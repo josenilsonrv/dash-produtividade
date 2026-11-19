@@ -179,6 +179,12 @@ export interface CategoryRule {
   accountId?: string;
   /** Conta de DESTINO quando `type === 'transfer'`; nulo nas regras de categoria normais. */
   toAccountId?: string;
+  /**
+   * SEMÂNTICA de investimento/pote ensinada (§45): `resgate` ou `aplicacao`. As próximas
+   * importações que casarem entram com a etiqueta em `tags` — e, quando as duas pontas forem a
+   * MESMA conta, nascem NEUTRAS (nem receita, nem saldo). Nulo na transferência comum.
+   */
+  transferKind?: 'resgate' | 'aplicacao' | null;
   source: string;
   active: boolean;
   createdAt: string;
@@ -197,6 +203,8 @@ export interface CategoryRuleInput {
   accountId?: string;
   /** Conta de DESTINO quando a regra é uma transferência (`type: 'transfer'`, §47). */
   toAccountId?: string;
+  /** Semântica ensinada (`resgate`/`aplicacao`) — só vale com `type: 'transfer'` (§45). */
+  transferKind?: 'resgate' | 'aplicacao';
   source?: string;
   counterpartyId?: string;
   /** Aplica também aos lançamentos JÁ existentes que casam com a regra. */

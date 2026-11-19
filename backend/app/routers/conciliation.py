@@ -42,7 +42,7 @@ from ..domain.lancamentos import (
     remover as remover_lancamento,
 )
 from ..domain.provenance import assert_editable
-from ..models import Account, Transaction
+from ..models import Account, Category, Transaction
 from ..security import get_current_user_id, owned_workspace_ids
 
 router = APIRouter(prefix='/api/conciliation', tags=['conciliation'])
@@ -103,10 +103,13 @@ def _pontas_da_triagem(
     item CONCLUI — transferencia e' neutra e nao passa pela categoria; com UMA, ele segue na
     etapa TRANSFERENCIA, como antes.
 
-    A conta informada precisa existir no MESMO workspace (404) e origem != destino (422) — a
-    mesma regua do `_dados_resolve`. Transferencia JA' completa com origem == destino continua
-    valendo: e' o credito sem contrapartida legitimo do §47.
+    A conta informada precisa existir no MESMO workspace (404). ORIGEM = DESTINO e' permitido
+    quando a semantica e' Resgate/Aplicacao (§45): o par identico fica NEUTRO (nem receita, nem
+    saldo). Na transferencia COMUM continua 422 — ali a mesma conta seria credito sem contrapartida
+    (§47). Transferencia JA' completa com origem == destino continua valendo pelo mesmo motivo.
     '''
+    kind = str(params.get('transferKind') or '').strip().lower()
+    par_neutro = kind in ('resgate', 'aplicacao')
     origem_param = str(params.get('origemId') or '').strip()
     destino_param = str(params.get('destinoId') or '').strip()
     for conta_id in (origem_param, destino_param):
@@ -121,10 +124,17 @@ def _pontas_da_triagem(
     origem = origem_param or str(origem_base or '').strip()
     destino = destino_param or str(destino_base or '').strip()
 
-    if (origem_param or destino_param) and origem and destino and origem == destino:
+    if (
+        (origem_param or destino_param)
+        and origem
+        and destino
+        and origem == destino
+        and not par_neutro
+    ):
         raise HTTPException(
             422,
-            'A origem e o destino nao podem ser a MESMA conta (vira credito sem contrapartida).',
+            'A origem e o destino nao podem ser a MESMA conta (vira credito sem contrapartida). '
+            'Para movimentar dentro da mesma conta, marque Resgate ou Aplicacao.',
         )
 
     resultado: dict[str, Any] = {}
@@ -182,7 +192,28 @@ def _dados_classify(
     else:
         # Tipo diferente de transferencia zera o destino (nao faz sentido em receita/despesa).
         dados['toAccountId'] = None
-        dados['conciliationStage'] = ETAPA_CONCLUIDO if sem_categoria else etapa_para_tipo(tipo)
+        # §44: UMA escrita resolve a CONTA e a CATEGORIA (a tela nao tem mais etapas separadas).
+        conta_param = str(params.get('accountId') or '').strip()
+        if conta_param:
+            conta = db.get(Account, conta_param)
+            if conta is None or conta.workspaceId != row.workspaceId:
+                raise HTTPException(404, 'Conta nao encontrada.')
+            dados['accountId'] = conta_param
+        categoria_param = str(params.get('categoryId') or '').strip()
+        if categoria_param:
+            categoria = db.get(Category, categoria_param)
+            if categoria is None:
+                raise HTTPException(404, 'Categoria nao encontrada.')
+            if str(categoria.type or '') not in (tipo, 'both'):
+                raise HTTPException(422, 'A categoria nao vale para este tipo de lancamento.')
+            dados['categoryId'] = categoria_param
+            # Escolha do usuario: a regra permanente nao sobrescreve depois (§45/§M9).
+            dados['categorySource'] = 'manual'
+        # "Sem categoria" OU categoria escolhida CONCLUEM o item; sem nenhuma das duas ele segue na
+        # etapa do tipo (receita -> falta a conta; despesa -> falta a categoria).
+        dados['conciliationStage'] = (
+            ETAPA_CONCLUIDO if (sem_categoria or categoria_param) else etapa_para_tipo(tipo)
+        )
         # Sair de transferencia nao pode deixar a etiqueta de resgate/aplicacao para tras.
         if tags_sem_kind != tags_atuais:
             dados['tags'] = tags_sem_kind
@@ -233,16 +264,26 @@ def _dados_resolve(
         destino = str(params.get('destinoId') or row.toAccountId or '').strip()
         if not destino and not origem:
             raise HTTPException(422, 'Informe a conta que falta (origemId/destinoId).')
-        if origem and destino and origem == destino:
+        kind = str(params.get('transferKind') or '').strip().lower()
+        if kind and kind not in ('resgate', 'aplicacao'):
+            raise HTTPException(422, 'transferKind deve ser resgate ou aplicacao.')
+        if origem and destino and origem == destino and not kind:
             raise HTTPException(
                 422,
-                'A origem e o destino nao podem ser a MESMA conta (vira credito sem contrapartida).',
+                'A origem e o destino nao podem ser a MESMA conta (vira credito sem contrapartida). '
+                'Para movimentar dentro da mesma conta, marque Resgate ou Aplicacao.',
             )
         dados['type'] = 'transfer'
         if origem:
             dados['accountId'] = origem
         if destino:
             dados['toAccountId'] = destino
+        if kind:
+            # §45: par identico marcado como resgate/aplicacao fica NEUTRO (nao vira receita).
+            tags_sem_kind = [
+                tag for tag in (row.tags or []) if tag not in ('resgate', 'aplicacao')
+            ]
+            dados['tags'] = [*tags_sem_kind, kind]
         dados['categoryId'] = categoria_de_transferencia(db, user_id=user_id)
         dados['categorySource'] = 'system'
         dados['conciliationStage'] = ETAPA_CONCLUIDO

@@ -79,6 +79,7 @@ Isso aplica, **em ordem**, as revisões abaixo (as já aplicadas são puladas):
 | 21 | `e9c1d3b5a7f2` | **Etapa da conciliação** (§44): `transactions.conciliationStage` (`NULL` = a triar; `receita`/`transferencia`/`categoria`/`concluido`) — a Conciliação virou cascata e `reconciled` passou a ser o espelho booleano de "concluído" |
 | 22 | `a4f7c2d9e1b3` | **Web Push das metas**: cria `pushSubscriptions` (+ RLS por dono) — o `endpoint` e as chaves do dispositivo que recebe os lembretes de atenção/atraso/conclusão |
 | 23 | `b6d8e0f2a4c1` | `notifications.dedupeKey` — o lembrete da meta sai **uma vez por meta/situação/dia** (a conclusão, uma vez só), sem duplicar a central nem o push |
+| 24 | `c4d9e2a7b1f8` | **Semântica da regra de transferência** (§45): `categoryRules."transferKind"` (`resgate`/`aplicacao`) — a permanência ensinada pela Conciliação guarda a semântica junto do par; as próximas importações entram com a etiqueta em `tags` e, com as duas pontas na MESMA conta, ficam **NEUTRAS** (nem receita, nem saldo) |
 
 
 
@@ -89,8 +90,8 @@ Isso aplica, **em ordem**, as revisões abaixo (as já aplicadas são puladas):
 ## 3. Conferir
 
 ```powershell
-.venv\Scripts\python.exe -m alembic current   # deve mostrar b6d8e0f2a4c1 (head)
-.venv\Scripts\python.exe -m alembic heads     # deve mostrar UMA linha: b6d8e0f2a4c1 (head)
+.venv\Scripts\python.exe -m alembic current   # deve mostrar c4d9e2a7b1f8 (head)
+.venv\Scripts\python.exe -m alembic heads     # deve mostrar UMA linha: c4d9e2a7b1f8 (head)
 .venv\Scripts\python.exe -m alembic check     # deve dizer "No new upgrade operations detected."
 ```
 

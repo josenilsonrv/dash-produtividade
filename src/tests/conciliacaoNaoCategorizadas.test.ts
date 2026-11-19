@@ -2,207 +2,125 @@
 import { describe, expect, it } from 'vitest';
 
 /**
- * Travas da Conciliação em CASCATA (§44) — auditoria estática, como
- * `transacoesJanelaEFiltro`/`layoutMobile`.
+ * Travas da Conciliação UNIFICADA (§44/§45) — auditoria estática.
  *
- * A fila vem do SERVIDOR (`GET /api/conciliation/queue`), a escrita passa pelo FLUXO ÚNICO
- * (`classify`/`account`/`category`/`discard`/`resolve`, §50/§59) e a etapa de CATEGORIA mantém o
- * "Tornar permanente" (§45). Tudo isso precisa continuar ligado.
+ * A tela deixou de ter etapas separadas: UMA lista de pendentes e UMA modal que resolve tudo (o que
+ * é, as pontas ou a conta, a categoria e a permanência). A fila continua vindo do SERVIDOR
+ * (`GET /api/conciliation/queue`), a escrita passa pelo FLUXO ÚNICO (`/classify` + `/bulk`, §50/§59)
+ * e as duplicatas entram na mesma lista.
  */
-const PAGE = (): string => {
-  const arquivos = import.meta.glob('../pages/**/*.tsx', {
-    query: '?raw',
-    import: 'default',
-    eager: true,
-  }) as Record<string, string>;
-  return arquivos['../pages/ReconciliationPage.tsx'] ?? '';
-};
+const ARQUIVOS = import.meta.glob('../{pages,services,components}/**/*.ts*', {
+  query: '?raw',
+  import: 'default',
+  eager: true,
+}) as Record<string, string>;
 
-const SERVICO = (): string => {
-  const arquivos = import.meta.glob('../services/**/*.ts', {
-    query: '?raw',
-    import: 'default',
-    eager: true,
-  }) as Record<string, string>;
-  return arquivos['../services/conciliation.ts'] ?? '';
-};
+const PAGINA = ARQUIVOS['../pages/ReconciliationPage.tsx'] ?? '';
+const MODAL = ARQUIVOS['../components/forms/ConciliationFormModal.tsx'] ?? '';
+const SERVICO = ARQUIVOS['../services/conciliation.ts'] ?? '';
 
-// 🧪 [INÍCIO: TESTE - CONCILIACAO EM CASCATA]
-describe('Conciliação — cascata (§44)', () => {
-  it('lê a fila do SERVIDOR (`conciliation/queue`)', () => {
-    const pagina = PAGE();
-    // A leitura passa pelo serviço (`carregarFila`, que chama `/conciliation/queue` com cache e
-    // revalidação) — o nome antigo era `fetchFilaDaConciliacao` (etapa E do carregamento).
-    expect(pagina).toContain('carregarFila');
-    expect(SERVICO()).toContain('/conciliation/queue');
+// 🧪 [INÍCIO: TESTE - CONCILIACAO UNIFICADA]
+describe('Conciliação — uma seção, uma decisão (§44)', () => {
+  it('lê a fila do SERVIDOR (`conciliation/queue`, com cache e revalidação)', () => {
+    expect(PAGINA).toContain('carregarFila');
+    expect(PAGINA).toContain('lerFilaEmCache');
+    expect(SERVICO).toContain('/conciliation/queue');
   });
 
-  it('tem as 4 etapas da cascata + concluídos', () => {
-    const pagina = PAGE();
-    expect(pagina).toContain('BLOCO TRIAGEM');
-    expect(pagina).toContain('BLOCO RECEITA');
-    expect(pagina).toContain('BLOCO TRANSFERENCIA');
-    expect(pagina).toContain('BLOCO CATEGORIA');
-    expect(pagina).toContain('BLOCO CONCLUIDOS');
+  it('tem UM bloco (Triagem) — as etapas separadas deixaram de existir', () => {
+    expect(PAGINA).toContain('BLOCO TRIAGEM');
+    expect(PAGINA).not.toContain('BLOCO RECEITA');
+    expect(PAGINA).not.toContain('BLOCO TRANSFERENCIA');
+    expect(PAGINA).not.toContain('BLOCO CATEGORIA');
   });
 
-  it('a TRIAGEM oferece os 3 tipos + sem categoria + descartar', () => {
-    const pagina = PAGE();
-    expect(pagina).toContain('classificarConciliacao');
-    expect(pagina).toContain('descartarDaConciliacao');
-    expect(pagina).toContain('É receita');
-    expect(pagina).toContain('É transferência');
-    expect(pagina).toContain('É despesa');
-    expect(pagina).toContain('Sem categoria');
-    expect(pagina).toContain('Descartar');
+  it('a lista junta as etapas do servidor e a decisão passa pela modal única', () => {
+    expect(PAGINA).toContain('grupos?.triagem');
+    expect(PAGINA).toContain('grupos?.receita');
+    expect(PAGINA).toContain('grupos?.transferencia');
+    expect(PAGINA).toContain('grupos?.categoria');
+    expect(PAGINA).toContain('<ConciliationFormModal');
+    expect(PAGINA).toContain('resolverConciliacao');
+    expect(PAGINA).toContain('aplicarResolucao');
   });
 
-  it('as DUPLICATAS entram na triagem (o par "já existe" + decidir)', () => {
-    const pagina = PAGE();
-    expect(pagina).toContain('PossivelCorrespondencia');
-    expect(pagina).toContain('É duplicata');
-    expect(pagina).toContain('Não é');
-    expect(pagina).toContain('confirmPossibleItem');
-    expect(pagina).toContain('dismissPossibleItem');
+  it('as DUPLICATAS entram na lista (o par "já existe" + decidir)', () => {
+    expect(PAGINA).toContain('PossivelCorrespondencia');
+    expect(PAGINA).toContain('É duplicata');
+    expect(PAGINA).toContain('Não é');
+    expect(PAGINA).toContain('confirmPossibleItem');
+    expect(PAGINA).toContain('dismissPossibleItem');
   });
 
-  it('a etapa RECEITA usa a conta SUGERIDA (um clique para confirmar)', () => {
-    const pagina = PAGE();
-    expect(pagina).toContain('definirContaDaReceita');
-    expect(pagina).toContain('contaSugerida');
-    expect(pagina).toContain('Confirmar conta');
+  it('descartar continua pelo servidor', () => {
+    expect(PAGINA).toContain('descartarDaConciliacao');
+    expect(SERVICO).toContain('/discard');
   });
 
-  it('a etapa TRANSFERÊNCIA define as PONTAS e converte em saída/entrada real', () => {
-    const pagina = PAGE();
-    expect(pagina).toContain('resolverTransferencia');
-    expect(pagina).toContain('origemId');
-    expect(pagina).toContain('destinoId');
-    expect(pagina).toContain('É saída real');
-    expect(pagina).toContain('É entrada real');
+  it('o LOTE é UMA operação do servidor', () => {
+    expect(PAGINA).toContain('Conciliar selecionados');
+    expect(PAGINA).toContain('conciliarEmLoteRequest');
+    expect(SERVICO).toContain('/conciliation/bulk');
   });
 
-  it('a TRIAGEM conclui a transferência com as pontas na MESMA linha ("1 passo")', () => {
-    const pagina = PAGE();
-    expect(pagina).toContain('pontasCompletas');
-    expect(pagina).toContain('Conciliar (1 passo)');
-    expect(pagina).toContain('Só marcar transferência');
-    expect(pagina).toContain('setPontasAbertas');
+  it('a permanência cria UMA regra por estabelecimento/descrição', () => {
+    expect(PAGINA).toContain('fatoresDaSelecao');
+    expect(PAGINA).toContain('addCategoryRule');
+    expect(PAGINA).toContain('textoDaChave');
+    expect(MODAL).toContain('estabelecimentos/descrições');
   });
 
-  it('os CONCLUÍDOS vivem num bloco próprio, com animação', () => {
-    const pagina = PAGE();
-    expect(pagina).toContain('AnimatePresence');
-    expect(pagina).toContain('motion');
-    expect(pagina).toContain('BLOCO CONCLUIDOS');
-  });
-
-  it('tem seleção em LOTE na triagem, na conta, na transferência e na categoria', () => {
-    const pagina = PAGE();
-    expect(pagina).toContain('aplicarTriagemLote');
-    expect(pagina).toContain('aplicarContaLote');
-    expect(pagina).toContain('aplicarTransferenciaLote');
-    expect(pagina).toContain('aplicarCategoriaLote');
+  it('a linha mostra em que ponto o item parou (chip, não etapa de trabalho)', () => {
+    expect(PAGINA).toContain('rotuloDaEtapaDoItem');
+    expect(PAGINA).toContain('itensVisiveis');
   });
 });
-// 🧪 [FIM: TESTE - CONCILIACAO EM CASCATA]
+// 🧪 [FIM: TESTE - CONCILIACAO UNIFICADA]
 
-// 🧪 [INÍCIO: TESTE - CONCILIACAO CATEGORIA]
-describe('Conciliação — etapa CATEGORIA (§64/§45)', () => {
-  const pagina = (): string => PAGE();
-
-  it('define a categoria pelo SERVIÇO e conclui o item', () => {
-    expect(pagina()).toContain('definirCategoriaDaConciliacao');
-    expect(pagina()).toContain('categoriasDoTipo');
+// 🧪 [INÍCIO: TESTE - CONCILIACAO MODAL]
+describe('Modal única — tipo, pontas/conta, categoria e permanência (§44/§45)', () => {
+  it('oferece os CINCO tipos (inclusive Resgate e Aplicação)', () => {
+    expect(MODAL).toContain('TIPOS_DA_TRIAGEM');
+    expect(MODAL).toContain('Resgate');
+    expect(MODAL).toContain('Aplicação');
   });
 
-  it('categoriza por linha e em LOTE ("Aplicar categoria")', () => {
-    const texto = pagina();
-    expect(texto).toContain('aplicarCategoriaLote');
-    expect(texto).toContain('categoriasParaLote');
-    expect(texto).toContain('selCategoria.includes(t.id)');
-    expect(texto).toContain('Aplicar categoria');
+  it('receita/despesa pedem a CONTA; a categoria conclui (ou "sem categoria", §64)', () => {
+    expect(MODAL).toContain('Conta onde o dinheiro entrou');
+    expect(MODAL).toContain('Conta de onde o dinheiro saiu');
+    expect(MODAL).toContain('Sem categoria (concluir assim)');
+    expect(MODAL).toContain('categoriasDoTipo');
   });
 
-  it('oferece "Tornar permanente" (regra §45) por linha e no lote', () => {
-    const texto = pagina();
-    expect(texto).toContain('Tornar permanente');
-    expect(texto).toContain('addCategoryRule');
-    expect(texto).toContain('fetchRulePreview');
-    expect(texto).toContain('fatorPreferencial');
-    expect(texto).toContain('validarChaveDaRegra');
-    expect(texto).toContain('textoDaChave');
+  it('a movimentação pede as DUAS pontas, com inversão e aviso de mesma conta', () => {
+    expect(MODAL).toContain('Conta de origem');
+    expect(MODAL).toContain('Conta de destino');
+    expect(MODAL).toContain('inverterPontas');
+    expect(MODAL).toContain('Mesma conta nas duas pontas');
   });
 
-  it('o `<select>` de categoria por linha reseta após escolher (`value=""`)', () => {
-    const texto = pagina();
-    expect(texto).toContain('value=""');
-    expect(texto).toContain('Categoria...');
-    expect(texto).toContain('aria-label={`Categoria de ${t.description}`}');
+  it('a PERMANÊNCIA vive na modal, com prévia do alcance e "aplicar ao histórico"', () => {
+    expect(MODAL).toContain('Tornar permanente');
+    expect(MODAL).toContain('Aplicar também aos lançamentos já existentes');
+    expect(MODAL).toContain('fetchRulePreview');
+    expect(MODAL).toContain('validarChaveDaRegra');
+  });
+
+  it('o item único pode ser DESCARTADO pela própria modal', () => {
+    expect(MODAL).toContain('deleteLabel="Descartar"');
+    expect(MODAL).toContain('onDiscard');
   });
 });
-// 🧪 [FIM: TESTE - CONCILIACAO CATEGORIA]
+// 🧪 [FIM: TESTE - CONCILIACAO MODAL]
 
 // 🧪 [INÍCIO: TESTE - CONCILIACAO SERVICO]
-describe('Conciliação — serviço (rotas §44)', () => {
-  it('expõe as rotas da cascata no serviço', () => {
-    const servico = SERVICO();
-    expect(servico).toContain('/classify');
-    expect(servico).toContain('/account');
-    expect(servico).toContain('/category');
-    expect(servico).toContain('/discard');
+describe('Conciliação — serviço (escrita única §44)', () => {
+  it('expõe a resolução única e mantém as rotas históricas', () => {
+    expect(SERVICO).toContain('resolverConciliacao');
+    expect(SERVICO).toContain('/classify');
+    expect(SERVICO).toContain('/transfers');
+    expect(SERVICO).toContain('/discard');
   });
 });
 // 🧪 [FIM: TESTE - CONCILIACAO SERVICO]
-
-// 🧪 [INÍCIO: TESTE - CONCILIACAO SELECAO DO BLOCO]
-/**
- * SELEÇÃO DO BLOCO — a caixinha de cada linha não se anunciava como ação, e a barra de LOTE só
- * aparecia DEPOIS de marcar (ovo e galinha: ninguém descobria o lote nem o "Tornar permanente").
- * Cada bloco ganhou a caixa MESTRA com contagem e estado parcial, e as linhas passaram a marcar
- * ao clicar no texto (inclusive na Categoria, que era a única fora do `<label>`).
- */
-describe('Conciliação — seleção do bloco (descoberta do lote)', () => {
-  it('cada um dos 4 blocos tem a caixa mestra com contagem', () => {
-    const pagina = PAGE();
-    expect(pagina).toContain('SelecaoDoBloco');
-    // Uso em JSX (`<SelecaoDoBloco` + espaço/quebra) — não o tipo `<SelecaoDoBlocoProps>`.
-    expect(pagina.match(/<SelecaoDoBloco[\s>]/g)?.length).toBe(4);
-    expect(pagina).toContain('Selecionar todos (');
-    expect(pagina).toContain('Desmarcar os ');
-  });
-
-  it('a caixa mestra mostra o estado PARCIAL e alterna marcar/limpar', () => {
-    const pagina = PAGE();
-    expect(pagina).toContain('elemento.indeterminate = algumas');
-    expect(pagina).toContain('selecionar(todas ? [] : ids)');
-    expect(pagina).toContain('marcada(s) — as ações para');
-  });
-
-  it('a linha diz o que a marcação faz (título) e a de Categoria é clicável no texto', () => {
-    const pagina = PAGE();
-    expect(pagina.match(/title="Selecionar para resolver em lote"/g)?.length ?? 0).toBeGreaterThanOrEqual(4);
-    expect(pagina).toContain('cursor-pointer select-none');
-  });
-});
-// 🧪 [FIM: TESTE - CONCILIACAO SELECAO DO BLOCO]
-
-// 🧪 [INÍCIO: TESTE - CONCILIACAO PERMANENTE EM LOTE]
-/**
- * "TORNAR PERMANENTE" COM SELEÇÃO MISTA (§45).
- *
- * O checkbox do lote só ligava quando TODOS os selecionados tinham o mesmo
- * estabelecimento/pessoa — com "Selecionar todos" ele ficava desabilitado. Agora o lote cria
- * UMA regra por fator (a mesma régua do item): a seleção mista funciona.
- */
-describe('Conciliação — "Tornar permanente" com seleção mista (§45)', () => {
-  it('o lote cria UMA regra por fator (não exige mais o fator comum)', () => {
-    const pagina = PAGE();
-    expect(pagina).toContain('fatoresDaSelecao');
-    expect(pagina).toContain('fatoresValidosTriagem.length > 0');
-    expect(pagina).toContain('fatoresVisiveisCategoria');
-    expect(pagina).toContain('estabelecimentos/descrições');
-  });
-});
-// 🧪 [FIM: TESTE - CONCILIACAO PERMANENTE EM LOTE]
 // 🧪 [FIM: TESTE - CONCILIACAONAOCATEGORIZADAS]

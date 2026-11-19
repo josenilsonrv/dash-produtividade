@@ -2,9 +2,9 @@
 import { describe, expect, it } from 'vitest';
 
 /**
- * ETAPA 2: a fila tem filtros de termo/nome, período, conta, tipo, faixa de valor, etapa e ordem.
+ * A fila tem filtros de termo/nome, período, conta, tipo, faixa de valor, situação e ordem.
  * A régua é a do SERVIDOR (o termo reusa a busca de Transações) e a tela mostra a contagem
- * filtrada sem esconder o total ("X de Y").
+ * filtrada sem esconder o total (“X de Y”).
  */
 const ARQUIVOS = import.meta.glob('../{pages,services}/*.ts*', {
   query: '?raw',
@@ -15,7 +15,7 @@ const pagina = ARQUIVOS['../pages/ReconciliationPage.tsx'] ?? '';
 const servico = ARQUIVOS['../services/conciliation.ts'] ?? '';
 
 describe('Conciliação — filtros da fila', () => {
-  it('a tela oferece termo/nome, período, conta, tipo, faixa, etapa e ordem', () => {
+  it('a tela oferece termo/nome, período, conta, tipo, faixa, situação e ordem', () => {
     expect(pagina).toContain('Buscar por termo (nome/descrição)');
     expect(pagina).toContain('Data inicial');
     expect(pagina).toContain('Data final');
@@ -28,9 +28,9 @@ describe('Conciliação — filtros da fila', () => {
     expect(pagina).toContain('Todos os tipos');
     expect(pagina).toContain('Valor mínimo');
     expect(pagina).toContain('Valor máximo');
-    // A ETAPA virou ABAS (o mesmo `SegmentedControl` das outras seções).
-    expect(pagina).toContain("label: 'Todas'");
-    expect(pagina).toContain('ROTULO_CURTO_DA_ETAPA');
+    // A SITUAÇÃO virou ABAS (o mesmo `SegmentedControl` das outras seções).
+    expect(pagina).toContain('opcoesDaSituacao');
+    expect(pagina).toContain('Pendentes');
     expect(pagina).toContain('Mais recentes');
   });
 
@@ -52,13 +52,12 @@ describe('Conciliação — filtros da fila', () => {
   it('dá para limpar e a tela mostra quantos filtros estão ativos', () => {
     expect(pagina).toContain('Limpar filtros');
     expect(pagina).toContain('filtro(s) ativo(s)');
-    expect(pagina).toContain('tituloComContagem');
   });
 
-  it('a etapa filtra os blocos sem perder o estado da fila', () => {
-    expect(pagina).toContain('classeDoBloco');
-    expect(pagina).toContain("classeDoBloco('triagem')");
-    expect(pagina).toContain("classeDoBloco('concluido')");
+  it('a situação filtra as listas sem perder o estado da fila', () => {
+    expect(pagina).toContain("situacao === 'pendentes'");
+    expect(pagina).toContain("situacao === 'concluido'");
+    expect(pagina).toContain('itensVisiveis');
   });
 });
 // 🧪 [FIM: TESTE - CONCILIACAO FILTROS]

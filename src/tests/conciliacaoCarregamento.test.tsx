@@ -49,12 +49,12 @@ describe('Conciliação — carregando, erro e vazio honesto', () => {
     expect(pagina).toContain('INÍCIO: PÁGINA - RECONCILIATION - ERRO');
   });
 
-  it('o VAZIO ("Tudo triado") só existe depois do estado `pronto`', () => {
+  it('o VAZIO ("Nada para conciliar") só existe depois do estado `pronto`', () => {
     const pagina = PAGE();
     // O guard do CONTEÚDO (`{estado === 'pronto' && (`) — não o aviso de "Atualizando…".
     const guardaDoConteudo = pagina.indexOf("{estado === 'pronto' && (");
-    // O texto que a tela imprime no vazio da triagem (ignora o comentário que cita a frase).
-    const textoVazio = pagina.indexOf("'Tudo triado'}");
+    // O texto que a tela imprime no vazio da triagem.
+    const textoVazio = pagina.indexOf("'Nada para conciliar'");
     expect(guardaDoConteudo).toBeGreaterThan(0);
     expect(textoVazio).toBeGreaterThan(guardaDoConteudo);
   });

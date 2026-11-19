@@ -963,4 +963,161 @@ def test_regra_de_transferencia_avisa_origem_igual_ao_destino(
 
 
 
+# 🧪 [INÍCIO: TESTE - REGRA DE RESGATE COM SEMANTICA]
+def test_regra_de_resgate_grava_a_semantica_e_aplica_as_tags(
+    client: TestClient, db_session: Session
+) -> None:
+    """§45: a SEMANTICA ensinada (Resgate/Aplicacao) vive na regra e chega nas proximas importacoes.
+
+    O par ensinado aqui e' `acc-outra -> acc-destino` (pote -> carteira) e a importacao chega como
+    `income` na carteira: a orientacao devolve o par correto e o lancamento ja' nasce CONCLUIDO.
+    """
+    _seed(db_session)
+    _seed_contas(db_session)
+
+    resposta = _criar_regra(
+        client,
+        kind="institution",
+        pattern="Saldo Mercado Pago",
+        type="transfer",
+        transferKind="resgate",
+        accountId="acc-outra",
+        toAccountId="acc-destino",
+        applyNow=False,
+    )
+    assert resposta.status_code == 201, resposta.text
+    assert resposta.json()["rule"]["transferKind"] == "resgate"
+
+    candidate: dict[str, object] = {
+        "type": "income",
+        "description": "Saldo Mercado Pago",
+        "source": "mercadopago",
+        "accountId": "acc-destino",
+        "counterparties": [{"kind": "institution", "name": "Saldo Mercado Pago"}],
+    }
+    categorizar(
+        db_session,
+        candidate,
+        contexto=carregar_contexto(db_session, user_id=None, workspace_id="w1"),
+    )
+
+    assert candidate["type"] == "transfer"
+    assert "resgate" in candidate["tags"]
+    assert (candidate["accountId"], candidate["toAccountId"]) == ("acc-outra", "acc-destino")
+    # A regra resolveu TUDO: o item nao volta para a Triagem (§44).
+    assert candidate["conciliationStage"] == "concluido"
+    assert candidate["reconciled"] is True
+
+
+def test_regra_de_resgate_com_a_mesma_conta_avisa_que_e_neutra(
+    client: TestClient, db_session: Session
+) -> None:
+    """Par identico com semantica NAO e' credito sem contrapartida: o aviso diz que fica NEUTRO."""
+    _seed(db_session)
+    _seed_contas(db_session)
+
+    resposta = _criar_regra(
+        client,
+        kind="institution",
+        pattern="Saldo Mercado Pago",
+        type="transfer",
+        transferKind="aplicacao",
+        accountId="acc-destino",
+        toAccountId="acc-destino",
+        applyNow=False,
+    )
+    assert resposta.status_code == 201, resposta.text
+    assert "NEUTRO" in (resposta.json()["warning"] or "")
+
+
+def test_regra_aprendida_de_uma_despesa_orienta_a_importacao_futura(
+    client: TestClient, db_session: Session
+) -> None:
+    """O par ensinado vale no MESMO sentido da linha que o ensinou (nao inverte na importacao)."""
+    _seed(db_session)
+    _seed_contas(db_session)
+
+    resposta = _criar_regra(
+        client,
+        kind="institution",
+        pattern="Saldo Mercado Pago",
+        type="transfer",
+        accountId="acc-origem",
+        toAccountId="acc-outra",
+        applyNow=False,
+    )
+    assert resposta.status_code == 201, resposta.text
+
+    candidate: dict[str, object] = {
+        "type": "expense",
+        "description": "Saldo Mercado Pago",
+        "source": "mercadopago",
+        "accountId": "acc-origem",
+        "counterparties": [{"kind": "institution", "name": "Saldo Mercado Pago"}],
+    }
+    categorizar(
+        db_session,
+        candidate,
+        contexto=carregar_contexto(db_session, user_id=None, workspace_id="w1"),
+    )
+
+    assert (candidate["accountId"], candidate["toAccountId"]) == ("acc-origem", "acc-outra")
+
+
+def test_regra_de_resgate_no_historico_zera_o_saldo_e_marca_a_etiqueta(
+    client: TestClient, db_session: Session
+) -> None:
+    """`applyNow` de uma regra de Resgate com o par identico: reverte o efeito antigo e fica NEUTRO."""
+    _seed(db_session)
+    _seed_contas(db_session)
+    _lancamento(client, tipo="income")  # +100 em acc-origem (entrou como receita)
+    assert _saldo(db_session, "acc-origem") == 100
+
+    resposta = _criar_regra(
+        client,
+        kind="institution",
+        pattern="Pix recebido",
+        type="transfer",
+        transferKind="resgate",
+        accountId="acc-origem",
+        toAccountId="acc-origem",
+        applyNow=True,
+    )
+    assert resposta.status_code == 201, resposta.text
+    assert resposta.json()["applied"] == 1
+
+    linha = client.get("/api/transactions/t-pix").json()
+    assert linha["type"] == "transfer"
+    assert "resgate" in linha["tags"]
+    # O credito de +100 sai e o par identico nao soma nada: a conta volta ao zero.
+    assert _saldo(db_session, "acc-origem") == 0
+
+
+def test_importacao_com_regra_completa_nasce_concluida(
+    client: TestClient, db_session: Session
+) -> None:
+    """A permanencia vale de verdade: o importado ja' entra `conciliado` (§44)."""
+    _seed(db_session)
+    _seed_contas(db_session)
+    assert _criar_regra(client, applyNow=False).status_code == 201
+
+    linha = criar_lancamento(
+        db_session,
+        {
+            "type": "expense",
+            "description": "Uber do Brasil",
+            "amount": 30,
+            "date": "2026-09-01",
+            "accountId": "acc-origem",
+            "counterparties": [{"kind": "merchant", "name": "Uber do Brasil"}],
+        },
+        source="openfinance",
+        workspace_id="w1",
+        contexto=carregar_contexto(db_session, user_id=None, workspace_id="w1"),
+    )
+
+    assert linha.categorySource == "rule"
+    assert linha.conciliationStage == "concluido"
+    assert linha.reconciled is True
+# 🧪 [FIM: TESTE - REGRA DE RESGATE COM SEMANTICA]
 # 🧪 [FIM: TESTE - CATEGORY_RULES]

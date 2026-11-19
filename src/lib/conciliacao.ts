@@ -6,8 +6,9 @@
  * CONCLUÍDO. Aqui vivem os rótulos, a ordem e o "sugerido" de cada etapa (a CONTA que já vem
  * pré-selecionada na receita, por exemplo).
  */
-import type { EtapaDaConciliacao, FilaDaConciliacao } from '../services/conciliation.ts';
+import type { EtapaDaConciliacao, FilaDaConciliacao, TransferKind } from '../services/conciliation.ts';
 import type { Account, Transaction } from '../types/index.ts';
+import type { IconName } from './icons.tsx';
 
 /** A ordem em que a cascata é desenhada (triagem primeiro; concluídos por último). */
 // ⚙️ [INÍCIO: LIB - CONCILIACAO - ORDEM]
@@ -20,38 +21,203 @@ export const ORDEM_DA_CASCATA: EtapaDaConciliacao[] = [
 ];
 // ⚙️ [FIM: LIB - CONCILIACAO - ORDEM]
 
-/** Título de cada bloco. */
-// ⚙️ [INÍCIO: LIB - CONCILIACAO - ROTULOS]
-export const TITULO_DA_ETAPA: Record<EtapaDaConciliacao, string> = {
-  triagem: 'Triagem',
-  receita: 'Receita — definir a conta',
-  transferencia: 'Transferência — definir as pontas',
-  categoria: 'Categorias',
-  concluido: 'Concluídos',
-};
+/**
+ * O QUE CADA LANÇAMENTO PODE SER na Triagem (§44) — a lista ÚNICA de opções da tela.
+ *
+ * Resgate/Aplicação continuam `transfer` no banco (não entram em receita/despesa); a diferença é a
+ * SEMÂNTICA (`transferKind`), gravada em `tags` e ensinável por regra permanente (§45).
+ */
+// ⚙️ [INÍCIO: LIB - CONCILIACAO - TIPOS DA TRIAGEM]
+export type TipoDaResolucao = 'income' | 'expense' | 'transfer' | 'resgate' | 'aplicacao';
+
+export interface OpcaoDaTriagem {
+  valor: TipoDaResolucao;
+  rotulo: string;
+  descricao: string;
+  icone: IconName;
+  grupo: 'resultado' | 'movimentacao';
+}
+
+export const TIPOS_DA_TRIAGEM: OpcaoDaTriagem[] = [
+  {
+    valor: 'income',
+    rotulo: 'Receita',
+    descricao: 'O dinheiro entrou',
+    icone: 'trendingUp',
+    grupo: 'resultado',
+  },
+  {
+    valor: 'expense',
+    rotulo: 'Despesa',
+    descricao: 'O dinheiro saiu',
+    icone: 'trendingDown',
+    grupo: 'resultado',
+  },
+  {
+    valor: 'transfer',
+    rotulo: 'Transferência',
+    descricao: 'Entre duas contas suas',
+    icone: 'switch',
+    grupo: 'movimentacao',
+  },
+  {
+    valor: 'resgate',
+    rotulo: 'Resgate',
+    descricao: 'Voltou de um investimento/pote',
+    icone: 'piggyBank',
+    grupo: 'movimentacao',
+  },
+  {
+    valor: 'aplicacao',
+    rotulo: 'Aplicação',
+    descricao: 'Foi para um investimento/pote',
+    icone: 'target',
+    grupo: 'movimentacao',
+  },
+];
+
+/** A resolução é uma movimentação entre contas (transferência/resgate/aplicação)? */
+export function ehMovimentacaoPropria(tipo: TipoDaResolucao | ''): boolean {
+  return tipo === 'transfer' || tipo === 'resgate' || tipo === 'aplicacao';
+}
+
+/** O `tipo` que o SERVIDOR entende (`transfer` para as duas semânticas de investimento). */
+export function tipoDoServidor(tipo: TipoDaResolucao): 'income' | 'expense' | 'transfer' {
+  if (tipo === 'income' || tipo === 'expense') return tipo;
+  return 'transfer';
+}
+
+/** A semântica de investimento/pote (ou nada, na transferência comum). */
+export function semanticaDoTipo(tipo: TipoDaResolucao | ''): TransferKind | undefined {
+  return tipo === 'resgate' || tipo === 'aplicacao' ? tipo : undefined;
+}
+// ⚙️ [FIM: LIB - CONCILIACAO - TIPOS DA TRIAGEM]
+
+/** Rótulo CURTO do ponto em que o item parou — o chip da linha (não é uma etapa de trabalho). */
+// ⚙️ [INÍCIO: LIB - CONCILIACAO - ROTULO DA ETAPA]
+export function rotuloDaEtapaDoItem(
+  item: Pick<Transaction, 'reconciled'> & { etapa?: EtapaDaConciliacao },
+): string {
+  switch (item.etapa) {
+    case 'receita':
+      return 'Falta a conta';
+    case 'transferencia':
+      return 'Falta a outra ponta';
+    case 'categoria':
+      return 'Falta a categoria';
+    case 'concluido':
+      return 'Concluído';
+    default:
+      return 'A definir';
+  }
+}
+// ⚙️ [FIM: LIB - CONCILIACAO - ROTULO DA ETAPA]
 
 /**
- * Rótulo CURTO de cada etapa — usado nas ABAS do filtro (a barra padrão das telas operacionais).
- * O título completo continua em `TITULO_DA_ETAPA` (cabeçalho de cada bloco).
+ * O `tipo` que a modal já deixa marcado quando o item foi parcialmente resolvido.
+ *
+ * Na TRIAGEM nada vem marcado (a leitura do provedor não é fato, §50) — quem decide é o usuário.
+ * Nas etapas antigas a decisão já foi tomada: receita, transferência (com a semântica em `tags`) ou
+ * categoria (o tipo do próprio lançamento).
  */
-export const ROTULO_CURTO_DA_ETAPA: Record<EtapaDaConciliacao, string> = {
-  triagem: 'Triagem',
-  receita: 'Receita',
-  transferencia: 'Transferência',
-  categoria: 'Categoria',
-  concluido: 'Concluídos',
-};
+// ⚙️ [INÍCIO: LIB - CONCILIACAO - TIPO INICIAL]
+export function tipoInicialDoItem(
+  item: Pick<Transaction, 'type' | 'tags'> & { etapa?: EtapaDaConciliacao },
+): TipoDaResolucao | '' {
+  if (item.etapa === 'receita') return 'income';
+  if (item.etapa === 'transferencia') {
+    if (item.tags?.includes('resgate')) return 'resgate';
+    if (item.tags?.includes('aplicacao')) return 'aplicacao';
+    return 'transfer';
+  }
+  if (item.etapa === 'categoria') {
+    if (item.type === 'income') return 'income';
+    if (item.type === 'expense') return 'expense';
+    return 'transfer';
+  }
+  // CONCLUÍDO: o item já tem tipo (e, na movimentação, a semântica) — a modal abre preenchida para
+  // uma REVISÃO, sem obrigar o usuário a recomeçar.
+  if (item.etapa === 'concluido') {
+    if (item.type === 'income') return 'income';
+    if (item.type === 'expense') return 'expense';
+    if (item.tags?.includes('resgate')) return 'resgate';
+    if (item.tags?.includes('aplicacao')) return 'aplicacao';
+    return 'transfer';
+  }
+  return '';
+}
+// ⚙️ [FIM: LIB - CONCILIACAO - TIPO INICIAL]
 
-/** Frase de apoio de cada bloco. */
-export const DESCRICAO_DA_ETAPA: Record<EtapaDaConciliacao, string> = {
-  triagem: 'Diga o que cada lançamento importado/sincronizado é: receita, transferência ou despesa.',
-  receita: 'Escolha em qual conta o dinheiro entrou.',
-  transferencia:
-    'Defina a conta de ORIGEM (o que sai) e de DESTINO (o que entra). Resgate/Aplicação marcam ida e volta de investimento/pote.',
-  categoria: 'Dê uma categoria às despesas e às receitas.',
-  concluido: 'Revisados — já saíram da cascata.',
-};
-// ⚙️ [FIM: LIB - CONCILIACAO - ROTULOS]
+/** O que a modal edita: tipo escolhido + pontas/conta/categoria já preenchidas. */
+// ⚙️ [INÍCIO: LIB - CONCILIACAO - RESOLUCAO DO ITEM]
+export interface ResolucaoDoItem {
+  tipo: TipoDaResolucao | '';
+  /** ORIGEM na movimentação; CONTA na receita/despesa. */
+  accountId: string;
+  /** DESTINO na movimentação (vazio em receita/despesa). */
+  toAccountId: string;
+  categoryId: string;
+  /** Receita/despesa SEM categoria: conclui explicitamente assim (§64). */
+  semCategoria?: boolean;
+}
+
+/** A primeira conta de INVESTIMENTO — a ponta natural de um Resgate/Aplicação. */
+export function contaDeInvestimento(contas: Account[]): string {
+  return contas.find((conta) => conta.type === 'investment')?.id ?? '';
+}
+
+/**
+ * Estado INICIAL da modal: aproveita o que a linha já sabe (etapa, sinal do extrato, categoria e
+ * conta sugerida) e sugere a ponta de investimento no Resgate/Aplicação. Nada é gravado aqui.
+ */
+export function resolucaoInicialDoItem(
+  item: Pick<Transaction, 'type' | 'tags' | 'accountId' | 'toAccountId' | 'categoryId'> & {
+    etapa?: EtapaDaConciliacao;
+  },
+  contas: Account[],
+): ResolucaoDoItem {
+  const tipo = tipoInicialDoItem(item);
+  if (ehMovimentacaoPropria(tipo)) {
+    // A direção vem do SINAL do extrato: despesa = a conta é a ORIGEM; receita = é o DESTINO.
+    let origem = item.type === 'income' ? '' : item.accountId ?? '';
+    let destino = item.type === 'income' ? item.accountId ?? '' : item.toAccountId ?? '';
+    const investimento = contaDeInvestimento(contas);
+    if (tipo === 'resgate' && !origem) origem = investimento;
+    if (tipo === 'aplicacao' && !destino) destino = investimento;
+    return { tipo, accountId: origem, toAccountId: destino, categoryId: '' };
+  }
+  return {
+    tipo,
+    // A conta conhecida pode estar no DESTINO (transferência que entrou): a revisão usa a mesma.
+    accountId: contaSugerida({ accountId: item.accountId || item.toAccountId || '' }, contas),
+    toAccountId: '',
+    categoryId: item.categoryId ?? '',
+  };
+}
+// ⚙️ [FIM: LIB - CONCILIACAO - RESOLUCAO DO ITEM]
+
+/**
+ * O que impede a resolução de ser gravada. É a régua ÚNICA da modal (o botão "Conciliar" só habilita
+ * quando devolve `null`) — a validação do servidor continua sendo a final.
+ */
+// ⚙️ [INÍCIO: LIB - CONCILIACAO - PROBLEMA DA RESOLUCAO]
+export function problemaDaResolucao(resolucao: ResolucaoDoItem): string | null {
+  if (!resolucao.tipo) return 'Escolha o que este lançamento é.';
+  if (resolucao.tipo === 'income') {
+    return resolucao.accountId ? null : 'Escolha em qual conta o dinheiro entrou.';
+  }
+  if (resolucao.tipo === 'expense') {
+    return resolucao.accountId ? null : 'Escolha de qual conta o dinheiro saiu.';
+  }
+  if (!resolucao.accountId || !resolucao.toAccountId) {
+    return 'Escolha as duas pontas da movimentação.';
+  }
+  if (resolucao.accountId === resolucao.toAccountId && !semanticaDoTipo(resolucao.tipo)) {
+    return 'Para a MESMA conta, marque Resgate ou Aplicação — a transferência comum não é neutra.';
+  }
+  return null;
+}
+// ⚙️ [FIM: LIB - CONCILIACAO - PROBLEMA DA RESOLUCAO]
 
 /** O item já terminou a cascata? */
 // ⚙️ [INÍCIO: LIB - CONCILIACAO - ESTA CONCLUIDO]

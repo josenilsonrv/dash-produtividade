@@ -2,29 +2,25 @@
 import { describe, expect, it } from 'vitest';
 
 /**
- * ETAPA 1: o sinal do extrato precisa chegar à tela.
+ * O sinal do extrato precisa chegar à tela.
  *
- * A Conciliação não pode usar `formatCurrency(t.amount)` cru: despesas/saídas aparecem como
- * `- R$ 2,00` (menos à ESQUERDA) e receitas/entradas como `+ R$ 2,00`.
+ * A Conciliação não pode usar `formatCurrency(item.amount)` cru: despesas/saídas aparecem como
+ * `- R$ 2,00` (menos à ESQUERDA) e receitas/entradas como `+ R$ 2,00`. A conta conhecida do
+ * lançamento é o que dá a direção; quando ela some, a linha diz “conta removida”.
  */
-const PAGINAS = import.meta.glob('../pages/*.tsx', {
+const ARQUIVOS = import.meta.glob('../{pages,lib}/*.ts*', {
   query: '?raw',
   import: 'default',
   eager: true,
 }) as Record<string, string>;
-const LIB = import.meta.glob('../lib/conciliacao.ts', {
-  query: '?raw',
-  import: 'default',
-  eager: true,
-}) as Record<string, string>;
-const pagina = PAGINAS['../pages/ReconciliationPage.tsx'] ?? '';
-const lib = Object.values(LIB)[0] ?? '';
+const pagina = ARQUIVOS['../pages/ReconciliationPage.tsx'] ?? '';
+const lib = ARQUIVOS['../lib/conciliacao.ts'] ?? '';
 
 describe('Conciliação — sinal espelhando o extrato', () => {
   it('todos os valores passam pelo helper assinado (nada de amount cru)', () => {
-    expect(pagina).toContain('textoDoValor(t, formatCurrency)');
-    expect(pagina).toContain('classeDoValor(t)');
-    expect(pagina).not.toContain('formatCurrency(t.amount)');
+    expect(pagina).toContain('textoDoValor(item, formatCurrency)');
+    expect(pagina).toContain('classeDoValor(item)');
+    expect(pagina).not.toContain('formatCurrency(item.amount)');
   });
 
   it('o helper aplica o menos à ESQUERDA (formata o valor negativo)', () => {
@@ -32,17 +28,19 @@ describe('Conciliação — sinal espelhando o extrato', () => {
     expect(lib).toContain('direcaoDaTransferencia');
   });
 
-  it('despesa marcada como transferência pede o DESTINO; receita pede a ORIGEM', () => {
-    expect(pagina).toContain('SEM_ORIGEM');
-    expect(pagina).toContain('Falta a conta de origem');
-    expect(pagina).toContain('Falta a conta de destino');
-    // O sinal é da conta CONHECIDA: a etiqueta diz de onde saiu / para onde entrou.
-    expect(pagina).toContain('saída de');
-    expect(pagina).toContain('entrada em');
+  it('o chip da linha diz o que falta; a conta removida não vira nome vazio', () => {
+    expect(pagina).toContain('rotuloDaEtapaDoItem');
     expect(pagina).toContain('conta removida');
-    expect(pagina).toContain('O sinal é da conta conhecida');
+    expect(lib).toContain('Falta a conta');
+    expect(lib).toContain('Falta a outra ponta');
+    expect(lib).toContain('Falta a categoria');
     expect(lib).toContain("if (!item.toAccountId) return 'saida'");
     expect(lib).toContain("if (!item.accountId) return 'entrada'");
+  });
+
+  it('a direção continua vindo do sinal: saída de uma conta, entrada em outra', () => {
+    expect(lib).toContain("if (direcao === 'saida') return formatar(-valor)");
+    expect(lib).toContain("if (direcao === 'entrada') return `+ ${formatar(valor)}`");
   });
 });
 // 🧪 [FIM: TESTE - CONCILIACAO SINAL]

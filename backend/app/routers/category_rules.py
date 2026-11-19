@@ -24,9 +24,12 @@ from ..domain.balances import apply_effect
 from ..domain.categorization import (
     LIMITE_DA_CHAVE,
     alcance_da_regra,
+    aplicar_semantica_da_transferencia,
     categoria_por_regra,
     chave,
     decisao_nao_sobrescrivivel,
+    orientar_par_ensinado,
+    semantica_da_regra,
     texto_da_chave,
     validar_chave,
 )
@@ -84,14 +87,13 @@ def _do_usuario(regra: CategoryRule, user_id: str | None) -> None:
 
 # 🔄 [INÍCIO: ROTA - CATEGORY RULES - AVISO DO PAR]
 def _aviso_do_par(regra: dict[str, Any]) -> str | None:
-    """ORIGEM = DESTINO numa regra de TRANSFERENCIA (§47): aviso, NUNCA bloqueio.
+    """ORIGEM = DESTINO numa regra de TRANSFERENCIA: o aviso depende da SEMANTICA (§47/§45).
 
-    A transferencia com a MESMA conta nas duas pontas e um CREDITO SEM CONTRAPARTIDA: o valor
-    ENTRA na conta e conta como RECEITA (somando no Saldo) — nao e neutra. E o formato legitimo do
-    dinheiro que veio de FORA do app (resgate do cofrinho, carga da carteira); para NEUTRALIZAR, o
-    destino tem de ser OUTRA conta. A tela mostra o mesmo aviso ANTES de salvar
-    (`TransactionFormModal`); aqui ele volta no payload para quem nao passou pela tela — e fica no
-    rastro do que foi ensinado.
+    - RESGATE/APLICACAO: o par identico e' NEUTRO (o dinheiro so mudou de pote dentro do mesmo lugar
+      rastreado) — nada entra no Saldo e nada vira receita;
+    - TRANSFERENCIA COMUM: e' um CREDITO SEM CONTRAPARTIDA — o valor ENTRA na conta e conta como
+      RECEITA (somando no Saldo). E o formato legitimo do dinheiro que veio de FORA do app; para
+      NEUTRALIZAR, o destino tem de ser OUTRA conta.
     """
     if str(regra.get("type") or "") != "transfer":
         return None
@@ -99,6 +101,11 @@ def _aviso_do_par(regra: dict[str, Any]) -> str | None:
     destino = str(regra.get("toAccountId") or "").strip()
     if not origem or origem != destino:
         return None
+    if semantica_da_regra(regra) is not None:
+        return (
+            "Resgate/Aplicação com a MESMA conta nas duas pontas: cada lançamento fica NEUTRO — "
+            "não soma no Saldo e não entra em Receitas/Despesas."
+        )
     return (
         "A conta de destino e a MESMA de origem: cada lancamento vira credito sem contrapartida "
         "(§47) — conta como RECEITA e soma no Saldo. Para neutralizar, escolha outra conta de destino."
@@ -113,6 +120,7 @@ def _converter_para_transferencia(
     category_id: str,
     destino: str | None,
     origem: str | None = None,
+    regra: CategoryRule | None = None,
 ) -> None:
     """Converte um lancamento EXISTENTE em transferencia e ACERTA O SALDO (§47).
 
@@ -121,6 +129,9 @@ def _converter_para_transferencia(
     essa: como o efeito antigo e' revertido ANTES, o dinheiro sai da conta antiga e entra na nova (o
     saldo acompanha dos dois lados). Sem esse par o numero da conta continuaria contando a leitura
     antiga: o usuario veria a transacao convertida na tela com o saldo errado.
+
+    A SEMANTICA ensinada (`transferKind`) vai para `tags`: e' ela que, com o par identico, faz o
+    lancamento ficar NEUTRO (§45) em vez de virar credito sem contrapartida.
 
     Contas cujo saldo vem da INSTITUICAO (Open Finance) nao sao tocadas — `apply_effect` ja' as
     ignora (§48).
@@ -132,6 +143,10 @@ def _converter_para_transferencia(
     linha.toAccountId = destino
     linha.categoryId = category_id
     linha.categorySource = "rule"
+    if regra is not None:
+        dados = linha.to_dict()
+        aplicar_semantica_da_transferencia(dados, regra.to_dict())
+        linha.tags = dados.get("tags") or []
     db.flush()
     apply_effect(db, linha.to_dict(), 1)
 
@@ -165,6 +180,7 @@ def _reaplicar(db: Session, regra: CategoryRule, user_id: str | None) -> tuple[i
     transferencia = str(regra_dict.get("type") or "") == "transfer"
     destino = str(regra_dict.get("toAccountId") or "").strip() or None
     origem = str(regra_dict.get("accountId") or "").strip() or None
+    semantica = semantica_da_regra(regra_dict)
 
     consulta = select(Transaction)
     if user_id is not None:
@@ -178,12 +194,25 @@ def _reaplicar(db: Session, regra: CategoryRule, user_id: str | None) -> tuple[i
         if decisao_nao_sobrescrivivel(linha.categorySource):
             continue
         if transferencia:
-            # Ja' e' exatamente o que a regra ensina (mesmo tipo, mesma origem e mesmo destino):
-            # nada a fazer. O 3o termo so' entra quando a regra ENSINA a origem.
+            # A linha EXISTENTE recebe o par ORIENTADO pela direcao dela: quando a conta da linha e'
+            # uma das pontas ensinadas, a outra ponta e' a contraparte (o MESMO criterio dos imports).
+            # Fora disso o par fica LITERAL — e' a declaracao "estas linhas passam a ter esta origem e
+            # este destino" (o caso do reparo do historico).
+            origem_linha, destino_linha = orientar_par_ensinado(
+                origem,
+                destino,
+                str(linha.type),
+                linha.accountId,
+                trocar_quando_desconhecida=False,
+            )
+            # Ja' e' exatamente o que a regra ensina (mesmo tipo, mesma origem, mesmo destino e a
+            # MESMA semantica): nada a fazer. O 3o termo so' entra quando a regra ENSINA a origem.
+            mesma_semantica = semantica is None or semantica in (linha.tags or [])
             if (
                 str(linha.type) == "transfer"
-                and (linha.toAccountId or None) == destino
-                and (origem is None or linha.accountId == origem)
+                and (linha.toAccountId or None) == destino_linha
+                and (origem_linha is None or linha.accountId == origem_linha)
+                and mesma_semantica
             ):
                 continue
         elif linha.categoryId == regra.categoryId:
@@ -204,7 +233,9 @@ def _reaplicar(db: Session, regra: CategoryRule, user_id: str | None) -> tuple[i
             ignorados += 1
             continue
         if transferencia:
-            _converter_para_transferencia(db, linha, regra.categoryId, destino, origem)
+            _converter_para_transferencia(
+                db, linha, regra.categoryId, destino_linha, origem_linha, regra
+            )
         else:
             linha.categoryId = regra.categoryId
             linha.categorySource = "rule"
@@ -265,6 +296,13 @@ def create_rule(
     to_account_id = str(payload.get("toAccountId") or "").strip() or None
     account_id = str(payload.get("accountId") or "").strip() or None
     category_id = str(payload.get("categoryId") or "").strip()
+    # §45: SEMANTICA de investimento/pote (Resgate/Aplicacao). So existe em regra de transferencia;
+    # e' ela que faz as proximas importacoes nascerem com a etiqueta — e neutras no par identico.
+    transfer_kind = str(payload.get("transferKind") or "").strip() or None
+    if transfer_kind not in (None, "resgate", "aplicacao"):
+        raise HTTPException(422, "transferKind deve ser resgate ou aplicacao.")
+    if transfer_kind and tipo != "transfer":
+        raise HTTPException(422, "transferKind so vale para regra de transferencia.")
     if tipo == "transfer":
         # Regra de TRANSFERENCIA entre contas proprias (§47): como o dinheiro so mudou de lugar, a
         # categoria e a neutra "Transferencias" (garantida na hora quando nao vier uma). Origem e
@@ -294,11 +332,13 @@ def create_rule(
             or existente.type != tipo
             or (existente.toAccountId or None) != to_account_id
             or (existente.accountId or None) != account_id
+            or (existente.transferKind or None) != transfer_kind
         ):
             existente.categoryId = category_id
             existente.type = tipo
             existente.toAccountId = to_account_id
             existente.accountId = account_id
+            existente.transferKind = transfer_kind
             existente.updatedAt = _agora()
             db.flush()
         # `applyNow` vale TAMBEM quando a regra ja' existia: antes a rota retornava cedo e o
@@ -336,6 +376,7 @@ def create_rule(
         type=tipo,
         toAccountId=to_account_id,
         accountId=account_id,
+        transferKind=transfer_kind,
         source=str(payload.get("source") or ""),
         active=True,
         createdAt=_agora(),
@@ -382,6 +423,9 @@ def update_rule(
         if novo_tipo == "transfer" and not regra.categoryId:
             regra.categoryId = categoria_de_transferencia(db, user_id=user_id)
         regra.type = novo_tipo
+        # §45: regra que deixou de ser transferencia nao carrega semantica de resgate/aplicacao.
+        if novo_tipo != "transfer":
+            regra.transferKind = None
     if "toAccountId" in payload:
         # Destino e OPCIONAL: `null`/vazio limpa (a regra volta a so converter o tipo).
         novo_destino = str(payload.get("toAccountId") or "").strip() or None
@@ -394,6 +438,14 @@ def update_rule(
         if nova_origem:
             _conta_do_usuario(db, nova_origem, user_id, "conta de origem")
         regra.accountId = nova_origem
+    if "transferKind" in payload:
+        # §45: `null`/vazio limpa a semantica (a regra volta a ser transferencia comum).
+        nova_semantica = str(payload.get("transferKind") or "").strip() or None
+        if nova_semantica not in (None, "resgate", "aplicacao"):
+            raise HTTPException(422, "transferKind deve ser resgate ou aplicacao.")
+        if nova_semantica and str(regra.type or "") != "transfer":
+            raise HTTPException(422, "transferKind so vale para regra de transferencia.")
+        regra.transferKind = nova_semantica
     if "source" in payload and payload["source"] is not None:
         regra.source = str(payload["source"])
     if "pattern" in payload and payload["pattern"]:

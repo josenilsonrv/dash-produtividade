@@ -1,0 +1,485 @@
+// 🎨 [INÍCIO: COMPONENTE - CONCILIATION FORMMODAL]
+import { useEffect, useMemo, useState } from 'react';
+import { FormModal } from '../ui/FormModal.tsx';
+import { Icon } from '../../lib/icons.tsx';
+import {
+  ROTULO_DO_FATOR,
+  fatorPreferencial,
+  fatoresDaSelecao,
+  validarChaveDaRegra,
+} from '../../lib/categorizer.ts';
+import type { AlcanceDaRegra } from '../../lib/categorizer.ts';
+import { fetchRulePreview } from '../../services/categoryRules.ts';
+import {
+  TIPOS_DA_TRIAGEM,
+  classeDoValor,
+  ehMovimentacaoPropria,
+  problemaDaResolucao,
+  resolucaoInicialDoItem,
+  semanticaDoTipo,
+  textoDoValor,
+  tipoDoServidor,
+} from '../../lib/conciliacao.ts';
+import type { ResolucaoDoItem, TipoDaResolucao } from '../../lib/conciliacao.ts';
+import type { ItemDaConciliacao } from '../../services/conciliation.ts';
+import type { Account, Category, Counterparty } from '../../types/index.ts';
+
+/**
+ * MODAL ÚNICO da Conciliação (§44): resolve TUDO na Triagem — o que o lançamento é, as pontas (ou a
+ * conta), a categoria e a permanência (§45) — em UMA decisão, sem outras seções.
+ *
+ * Resgate/Aplicação com as DUAS pontas na MESMA conta são permitidos: a movimentação fica NEUTRA
+ * (não soma no saldo nem entra em Receitas/Despesas) — decisão registrada no §47/§45.
+ */
+// 🎨 [INÍCIO: COMPONENTE - CONCILIATION FORMMODAL - PROPS]
+export interface PermanenciaDaConciliacao {
+  /** Criar a regra que as próximas importações de mesmo nome já herdam. */
+  ativa: boolean;
+  /** Aplicar a regra TAMBÉM aos lançamentos já existentes de mesmo nome (`applyNow`). */
+  aplicarAgora: boolean;
+}
+
+export interface ConciliationFormModalProps {
+  isOpen: boolean;
+  onClose: () => void;
+  /** O item (linha) ou a seleção do LOTE — a decisão vale para todos. */
+  itens: ItemDaConciliacao[];
+  accounts: Account[];
+  categories: Category[];
+  workspaceId: string;
+  ocupado?: boolean;
+  formatCurrency?: (valor: number) => string;
+  formatDate?: (data: string) => string;
+  onConfirm: (resolucao: ResolucaoDoItem, permanencia: PermanenciaDaConciliacao) => void;
+  /** "Descartar" — só no item único (não deveria existir no extrato). */
+  onDiscard?: () => void;
+}
+// 🎨 [FIM: COMPONENTE - CONCILIATION FORMMODAL - PROPS]
+
+/** Fator da regra: a contraparte quando existe; senão a DESCRIÇÃO (`unknown`). */
+function fatorDaRegra(item: ItemDaConciliacao): Counterparty | undefined {
+  const fator = fatorPreferencial(item.counterparties);
+  if (fator) return fator;
+  const descricao = String(item.originalDescription || item.description || '').trim();
+  return descricao ? { kind: 'unknown', name: descricao, source: '', confidence: 'low' } : undefined;
+}
+
+/** Rótulo das duas pontas muda com a SEMÂNTICA escolhida. */
+// 🎨 [INÍCIO: COMPONENTE - CONCILIATION FORMMODAL - ROTULOS DAS PONTAS]
+const ROTULOS_DAS_PONTAS: Record<
+  TipoDaResolucao,
+  { origem: string; destino: string; dica?: string }
+> = {
+  income: { origem: '', destino: '' },
+  expense: { origem: '', destino: '' },
+  transfer: { origem: 'Origem (sai)', destino: 'Destino (entra)' },
+  resgate: {
+    origem: 'Resgatar de (investimento/pote)',
+    destino: 'Para (conta que recebe)',
+    dica: 'Resgate: o dinheiro SAIA do investimento/pote e ENTRA na conta.',
+  },
+  aplicacao: {
+    origem: 'Aplicar de (conta)',
+    destino: 'Em (investimento/pote)',
+    dica: 'Aplicação: o dinheiro SAIA da conta e ENTRA no investimento/pote.',
+  },
+};
+// 🎨 [FIM: COMPONENTE - CONCILIATION FORMMODAL - ROTULOS DAS PONTAS]
+
+/** Campo padrão da modal (mesma aparência dos seletores das outras telas). */
+const CLASSE_CAMPO =
+  'w-full px-3 py-2 rounded-lg border border-gray-200 dark:border-gray-600 bg-white dark:bg-gray-700 text-sm text-gray-900 dark:text-white outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent';
+
+// 🎨 [INÍCIO: COMPONENTE - CONCILIATION FORMMODAL - MODAL]
+export const ConciliationFormModal: React.FC<ConciliationFormModalProps> = ({
+  isOpen,
+  onClose,
+  itens,
+  accounts,
+  categories,
+  workspaceId,
+  ocupado = false,
+  formatCurrency = (valor) => String(valor),
+  formatDate = (data) => data,
+  onConfirm,
+  onDiscard,
+}) => {
+  /*
+   * O estado nasce do primeiro item (etapa/sinal/categoria já conhecidos). O PAI troca a `key` do
+   * componente ao abrir outra linha/seleção — por isso não há efeito de reset aqui (evita apagar o
+   * que o usuário digitou a cada render do pai). A modal pode estar MONTADA e fechada (sem itens):
+   * nesse caso o estado inicial é vazio, nunca um `undefined` lido como lançamento.
+   */
+  const [resolucao, setResolucao] = useState<ResolucaoDoItem>(() =>
+    itens[0]
+      ? resolucaoInicialDoItem(itens[0], accounts)
+      : { tipo: '', accountId: '', toAccountId: '', categoryId: '' },
+  );
+  const [permanente, setPermanente] = useState(false);
+  const [aplicarAgora, setAplicarAgora] = useState(true);
+  const [alcance, setAlcance] = useState<AlcanceDaRegra | null>(null);
+
+  const item = itens[0];
+  const unico = itens.length === 1;
+  const movimentacao = ehMovimentacaoPropria(resolucao.tipo);
+  const neutra = Boolean(semanticaDoTipo(resolucao.tipo));
+  const mesmaConta =
+    movimentacao && Boolean(resolucao.accountId) && resolucao.accountId === resolucao.toAccountId;
+  const problema = problemaDaResolucao(resolucao);
+
+  /** Categorias válidas para o tipo escolhido (mesma régua do formulário de lançamento). */
+  const categoriasDoTipo = useMemo(() => {
+    if (movimentacao || !resolucao.tipo) return [];
+    const alvo = tipoDoServidor(resolucao.tipo);
+    return categories.filter((categoria) => categoria.type === alvo || categoria.type === 'both');
+  }, [categories, movimentacao, resolucao.tipo]);
+
+  /** Fatores distintos da seleção: a permanência cria UMA regra por estabelecimento/descrição. */
+  const fatores = useMemo(() => fatoresDaSelecao(itens, fatorDaRegra), [itens]);
+  const fatoresValidos = useMemo(
+    () => fatores.filter(({ fator }) => !validarChaveDaRegra(fator.name)),
+    [fatores],
+  );
+  const fatorUnico = fatoresValidos.length === 1 ? fatoresValidos[0].fator : undefined;
+  const rotuloDosFatores =
+    fatoresValidos.length === 1
+      ? ` (${ROTULO_DO_FATOR[fatoresValidos[0].fator.kind]}: ${fatoresValidos[0].fator.name})`
+      : fatoresValidos.length > 1
+        ? ` (${fatoresValidos.length} estabelecimentos/descrições)`
+        : '';
+  /** Receita/despesa só viram regra com CATEGORIA (o servidor exige `categoryId`, §45). */
+  const exigeCategoria = !movimentacao && Boolean(resolucao.tipo);
+  const faltaCategoriaParaPermanecer = exigeCategoria && !resolucao.categoryId;
+  const podePermanente = fatoresValidos.length > 0 && Boolean(resolucao.tipo);
+  const permanenteAtiva = permanente && podePermanente && !faltaCategoriaParaPermanecer;
+  const erroDaChave = fatores
+    .map(({ fator }) => validarChaveDaRegra(fator.name))
+    .find((erro) => Boolean(erro));
+
+  /** ALCANCE da regra (prévia do servidor): quantos lançamentos já existentes ela pegaria. */
+  // 🎨 [INÍCIO: COMPONENTE - CONCILIATION FORMMODAL - ALCANCE]
+  useEffect(() => {
+    if (!permanenteAtiva || !fatorUnico || !resolucao.tipo) {
+      setAlcance(null);
+      return;
+    }
+    let ativo = true;
+    fetchRulePreview(
+      workspaceId,
+      fatorUnico.name,
+      tipoDoServidor(resolucao.tipo) === 'transfer' ? 'transfer' : tipoDoServidor(resolucao.tipo),
+    )
+      .then((resultado) => {
+        if (ativo) setAlcance(resultado);
+      })
+      .catch(() => {});
+    return () => {
+      ativo = false;
+    };
+  }, [permanenteAtiva, fatorUnico, resolucao.tipo, workspaceId]);
+  // 🎨 [FIM: COMPONENTE - CONCILIATION FORMMODAL - ALCANCE]
+
+  const titulo = unico
+    ? 'Conciliar lançamento'
+    : `Conciliar ${itens.length} lançamentos`;
+
+  if (!item) return null;
+
+  const confirmar = () => {
+    if (problema || ocupado) return;
+    onConfirm(
+      { ...resolucao, semCategoria: exigeCategoria && !resolucao.categoryId },
+      { ativa: permanenteAtiva, aplicarAgora: permanenteAtiva && aplicarAgora },
+    );
+  };
+
+  const inverterPontas = () =>
+    setResolucao((atual) => ({
+      ...atual,
+      accountId: atual.toAccountId,
+      toAccountId: atual.accountId,
+    }));
+
+  const contaConhecida = accounts.find((conta) => conta.id === (item.accountId || item.toAccountId));
+  const rotulos = movimentacao ? ROTULOS_DAS_PONTAS[resolucao.tipo as TipoDaResolucao] : null;
+
+  return (
+    <FormModal
+      isOpen={isOpen}
+      onClose={onClose}
+      title={titulo}
+      size="lg"
+      onSubmit={confirmar}
+      submitLabel="Conciliar"
+      submitting={ocupado}
+      canSubmit={!problema}
+      onDelete={unico ? onDiscard : undefined}
+      deleteLabel="Descartar"
+    >
+      {/* 🎨 [INÍCIO: COMPONENTE - CONCILIATION FORMMODAL - RESUMO] */}
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800/50 px-3 py-2.5">
+        <div className="min-w-0">
+          <p
+            className="text-sm font-medium text-gray-900 dark:text-white truncate"
+            title={item.description}
+          >
+            {unico ? item.description : `${itens.length} lançamentos selecionados`}
+          </p>
+          <p className="text-xs text-gray-500 dark:text-gray-400 truncate">
+            {unico
+              ? `${formatDate(item.date)} • ${contaConhecida?.name ?? 'conta removida'}`
+              : 'A mesma definição vale para todos — a regra permanente é criada por estabelecimento/descrição.'}
+          </p>
+        </div>
+        {unico && (
+          <span className={`text-sm font-semibold tabular-nums ${classeDoValor(item)}`}>
+            {textoDoValor(item, formatCurrency)}
+          </span>
+        )}
+      </div>
+      {/* 🎨 [FIM: COMPONENTE - CONCILIATION FORMMODAL - RESUMO] */}
+
+      {/* 🎨 [INÍCIO: COMPONENTE - CONCILIATION FORMMODAL - TIPO] */}
+      <div className="space-y-2">
+        <p className="text-sm font-medium text-gray-900 dark:text-white">
+          O que este lançamento é?
+        </p>
+        <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+          {TIPOS_DA_TRIAGEM.map((opcao) => {
+            const ativa = resolucao.tipo === opcao.valor;
+            return (
+              <button
+                key={opcao.valor}
+                type="button"
+                aria-pressed={ativa}
+                onClick={() =>
+                  setResolucao((atual) => ({ ...atual, tipo: opcao.valor }))
+                }
+                className={`flex items-start gap-2 rounded-xl border px-3 py-2.5 text-left transition-colors ${
+                  ativa
+                    ? 'border-indigo-300 bg-indigo-50 text-indigo-700 dark:border-indigo-700 dark:bg-indigo-900/30 dark:text-indigo-200'
+                    : 'border-gray-200 dark:border-gray-700 text-gray-700 dark:text-gray-200 hover:border-gray-300 dark:hover:border-gray-600'
+                }`}
+              >
+                <Icon name={opcao.icone} size={16} className="mt-0.5 shrink-0" />
+                <span className="min-w-0">
+                  <span className="block text-sm font-medium">{opcao.rotulo}</span>
+                  <span className="block text-[11px] text-gray-500 dark:text-gray-400">
+                    {opcao.descricao}
+                  </span>
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+      {/* 🎨 [FIM: COMPONENTE - CONCILIATION FORMMODAL - TIPO] */}
+
+      {/* 🎨 [INÍCIO: COMPONENTE - CONCILIATION FORMMODAL - CONTA E CATEGORIA] */}
+      {resolucao.tipo && !movimentacao && (
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <label className="space-y-1">
+            <span className="block text-xs font-medium text-gray-600 dark:text-gray-300">
+              {resolucao.tipo === 'income'
+                ? 'Conta onde o dinheiro entrou'
+                : 'Conta de onde o dinheiro saiu'}
+            </span>
+            <select
+              className={CLASSE_CAMPO}
+              value={resolucao.accountId}
+              onChange={(evento) =>
+                setResolucao((atual) => ({ ...atual, accountId: evento.target.value }))
+              }
+              aria-label="Conta do lançamento"
+            >
+              <option value="">Escolha a conta…</option>
+              {accounts.map((conta) => (
+                <option key={conta.id} value={conta.id}>
+                  {conta.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="space-y-1">
+            <span className="block text-xs font-medium text-gray-600 dark:text-gray-300">
+              Categoria
+            </span>
+            <select
+              className={CLASSE_CAMPO}
+              value={resolucao.categoryId}
+              onChange={(evento) =>
+                setResolucao((atual) => ({ ...atual, categoryId: evento.target.value }))
+              }
+              aria-label="Categoria do lançamento"
+            >
+              <option value="">Sem categoria (concluir assim)</option>
+              {categoriasDoTipo.map((categoria) => (
+                <option key={categoria.id} value={categoria.id}>
+                  {categoria.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          {!resolucao.categoryId && (
+            <p className="sm:col-span-2 text-xs text-gray-500 dark:text-gray-400">
+              Sem categoria o lançamento conclui e continua visível em Transações (“Não categorizadas”)
+              para ser classificado depois. A regra permanente exige uma categoria.
+            </p>
+          )}
+        </div>
+      )}
+      {/* 🎨 [FIM: COMPONENTE - CONCILIATION FORMMODAL - CONTA E CATEGORIA] */}
+
+      {/* 🎨 [INÍCIO: COMPONENTE - CONCILIATION FORMMODAL - PONTAS] */}
+      {movimentacao && rotulos && (
+        <div className="space-y-2">
+          <div className="grid grid-cols-1 sm:grid-cols-[1fr_auto_1fr] items-end gap-2">
+            <label className="space-y-1">
+              <span className="block text-xs font-medium text-gray-600 dark:text-gray-300">
+                {rotulos.origem}
+              </span>
+              <select
+                className={CLASSE_CAMPO}
+                value={resolucao.accountId}
+                onChange={(evento) =>
+                  setResolucao((atual) => ({ ...atual, accountId: evento.target.value }))
+                }
+                aria-label="Conta de origem"
+              >
+                <option value="">Escolha a conta…</option>
+                {accounts.map((conta) => (
+                  <option key={conta.id} value={conta.id}>
+                    {conta.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <button
+              type="button"
+              onClick={inverterPontas}
+              title="Inverter as pontas"
+              aria-label="Inverter as pontas"
+              className="self-end mb-0.5 p-2 rounded-lg border border-gray-200 dark:border-gray-600 text-gray-500 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700/50"
+            >
+              <Icon name="switch" size={16} />
+            </button>
+            <label className="space-y-1">
+              <span className="block text-xs font-medium text-gray-600 dark:text-gray-300">
+                {rotulos.destino}
+              </span>
+              <select
+                className={CLASSE_CAMPO}
+                value={resolucao.toAccountId}
+                onChange={(evento) =>
+                  setResolucao((atual) => ({ ...atual, toAccountId: evento.target.value }))
+                }
+                aria-label="Conta de destino"
+              >
+                <option value="">Escolha a conta…</option>
+                {accounts.map((conta) => (
+                  <option key={conta.id} value={conta.id}>
+                    {conta.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+          {rotulos.dica && (
+            <p className="text-xs text-gray-500 dark:text-gray-400">{rotulos.dica}</p>
+          )}
+          {mesmaConta && (
+            <p
+              className={`text-xs ${
+                neutra
+                  ? 'text-emerald-700 dark:text-emerald-300'
+                  : 'text-amber-700 dark:text-amber-300'
+              }`}
+            >
+              {neutra
+                ? 'Mesma conta nas duas pontas: movimentação NEUTRA — não soma no saldo nem entra em Receitas/Despesas.'
+                : 'Para a MESMA conta, marque Resgate ou Aplicação (a transferência comum vira receita, §47).'}
+            </p>
+          )}
+        </div>
+      )}
+      {/* 🎨 [FIM: COMPONENTE - CONCILIATION FORMMODAL - PONTAS] */}
+
+      {/* 🎨 [INÍCIO: COMPONENTE - CONCILIATION FORMMODAL - PERMANENCIA] */}
+      <div className="space-y-2 rounded-xl border border-gray-200 dark:border-gray-700 p-3">
+        <label
+          className={`flex items-start gap-2 ${
+            podePermanente && !faltaCategoriaParaPermanecer ? 'cursor-pointer' : 'opacity-70'
+          }`}
+          title={
+            erroDaChave ??
+            (faltaCategoriaParaPermanecer
+              ? 'Escolha uma categoria para tornar permanente'
+              : 'Criar a regra que as próximas importações de mesmo nome já herdam')
+          }
+        >
+          <input
+            type="checkbox"
+            className="w-4 h-4 mt-0.5 rounded border-gray-400 text-indigo-600 focus:ring-2 focus:ring-indigo-500"
+            checked={permanenteAtiva}
+            disabled={!podePermanente || faltaCategoriaParaPermanecer}
+            onChange={(evento) => setPermanente(evento.target.checked)}
+          />
+          <span className="text-sm text-gray-700 dark:text-gray-200">
+            Tornar permanente{rotuloDosFatores}
+            <span className="block text-[11px] text-gray-500 dark:text-gray-400">
+              As próximas importações com este nome já entram com estas definições.
+            </span>
+          </span>
+        </label>
+
+        {!podePermanente && (
+          <p className="text-xs text-amber-700 dark:text-amber-300">
+            {erroDaChave ?? 'Sem contraparte/descrição para criar a regra.'}
+          </p>
+        )}
+        {podePermanente && faltaCategoriaParaPermanecer && (
+          <p className="text-xs text-amber-700 dark:text-amber-300">
+            Escolha uma categoria acima para tornar a regra permanente.
+          </p>
+        )}
+
+        {permanenteAtiva && (
+          <label className="flex items-start gap-2 pl-6 cursor-pointer">
+            <input
+              type="checkbox"
+              className="w-4 h-4 mt-0.5 rounded border-gray-400 text-indigo-600 focus:ring-2 focus:ring-indigo-500"
+              checked={aplicarAgora}
+              onChange={(evento) => setAplicarAgora(evento.target.checked)}
+            />
+            <span className="text-sm text-gray-700 dark:text-gray-200">
+              Aplicar também aos lançamentos já existentes
+              {alcance ? ` (${alcance.total})` : ''}
+              <span className="block text-[11px] text-gray-500 dark:text-gray-400">
+                O servidor reaplica a regra e reacerta o saldo; o que você editou é respeitado.
+              </span>
+            </span>
+          </label>
+        )}
+
+        {permanenteAtiva && mesmaConta && neutra && (
+          <p className="text-xs text-emerald-700 dark:text-emerald-300">
+            A regra mantém a movimentação NEUTRA nas próximas importações (mesma conta).
+          </p>
+        )}
+        {permanenteAtiva && mesmaConta && !neutra && (
+          <p className="text-xs text-amber-700 dark:text-amber-300">
+            Com a mesma conta, a regra de transferência comum gera RECEITA (§47). Marque Resgate ou
+            Aplicação para manter neutro.
+          </p>
+        )}
+      </div>
+      {/* 🎨 [FIM: COMPONENTE - CONCILIATION FORMMODAL - PERMANENCIA] */}
+
+      {resolucao.tipo && problema && (
+        <p className="text-xs text-amber-700 dark:text-amber-300">{problema}</p>
+      )}
+    </FormModal>
+  );
+};
+// 🎨 [FIM: COMPONENTE - CONCILIATION FORMMODAL - MODAL]
+// 🎨 [FIM: COMPONENTE - CONCILIATION FORMMODAL]

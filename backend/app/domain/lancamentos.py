@@ -130,7 +130,13 @@ def criar(
         workspaceId=workspace_id if workspace_id is not None else bruto.get("workspaceId"),
         source=str(bruto.get("source") or source),
         importJobId=import_job_id,
-        reconciled=False if reconciled is None else reconciled,
+        # §44: `reconciled` e' o ESPELHO booleano da etapa. O item que a REGRA resolveu por completo
+        # nasce `conciliationStage='concluido'` (e `reconciled=True`) — mesmo que o chamador tenha
+        # pedido `False` (a importacao sempre pede), a etapa concluida nao volta para a Triagem.
+        reconciled=(
+            str(bruto.get("conciliationStage") or "") == "concluido"
+            or (False if reconciled is None else reconciled)
+        ),
         **limpar_lancamento(bruto),
     )
     db.add(row)

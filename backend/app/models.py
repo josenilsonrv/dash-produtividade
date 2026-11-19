@@ -184,6 +184,12 @@ class CategoryRule(Base):
     accountId: Mapped[str | None] = mapped_column(
         "accountId", String(64), nullable=True
     )
+    # SEMANTICA da transferencia ensinada (§45): `resgate` ou `aplicacao`. As proximas importacoes
+    # que casarem entram com a etiqueta em `tags` — e, quando as duas pontas forem a MESMA conta,
+    # nascem NEUTRAS (nem receita, nem saldo). Nula nas regras de categoria e na transferencia comum.
+    transferKind: Mapped[str | None] = mapped_column(
+        "transferKind", String(16), nullable=True
+    )
     source: Mapped[str] = mapped_column(String(32), nullable=False, default="")
     active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     createdAt: Mapped[str] = mapped_column("createdAt", String(30), nullable=False, default="")

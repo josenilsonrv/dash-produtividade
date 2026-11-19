@@ -179,6 +179,53 @@ export interface PontasDaTransferencia {
 }
 
 /**
+ * RESOLUÇÃO ÚNICA da Triagem (§44): o que a modal responde para concluir o item de uma vez.
+ *
+ * - `tipo` é o que o lançamento É (receita/despesa/transferência);
+ * - `transferKind` só vale na transferência e marca Resgate/Aplicação (§45);
+ * - receita/despesa levam a CONTA (`accountId`) e, opcionalmente, a CATEGORIA (`categoryId`);
+ *   sem categoria, `semCategoria` conclui explicitamente (§64);
+ * - transferência leva as DUAS pontas (`accountId` = origem; `toAccountId` = destino) — e elas
+ *   PODEM ser a mesma conta quando `transferKind` é resgate/aplicação (aí a movimentação é neutra).
+ */
+// 🔄 [INÍCIO: SERVIÇO - CONCILIATION - RESOLUCAO]
+export interface ResolucaoDaConciliacao {
+  tipo: TipoDaTriagem;
+  transferKind?: TransferKind;
+  accountId?: string;
+  toAccountId?: string;
+  categoryId?: string;
+  semCategoria?: boolean;
+}
+
+/**
+ * POST /api/conciliation/{id}/classify — a escrita ÚNICA da Triagem: tipo + pontas + conta +
+ * categoria, concluindo o item na mesma transação. A régua (validações, §59, §50) é a do servidor.
+ */
+export function resolverConciliacao(
+  transactionId: string,
+  resolucao: ResolucaoDaConciliacao,
+): Promise<Transaction> {
+  const payload: Record<string, unknown> = {
+    type: resolucao.tipo,
+    semCategoria: Boolean(resolucao.semCategoria),
+  };
+  if (resolucao.tipo === 'transfer') {
+    if (resolucao.transferKind) payload.transferKind = resolucao.transferKind;
+    if (resolucao.accountId) payload.origemId = resolucao.accountId;
+    if (resolucao.toAccountId) payload.destinoId = resolucao.toAccountId;
+  } else {
+    if (resolucao.accountId) payload.accountId = resolucao.accountId;
+    if (resolucao.categoryId) payload.categoryId = resolucao.categoryId;
+  }
+  return api.post<Transaction>(
+    `/conciliation/${encodeURIComponent(transactionId)}/classify`,
+    payload,
+  );
+}
+// 🔄 [FIM: SERVIÇO - CONCILIATION - RESOLUCAO]
+
+/**
  * POST /api/conciliation/{id}/classify — TRIAGEM: diz se é receita, transferência ou despesa.
  *
  * Com `pontas`, a MESMA escrita completa a transferência (origem + destino) e conclui o item —

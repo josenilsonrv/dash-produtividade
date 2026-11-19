@@ -33,6 +33,7 @@ from ..domain.categorization import (
     FONTE_OPENFINANCE,
     aplicar_regra_de_transferencia,
     categoria_por_regra,
+    marcar_concluido_pela_regra,
     registrar_aliases,
     regras_do_usuario,
 )
@@ -379,6 +380,8 @@ def _preparar_lancamentos(
         # com `categoryId`/`categorySource` ja resolvidos).
         if regra_usada is not None:
             aplicar_regra_de_transferencia(linha, regra_usada)
+            # §44/§45: regra completa -> o lancamento nasce CONCLUIDO (nao volta a Triagem).
+            marcar_concluido_pela_regra(linha, de_fora=True)
         candidatos.append(linha)
 
     return candidatos, pulados

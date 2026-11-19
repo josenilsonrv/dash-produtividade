@@ -86,7 +86,8 @@ describe('Conciliação — cascata (§44)', () => {
     const pagina = PAGE();
     expect(pagina).toContain('pontasCompletas');
     expect(pagina).toContain('Conciliar (1 passo)');
-    expect(pagina).toContain('Definir pontas…');
+    expect(pagina).toContain('Só marcar transferência');
+    expect(pagina).toContain('setPontasAbertas');
   });
 
   it('os CONCLUÍDOS vivem num bloco próprio, com animação', () => {

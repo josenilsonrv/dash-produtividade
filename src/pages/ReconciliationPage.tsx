@@ -635,8 +635,10 @@ export const ReconciliationPage: React.FC = () => {
   };
 
   /** §44 (Fase 2): classifica como transferência e completa as pontas na MESMA escrita. */
-  const conciliarNaTriagem = (item: ItemDaConciliacao) =>
+  const conciliarNaTriagem = (item: ItemDaConciliacao) => {
+    setPontasAbertas((p) => ({ ...p, [item.id]: false }));
     triar(item, 'transfer', false, Boolean(permanentesTriagem[item.id]), pontasDoItem(item));
+  };
 
   /** Etapa RECEITA: confirma a conta (sugerida pré-selecionada). */
   const confirmarConta = (item: ItemDaConciliacao) =>
@@ -1395,24 +1397,12 @@ export const ReconciliationPage: React.FC = () => {
                     <Button size="sm" disabled={ocupado === t.id} onClick={() => triar(t, 'income')}>
                       É receita
                     </Button>
-                    <Button size="sm" disabled={ocupado === t.id} onClick={() => triar(t, 'transfer', false, Boolean(permanentesTriagem[t.id]))}>
-                      É transferência
-                    </Button>
                     <Button
                       size="sm"
-                      variant="secondary"
                       disabled={ocupado === t.id}
-                      onClick={() =>
-                        setPontasAbertas((p) => ({
-                          ...p,
-                          [t.id]: !(p[t.id] ?? t.type === 'transfer'),
-                        }))
-                      }
+                      onClick={() => setPontasAbertas((p) => ({ ...p, [t.id]: !p[t.id] }))}
                     >
-                      <Icon name="switch" size={14} />{' '}
-                      {(pontasAbertas[t.id] ?? t.type === 'transfer')
-                        ? 'Ocultar pontas'
-                        : 'Definir pontas…'}
+                      É transferência
                     </Button>
                     <Button size="sm" variant="secondary" disabled={ocupado === t.id} onClick={() => triarSemantica(t, 'resgate', Boolean(permanentesTriagem[t.id]))}>
                       <Icon name="trendingUp" size={14} /> Resgate (este)
@@ -1464,7 +1454,7 @@ export const ReconciliationPage: React.FC = () => {
                     </Button>
                     <span className="text-xs text-gray-400 ml-auto">{nomeDaConta(t.accountId)}</span>
                   </div>
-                  {(pontasAbertas[t.id] ?? t.type === 'transfer') && (
+                  {pontasAbertas[t.id] && (
                     <div className="flex flex-wrap items-center gap-2 pl-6">
                       <select
                         value={origemPorItem[t.id] ?? (t.type === 'income' ? '' : t.accountId ?? '')}
@@ -1498,6 +1488,17 @@ export const ReconciliationPage: React.FC = () => {
                         onClick={() => conciliarNaTriagem(t)}
                       >
                         <Icon name="check" size={14} /> Conciliar (1 passo)
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        disabled={ocupado === t.id}
+                        onClick={() => {
+                          setPontasAbertas((p) => ({ ...p, [t.id]: false }));
+                          triar(t, 'transfer', false, Boolean(permanentesTriagem[t.id]));
+                        }}
+                      >
+                        Só marcar transferência
                       </Button>
                     </div>
                   )}

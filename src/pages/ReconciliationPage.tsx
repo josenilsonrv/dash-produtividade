@@ -991,6 +991,44 @@ export const ReconciliationPage: React.FC = () => {
     setLoteOrigem('');
     setLoteDestino('');
   };
+
+  // 🎨 [INÍCIO: PÁGINA - RECONCILIATION - SEMANTICA NA TRANSFERENCIA]
+  /**
+   * Etapa TRANSFERÊNCIA (§44): marca Resgate/Aplicação para os selecionados.
+   *
+   * A semântica continua `type=transfer` (neutra em receita/despesa) e vai em `tags` pelo
+   * `/classify` — a MESMA régua da Triagem. Com as DUAS pontas do lote o item CONCLUI na mesma
+   * escrita; com uma (ou nenhuma), ele segue na etapa para a outra ponta ser escolhida.
+   */
+  const aplicarTransferenciaSemanticaLote = (kind: TransferKind) => {
+    const ids = transferenciaSelecionadas.map((t) => t.id);
+    if (ids.length === 0) return;
+    const conclui = Boolean(loteOrigem && loteDestino);
+    executarLote(
+      () =>
+        comAtividade('conciliacao-em-lote', `Marcando ${ids.length} transferência(s)`, () =>
+          conciliarEmLoteRequest({
+            action: 'classify',
+            transactionIds: ids,
+            params: {
+              type: 'transfer',
+              transferKind: kind,
+              ...(loteOrigem ? { origemId: loteOrigem } : {}),
+              ...(loteDestino ? { destinoId: loteDestino } : {}),
+            },
+          }),
+        ),
+      kind === 'resgate'
+        ? `${ids.length} transferência(s) marcada(s) como resgate.`
+        : `${ids.length} transferência(s) marcada(s) como aplicação.`,
+      ids,
+      conclui ? 'concluido' : 'transferencia',
+    );
+    setSelTransferencia([]);
+    setLoteOrigem('');
+    setLoteDestino('');
+  };
+  // 🎨 [FIM: PÁGINA - RECONCILIATION - SEMANTICA NA TRANSFERENCIA]
   // 🎨 [FIM: PÁGINA - RECONCILIATION - ACOES EM LOTE]
 
   const limparFiltros = () => {
@@ -1081,20 +1119,34 @@ export const ReconciliationPage: React.FC = () => {
             }}
             extra={
               <>
-                <input
-                  type="date"
-                  value={filtros.de ?? ''}
-                  onChange={(e) => setFiltros({ ...filtros, de: e.target.value })}
-                  aria-label="Data inicial"
-                  className={`${FILTER_INPUT_CLASS} w-full sm:w-auto`}
-                />
-                <input
-                  type="date"
-                  value={filtros.ate ?? ''}
-                  onChange={(e) => setFiltros({ ...filtros, ate: e.target.value })}
-                  aria-label="Data final"
-                  className={`${FILTER_INPUT_CLASS} w-full sm:w-auto`}
-                />
+                <label className="flex w-full items-center gap-2 sm:w-auto">
+                  <span className="whitespace-nowrap text-xs font-medium text-gray-500 dark:text-gray-400">
+                    De
+                  </span>
+                  <input
+                    type="date"
+                    value={filtros.de ?? ''}
+                    onChange={(e) => setFiltros({ ...filtros, de: e.target.value })}
+                    aria-label="Data inicial (a partir de)"
+                    title="Data inicial (a partir de)"
+                    max={filtros.ate || undefined}
+                    className={`${FILTER_INPUT_CLASS} w-full sm:w-auto`}
+                  />
+                </label>
+                <label className="flex w-full items-center gap-2 sm:w-auto">
+                  <span className="whitespace-nowrap text-xs font-medium text-gray-500 dark:text-gray-400">
+                    Até
+                  </span>
+                  <input
+                    type="date"
+                    value={filtros.ate ?? ''}
+                    onChange={(e) => setFiltros({ ...filtros, ate: e.target.value })}
+                    aria-label="Data final (até)"
+                    title="Data final (até)"
+                    min={filtros.de || undefined}
+                    className={`${FILTER_INPUT_CLASS} w-full sm:w-auto`}
+                  />
+                </label>
                 <select
                   value={filtros.conta ?? ''}
                   onChange={(e) => setFiltros({ ...filtros, conta: e.target.value })}
@@ -1547,6 +1599,22 @@ export const ReconciliationPage: React.FC = () => {
             <Button size="sm" disabled={ocupado === 'lote'} onClick={aplicarTransferenciaLote}>
               <Icon name="check" size={14} /> Aplicar pontas
             </Button>
+            <Button
+              size="sm"
+              variant="secondary"
+              disabled={ocupado === 'lote'}
+              onClick={() => aplicarTransferenciaSemanticaLote('resgate')}
+            >
+              <Icon name="trendingUp" size={14} /> Resgate (lote)
+            </Button>
+            <Button
+              size="sm"
+              variant="secondary"
+              disabled={ocupado === 'lote'}
+              onClick={() => aplicarTransferenciaSemanticaLote('aplicacao')}
+            >
+              <Icon name="trendingDown" size={14} /> Aplicação (lote)
+            </Button>
             <Button size="sm" variant="ghost" onClick={() => setSelTransferencia([])}>Limpar seleção</Button>
           </div>
         )}
@@ -1628,6 +1696,22 @@ export const ReconciliationPage: React.FC = () => {
                     </select>
                     <Button size="sm" disabled={ocupado === t.id} onClick={() => conciliarPontas(t)}>
                       <Icon name="check" size={14} /> Conciliar
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      disabled={ocupado === t.id}
+                      onClick={() => triarSemantica(t, 'resgate', false, pontasDoItem(t))}
+                    >
+                      <Icon name="trendingUp" size={14} /> Resgate (este)
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      disabled={ocupado === t.id}
+                      onClick={() => triarSemantica(t, 'aplicacao', false, pontasDoItem(t))}
+                    >
+                      <Icon name="trendingDown" size={14} /> Aplicação (este)
                     </Button>
                     <Button
                       size="sm"

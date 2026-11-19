@@ -19,6 +19,11 @@ describe('Conciliação — filtros da fila', () => {
     expect(pagina).toContain('Buscar por termo (nome/descrição)');
     expect(pagina).toContain('Data inicial');
     expect(pagina).toContain('Data final');
+    // `type="date"` ignora placeholder: o hint vai em rótulo VISÍVEL (De/Até) + title descritivo.
+    expect(pagina).toContain('Data inicial (a partir de)');
+    expect(pagina).toContain('Data final (até)');
+    expect(pagina).toContain('min={filtros.de || undefined}');
+    expect(pagina).toContain('max={filtros.ate || undefined}');
     expect(pagina).toContain('Todas as contas');
     expect(pagina).toContain('Todos os tipos');
     expect(pagina).toContain('Valor mínimo');

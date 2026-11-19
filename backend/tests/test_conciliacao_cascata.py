@@ -350,6 +350,47 @@ def test_lote_resgate_aplicacao_processa_todos_os_selecionados(
         assert row.conciliationStage == 'transferencia'
         assert 'resgate' in row.tags
 
+def test_semantica_na_etapa_das_pontas_conclui_e_preserva_a_etiqueta(
+    client: TestClient, db_session: Session
+) -> None:
+    '''§44: a etapa TRANSFERÊNCIA também marca Resgate/Aplicação — na linha e no lote.
+
+    A semântica entra pelo MESMO `/classify` da Triagem; com as DUAS pontas o item CONCLUI na
+    mesma escrita. Depois disso, completar/trocar as pontas pelo `/resolve` NÃO pode perder a
+    etiqueta (ela só sai ao converter para receita/despesa).
+    '''
+    _semear(db_session)
+
+    # Despesa (sai de accA) marcada como APLICAÇÃO + destino escolhido na própria linha.
+    aplicacao = client.post(
+        '/api/conciliation/tTri/classify',
+        json={'type': 'transfer', 'transferKind': 'aplicacao', 'destinoId': 'accB'},
+    ).json()
+    assert aplicacao['type'] == 'transfer'
+    assert aplicacao['accountId'] == 'accA'
+    assert aplicacao['toAccountId'] == 'accB'
+    assert aplicacao['conciliationStage'] == 'concluido'
+    assert aplicacao['reconciled'] is True
+    assert 'aplicacao' in aplicacao['tags']
+
+    # Receita (entra em accA) marcada como RESGATE + origem escolhida: conclui e guarda a tag.
+    resgate = client.post(
+        '/api/conciliation/tRec/classify',
+        json={'type': 'transfer', 'transferKind': 'resgate', 'origemId': 'accB'},
+    ).json()
+    assert resgate['accountId'] == 'accB'
+    assert resgate['toAccountId'] == 'accA'
+    assert resgate['conciliationStage'] == 'concluido'
+    assert 'resgate' in resgate['tags']
+
+    # A etiqueta sobrevive a uma nova escrita que só completa as pontas.
+    resolvido = client.post(
+        '/api/conciliation/transfers/tTri/resolve',
+        json={'origemId': 'accA', 'destinoId': 'accB'},
+    ).json()
+    assert resolvido['conciliationStage'] == 'concluido'
+    assert 'aplicacao' in resolvido['tags']
+
 # 🧪 [FIM: TESTE - CONCILIACAO CASCATA - RESGATE E APLICACAO]
 
 # 🧪 [INÍCIO: TESTE - CONCILIACAO CASCATA - PONTAS NA TRIAGEM]

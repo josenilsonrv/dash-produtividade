@@ -35,6 +35,21 @@ describe('Conciliação — Resgate/Aplicação e regra permanente', () => {
     expect(pagina).toContain('setLista((atual) =>');
   });
 
+  it('a etapa TRANSFERÊNCIA também marca Resgate/Aplicação (linha e lote)', () => {
+    // A LINHA da etapa das pontas usa a MESMA escrita da Triagem (classify + transferKind),
+    // levando junto as pontas já escolhidas nos seletores.
+    expect(pagina).toContain("triarSemantica(t, 'resgate', false, pontasDoItem(t))");
+    expect(pagina).toContain("triarSemantica(t, 'aplicacao', false, pontasDoItem(t))");
+    // O LOTE da etapa das pontas tem handler próprio e manda transferKind no classify.
+    expect(pagina).toContain('aplicarTransferenciaSemanticaLote');
+    expect(pagina).toContain("aplicarTransferenciaSemanticaLote('resgate')");
+    expect(pagina).toContain("aplicarTransferenciaSemanticaLote('aplicacao')");
+    expect(pagina).toContain('transferKind: kind');
+    // Os rótulos aparecem nas DUAS seções (Triagem e Transferência).
+    expect((pagina.match(/Resgate \(lote\)/g) ?? []).length).toBeGreaterThanOrEqual(2);
+    expect((pagina.match(/Aplicação \(lote\)/g) ?? []).length).toBeGreaterThanOrEqual(2);
+  });
+
   it('as duas semânticas continuam sendo `transfer` (neutras no resultado)', () => {
     expect(pagina).toContain("classificarConciliacao(item.id, 'transfer', false, kind");
     expect(pagina).toContain("'transferencia'");

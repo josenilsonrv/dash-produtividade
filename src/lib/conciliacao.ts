@@ -46,7 +46,8 @@ export const ROTULO_CURTO_DA_ETAPA: Record<EtapaDaConciliacao, string> = {
 export const DESCRICAO_DA_ETAPA: Record<EtapaDaConciliacao, string> = {
   triagem: 'Diga o que cada lançamento importado/sincronizado é: receita, transferência ou despesa.',
   receita: 'Escolha em qual conta o dinheiro entrou.',
-  transferencia: 'Defina a conta de ORIGEM (o que sai) e de DESTINO (o que entra).',
+  transferencia:
+    'Defina a conta de ORIGEM (o que sai) e de DESTINO (o que entra). Resgate/Aplicação marcam ida e volta de investimento/pote.',
   categoria: 'Dê uma categoria às despesas e às receitas.',
   concluido: 'Revisados — já saíram da cascata.',
 };

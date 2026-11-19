@@ -18,6 +18,7 @@ from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session
 
 from ..models import Account, Transaction
+from .categorization import nomenclatura_casa
 from .provenance import INTERNAL_SOURCES
 from .search import busca_em_todas_as_colunas
 
@@ -338,4 +339,53 @@ def transferencias_sem_contraparte(db: Session, workspace_id: str) -> list[dict[
         )
     return casos
 # ⚙️ [FIM: DOMÍNIO - CONCILIATION - DETECTAR]
+
+
+# ⚙️ [INÍCIO: DOMÍNIO - CONCILIATION - NOMENCLATURA]
+def lancamentos_da_nomenclatura(
+    db: Session,
+    workspace_id: str,
+    chaves: list[dict[str, Any]],
+    *,
+    excluir_ids: set[str] | None = None,
+    limite: int = 2000,
+) -> list[Transaction]:
+    '''Lancamentos do workspace cujo NOME casa com alguma nomenclatura ensinada (§44/§45).
+
+    LEITURA PURA: a escrita continua na rota, pelo fluxo unico (`domain.lancamentos.atualizar`).
+    A regua e' a MESMA da regra permanente (`categorization.nomenclatura_casa`): `kind` + palavra
+    normalizada + similaridade, com a descricao como reserva. `excluir_ids` tira os lancamentos que
+    a propria modal acabou de conciliar (eles nao sao "outros").
+    '''
+    excluidos = {str(item) for item in (excluir_ids or set()) if str(item).strip()}
+    if not chaves:
+        return []
+    linhas = (
+        db.execute(
+            select(Transaction)
+            .where(Transaction.workspaceId == workspace_id)
+            .order_by(Transaction.date.desc())
+        )
+        .scalars()
+        .all()
+    )
+    achados: list[Transaction] = []
+    for linha in linhas:
+        if str(linha.id) in excluidos:
+            continue
+        if any(
+            nomenclatura_casa(
+                chave.get('pattern'),
+                linha,
+                kind=str(chave.get('kind') or ''),
+                counterparty_id=str(chave.get('counterpartyId') or ''),
+                tipo='both',
+            )
+            for chave in chaves
+        ):
+            achados.append(linha)
+            if len(achados) >= limite:
+                break
+    return achados
+# ⚙️ [FIM: DOMÍNIO - CONCILIATION - NOMENCLATURA]
 # ⚙️ [FIM: DOMÍNIO - CONCILIATION]

@@ -27,12 +27,14 @@ from sqlalchemy.orm import Session
 
 from ..db import get_db
 from ..domain.balances import assert_pagamento_em_conta_corrente, saldo_das_movimentacoes
+from ..domain.categorization import decisao_nao_sobrescrivivel, orientar_par_ensinado
 from ..domain.conciliation import (
     ETAPA_CATEGORIA,
     ETAPA_CONCLUIDO,
     ETAPA_TRANSFERENCIA,
     etapa_para_tipo,
     fila_da_conciliacao,
+    lancamentos_da_nomenclatura,
     transferencias_sem_contraparte,
 )
 from ..domain.ignored import registrar_desfeitos
@@ -46,6 +48,9 @@ from ..models import Account, Category, Transaction
 from ..security import get_current_user_id, owned_workspace_ids
 
 router = APIRouter(prefix='/api/conciliation', tags=['conciliation'])
+
+# Teto da replicacao para os lancamentos de mesmo nome (mesma ordem de grandeza da regra, §45).
+LIMITE_DA_NOMENCLATURA = 2000
 
 
 # 🔄 [INÍCIO: ROTA - CONCILIATION - ACHAR]
@@ -209,6 +214,11 @@ def _dados_classify(
             dados['categoryId'] = categoria_param
             # Escolha do usuario: a regra permanente nao sobrescreve depois (§45/§M9).
             dados['categorySource'] = 'manual'
+        elif sem_categoria:
+            # "Sem categoria" e' uma DECISAO (§64): limpa a categoria que veio do provedor/regra em
+            # vez de deixar uma classificacao que o usuario acabou de recusar.
+            dados['categoryId'] = ''
+            dados['categorySource'] = ''
         # "Sem categoria" OU categoria escolhida CONCLUEM o item; sem nenhuma das duas ele segue na
         # etapa do tipo (receita -> falta a conta; despesa -> falta a categoria).
         dados['conciliationStage'] = (
@@ -564,4 +574,117 @@ def conciliar_em_lote(
     db.commit()
     return {'updated': operados, 'saldosReconciliados': saldos}
 # 🔄 [FIM: ROTA - CONCILIATION - CONCILIAR EM LOTE]
+
+
+# 🔄 [INÍCIO: ROTA - CONCILIATION - APLICAR AOS SEMELHANTES]
+def _params_orientados(row: Transaction, params: dict[str, Any]) -> dict[str, Any]:
+    '''O par ensinado e' SIMETRICO: a DIRECAO de CADA linha decide origem/destino (§47).
+
+    Sem isto, replicar uma transferencia `accA -> accB` numa linha que ENTROU em `accA` aplicaria o
+    par ao contrario. `trocar_quando_desconhecida=False` preserva o par literal quando a conta da
+    linha e' outra (o usuario ensinou o par de proposito).
+    '''
+    if str(params.get('type') or '').strip().lower() != 'transfer':
+        return params
+    origem = str(params.get('origemId') or '').strip() or None
+    destino = str(params.get('destinoId') or '').strip() or None
+    if not origem or not destino:
+        return params
+    origem_linha, destino_linha = orientar_par_ensinado(
+        origem,
+        destino,
+        str(row.type or ''),
+        str(row.accountId or ''),
+        trocar_quando_desconhecida=False,
+    )
+    return {**params, 'origemId': origem_linha or '', 'destinoId': destino_linha or ''}
+
+
+@router.post('/apply-similar')
+def aplicar_aos_semelhantes(
+    payload: dict[str, Any] = Body(...),
+    db: Session = Depends(get_db),
+    user_id: str | None = Depends(get_current_user_id),
+) -> dict[str, Any]:
+    '''REPLICA a decisao da Conciliacao nos lancamentos JA existentes de MESMO NOME (§44/§45).
+
+    Diferente da regra permanente (`applyNow`), esta rota NAO cria regra para o futuro: aplica a
+    resolucao UMA vez — inclusive o TIPO, a CONTA de receita/despesa e o "sem categoria". A
+    nomenclatura vem da modal (uma por estabelecimento/descricao) e o casamento e' o mesmo da regra
+    (`domain.categorization.nomenclatura_casa`).
+
+    Respeita §50/§M9: `categorySource` `manual`/`system` nunca e' sobrescrito; `userEdited` e'
+    respeitado em receita/despesa (na transferencia a intencao vence, como no `_reaplicar`). As
+    contas `app` tocadas sao re-baseadas UMA vez, como no `/bulk`.
+    '''
+    referencias = [str(item) for item in (payload.get('referenceIds') or []) if str(item).strip()]
+    if not referencias:
+        raise HTTPException(422, 'Informe os lancamentos de referencia.')
+    chaves = [
+        {
+            'kind': str(item.get('kind') or ''),
+            'pattern': str(item.get('pattern') or ''),
+            'counterpartyId': str(item.get('counterpartyId') or ''),
+        }
+        for item in (payload.get('keys') or [])
+        if str(item.get('pattern') or '').strip()
+    ]
+    params = payload.get('params') or {}
+    tipo = str(params.get('type') or '').strip().lower()
+    if tipo not in ('income', 'expense', 'transfer'):
+        raise HTTPException(422, 'type deve ser income, expense ou transfer.')
+    if not chaves:
+        return {'matched': 0, 'updated': 0, 'ignored': 0, 'saldosReconciliados': 0}
+
+    linhas_ref = [_achar(db, transaction_id, user_id) for transaction_id in referencias]
+    workspace_id = str(linhas_ref[0].workspaceId or '')
+    if any(str(row.workspaceId or '') != workspace_id for row in linhas_ref):
+        raise HTTPException(422, 'Os lancamentos de referencia devem ser do mesmo workspace.')
+
+    candidatos = lancamentos_da_nomenclatura(
+        db,
+        workspace_id,
+        chaves,
+        excluir_ids=set(referencias),
+        limite=LIMITE_DA_NOMENCLATURA,
+    )
+
+    contas: set[str] = set()
+    operados = 0
+    ignorados = 0
+    for row in candidatos:
+        # Mesma regua do `_reaplicar` (§50/§M9): o que o usuario decidiu nao e' sobrescrito; em
+        # receita/despesa o `userEdited` tambem protege; na transferencia a intencao vence (§47).
+        if decisao_nao_sobrescrivivel(row.categorySource) or (
+            tipo != 'transfer' and bool(getattr(row, 'userEdited', False))
+        ):
+            ignorados += 1
+            continue
+        dados = _dados_classify(db, row, _params_orientados(row, params), user_id)
+        contas |= {str(c) for c in (row.accountId, row.toAccountId) if c}
+        _aplicar(db, row, dados)
+        row.reconciled = row.conciliationStage == ETAPA_CONCLUIDO
+        contas |= {str(c) for c in (row.accountId, row.toAccountId) if c}
+        operados += 1
+
+    db.flush()
+    # RE-BASE das contas `app` tocadas UMA vez (mesma regua do `/bulk`).
+    saldos = 0
+    for conta_id in contas:
+        conta = db.get(Account, conta_id)
+        if conta is None or getattr(conta, 'balanceSource', 'app') != 'app':
+            continue
+        novo = saldo_das_movimentacoes(db, conta.id)
+        if round(float(conta.balance or 0), 2) != novo:
+            conta.balance = novo
+            saldos += 1
+
+    db.commit()
+    return {
+        'matched': len(candidatos),
+        'updated': operados,
+        'ignored': ignorados,
+        'saldosReconciliados': saldos,
+    }
+# 🔄 [FIM: ROTA - CONCILIATION - APLICAR AOS SEMELHANTES]
 # 🔄 [FIM: ROTA - CONCILIATION]

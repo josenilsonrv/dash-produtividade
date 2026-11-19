@@ -27,6 +27,7 @@ import { db } from '../services/db.ts';
 import { definirWorkspaceDaConsulta, invalidarFatia } from '../services/queries.ts';
 import { assinarMudanca } from '../services/realtime.ts';
 import {
+  aplicarAosSemelhantesRequest,
   carregarFila,
   conciliarEmLoteRequest,
   descartarDaConciliacao,
@@ -600,6 +601,81 @@ export const ReconciliationPage: React.FC = () => {
     return criadas;
   };
 
+  /**
+   * NOMENCLATURAS da seleção — o mesmo par (`kind` + palavra) que a regra permanente usa. É a
+   * chave com que o servidor encontra os "outros lançamentos de mesmo nome" (§44/§45).
+   */
+  const nomenclaturasDaSelecao = (itens: ItemDaConciliacao[]) =>
+    fatoresDaSelecao(itens, fatorDaRegra)
+      .filter(({ fator }) => !validarChaveDaRegra(fator.name))
+      .map(({ fator }) => ({
+        kind: fator.kind,
+        pattern: textoDaChave(fator.name),
+        ...(fator.id ? { counterpartyId: fator.id } : {}),
+      }));
+
+  /**
+   * REPLICAÇÃO (§44/§45): aplica a MESMA decisão nos lançamentos JÁ existentes de mesmo nome,
+   * sem criar regra permanente. Cobre o que a regra normal não cobre: a CONTA de receita/despesa
+   * e o "sem categoria". O que o usuário já editou é respeitado pelo servidor (§50).
+   */
+  const aplicarAosSemelhantes = async (
+    itens: ItemDaConciliacao[],
+    resolucao: ResolucaoDoItem,
+    permanencia: PermanenciaDaConciliacao,
+  ): Promise<void> => {
+    if (!permanencia.aplicarSemelhantes || itens.length === 0 || !resolucao.tipo) return;
+    const keys = nomenclaturasDaSelecao(itens);
+    if (keys.length === 0) return;
+    const movimentacao = ehMovimentacaoPropria(resolucao.tipo);
+    const semantica = semanticaDoTipo(resolucao.tipo);
+    const params: Record<string, unknown> = {
+      type: tipoDoServidor(resolucao.tipo as TipoDaResolucao),
+      semCategoria: Boolean(resolucao.semCategoria),
+      ...(semantica ? { transferKind: semantica } : {}),
+      ...(movimentacao
+        ? {
+            ...(resolucao.accountId ? { origemId: resolucao.accountId } : {}),
+            ...(resolucao.toAccountId ? { destinoId: resolucao.toAccountId } : {}),
+          }
+        : {
+            ...(resolucao.accountId ? { accountId: resolucao.accountId } : {}),
+            ...(resolucao.categoryId ? { categoryId: resolucao.categoryId } : {}),
+          }),
+    };
+    try {
+      const resultado = await comAtividade(
+        'conciliacao-semelhantes',
+        'Aplicando aos lançamentos de mesmo nome',
+        () =>
+          aplicarAosSemelhantesRequest({
+            referenceIds: itens.map((item) => item.id),
+            keys,
+            params,
+          }),
+      );
+      const detalhes = [
+        resultado.updated > 0
+          ? `${resultado.updated} lançamento(s) atualizado(s)`
+          : 'nenhum outro lançamento atualizado',
+        resultado.ignored > 0
+          ? `${resultado.ignored} respeitado(s) porque você já editou`
+          : '',
+      ].filter(Boolean);
+      pushToast(
+        `Mesmo nome: ${detalhes.join(' · ')}.`,
+        resultado.updated > 0 ? 'success' : 'info',
+      );
+    } catch (falha) {
+      pushToast(
+        `Conciliado, mas a replicação aos lançamentos de mesmo nome falhou: ${
+          falha instanceof Error ? falha.message : String(falha)
+        }`,
+        'warning',
+      );
+    }
+  };
+
   /** A MODAL confirmou: escrita única + permanência (uma regra por fator). */
   const aplicarResolucao = (resolucao: ResolucaoDoItem, permanencia: PermanenciaDaConciliacao) => {
     if (!resolucao.tipo) return;
@@ -628,6 +704,7 @@ export const ReconciliationPage: React.FC = () => {
           await comAtividade('conciliacao-em-lote', `Conciliando ${ids.length} lançamento(s)`, () =>
             conciliarEmLoteRequest({ action: 'classify', transactionIds: ids, params }),
           );
+          await aplicarAosSemelhantes(itensSelecionados, resolucao, permanencia);
           await ensinarPermanente(itensSelecionados, resolucao, permanencia);
         },
         `${ids.length} lançamento(s) conciliado(s).`,
@@ -644,6 +721,7 @@ export const ReconciliationPage: React.FC = () => {
       item.id,
       async () => {
         await resolverConciliacao(item.id, resolucaoDoServidor(resolucao));
+        await aplicarAosSemelhantes([item], resolucao, permanencia);
         await ensinarPermanente([item], resolucao, permanencia);
       },
       'Lançamento conciliado.',

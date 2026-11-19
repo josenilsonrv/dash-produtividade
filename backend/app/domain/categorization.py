@@ -637,6 +637,55 @@ def _chave_casa(alvo: str, texto: str) -> bool:
     return similaridade(alvo, texto) >= SIMILARIDADE_MINIMA
 
 
+# ⚙️ [INÍCIO: DOMÍNIO - CATEGORIZATION - NOMENCLATURA]
+def _campo(linha: Any, nome: str, default: Any = None) -> Any:
+    """Le o mesmo campo de um dict (payload da tela) ou de uma linha ORM."""
+    return linha.get(nome, default) if isinstance(linha, dict) else getattr(linha, nome, default)
+
+
+def nome_do_lancamento(linha: Any) -> str:
+    """O NOME pelo qual a NOMENCLATURA e' comparada: a contraparte preferencial ou a DESCRICAO.
+
+    E a mesma regua de `alcance_da_regra` e do espelho `src/lib/categorizer.ts::fatorPreferencial`
+    — a Conciliacao usa esta funcao para replicar uma decisao nos lancamentos de mesmo nome (§44).
+    """
+    fator = _fator_preferencial(_campo(linha, "counterparties"))
+    return str((fator or {}).get("name") or _campo(linha, "description") or "")
+
+
+def nomenclatura_casa(
+    valor: Any,
+    linha: Any,
+    *,
+    kind: str = "",
+    counterparty_id: str = "",
+    tipo: str = "both",
+) -> bool:
+    """O lancamento casa com a NOMENCLATURA ensinada (`kind` + palavra) pela regua da regra (§45)?
+
+    - `counterparty_id` (quando o provedor entrega uma identidade) vence: e' o casamento mais forte;
+    - `kind` segue `categoria_por_regra`: a regra do estabelecimento casa o proprio fator OU um
+      `unknown` (o provedor omitiu o campo estruturado e o nome veio na legenda);
+    - `tipo` so' filtra quando NAO e' `both`/`transfer`: a nomenclatura e' o NOME, e uma regra de
+      transferencia alcanca qualquer direcao (§47).
+    """
+    if tipo not in ("both", "transfer") and str(_campo(linha, "type") or "") != tipo:
+        return False
+    fatores = _campo(linha, "counterparties") or []
+    fator = _fator_preferencial(fatores)
+    if counterparty_id and any(
+        isinstance(item, dict) and str(item.get("id") or "") == counterparty_id
+        for item in fatores
+    ):
+        return True
+    if fator and kind and str(fator.get("kind") or "") not in (kind, "unknown"):
+        return False
+    alvo = normalizar(texto_da_chave(valor))
+    atual = normalizar((fator or {}).get("name") or _campo(linha, "description") or "")
+    return _chave_casa(alvo, atual)
+# ⚙️ [FIM: DOMÍNIO - CATEGORIZATION - NOMENCLATURA]
+
+
 def alcance_da_regra(
     transactions: list[dict[str, Any]],
     valor: Any,
@@ -663,8 +712,7 @@ def alcance_da_regra(
     for item in transactions:
         if not sem_filtro_de_tipo and item.get("type") != tipo:
             continue
-        fator = _fator_preferencial(item.get("counterparties"))
-        nome = normalizar((fator or {}).get("name") or item.get("description") or "")
+        nome = normalizar(nome_do_lancamento(item))
         if not _chave_casa(alvo, nome):
             continue
         alcance["total"] += 1

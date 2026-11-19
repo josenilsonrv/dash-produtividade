@@ -316,4 +316,44 @@ export function conciliarEmLoteRequest(payload: {
   return api.post<ConciliacaoEmLoteResult>('/conciliation/bulk', payload);
 }
 // 🔄 [FIM: SERVIÇO - CONCILIATION - CONCILIAR EM LOTE]
+
+
+// 🔄 [INÍCIO: SERVIÇO - CONCILIATION - APLICAR AOS SEMELHANTES]
+/**
+ * Uma NOMENCLATURA ensinada: o mesmo par (`kind` + palavra) da regra permanente (§45).
+ *
+ * O `counterpartyId`, quando existe, é o casamento mais forte (o provedor entrega uma identidade).
+ */
+export interface NomenclaturaDaConciliacao {
+  kind: string;
+  pattern: string;
+  counterpartyId?: string;
+}
+
+export interface AplicarSemelhantesResult {
+  /** Lançamentos de mesmo nome encontrados (inclui os respeitados). */
+  matched: number;
+  /** Quantos foram atualizados. */
+  updated: number;
+  /** Quantos foram respeitados por já terem sido editados à mão (§50). */
+  ignored: number;
+  /** Quantas contas `app` tiveram o saldo re-baseado (§F1). */
+  saldosReconciliados: number;
+}
+
+/**
+ * POST /api/conciliation/apply-similar — replica a decisão nos lançamentos JÁ existentes de mesmo
+ * nome, SEM criar regra permanente.
+ *
+ * `referenceIds` são os itens que a modal acabou de conciliar (ficam de fora — não são "outros");
+ * `params` é o MESMO corpo do `/classify` (tipo + conta/categoria ou pontas + semântica).
+ */
+export function aplicarAosSemelhantesRequest(payload: {
+  referenceIds: string[];
+  keys: NomenclaturaDaConciliacao[];
+  params: Record<string, unknown>;
+}): Promise<AplicarSemelhantesResult> {
+  return api.post<AplicarSemelhantesResult>('/conciliation/apply-similar', payload);
+}
+// 🔄 [FIM: SERVIÇO - CONCILIATION - APLICAR AOS SEMELHANTES]
 // 🔄 [FIM: SERVIÇO - CONCILIATION]

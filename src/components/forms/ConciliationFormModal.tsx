@@ -37,6 +37,14 @@ export interface PermanenciaDaConciliacao {
   ativa: boolean;
   /** Aplicar a regra TAMBÉM aos lançamentos já existentes de mesmo nome (`applyNow`). */
   aplicarAgora: boolean;
+  /**
+   * REPLICAR a decisão nos lançamentos JÁ existentes de mesmo nome, sem criar regra para o futuro.
+   *
+   * Cobre TUDO o que a modal edita — inclusive a CONTA de receita/despesa e o "sem categoria", que
+   * a regra normal não replica. É independente de `ativa`: "permanente" é só para as próximas
+   * importações; esta opção é o histórico deste workspace.
+   */
+  aplicarSemelhantes: boolean;
 }
 
 export interface ConciliationFormModalProps {
@@ -118,6 +126,9 @@ export const ConciliationFormModal: React.FC<ConciliationFormModalProps> = ({
   const [permanente, setPermanente] = useState(false);
   const [aplicarAgora, setAplicarAgora] = useState(true);
   const [alcance, setAlcance] = useState<AlcanceDaRegra | null>(null);
+  /** Replicação para os JÁ existentes (independe da regra permanente). */
+  const [aplicarSemelhantes, setAplicarSemelhantes] = useState(false);
+  const [alcanceSemelhantes, setAlcanceSemelhantes] = useState<AlcanceDaRegra | null>(null);
 
   const item = itens[0];
   const unico = itens.length === 1;
@@ -152,6 +163,12 @@ export const ConciliationFormModal: React.FC<ConciliationFormModalProps> = ({
   const faltaCategoriaParaPermanecer = exigeCategoria && !resolucao.categoryId;
   const podePermanente = fatoresValidos.length > 0 && Boolean(resolucao.tipo);
   const permanenteAtiva = permanente && podePermanente && !faltaCategoriaParaPermanecer;
+  /**
+   * REPLICAÇÃO para os JÁ existentes: NÃO exige categoria (o servidor conclui com "sem
+   * categoria") e vale para o histórico do workspace — independente de "Tornar permanente".
+   */
+  const podeSemelhantes = fatoresValidos.length > 0 && Boolean(resolucao.tipo);
+  const semelhantesAtivo = aplicarSemelhantes && podeSemelhantes;
   const erroDaChave = fatores
     .map(({ fator }) => validarChaveDaRegra(fator.name))
     .find((erro) => Boolean(erro));
@@ -179,6 +196,27 @@ export const ConciliationFormModal: React.FC<ConciliationFormModalProps> = ({
   }, [permanenteAtiva, fatorUnico, resolucao.tipo, workspaceId]);
   // 🎨 [FIM: COMPONENTE - CONCILIATION FORMMODAL - ALCANCE]
 
+  /** PRÉVIA da replicação: quantos lançamentos de mesmo nome existem (TODOS os tipos). */
+  // 🎨 [INÍCIO: COMPONENTE - CONCILIATION FORMMODAL - ALCANCE SEMELHANTES]
+  useEffect(() => {
+    if (!semelhantesAtivo || !fatorUnico || !resolucao.tipo) {
+      setAlcanceSemelhantes(null);
+      return;
+    }
+    let ativo = true;
+    // `both`: a nomenclatura é o NOME — o histórico pode ter linhas de tipos diferentes antes
+    // da decisão (é justamente a conversão que o usuário está pedindo).
+    fetchRulePreview(workspaceId, fatorUnico.name, 'both')
+      .then((resultado) => {
+        if (ativo) setAlcanceSemelhantes(resultado);
+      })
+      .catch(() => {});
+    return () => {
+      ativo = false;
+    };
+  }, [semelhantesAtivo, fatorUnico, resolucao.tipo, workspaceId]);
+  // 🎨 [FIM: COMPONENTE - CONCILIATION FORMMODAL - ALCANCE SEMELHANTES]
+
   const titulo = unico
     ? 'Conciliar lançamento'
     : `Conciliar ${itens.length} lançamentos`;
@@ -189,7 +227,12 @@ export const ConciliationFormModal: React.FC<ConciliationFormModalProps> = ({
     if (problema || ocupado) return;
     onConfirm(
       { ...resolucao, semCategoria: exigeCategoria && !resolucao.categoryId },
-      { ativa: permanenteAtiva, aplicarAgora: permanenteAtiva && aplicarAgora },
+      {
+        ativa: permanenteAtiva,
+        // A replicação acima já cobre os existentes; a regra fica só com o futuro (`applyNow:false`).
+        aplicarAgora: permanenteAtiva && aplicarAgora && !semelhantesAtivo,
+        aplicarSemelhantes: semelhantesAtivo,
+      },
     );
   };
 
@@ -443,7 +486,7 @@ export const ConciliationFormModal: React.FC<ConciliationFormModalProps> = ({
           </p>
         )}
 
-        {permanenteAtiva && (
+        {permanenteAtiva && !semelhantesAtivo && (
           <label className="flex items-start gap-2 pl-6 cursor-pointer">
             <input
               type="checkbox"
@@ -461,6 +504,13 @@ export const ConciliationFormModal: React.FC<ConciliationFormModalProps> = ({
           </label>
         )}
 
+        {permanenteAtiva && semelhantesAtivo && (
+          <p className="text-[11px] text-gray-500 dark:text-gray-400 pl-6">
+            A replicação abaixo já aplica estas definições aos lançamentos existentes; a regra
+            permanente fica só para as próximas importações.
+          </p>
+        )}
+
         {permanenteAtiva && mesmaConta && neutra && (
           <p className="text-xs text-emerald-700 dark:text-emerald-300">
             A regra mantém a movimentação NEUTRA nas próximas importações (mesma conta).
@@ -474,6 +524,57 @@ export const ConciliationFormModal: React.FC<ConciliationFormModalProps> = ({
         )}
       </div>
       {/* 🎨 [FIM: COMPONENTE - CONCILIATION FORMMODAL - PERMANENCIA] */}
+
+      {/* 🎨 [INÍCIO: COMPONENTE - CONCILIATION FORMMODAL - SEMELHANTES] */}
+      <div className="space-y-2 rounded-xl border border-indigo-200 dark:border-indigo-800 bg-indigo-50/60 dark:bg-indigo-900/20 p-3">
+        <label
+          className={`flex items-start gap-2 ${podeSemelhantes ? 'cursor-pointer' : 'opacity-70'}`}
+          title={
+            podeSemelhantes
+              ? 'Replicar esta decisão nos lançamentos já existentes de mesmo nome'
+              : 'Sem contraparte/descrição para identificar a nomenclatura.'
+          }
+        >
+          <input
+            type="checkbox"
+            className="w-4 h-4 mt-0.5 rounded border-gray-400 text-indigo-600 focus:ring-2 focus:ring-indigo-500"
+            checked={semelhantesAtivo}
+            disabled={!podeSemelhantes}
+            onChange={(evento) => setAplicarSemelhantes(evento.target.checked)}
+          />
+          <span className="text-sm text-gray-700 dark:text-gray-200">
+            Aplicar estas alterações aos lançamentos de mesmo nome
+            {fatorUnico && alcanceSemelhantes ? ` (${alcanceSemelhantes.total})` : ''}
+            <span className="block text-[11px] text-gray-500 dark:text-gray-400">
+              Vale para os já existentes neste workspace — inclusive concluídos. O que você editou à
+              mão é respeitado.
+            </span>
+          </span>
+        </label>
+        {semelhantesAtivo && alcanceSemelhantes && (
+          <p className="text-[11px] text-gray-600 dark:text-gray-300">
+            Encontrados: {alcanceSemelhantes.total} lançamento(s)
+            {alcanceSemelhantes.despesas ? ` · ${alcanceSemelhantes.despesas} despesa(s)` : ''}
+            {alcanceSemelhantes.receitas ? ` · ${alcanceSemelhantes.receitas} receita(s)` : ''}
+            {alcanceSemelhantes.transferencias
+              ? ` · ${alcanceSemelhantes.transferencias} transferência(s)`
+              : ''}
+            .
+          </p>
+        )}
+        {fatoresValidos.length > 1 && (
+          <p className="text-[11px] text-gray-500 dark:text-gray-400">
+            A replicação vale para os {fatoresValidos.length} estabelecimentos/descrições
+            selecionados.
+          </p>
+        )}
+        {!podeSemelhantes && (
+          <p className="text-xs text-amber-700 dark:text-amber-300">
+            {erroDaChave ?? 'Sem contraparte/descrição para identificar a nomenclatura.'}
+          </p>
+        )}
+      </div>
+      {/* 🎨 [FIM: COMPONENTE - CONCILIATION FORMMODAL - SEMELHANTES] */}
 
       {resolucao.tipo && problema && (
         <p className="text-xs text-amber-700 dark:text-amber-300">{problema}</p>
